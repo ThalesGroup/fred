@@ -2107,14 +2107,15 @@
         "exclude_weekends": "Exclure les weekends (UTC)",
         "exclude_holidays": "Exclure les jours fériés nationaux français (UTC)",
         "calendar_reference": "Référence du calendrier",
-        "definition": "Définition"
+        "definition": "Définition",
+        "availability": "Périmètre de disponibilité"
       },
       "active_users": "Utilisateurs actifs observés",
-      "active_usersHint": "Identités distinctes parmi les tours terminés de la période, sans liste nominative. Indisponible si une identité a été effacée ou manque.",
+      "active_usersHint": "Utilisateurs distincts des conversations conservées avec un tour natif terminé dans la période.",
       "observed_conversations": "Conversations avec des tours observés",
-      "observed_conversationsHint": "Identités distinctes parmi les tours de la période, indépendamment de leur date de création. Indisponible si une identité a été effacée ou manque.",
+      "observed_conversationsHint": "Conversations conservées distinctes avec un tour natif terminé dans la période, hors tours délégués.",
       "failed_turns": "Tours en erreur observés",
-      "failed_turnsHint": "Tours terminés avec une erreur d’exécution. Ce n’est pas une mesure de qualité des réponses. Indisponible si une issue de tour manque.",
+      "failed_turnsHint": "Exécutions natives terminées en échec.",
       "single_turn_conversations": "Conversations avec un seul tour observé",
       "single_turn_conversationsHint": "Un seul événement de fin de tour dans la période sélectionnée, pas sur la durée de vie de la conversation. Indisponible si une identité de conversation manque.",
       "tabs": "Analytiques de l’équipe",
@@ -2127,17 +2128,17 @@
       "denied": "Accès aux analytiques refusé ou espace non accessible. Un rôle direct Responsable ou Analyste est requis.",
       "unavailable": "Les analytiques sont indisponibles. Aucun chiffre ne peut être présenté pour cette lecture.",
       "tooLarge": "Période ou volume non pris en charge. Réduisez la période (366 jours maximum) et réessayez.",
-      "observed": "Ces chiffres comptent les événements reçus ; la collecte peut être incomplète. Les comparaisons utilisent la période immédiatement précédente, de même durée.",
+      "observed": "Activité observée du runtime natif uniquement ; les pods externes sans enregistrement natif ne sont pas couverts. La collecte peut être incomplète. Les comparaisons utilisent la période précédente de même durée.",
       "completed_turns": "Tours terminés observés",
       "completed_turnsHint": "Un événement de fin de tour compte une fois, même en erreur. Une reprise HITL peut compter un tour supplémentaire. Les titres générés ne sont pas des tours.",
       "agents_used": "Agents utilisés",
-      "agents_usedHint": "Nombre d’identités d’agent distinctes parmi les tours observés, avant la limite du classement.",
+      "agents_usedHint": "Agents distincts des conversations conservées, avant la limite du classement.",
       "previous": "Période précédente : {{value}}",
       "conversations": "Nouvelles conversations conservées",
       "conversationsHint": "Créées pendant la période et encore conservées au moment de la lecture. Une suppression fait baisser ce compteur. Ce n’est pas le nombre de conversations actives.",
       "turnSeries": "Tours terminés dans le temps (UTC)",
       "agentRanking": "Agents classés par tours terminés",
-      "skillsHint": "Chargements réussis observés, distinguant l’origine utilisateur et agent. Ce ne sont pas des exécutions d’outils. Les skills de même nom sont regroupés, toutes versions et provenances confondues.",
+      "skillsHint": "Chargements réussis par origine. Seuls les skills intégrés ou appartenant au périmètre sont nommés ; les dimensions masquées restent dans le total.",
       "cost_eur": "Coût estimé (EUR)",
       "co2e_grams": "Empreinte estimée (g CO2e)",
       "energy_kwh": "Énergie estimée (kWh)",
@@ -2187,7 +2188,14 @@
           "failures": "Tentatives en erreur",
           "cancelled": "Tentatives annulées",
           "awaiting_human": "Suspensions pour validation humaine",
-          "failure_rate": "Taux d’erreur outils (0–1)"
+          "failure_rate": "Taux d’erreur outils (0–1)",
+          "agents_used": "Agents utilisés",
+          "active_users": "Utilisateurs actifs"
+        },
+        "skills": {
+          "user_loads": "Chargements utilisateur",
+          "agent_loads": "Chargements agent",
+          "total_loads": "Total des chargements"
         }
       },
       "metricHints": {
@@ -2220,11 +2228,29 @@
           "failures": "Issue error du même timer ; le compteur séparé d’erreurs n’est pas additionné.",
           "cancelled": "Issue cancelled, exclue du dénominateur du taux d’erreur.",
           "awaiting_human": "Issue awaiting_human ; la reprise constitue une autre tentative.",
-          "failure_rate": "Erreurs / (succès + erreurs). Attentes et annulations exclues ; zéro dénominateur = indisponible."
+          "failure_rate": "Erreurs / (succès + erreurs). Attentes et annulations exclues ; zéro dénominateur = indisponible.",
+          "agents_used": "Agents distincts des appels d’outils terminés conservés, hors attentes de validation humaine.",
+          "active_users": "Utilisateurs distincts des appels d’outils terminés conservés, hors attentes de validation humaine."
+        },
+        "skills": {
+          "user_loads": "Inclut les skills privés et hors périmètre sans divulguer leur nom.",
+          "agent_loads": "Inclut les skills privés et hors périmètre sans divulguer leur nom.",
+          "total_loads": "Inclut les skills privés et hors périmètre sans divulguer leur nom."
         }
       },
       "notCollected": "Non collectée",
-      "notApplicable": "Sans objet (stock actuel)"
+      "notApplicable": "Sans objet (stock actuel)",
+      "availability": {
+        "retained_conversations": "Calculé sur les conversations encore conservées, hors suppressions en cours.",
+        "unavailable_after_purge": "Indisponible : les contributions purgées empêchent de reconstituer exactement cette fraction de journée UTC ou cette fenêtre horaire.",
+        "unavailable_incomplete_activity": "Indisponible : certaines observations d’activité native n’ont pas pu être enregistrées.",
+        "unavailable_source": "Les statistiques d’activité native sont indisponibles. Consommation et inventaire restent disponibles."
+      },
+      "capability_rankingTitle": "Usage des capacités",
+      "capability_rankingHint": "Appels d’outils terminés par capacité, hors attentes de validation humaine.",
+      "skills_totalTitle": "Tous les chargements de skills réussis",
+      "skills_totalHint": "Inclut les skills privés et hors périmètre sans divulguer leur nom.",
+      "retainedScope": "Les utilisateurs/agents distincts, la fréquence et la profondeur des échanges portent sur les conversations conservées. Les totaux collectifs incluent aussi l’activité purgée."
     },
     "weaverPrompts": {
       "retry": "Réessayer",
@@ -4588,7 +4614,7 @@
         "deletedAgent": "Agent supprimé ou sans nom",
         "unavailableSpace": "Espace indisponible",
         "truncated": "Les 5 premières entrées sont affichées. Les compteurs portent sur toutes les données enregistrées.",
-        "observed": "Conversations créées dans la période et encore conservées. Messages et classements : exécutions observées, erreurs et reprises comprises, titres exclus. L'historique peut être incomplet ; les anciens événements sans organisation identifiable sont exclus, y compris de la comparaison.",
+        "observed": "Activité native observée des conversations conservées uniquement. Les pods externes sans enregistrement natif ne sont pas couverts. Les conversations supprimées ne contribuent plus, y compris aux comparaisons.",
         "tokens": "Jetons",
         "tokensDefinition": "Jetons consignés pour vos échanges sur la période."
       },

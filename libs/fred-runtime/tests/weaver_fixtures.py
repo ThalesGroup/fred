@@ -68,6 +68,7 @@ def resolved_binding(
             ),
             agent=dict(
                 instance_id="00000000-0000-0000-0000-000000000003",
+                display_name="Named assistant",
                 runtime_id="pod",
                 template_id="00000000-0000-0000-0000-000000000004",
                 template_key="template",

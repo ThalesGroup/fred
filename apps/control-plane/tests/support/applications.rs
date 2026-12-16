@@ -68,7 +68,6 @@ async fn hosted_applications_registration_governance_and_proxy() {
     .unwrap();
     let identity = support::IdentityServer::start().await;
     let state = AppState {
-        history: None,
         pool: e.pool.clone(),
         agent_catalog: Default::default(),
         auth: Arc::new(identity.auth().await),

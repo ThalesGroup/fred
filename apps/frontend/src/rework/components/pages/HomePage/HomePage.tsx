@@ -30,8 +30,10 @@ import { sessionQueryArgs } from "../../../../slices/controlPlane/controlPlaneAp
 import {
   useQueryAnalyticsQuery,
   type AnalyticsQuery,
+  type AnalyticsResult,
   type QueryAnalyticsApiArg,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import { chartRows, unavailableReason } from "../TeamUsagePage/personalUsage";
 import { homePeriodRange } from "./homePeriod";
 import { useOrganizationHomeQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import AdvancedQuickAccess from "./AdvancedQuickAccess/AdvancedQuickAccess";
@@ -45,7 +47,6 @@ import MarketplaceTopPrompts from "./MarketplaceTopPrompts/MarketplaceTopPrompts
 import TimeSeriesLineChart from "@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart";
 import BarChart from "@shared/molecules/BarChart/BarChart";
 import TokenUsageImpact from "@shared/molecules/TokenUsageImpact/TokenUsageImpact";
-import { chartRows } from "../TeamUsagePage/personalUsage";
 import styles from "./HomePage.module.scss";
 
 /** Days a home-page statistic is scoped to, chosen by the header selector. */
@@ -193,11 +194,10 @@ export function ActivityTab({ period, showResponsibleAi = true }: { period: Home
   const membershipKey = JSON.stringify(memberships.map((s) => [s.id, s.roles]));
   const range = useMemo(() => homePeriodRange(period), [period]);
   const args = useMemo<{
-    sessions: QueryAnalyticsApiArg | typeof skipToken;
-    turns: QueryAnalyticsApiArg | typeof skipToken;
+    activity: QueryAnalyticsApiArg | typeof skipToken;
     usage: QueryAnalyticsApiArg | typeof skipToken;
   }>(() => {
-    if (!organizationId) return { sessions: skipToken, turns: skipToken, usage: skipToken };
+    if (!organizationId) return { activity: skipToken, usage: skipToken };
     const previous = {
       since: new Date(2 * Date.parse(range.since) - Date.parse(range.until)).toISOString(),
       until: range.since,
@@ -229,11 +229,9 @@ export function ActivityTab({ period, showResponsibleAi = true }: { period: Home
           measures: ["usage.co2e_grams", "usage.energy_kwh", "usage.cost_eur"],
         },
       ]),
-      sessions: request([
-        { name: "current", scope, time: currentTime, measures: ["activity.retained_conversations"] },
-        { name: "previous", scope, time: previousTime, measures: ["activity.retained_conversations"] },
-      ]),
-      turns: request([
+      activity: request([
+        { name: "conversations_current", scope, time: currentTime, measures: ["activity.retained_conversations"] },
+        { name: "conversations_previous", scope, time: previousTime, measures: ["activity.retained_conversations"] },
         { name: "current", scope, time: currentTime, measures: ["activity.completed_turns", "activity.agents_used"] },
         { name: "previous", scope, time: previousTime, measures: ["activity.completed_turns", "activity.agents_used"] },
         {
@@ -256,9 +254,8 @@ export function ActivityTab({ period, showResponsibleAi = true }: { period: Home
     };
   }, [organizationId, identity, membershipKey, range]);
   const usage = useQueryAnalyticsQuery(args.usage, { refetchOnMountOrArgChange: 300 });
-  const sessions = useQueryAnalyticsQuery(args.sessions, { refetchOnMountOrArgChange: 300 });
-  const turns = useQueryAnalyticsQuery(args.turns, { refetchOnMountOrArgChange: 300 });
-  const status = (query: typeof sessions) => {
+  const activity = useQueryAnalyticsQuery(args.activity, { refetchOnMountOrArgChange: 300 });
+  const status = (query: typeof activity) => {
     if (context.loading) return "loading";
     if (context.error) return "error";
     if (!organizationId) return "organizationRequired";
@@ -270,10 +267,23 @@ export function ActivityTab({ period, showResponsibleAi = true }: { period: Home
   };
   const usageStatus = status(usage);
   const usageData = usageStatus ? undefined : usage.currentData?.results;
-  const sessionStatus = status(sessions);
-  const turnStatus = status(turns);
-  const sessionData = sessionStatus ? undefined : sessions.currentData?.results;
-  const turnData = turnStatus ? undefined : turns.currentData?.results;
+  const queryStatus = status(activity);
+  const results = queryStatus ? undefined : activity.currentData?.results;
+  const resultStatus = (result: AnalyticsResult | undefined) =>
+    !result || unavailableReason(result) ? "unavailable" : undefined;
+  const turnStatus = queryStatus ?? resultStatus(results?.current) ?? resultStatus(results?.previous);
+  const turnData = turnStatus ? undefined : results;
+  const sessionStatus =
+    queryStatus ?? resultStatus(results?.conversations_current) ?? resultStatus(results?.conversations_previous);
+  const sessionData =
+    sessionStatus || !results
+      ? undefined
+      : {
+          current: results.conversations_current,
+          previous: results.conversations_previous,
+        };
+  const teamStatus = queryStatus ?? resultStatus(results?.teams);
+  const agentStatus = queryStatus ?? resultStatus(results?.agents);
   return (
     <>
       <ActivityKpis
@@ -287,16 +297,8 @@ export function ActivityTab({ period, showResponsibleAi = true }: { period: Home
       />
       {showResponsibleAi && <ResponsibleAiSection key={organizationId} period={period} />}
       <div className={styles.cols}>
-        <TopTeams
-          result={turnData?.teams}
-          memberships={memberships}
-          status={turnStatus ?? (turnData?.teams ? undefined : "unavailable")}
-        />
-        <TopAgents
-          result={turnData?.agents}
-          memberships={memberships}
-          status={turnStatus ?? (turnData?.agents ? undefined : "unavailable")}
-        />
+        <TopTeams result={teamStatus ? undefined : results?.teams} memberships={memberships} status={teamStatus} />
+        <TopAgents result={agentStatus ? undefined : results?.agents} memberships={memberships} status={agentStatus} />
       </div>
       <div className={styles.cols}>
         {(["series", "agents"] as const).map((key) => {

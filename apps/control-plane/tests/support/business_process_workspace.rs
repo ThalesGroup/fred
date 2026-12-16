@@ -60,7 +60,6 @@ async fn workspace_adoption_authority_atomicity_and_decisions() {
                 .unwrap(),
         ),
         agent_catalog: Default::default(),
-        history: None,
         directory: None,
         content: None,
         processing: None,

@@ -1569,7 +1569,6 @@ async fn delegated_outputs(
     config.security.delegation.service_accounts_only = true;
     d.app = api::router(
         api::AppState {
-            history: None,
             pool: d.e.pool.clone(),
             auth: Arc::new(
                 Authenticator::start(config.security().unwrap())
@@ -3388,7 +3387,6 @@ async fn writable_fixture(
     };
     d.app = api::router(
         api::AppState {
-            history: None,
             agent_catalog: platform,
             pool: d.e.pool.clone(),
             auth,

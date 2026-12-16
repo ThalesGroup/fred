@@ -169,7 +169,6 @@ fn definition() -> Value {
 }
 async fn app(e: &Env, identity: &support::IdentityServer, catalog: &Catalog) -> Router {
     routes(AppState {
-        history: None,
         pool: e.pool.clone(),
         agent_catalog: catalog.config(),
         auth: Arc::new(identity.auth().await),
@@ -1746,6 +1745,7 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
     let admitted = request(&app, &identity, Some("alice"), "GET", &resolve, Value::Null).await;
     assert_eq!(admitted.0, 200, "{admitted:?}");
     assert_eq!(admitted.1["agent"]["configuration_revision"], 1);
+    assert_eq!(admitted.1["agent"]["display_name"], "Revision");
 
     // A no-op keeps the association valid, including normalized metadata.
     assert_eq!(

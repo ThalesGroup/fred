@@ -58,6 +58,12 @@ A table holds the columns of one class. Three rules decide where a column belong
   are conversation data. They retain the selected reply's Word/PowerPoint editing
   inputs, not diagnostics or configuration authority; conversation erasure removes
   them through the existing SQL ownership and object write fence.
+- Native runtime activity is conversation data: typed receipts contain no prompt,
+  tool arguments, response content or raw errors, and cascade with the conversation.
+  Its separate collective daily counters have an organization lifecycle. They
+  retain no user, conversation or execution identifiers or private resource
+  dimensions; source placement still restricts named collective dimensions at
+  read time. Counts over small groups are not a guarantee against reidentification.
 
 ## A15.4. Anchors and references
 

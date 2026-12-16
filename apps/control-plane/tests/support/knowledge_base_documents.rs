@@ -23,7 +23,6 @@ async fn setup_source() -> (Documents, Arc<Processing>, Uuid, Uuid) {
         .bind(run).bind(instance).bind(d.folder.space_id).bind(d.folder.id).execute(&d.e.pool).await.unwrap();
     d.app = api::router(
         api::AppState {
-            history: None,
             agent_catalog: Default::default(),
             pool: d.e.pool.clone(),
             auth: Arc::new(d.identity.auth().await),

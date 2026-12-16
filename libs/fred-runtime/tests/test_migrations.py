@@ -46,6 +46,7 @@ def test_runtime_migration_tree_is_packaged_with_one_merged_head() -> None:
         "j6f7a8b9c0d1_fork_resources_receipt.py",
         "k7a8b9c0d1e2_fork_capabilities.py",
         "l8b9c0d1e2f3_fork_copy_warnings.py",
+        "m9c0d1e2f3a4_native_activity.py",
         "e1f2a3b4c5d6_session_active_turn.py",  # pragma: allowlist secret
         "a1e2f3c4d5b6_create_session_history.py",  # pragma: allowlist secret
         "b2f3a4e5c6d7_add_exchange_id.py",  # pragma: allowlist secret
@@ -66,7 +67,8 @@ def test_runtime_migration_tree_is_packaged_with_one_merged_head() -> None:
     assert {(revision.revision, revision.down_revision) for revision in revisions} == {
         ("h4d5e6f7a8b9", "g3c4d5e6f7a8"),  # pragma: allowlist secret
         ("j6f7a8b9c0d1", "i5e6f7a8b9c0"),
-        ("l8b9c0d1e2f3", "k7a8b9c0d1e2"),  # pragma: allowlist secret
+        ("l8b9c0d1e2f3", "k7a8b9c0d1e2"),
+        ("m9c0d1e2f3a4", "l8b9c0d1e2f3"),  # pragma: allowlist secret
         ("k7a8b9c0d1e2", "j6f7a8b9c0d1"),  # pragma: allowlist secret
         ("i5e6f7a8b9c0", "h4d5e6f7a8b9"),  # pragma: allowlist secret
         ("g3c4d5e6f7a8", "f2b3c4d5e6a7"),  # pragma: allowlist secret
@@ -153,7 +155,7 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         "fork_capabilities_json",
         "fork_copy_warnings_json",
     }
-    assert revision == ("l8b9c0d1e2f3",)  # pragma: allowlist secret
+    assert revision == ("m9c0d1e2f3a4",)  # pragma: allowlist secret
 
 
 def test_downgrade_selects_only_one_tree(monkeypatch: pytest.MonkeyPatch) -> None:

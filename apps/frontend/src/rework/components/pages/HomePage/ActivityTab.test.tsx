@@ -72,7 +72,7 @@ function reply(body: AnalyticsRequest, count = "12"): AnalyticsResponse {
             : [
                 {
                   dimensions: { kind: "total" },
-                  values: Object.fromEntries(q.measures.map((m) => [m, q.name === "previous" ? "0" : count])),
+                  values: Object.fromEntries(q.measures.map((m) => [m, q.name.endsWith("previous") ? "0" : count])),
                 },
               ],
         },
@@ -113,7 +113,7 @@ afterEach(async () => {
 });
 
 it.each([7, 30, 90] as const)(
-  "uses equal adjacent %s-day windows and one shared historical request",
+  "uses equal adjacent %s-day windows and bounded usage and native activity batches",
   async (period) => {
     const requests: AnalyticsRequest[] = [];
     vi.stubGlobal(
@@ -131,7 +131,8 @@ it.each([7, 30, 90] as const)(
     await act(async () => {
       await vi.waitFor(() => expect(host.textContent).toContain("9,007,199,254,740,993"));
     });
-    expect(requests).toHaveLength(3);
+    expect(requests).toHaveLength(2);
+    expect(requests.map((request) => request.queries.length).sort()).toEqual([5, 6]);
     for (const request of requests) {
       const current = request.queries.find((q) => q.name === "current")!;
       const previous = request.queries.find((q) => q.name === "previous")!;
@@ -140,7 +141,9 @@ it.each([7, 30, 90] as const)(
       expect(Date.parse(previous.time.until) - Date.parse(previous.time.since)).toBe(period * 86400000);
       expect(request.queries.every((q) => q.scope.kind === "self" && q.scope.organization_id === "Acme")).toBe(true);
     }
-    expect(requests.find((r) => r.queries.length === 4)?.queries.map((q) => q.name)).toEqual([
+    expect(requests.find((r) => r.queries.length === 6)?.queries.map((q) => q.name)).toEqual([
+      "conversations_current",
+      "conversations_previous",
       "current",
       "previous",
       "teams",
@@ -166,7 +169,7 @@ it("never replaces Globex with late Acme results and isolates a changed identity
   });
   vi.stubGlobal("fetch", fetch);
   await act(async () => render());
-  await vi.waitFor(() => expect(releases).toHaveLength(3));
+  await vi.waitFor(() => expect(releases).toHaveLength(2));
   expect(host.textContent).toContain("rework.home.activity.loading");
   h.organizationId = "Globex";
   await act(async () => render());
@@ -188,7 +191,7 @@ it("never replaces Globex with late Acme results and isolates a changed identity
   await act(async () => render());
   expect(host.textContent).not.toContain("33,333");
   expect(host.textContent).toContain("rework.home.activity.error");
-  expect(fetch).toHaveBeenCalledTimes(9);
+  expect(fetch).toHaveBeenCalledTimes(6);
 });
 
 it.each([403, 503])("does not turn an analytics %s into stable, zero or no memberships", async (status) => {
@@ -240,6 +243,7 @@ it("does not invent a stable comparison when previous counts are absent", async 
       const body = (await request.json()) as AnalyticsRequest;
       const data = reply(body, "12");
       data.results.previous.rows = [];
+      if (data.results.conversations_previous) data.results.conversations_previous.rows = [];
       return new Response(JSON.stringify(data));
     }),
   );
@@ -251,24 +255,36 @@ it("does not invent a stable comparison when previous counts are absent", async 
   expect(host.textContent).not.toContain("rework.home.activity.deltaUp");
 });
 
-it("keeps SQL tokens visible when historical activity is unavailable", async () => {
+it("keeps conversations and SQL tokens readable when native activity is unavailable", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (request: Request) => {
       const body = (await request.json()) as AnalyticsRequest;
-      if (body.queries.some((query) => query.measures.includes("activity.completed_turns"))) {
-        return new Response(JSON.stringify({ error: "historical_unavailable" }), { status: 503 });
+      const data = reply(body, "42");
+      if (!body.queries.some((query) => query.measures.includes("activity.completed_turns"))) {
+        return new Response(JSON.stringify(data));
       }
-      return new Response(JSON.stringify(reply(body, "42")));
+      for (const [name, result] of Object.entries(data.results)) {
+        if (!name.startsWith("conversations_")) {
+          result.rows = [];
+          result.availability = { "activity.completed_turns": "unavailable_source" };
+        }
+      }
+      return new Response(JSON.stringify(data));
     }),
   );
   await act(async () => render());
   await act(async () => {
     await vi.waitFor(() => expect(host.textContent).toContain("rework.home.activity.unavailable"));
   });
-  const label = Array.from(host.querySelectorAll("span")).find(
-    (node) => node.textContent === "rework.home.activity.tokens",
-  )!;
-  expect(label.parentElement!.parentElement!.textContent).toContain("42");
-  expect(label.parentElement!.parentElement!.textContent).not.toContain("rework.home.activity.unavailable");
+  expect(host.textContent).not.toContain("rework.home.topAgents.empty");
+  expect(host.textContent).not.toContain("rework.home.topTeams.empty");
+  expect(host.textContent).toContain("rework.home.activity.unavailable");
+  for (const key of ["tokens", "conversations"]) {
+    const label = Array.from(host.querySelectorAll("span")).find(
+      (node) => node.textContent === `rework.home.activity.${key}`,
+    )!;
+    expect(label.parentElement!.parentElement!.textContent).toContain("42");
+    expect(label.parentElement!.parentElement!.textContent).not.toContain("rework.home.activity.unavailable");
+  }
 });

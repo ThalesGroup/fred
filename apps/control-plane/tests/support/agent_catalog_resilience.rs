@@ -39,7 +39,6 @@ async fn default_off_is_authorized_idempotent_and_independent_of_catalogs() {
         .unwrap();
     });
     let app = routes(AppState {
-        history: None,
         pool: e.pool.clone(),
         agent_catalog: PlatformConfig {
             runtime_catalog_sources: vec![RuntimeCatalogSource {

@@ -197,6 +197,9 @@ class ActiveTurn:
     async def writing(self) -> AsyncIterator[AsyncSession]:
         self.check()
         async with use_session(self.store.sessions) as session:
+            if self.store.engine.dialect.name == "postgresql":
+                await session.execute(text("SET LOCAL statement_timeout = '5s'"))
+                await session.execute(text("SET LOCAL lock_timeout = '1s'"))
             await self.fence(session)
             yield session
 

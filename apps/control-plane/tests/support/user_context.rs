@@ -18,7 +18,6 @@ async fn profile_context_is_self_only_and_clear_removes_it() {
         .unwrap();
     let identity = support::IdentityServer::start().await;
     let app = routes(AppState {
-        history: None,
         agent_catalog: Default::default(),
         auth: Arc::new(identity.auth().await),
         pool: e.pool.clone(),

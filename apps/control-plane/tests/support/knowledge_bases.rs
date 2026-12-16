@@ -18,7 +18,6 @@ async fn knowledge_base_publication_requires_exact_worker_and_reuses_offer_polic
     // A collector is not required to expose an HTTP agent catalog.
     config.validate().unwrap();
     let app = routes(AppState {
-        history: None,
         pool: e.pool.clone(),
         agent_catalog: config,
         auth: Arc::new(identity.auth().await),

@@ -40,7 +40,7 @@ pub struct AnalyticsQuery {
     pub time: AnalyticsPeriod,
     #[schema(min_items = 1, max_items = 12)]
     pub measures: Vec<ConsumptionMeasure>,
-    /// Consumption: total/time/agent/model; catalogues: total; turns: total/time/agent (self also space); skills: skill; tools: total/tool.
+    /// Consumption: total/time/agent/model; catalogues: total; turns: total/time/agent (self also space); skills: total/skill; tools: total/tool/capability.
     #[serde(default)]
     #[schema(max_items = 1)]
     pub group_by: Vec<AnalyticsGrouping>,
@@ -117,6 +117,7 @@ pub enum AnalyticsGrouping {
     Skill,
     Space,
     Tool,
+    Capability,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, ToSchema)]
@@ -157,6 +158,14 @@ pub enum ConsumptionMeasure {
     AgentsPublished,
     #[serde(rename = "inventory.documents_added")]
     DocumentsAdded,
+    /// Distinct agents in retained terminal tool calls, excluding human approval waits.
+    /// Total or capability grouping only.
+    #[serde(rename = "tools.agents_used")]
+    ToolAgentsUsed,
+    /// Distinct users in retained terminal tool calls, excluding human approval waits.
+    /// Total or capability grouping only.
+    #[serde(rename = "tools.active_users")]
+    ToolActiveUsers,
     #[serde(rename = "tools.attempts")]
     ToolAttempts,
     #[serde(rename = "tools.successes")]
@@ -200,21 +209,21 @@ pub enum ConsumptionMeasure {
     /// Created in the window and still retained (not marked for deletion). SQL creation date.
     #[serde(rename = "activity.retained_conversations")]
     RetainedConversations,
-    /// Observed agent.turn_completed events at completion, including errors and HITL resumes.
-    /// Titles and retries that emit no completion event do not count; this is not unique messages.
+    /// Native terminal executions, including errors, cancellation and HITL pauses/resumes.
+    /// Titles and retries of the same execution do not count; this is not unique messages.
     #[serde(rename = "activity.completed_turns")]
     CompletedTurns,
-    /// Exact distinct stable instance UUIDs over all observed completed turns, before ranking limits.
+    /// Exact distinct stable instance UUIDs in retained native conversations, before ranking limits.
     #[serde(rename = "activity.agents_used")]
     AgentsUsed,
-    /// Distinct attributed users in observed completed turns. Absent if identities were erased/missing.
+    /// Distinct users with terminal native executions in retained conversations.
     #[serde(rename = "activity.active_users")]
     ActiveUsers,
-    /// Distinct attributed conversations with a completed turn in the period, not new creations.
-    /// Absent if conversation identities were erased/missing. Never exposes identities or content.
+    /// Distinct retained conversations with a terminal native execution in the period, not new creations.
+    /// Delegated executions do not form conversations. Never exposes identities or content.
     #[serde(rename = "activity.observed_conversations")]
     ObservedConversations,
-    /// Completed turns with finish_reason=error; absent if any finish_reason is missing.
+    /// Native terminal executions with failed outcome.
     #[serde(rename = "activity.failed_turns")]
     FailedTurns,
     /// Conversations with exactly one observed completed turn within the period (not lifetime).
@@ -233,12 +242,6 @@ pub(crate) enum ReaderKind {
 }
 
 impl ConsumptionMeasure {
-    pub(crate) fn historical(self) -> bool {
-        matches!(
-            self.reader(),
-            ReaderKind::Skills | ReaderKind::Turns | ReaderKind::Tools
-        )
-    }
     /// Fixed reader families, not an extensible query language.
     pub(crate) fn reader(self) -> ReaderKind {
         match self {
@@ -249,7 +252,9 @@ impl ConsumptionMeasure {
             | Self::MedianTurns
             | Self::FailureRate
             | Self::SingleTurnRate => ReaderKind::Turns,
-            Self::ToolAttempts
+            Self::ToolAgentsUsed
+            | Self::ToolActiveUsers
+            | Self::ToolAttempts
             | Self::ToolSuccesses
             | Self::ToolFailures
             | Self::ToolCancelled
@@ -383,7 +388,8 @@ impl ConsumptionMeasure {
                 | Self::SingleTurnConversations => AnalyticsUnit::Conversation,
                 Self::CompletedTurns | Self::FailedTurns => AnalyticsUnit::Turn,
                 Self::ActiveUsers => AnalyticsUnit::User,
-                Self::AgentsUsed => AnalyticsUnit::Agent,
+                Self::AgentsUsed | Self::ToolAgentsUsed => AnalyticsUnit::Agent,
+                Self::ToolActiveUsers => AnalyticsUnit::User,
                 Self::UserSkillLoads | Self::AgentSkillLoads | Self::TotalSkillLoads => {
                     AnalyticsUnit::Load
                 }
@@ -403,7 +409,7 @@ pub struct AnalyticsResponse {
     /// Batch summary; precision is also declared per measure.
     pub calculation: CalculationPrecision,
     pub collection_completeness: CollectionCompleteness,
-    /// SQL results share one read-only snapshot. Historical batches are separate; mixed sources are refused.
+    /// All results share one authorized read-only SQL snapshot.
     pub results: BTreeMap<String, AnalyticsResult>,
 }
 
@@ -438,6 +444,22 @@ pub struct AnalyticsResult {
     pub rows: Vec<AnalyticsRow>,
     /// Rankings may be truncated; SQL totals and estimates cover all recorded facts.
     pub truncated: bool,
+    /// Per-measure restrictions. Missing values are unavailable, never zero.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub availability: BTreeMap<ConsumptionMeasure, AnalyticsAvailability>,
+}
+
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum AnalyticsAvailability {
+    /// Exact for conversations still retained, excluding pending deletion.
+    RetainedConversations,
+    /// Purged contributions prevent exact reconstruction of a partial UTC day or hour.
+    UnavailableAfterPurge,
+    /// A native turn could not persist every tool or successful skill observation.
+    UnavailableIncompleteActivity,
+    /// Native runtime analytics views are not initialized; CP-owned results remain available.
+    UnavailableSource,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -497,7 +519,7 @@ pub struct AnalyticsRow {
     pub dimensions: AnalyticsDimensions,
     /// Decimal strings for matching facts; per-measure metadata distinguishes exact integers/medians
     /// from ratios truncated to six fractional digits. Collection completeness is separate.
-    /// A requested attribution counter is absent when erased/missing identities or outcomes prevent an exact count.
+    /// Availability declares the retained-conversation scope and any unavailable source or purged interval.
     /// Absence is unavailable, never zero. No user or conversation identities are returned.
     pub values: BTreeMap<ConsumptionMeasure, String>,
     /// Estimated decimal values are separate from exact counters. Null is never zero.
@@ -505,14 +527,17 @@ pub struct AnalyticsRow {
     pub estimates: BTreeMap<ConsumptionMeasure, AnalyticsEstimate>,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Deserialize, Serialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AnalyticsDimensions {
     Total,
     Tool {
         name: String,
     },
-    /// Swift groups by name, merging same-named skills across spaces and revisions.
+    Capability {
+        name: String,
+    },
+    /// Authorized successful skill loads, grouped by display name.
     Skill {
         name: String,
     },

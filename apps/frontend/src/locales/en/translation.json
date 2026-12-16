@@ -2107,14 +2107,15 @@
         "exclude_weekends": "Exclude weekends (UTC)",
         "exclude_holidays": "Exclude French national holidays (UTC)",
         "calendar_reference": "Calendar reference",
-        "definition": "Definition"
+        "definition": "Definition",
+        "availability": "Availability scope"
       },
       "active_users": "Observed active users",
-      "active_usersHint": "Distinct identities among completed turns in the period, without identifying users. Unavailable if an identity is erased or missing.",
+      "active_usersHint": "Distinct users in retained conversations with a native terminal turn in the period.",
       "observed_conversations": "Conversations with observed turns",
-      "observed_conversationsHint": "Distinct conversations among turns in the period, regardless of creation date. Unavailable if an identity is erased or missing.",
+      "observed_conversationsHint": "Distinct retained conversations with a native terminal turn in the period, excluding delegated child turns.",
       "failed_turns": "Observed failed turns",
-      "failed_turnsHint": "Turns ending in an execution error. This does not measure answer quality. Unavailable if any turn outcome is missing.",
+      "failed_turnsHint": "Native terminal executions with failed outcome.",
       "single_turn_conversations": "Conversations with one observed turn",
       "single_turn_conversationsHint": "Exactly one completion event within the selected period, not over the conversation lifetime. Unavailable if a conversation identity is missing.",
       "tabs": "Team analytics",
@@ -2127,17 +2128,17 @@
       "denied": "Analytics access denied or space inaccessible. A direct Owner or Analyst role is required.",
       "unavailable": "Analytics are unavailable. No figures can be presented for this read.",
       "tooLarge": "Unsupported period or volume. Shorten the period (maximum 366 days) and retry.",
-      "observed": "These figures count received events; collection may be incomplete. Comparisons use the immediately preceding period of equal duration.",
+      "observed": "Observed native runtime activity only; external pods without native recording are not covered. Collection may be incomplete. Comparisons use the preceding period of equal duration.",
       "completed_turns": "Observed completed turns",
       "completed_turnsHint": "Each completion event counts once, including errors. HITL resumes may count another turn. Generated titles are not turns.",
       "agents_used": "Agents used",
-      "agents_usedHint": "Distinct agent identities among observed turns, before the ranking limit.",
+      "agents_usedHint": "Distinct agents in retained conversations, before the ranking limit.",
       "previous": "Previous period: {{value}}",
       "conversations": "New retained conversations",
       "conversationsHint": "Created in the period and still retained at read time. Deletion reduces this count. This is not a count of active conversations.",
       "turnSeries": "Completed turns over time (UTC)",
       "agentRanking": "Agents ranked by completed turns",
-      "skillsHint": "Observed successful loads, split by user and agent origin. These are not tool executions. Same-named skills are merged across versions and source spaces.",
+      "skillsHint": "Successful loads by origin. Only built-in skills and skills belonging to this scope are named; hidden dimensions remain in the total.",
       "cost_eur": "Estimated cost (EUR)",
       "co2e_grams": "Estimated footprint (g CO2e)",
       "energy_kwh": "Estimated energy (kWh)",
@@ -2187,7 +2188,14 @@
           "failures": "Failed attempts",
           "cancelled": "Cancelled attempts",
           "awaiting_human": "Human-approval suspensions",
-          "failure_rate": "Tool failure rate (0–1)"
+          "failure_rate": "Tool failure rate (0–1)",
+          "agents_used": "Agents used",
+          "active_users": "Active users"
+        },
+        "skills": {
+          "user_loads": "User skill loads",
+          "agent_loads": "Agent skill loads",
+          "total_loads": "Total skill loads"
         }
       },
       "metricHints": {
@@ -2220,11 +2228,29 @@
           "failures": "The same timer with outcome error; the separate failure counter is not added.",
           "cancelled": "Outcome cancelled, excluded from the failure-rate denominator.",
           "awaiting_human": "Outcome awaiting_human; resumption is another attempt.",
-          "failure_rate": "Failures / (successes + failures). Waiting/cancelled excluded; zero denominator = unavailable."
+          "failure_rate": "Failures / (successes + failures). Waiting/cancelled excluded; zero denominator = unavailable.",
+          "agents_used": "Distinct agents in retained terminal tool calls, excluding human approval waits.",
+          "active_users": "Distinct users in retained terminal tool calls, excluding human approval waits."
+        },
+        "skills": {
+          "user_loads": "Includes private and out-of-scope skills without disclosing their names.",
+          "agent_loads": "Includes private and out-of-scope skills without disclosing their names.",
+          "total_loads": "Includes private and out-of-scope skills without disclosing their names."
         }
       },
       "notCollected": "Not collected",
-      "notApplicable": "Not applicable (current stock)"
+      "notApplicable": "Not applicable (current stock)",
+      "availability": {
+        "retained_conversations": "Based on conversations still retained, excluding pending deletion.",
+        "unavailable_after_purge": "Unavailable: purged contributions prevent exact reconstruction of this partial UTC day or hourly window.",
+        "unavailable_incomplete_activity": "Unavailable: some native activity observations could not be recorded.",
+        "unavailable_source": "Native activity statistics are unavailable. Consumption and inventory remain available."
+      },
+      "capability_rankingTitle": "Capability usage",
+      "capability_rankingHint": "Terminal tool calls by capability, excluding human approval waits.",
+      "skills_totalTitle": "All successful skill loads",
+      "skills_totalHint": "Includes private and out-of-scope skills without disclosing their names.",
+      "retainedScope": "Distinct users/agents and conversation frequency/depth use retained conversations. Collective totals also include purged activity."
     },
     "weaverPrompts": {
       "retry": "Retry",
@@ -4588,7 +4614,7 @@
         "deletedAgent": "Deleted or unnamed agent",
         "unavailableSpace": "Unavailable space",
         "truncated": "Showing the first 5 entries. Counters include all recorded data.",
-        "observed": "Conversations created in the period and still retained. Messages and rankings: observed executions, including errors and resumes, excluding titles. History may be incomplete; older events without an identifiable organization are excluded, including from comparisons.",
+        "observed": "Observed native activity in retained conversations only. External pods without native recording are not covered. Deleted conversations no longer contribute, including in comparisons.",
         "tokens": "Tokens",
         "tokensDefinition": "Recorded tokens for your turns during the period."
       },

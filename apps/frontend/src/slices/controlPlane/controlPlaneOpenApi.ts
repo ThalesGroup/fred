@@ -4624,6 +4624,11 @@ export type ChatMessage = {
 };
 export type CalculationPrecision = "exact" | "rounded" | "estimated" | "mixed";
 export type CollectionCompleteness = "unknown";
+export type AnalyticsAvailability =
+  | "retained_conversations"
+  | "unavailable_after_purge"
+  | "unavailable_incomplete_activity"
+  | "unavailable_source";
 export type AnalyticsInterval = "hour" | "day" | "week";
 export type AnalyticsCalendar = {
   exclude_holidays?: boolean;
@@ -4648,6 +4653,8 @@ export type ConsumptionMeasure =
   | "inventory.retained_agents_created"
   | "inventory.agents_published"
   | "inventory.documents_added"
+  | "tools.agents_used"
+  | "tools.active_users"
   | "tools.attempts"
   | "tools.successes"
   | "tools.failures"
@@ -4704,6 +4711,10 @@ export type AnalyticsDimensions =
       name: string;
     }
   | {
+      kind: "capability";
+      name: string;
+    }
+  | {
       kind: "skill";
       name: string;
     }
@@ -4743,7 +4754,7 @@ export type AnalyticsRow = {
   };
   /** Decimal strings for matching facts; per-measure metadata distinguishes exact integers/medians
     from ratios truncated to six fractional digits. Collection completeness is separate.
-    A requested attribution counter is absent when erased/missing identities or outcomes prevent an exact count.
+    Availability declares the retained-conversation scope and any unavailable source or purged interval.
     Absence is unavailable, never zero. No user or conversation identities are returned. */
   values: {
     [key: string]: string;
@@ -4751,6 +4762,10 @@ export type AnalyticsRow = {
 };
 export type AnalyticsTimezone = "UTC";
 export type AnalyticsResult = {
+  /** Per-measure restrictions. Missing values are unavailable, never zero. */
+  availability?: {
+    [key: string]: AnalyticsAvailability;
+  };
   bucket?: AnalyticsInterval | null;
   /** UTC dates, French national holidays (metropole, excluding local additions). */
   calendar?: AnalyticsCalendar;
@@ -4766,12 +4781,12 @@ export type AnalyticsResponse = {
   /** Batch summary; precision is also declared per measure. */
   calculation: CalculationPrecision;
   collection_completeness: CollectionCompleteness;
-  /** SQL results share one read-only snapshot. Historical batches are separate; mixed sources are refused. */
+  /** All results share one authorized read-only SQL snapshot. */
   results: {
     [key: string]: AnalyticsResult;
   };
 };
-export type AnalyticsGrouping = "time" | "agent" | "model" | "skill" | "space" | "tool";
+export type AnalyticsGrouping = "time" | "agent" | "model" | "skill" | "space" | "tool" | "capability";
 export type AnalyticsScope =
   | {
       kind: "self";
@@ -4792,7 +4807,7 @@ export type AnalyticsPeriod = {
   until: string;
 };
 export type AnalyticsQuery = {
-  /** Consumption: total/time/agent/model; catalogues: total; turns: total/time/agent (self also space); skills: skill; tools: total/tool. */
+  /** Consumption: total/time/agent/model; catalogues: total; turns: total/time/agent (self also space); skills: total/skill; tools: total/tool/capability. */
   group_by?: AnalyticsGrouping[];
   /** Rankings only, default 100. Descending tokens, loads or turns, then stable identity. */
   limit?: number | null;
@@ -7351,6 +7366,8 @@ export type RuntimeAgent = {
   configuration: any;
   configuration_revision: number;
   configuration_updated_at: string;
+  /** Trusted instance display name captured with the admitted execution binding. */
+  display_name: string;
   instance_id: string;
   runtime_id: string;
   /** Organization-qualified template identity, distinct from the registry key. */

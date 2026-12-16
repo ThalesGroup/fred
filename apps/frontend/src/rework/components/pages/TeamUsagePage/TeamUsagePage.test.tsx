@@ -45,7 +45,7 @@ describe("Team analytics contracts", () => {
     const sql = collectiveConsumptionQueries(range, "team");
     const history = collectiveHistoryQueries(range, "team");
     expect(sql).toHaveLength(8);
-    expect(history).toHaveLength(7);
+    expect(history).toHaveLength(8);
     for (const queries of [sql, history])
       for (const q of queries) {
         expect(q.scope).toEqual({ kind: "space", id: "team" });
@@ -116,3 +116,58 @@ describe("Team analytics contracts", () => {
     expect(html).not.toContain("user_id");
   });
 });
+
+it("renders purged hourly values as unavailable and keeps retained-scope information", () => {
+  const turns = result({ "activity.active_users": "2" });
+  turns.availability = {
+    "activity.completed_turns": "unavailable_after_purge",
+    "activity.active_users": "retained_conversations",
+  };
+  const series = result({});
+  series.rows[0].dimensions = { kind: "time", start: range.since };
+  series.availability = { "activity.completed_turns": "unavailable_after_purge" };
+  const html = renderToStaticMarkup(
+    <TeamAnalytics
+      history={{ ...state, currentData: { ...data, results: { turns, turn_series: series } } }}
+      consumption={state}
+      inventory={state}
+      tools={state}
+      agents={false}
+    />,
+  );
+  expect(html).toContain("rework.teamAnalytics.availability.unavailable_after_purge");
+  expect(html).toContain("rework.teamAnalytics.retainedScope");
+  expect(html).toContain("rework.teamAnalytics.unavailableValue");
+});
+
+it.each(["unavailable_source", "unavailable_after_purge", "unavailable_incomplete_activity"] as const)(
+  "does not label unavailable collective rankings as unused: %s",
+  (availability) => {
+    const skills = result({});
+    skills.rows = [];
+    skills.availability = { "skills.total_loads": availability };
+    const agents = result({});
+    agents.rows = [];
+    agents.availability = { "activity.completed_turns": availability };
+    const tools = result({});
+    tools.rows = [];
+    tools.availability = { "tools.attempts": availability };
+    const html = renderToStaticMarkup(
+      <TeamAnalytics
+        history={{ ...state, currentData: { ...data, results: { skills, turn_agents: agents } } }}
+        consumption={state}
+        inventory={state}
+        tools={{ ...state, currentData: { ...data, results: { tool_ranking: tools, capability_ranking: tools } } }}
+        agents
+      />,
+    );
+    expect(html).toContain(`rework.teamAnalytics.availability.${availability}`);
+    expect(html).not.toContain("rework.analytics.skillUsage.empty");
+    expect(html).not.toContain("common.noData");
+    const toolSection = html.slice(
+      html.indexOf("rework.teamAnalytics.tool_rankingTitle"),
+      html.indexOf("rework.teamAnalytics.capability_rankingTitle"),
+    );
+    expect(toolSection).toContain(`rework.teamAnalytics.availability.${availability}`);
+  },
+);

@@ -32,13 +32,6 @@ impl Fixture {
     }
 
     async fn with_runtime(embedded: bool) -> Self {
-        Self::with_history(embedded, None).await
-    }
-
-    async fn with_history(
-        embedded: bool,
-        history: Option<std::sync::Arc<dyn control_plane::analytics::history::Reader>>,
-    ) -> Self {
         let e = env().await;
         bootstrap::grant_root(&e.pool, "usage-fixture-root")
             .await
@@ -78,7 +71,6 @@ impl Fixture {
             .await
             .unwrap();
         let app = routes(AppState {
-            history,
             pool: e.pool.clone(),
             auth: std::sync::Arc::new(auth),
             // Recording consumption must not refresh the admitted person's consent.
@@ -1849,107 +1841,6 @@ async fn analytics_impact_follows_output_generation_time_and_declared_footprints
 
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
-async fn analytics_history_requires_direct_usage_and_unavailable_is_not_empty() {
-    let f = Fixture::new().await;
-    let mut request = analytics_request(None, "2026-01-01T00:00:00Z", "2026-01-03T00:00:00Z");
-    let q = json!({"name":"skills","scope":{"kind":"self"},"time":request["queries"][0]["time"],"measures":["skills.user_loads","skills.agent_loads","skills.total_loads"],"group_by":["skill"]});
-    request["queries"] = json!([q]);
-    assert_eq!(f.analytics(Some("alice"), request.clone()).await.0, 503);
-    assert_eq!(f.analytics(None, request.clone()).await.0, 401);
-    let mut collective = request.clone();
-    collective["queries"][0]["scope"] = json!({"kind":"space","id":f.space});
-    f.admit("alice").await;
-    assert_eq!(f.analytics(Some("alice"), collective.clone()).await.0, 503);
-    f.admit("bob").await;
-    assert_eq!(f.analytics(Some("bob"), collective).await.0, 403);
-    let mut forged = request.clone();
-    forged["queries"][0]["scope"]["user_id"] = json!("bob");
-    assert_eq!(f.analytics(Some("alice"), forged).await.0, 422);
-    request["queries"].as_array_mut().unwrap().push(
-        analytics_request(None, "2026-01-01T00:00:00Z", "2026-01-03T00:00:00Z")["queries"][0]
-            .clone(),
-    );
-    assert_eq!(f.analytics(Some("alice"), request).await.0, 422);
-    assert_eq!(f.read_usage(Some("alice"), None).await.0, 200);
-}
-
-#[tokio::test]
-#[ignore = "needs disposable Postgres: make test-integration"]
-async fn analytics_historical_route_injects_identity_and_never_needs_a_sql_transaction() {
-    use axum::{
-        Json,
-        routing::{get, post},
-    };
-    use control_plane::analytics::opensearch::{Config, OpenSearch};
-    let observed = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
-    let capture = observed.clone();
-    let upstream = Router::new()
-        .route("/fixture/_mapping", get(|| async { Json(json!({"fixture":{"mappings":{"properties":{
-            "@timestamp":{"type":"date"},"metric":{"properties":{"name":{"type":"keyword"}}},
-            "dims":{"properties":{"space_id":{"type":"keyword"},"user_id":{"type":"keyword"},"skill_name":{"type":"keyword"},"skill_origin":{"type":"keyword"}}}
-        }}}})) }))
-        .route("/fixture/_search", post(move |Json(body): Json<Value>| { let capture = capture.clone(); async move {
-            let spaces = body["query"]["bool"]["filter"].as_array().unwrap().iter()
-                .find_map(|filter| filter["terms"].get("dims.space_id")).unwrap();
-            capture.lock().unwrap().push(spaces.clone());
-            let subject=&body["query"]["bool"]["filter"][1]["term"]["dims.user_id"];
-            let count=if subject == "alice" { 3 } else if subject == "bob" { 7 } else { panic!("unexpected subject") };
-            Json(json!({"hits":{"total":{"relation":"eq","value":count}},"timed_out":false,"_shards":{"total":1,"successful":1,"failed":0},"aggregations":{"skills":{"buckets":[{
-                "key":{"skill":"read"},"doc_count":count,"origins":{"buckets":{"user":{"doc_count":count},"agent":{"doc_count":0}}}
-            }]}}}))
-        }}));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let config = Config {
-        url: format!("http://{}", listener.local_addr().unwrap()),
-        index: "fixture".into(),
-        username: None,
-        password_env_var: None,
-    };
-    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
-    let f = Fixture::with_history(false, Some(OpenSearch::configured(&config).unwrap())).await;
-    let globex = support::member_organization(&f.pool, "Globex", "alice")
-        .await
-        .unwrap();
-    // Journal reads fail while organization authority remains available.
-    let mut locked = f.pool.begin().await.unwrap();
-    sqlx::query("lock table model_usage in access exclusive mode")
-        .execute(&mut *locked)
-        .await
-        .unwrap();
-    let request = json!({"queries":[{"name":"skills","scope":{"kind":"self"},"time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z","timezone":"UTC"},"measures":["skills.user_loads","skills.agent_loads","skills.total_loads"],"group_by":["skill"],"limit":100}]});
-    for (subject, count) in [("alice", "3"), ("bob", "7")] {
-        let (status, response) = f.analytics(Some(subject), request.clone()).await;
-        assert_eq!(status, 200, "{response}");
-        assert_eq!(
-            response["results"]["skills"]["rows"][0]["values"]["skills.total_loads"],
-            count
-        );
-        assert_eq!(response["calculation"], "exact");
-        assert_eq!(response["collection_completeness"], "unknown");
-    }
-    let mut globex_request = request.clone();
-    globex_request["queries"][0]["scope"]["organization_id"] = json!(globex.id);
-    assert_eq!(
-        f.analytics(Some("alice"), globex_request.clone()).await.0,
-        200
-    );
-    assert_eq!(f.analytics(Some("bob"), globex_request).await.0, 404);
-    {
-        let calls = observed.lock().unwrap();
-        assert_eq!(calls.len(), 3); // Bob's forbidden organization never reaches the source.
-        for scope in &calls[..2] {
-            let ids = scope.as_array().unwrap();
-            assert!(ids.contains(&json!(f.space)));
-            assert!(!ids.contains(&json!(globex.id)));
-        }
-        assert_eq!(calls[2], json!([globex.id]));
-    }
-    assert_ne!(f.read_usage(Some("alice"), None).await.0, 200);
-    server.abort();
-}
-
-#[tokio::test]
-#[ignore = "needs disposable Postgres: make test-integration"]
 async fn personal_analytics_never_combines_acme_and_globex_and_requires_current_organization_access()
  {
     let f = Fixture::new().await;
@@ -2174,156 +2065,6 @@ async fn retained_creations_use_adjacent_windows_subject_organization_and_deleti
 
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
-async fn activity_history_reuses_reads_and_authorizes_before_source_access() {
-    use control_plane::analytics::history::{ReadError, ReadScope, Reader, SkillResult, TurnCount};
-    use futures::future::BoxFuture;
-    use std::sync::{Arc, Mutex};
-    type Calls = Arc<Mutex<Vec<(String, Vec<Uuid>)>>>;
-    struct Turns {
-        calls: Calls,
-    }
-    impl Reader for Turns {
-        fn skill_loads<'a>(
-            &'a self,
-            _: ReadScope<'a>,
-        ) -> BoxFuture<'a, Result<SkillResult, ReadError>> {
-            Box::pin(async { Err(ReadError::Unavailable) })
-        }
-        fn completed_turns<'a>(
-            &'a self,
-            q: ReadScope<'a>,
-        ) -> BoxFuture<'a, Result<Vec<TurnCount>, ReadError>> {
-            self.calls
-                .lock()
-                .unwrap()
-                .push((q.subject.unwrap_or("collective").into(), q.spaces.to_vec()));
-            Box::pin(async move {
-                Ok(q.spaces
-                    .iter()
-                    .map(|id| TurnCount {
-                        start: q.bucket.map(|_| q.since),
-                        user_id: Some("alice".into()),
-                        session_id: Some(id.to_string()),
-                        failed: Some(0),
-                        delegated: 0,
-                        space_id: *id,
-                        agent_instance_id: *id,
-                        display_name: Some("Same name".into()),
-                        latest: q.since,
-                        count: 1,
-                    })
-                    .collect())
-            })
-        }
-    }
-    let calls: Calls = Default::default();
-    let f = Fixture::with_history(
-        false,
-        Some(Arc::new(Turns {
-            calls: calls.clone(),
-        })),
-    )
-    .await;
-    let globex = support::member_organization(&f.pool, "Globex", "alice")
-        .await
-        .unwrap();
-    let query = |name, group: Vec<&str>| {
-        json!({"name":name,"scope":{"kind":"self","organization_id":f.organization},
-        "time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-02T00:00:00Z","timezone":"UTC"},
-        "measures":["activity.completed_turns"],"group_by":group})
-    };
-    let request = json!({"queries":[query("total",vec![]),query("agents",vec!["agent"]),query("spaces",vec!["space"])]});
-    let (status, body) = f.analytics(Some("alice"), request.clone()).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(calls.lock().unwrap().len(), 1);
-    let scope = calls.lock().unwrap()[0].clone();
-    assert_eq!(scope.0, "alice");
-    assert!(scope.1.contains(&f.space));
-    assert!(!scope.1.contains(&globex.id));
-    assert!(
-        body["results"]["spaces"]["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["dimensions"]["space_id"] == json!(f.space))
-    );
-    f.admit("alice").await;
-    f.admit("bob").await;
-    let project = f.project("Analytics project").await;
-    let collective = json!({"queries":[{
-        "name":"total", "scope":{"kind":"space","id":f.space},
-        "time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z","timezone":"UTC"},
-        "measures":["activity.completed_turns","activity.active_users","activity.observed_conversations","activity.failed_turns"]
-    }]});
-    let (status, body) = f.analytics(Some("alice"), collective.clone()).await;
-    assert_eq!(status, 200, "{body}");
-    assert_eq!(calls.lock().unwrap().last().unwrap().0, "collective");
-    assert!(!calls.lock().unwrap().last().unwrap().1.contains(&globex.id));
-    assert!(
-        calls
-            .lock()
-            .unwrap()
-            .last()
-            .unwrap()
-            .1
-            .contains(&project.id)
-    );
-    assert_eq!(
-        body["results"]["total"]["rows"][0]["values"]["activity.active_users"],
-        "1"
-    );
-    assert!(body.to_string().find("alice").is_none());
-    let before_denied = calls.lock().unwrap().len();
-    assert_eq!(f.analytics(Some("bob"), collective.clone()).await.0, 403);
-    assert_eq!(calls.lock().unwrap().len(), before_denied);
-    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member'),($1,'bob','analyst') on conflict do nothing")
-        .bind(f.space)
-        .execute(&f.pool)
-        .await
-        .unwrap();
-    assert_eq!(f.analytics(Some("bob"), collective.clone()).await.0, 200);
-    let mut child = collective.clone();
-    child["queries"][0]["scope"]["id"] = json!(project.id);
-    assert_eq!(f.analytics(Some("bob"), child.clone()).await.0, 403);
-    assert_eq!(f.analytics(Some("alice"), child).await.0, 200);
-    assert_eq!(calls.lock().unwrap().last().unwrap().1, vec![project.id]);
-    sqlx::query(
-        "delete from space_role_grant where subject='bob' and space_id=$1 and role='analyst'",
-    )
-    .bind(f.space)
-    .execute(&f.pool)
-    .await
-    .unwrap();
-    assert_eq!(f.analytics(Some("bob"), collective).await.0, 403);
-    let collective_calls = calls.lock().unwrap().len() - 1;
-    // Withdrawal removes the team before limiting, while personal historical totals remain.
-    sqlx::query("delete from space_role_grant where subject='alice' and space_id=$1")
-        .bind(f.space)
-        .execute(&f.pool)
-        .await
-        .unwrap();
-    let (status, body) = f.analytics(Some("alice"), request.clone()).await;
-    assert_eq!(status, 200, "{body}");
-    assert!(
-        !body["results"]["spaces"]["rows"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["dimensions"]["space_id"] == json!(f.space))
-    );
-    let mut foreign = request.clone();
-    for q in foreign["queries"].as_array_mut().unwrap() {
-        q["scope"]["organization_id"] = json!(globex.id);
-    }
-    assert_eq!(f.analytics(Some("bob"), foreign).await.0, 404);
-    sqlx::query("delete from space_role_grant where subject='alice' and space_id in (select id from space where organization_id=$1)")
-        .bind(f.organization).execute(&f.pool).await.unwrap();
-    assert_eq!(f.analytics(Some("alice"), request).await.0, 404);
-    assert_eq!(calls.lock().unwrap().len(), 2 + collective_calls);
-}
-
-#[tokio::test]
-#[ignore = "needs disposable Postgres: make test-integration"]
 async fn collective_retained_creations_have_the_same_team_perimeter_and_exclude_deleted_sessions() {
     let f = Fixture::new().await;
     f.admit("alice").await;
@@ -2480,4 +2221,348 @@ async fn analytics_inventory_calendar_counts_retained_imports_and_keeps_stock_in
             assert!(values.get("inventory.agents_published").is_none());
         }
     }
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres and the checkout runtime venv"]
+async fn native_activity_preserves_totals_masks_private_dimensions_and_reports_purged_boundaries() {
+    let _ = tracing_subscriber::fmt().with_test_writer().try_init();
+    let f = Fixture::new().await;
+    f.admit("alice").await;
+    f.admit("bob").await;
+    let unavailable = json!({"queries":[
+        {"name":"native","scope":{"kind":"self","organization_id":f.organization},"time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z","timezone":"UTC"},"measures":["activity.completed_turns"]},
+        {"name":"tokens","scope":{"kind":"self","organization_id":f.organization},"time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z","timezone":"UTC"},"measures":["usage.total_tokens"]}
+    ]});
+    let (status, absent) = f.analytics(Some("alice"), unavailable).await;
+    assert_eq!(status, 200, "{absent}");
+    assert_eq!(
+        absent["results"]["native"]["availability"]["activity.completed_turns"],
+        "unavailable_source"
+    );
+    assert_eq!(
+        absent["results"]["tokens"]["rows"][0]["values"]["usage.total_tokens"],
+        "0"
+    );
+    let base = std::env::var("CONTROL_PLANE_IT_POSTGRES").unwrap();
+    let database = f.pool.connect_options().get_database().unwrap().to_owned();
+    let admin = PgPool::connect(&format!("{base}/{database}"))
+        .await
+        .unwrap();
+    let mut runtime_url = reqwest::Url::parse(&format!("{base}/{database}")).unwrap();
+    runtime_url.set_scheme("postgresql+asyncpg").unwrap();
+    runtime_url.set_username("fred_runtime").unwrap();
+    runtime_url.set_password(Some("it")).unwrap();
+    let migrated = tokio::task::spawn_blocking(move || {
+        std::process::Command::new("../../libs/fred-runtime/.venv/bin/python")
+            .args(["-c", "from fred_runtime.migrations import _upgrade, RUNTIME_ALEMBIC_DIR; _upgrade(str(RUNTIME_ALEMBIC_DIR), label='runtime')"])
+            .env("DATABASE_URL", runtime_url.as_str()).env("DATABASE_SCHEMA", "runtime")
+            .output().unwrap()
+    }).await.unwrap();
+    assert!(
+        migrated.status.success(),
+        "{}",
+        String::from_utf8_lossy(&migrated.stderr)
+    );
+    let project = f.project("Native child").await;
+    let (child_agent, child_session) = f.agent_session(project.id, "bob", "Public child").await;
+    let private = Uuid::new_v4();
+    let outside = Uuid::new_v4();
+    // Execution placement is collective, but the agent/skill source can be private
+    // or outside the authorized analytic scope. Neither identity may leak.
+    for (session, agent, source, public, day, delegated, outcome) in [
+        (
+            f.session,
+            f.agent,
+            f.space,
+            true,
+            "2026-01-01T12:00:00Z",
+            false,
+            "succeeded",
+        ),
+        (
+            f.session,
+            private,
+            outside,
+            false,
+            "2026-01-01T13:00:00Z",
+            false,
+            "failed",
+        ),
+        (
+            child_session,
+            child_agent,
+            project.id,
+            true,
+            "2026-01-02T12:00:00Z",
+            false,
+            "succeeded",
+        ),
+        (
+            child_session,
+            outside,
+            outside,
+            true,
+            "2026-01-02T13:00:00Z",
+            true,
+            "succeeded",
+        ),
+    ] {
+        sqlx::query("insert into runtime.runtime_activity(organization_id,space_id,space_kind,conversation_id,execution_id,kind,occurrence_id,occurred_at,user_id,agent_instance_id,agent_space_id,agent_name,collective_agent,delegated,outcome) values($1,$2,'team',$3,$4,'turn','turn',$5,$6,$7,$8,$9,$10,$11,$12)")
+            .bind(f.organization).bind(if session == f.session {f.space} else {project.id})
+            .bind(session).bind(Uuid::new_v4()).bind(day.parse::<chrono::DateTime<chrono::Utc>>().unwrap())
+            .bind(if session == f.session {"alice"} else {"bob"})
+            .bind(agent).bind(source).bind(if public && source != outside {"Public"} else {"SECRET"})
+            .bind(public).bind(delegated).bind(outcome).execute(&admin).await.unwrap();
+    }
+    for (name, source, public, builtin, origin) in [
+        ("Public skill", Some(f.space), true, false, "user"),
+        ("SECRET private", Some(outside), false, false, "agent"),
+        ("SECRET outside", Some(outside), true, false, "agent"),
+        ("Builtin", None, true, true, "user"),
+    ] {
+        sqlx::query("insert into runtime.runtime_activity(organization_id,space_id,space_kind,conversation_id,execution_id,kind,occurrence_id,occurred_at,user_id,agent_instance_id,agent_space_id,collective_agent,delegated,outcome,skill_id,skill_space_id,skill_name,skill_builtin,skill_origin,collective_skill) values($1,$2,'team',$3,$4,'skill','load','2026-01-01T12:00:00Z','alice',$5,$2,true,false,'succeeded',$6,$7,$6,$8,$9,$10)")
+            .bind(f.organization).bind(f.space).bind(f.session).bind(Uuid::new_v4()).bind(f.agent)
+            .bind(name).bind(source).bind(builtin).bind(origin).bind(public).execute(&admin).await.unwrap();
+    }
+    for outcome in ["succeeded", "failed", "cancelled", "awaiting_human"] {
+        sqlx::query("insert into runtime.runtime_activity(organization_id,space_id,space_kind,conversation_id,execution_id,kind,occurrence_id,occurred_at,user_id,agent_instance_id,agent_space_id,collective_agent,delegated,outcome,tool_name,capability_id) values($1,$2,'team',$3,$4,'tool','call','2026-01-01T12:00:00Z','alice',$5,$2,true,false,$6,'search','web')")
+            .bind(f.organization).bind(f.space).bind(f.session).bind(Uuid::new_v4()).bind(f.agent)
+            .bind(outcome).execute(&admin).await.unwrap();
+    }
+    // Runtime persists these anonymous counters in the same transaction as facts.
+    sqlx::query("insert into runtime.runtime_activity_daily(day,organization_id,space_id,kind,agent_instance_id,agent_space_id,agent_name,delegated,tool_name,capability_id,skill_id,skill_space_id,skill_name,skill_builtin,skill_origin,successes,failures,cancelled,awaiting_human) select (occurred_at at time zone 'UTC')::date,organization_id,space_id,kind,case when kind='turn' and collective_agent then agent_instance_id end,case when kind='turn' and collective_agent then agent_space_id end,case when kind='turn' and collective_agent then agent_name end,case when kind='turn' then delegated else false end,tool_name,capability_id,case when collective_skill then skill_id end,case when collective_skill then skill_space_id end,case when collective_skill then skill_name end,coalesce(collective_skill and skill_builtin,false),skill_origin,count(*) filter(where outcome='succeeded'),count(*) filter(where outcome='failed'),count(*) filter(where outcome='cancelled'),count(*) filter(where outcome='awaiting_human') from runtime.runtime_activity where organization_id=$1 group by 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15")
+        .bind(f.organization).execute(&admin).await.unwrap();
+    let query = |name, measures: Vec<&str>, group: Vec<&str>| {
+        json!({
+            "name":name,"scope":{"kind":"space","id":f.space},
+            "time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z","timezone":"UTC"},
+            "measures":measures,"group_by":group
+        })
+    };
+    let request = json!({"queries":[
+        query("turns",vec!["activity.completed_turns","activity.failed_turns","activity.agents_used","activity.active_users","activity.observed_conversations","activity.median_turns_per_conversation","activity.single_turn_rate","activity.median_usage_days","activity.mean_daily_active"],vec![]),
+        query("agents",vec!["activity.completed_turns"],vec!["agent"]),
+        query("skills",vec!["skills.total_loads"],vec!["skill"]),
+        query("skills_total",vec!["skills.user_loads","skills.agent_loads","skills.total_loads"],vec![]),
+        query("tools",vec!["tools.attempts","tools.awaiting_human","tools.failures","tools.cancelled","tools.successes"],vec![]),
+        query("capabilities",vec!["tools.attempts","tools.awaiting_human","tools.agents_used","tools.active_users"],vec!["capability"]),
+        query("series",vec!["activity.completed_turns"],vec!["time"]),
+        {"name":"tokens","scope":{"kind":"self","organization_id":f.organization},"time":{"since":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z","timezone":"UTC"},"measures":["usage.total_tokens"]}
+    ]});
+    let (status, before) = f.analytics(Some("alice"), request.clone()).await;
+    assert_eq!(status, 200, "{before}");
+    let v = &before["results"]["turns"]["rows"][0]["values"];
+    for (key, n) in [
+        ("completed_turns", "4"),
+        ("failed_turns", "1"),
+        ("agents_used", "4"),
+        ("active_users", "2"),
+        ("observed_conversations", "2"),
+        ("median_turns_per_conversation", "1.5"),
+        ("single_turn_rate", "0.5"),
+        ("median_usage_days", "1"),
+        ("mean_daily_active", "1"),
+    ] {
+        assert_eq!(v[format!("activity.{key}")], n, "{key}: {before}");
+    }
+    assert!(!before.to_string().contains("SECRET"));
+    assert!(!before.to_string().contains(&private.to_string()));
+    assert!(!before.to_string().contains(&outside.to_string()));
+    assert_eq!(
+        before["results"]["skills"]["rows"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        before["results"]["skills_total"]["rows"][0]["values"]["skills.total_loads"],
+        "4"
+    );
+    assert_eq!(
+        before["results"]["tools"]["rows"][0]["values"]["tools.attempts"],
+        "4"
+    );
+    assert_eq!(
+        before["results"]["tools"]["rows"][0]["values"]["tools.awaiting_human"],
+        "1"
+    );
+    assert_eq!(
+        before["results"]["capabilities"]["rows"][0]["values"]["tools.attempts"],
+        "3"
+    );
+    assert_eq!(
+        before["results"]["capabilities"]["rows"][0]["values"]["tools.awaiting_human"],
+        "0"
+    );
+    assert_eq!(
+        before["results"]["capabilities"]["rows"][0]["values"]["tools.agents_used"],
+        "1"
+    );
+    assert_eq!(
+        before["results"]["capabilities"]["rows"][0]["values"]["tools.active_users"],
+        "1"
+    );
+    let mut ranked = request.clone();
+    ranked["queries"][1]["limit"] = json!(1);
+    ranked["queries"][2]["limit"] = json!(1);
+    let (status, ranked) = f.analytics(Some("alice"), ranked).await;
+    assert_eq!(status, 200, "{ranked}");
+    assert_eq!(ranked["results"]["agents"]["truncated"], true);
+    assert_eq!(ranked["results"]["skills"]["truncated"], true);
+    assert_eq!(
+        ranked["results"]["turns"]["rows"][0]["values"]["activity.agents_used"],
+        "4"
+    );
+    assert_eq!(f.analytics(Some("bob"), request.clone()).await.0, 403);
+    let mut partial = request.clone();
+    for q in partial["queries"].as_array_mut().unwrap() {
+        q["time"]["since"] = json!("2026-01-01T11:00:00Z");
+    }
+    let (status, value) = f.analytics(Some("alice"), partial.clone()).await;
+    assert_eq!(status, 200, "{value}");
+    assert_eq!(
+        value["results"]["turns"]["rows"][0]["values"]["activity.completed_turns"],
+        "4"
+    );
+    // An offset representation must preserve exactly the same instants.
+    let mut offset = partial.clone();
+    for q in offset["queries"].as_array_mut().unwrap() {
+        q["time"]["since"] = json!("2026-01-01T12:00:00+01:00");
+    }
+    assert_eq!(f.analytics(Some("alice"), offset).await.1, value);
+    // A failed tool observation changes only tool availability, preserving turns,
+    // skills and consumption in the same response.
+    sqlx::query("update runtime.runtime_activity set earliest_failed_tool_at='2026-01-01T11:00:00Z' where conversation_id=$1 and kind='turn'").bind(f.session).execute(&admin).await.unwrap();
+    sqlx::query("update runtime.runtime_activity_daily set earliest_failed_tool_at='2026-01-01T11:00:00Z' where space_id=$1 and kind='turn'").bind(f.space).execute(&admin).await.unwrap();
+    let (status, incomplete) = f.analytics(Some("alice"), request.clone()).await;
+    assert_eq!(status, 200, "{incomplete}");
+    assert_eq!(
+        incomplete["results"]["tools"]["availability"]["tools.attempts"],
+        "unavailable_incomplete_activity"
+    );
+    assert!(
+        incomplete["results"]["tools"]["rows"][0]["values"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        incomplete["results"]["turns"]["rows"][0]["values"]["activity.completed_turns"],
+        "4"
+    );
+    assert_eq!(
+        incomplete["results"]["skills_total"]["rows"][0]["values"]["skills.total_loads"],
+        "4"
+    );
+    sqlx::query(
+        "update runtime.runtime_activity set earliest_failed_tool_at=null where conversation_id=$1",
+    )
+    .bind(f.session)
+    .execute(&admin)
+    .await
+    .unwrap();
+    sqlx::query(
+        "update runtime.runtime_activity_daily set earliest_failed_tool_at=null where space_id=$1",
+    )
+    .bind(f.space)
+    .execute(&admin)
+    .await
+    .unwrap();
+    // A missing tool receipt before midnight affects its period even if the turn
+    // only closes the next day. Skill and turn measures remain independent.
+    sqlx::query("update runtime.runtime_activity set earliest_failed_tool_at='2025-12-31T23:55:00Z' where conversation_id=$1 and kind='turn'").bind(f.session).execute(&admin).await.unwrap();
+    let mut midnight = json!({"queries":[query("midnight",vec!["tools.attempts"],vec![])]});
+    midnight["queries"][0]["time"] = json!({"since":"2025-12-31T23:50:00Z","until":"2026-01-01T00:00:00Z","timezone":"UTC","calendar":{"exclude_holidays":true}});
+    let (status, missed) = f.analytics(Some("alice"), midnight.clone()).await;
+    assert_eq!(status, 200, "{missed}");
+    assert_eq!(
+        missed["results"]["midnight"]["availability"]["tools.attempts"],
+        "unavailable_incomplete_activity"
+    );
+    sqlx::query(
+        "update runtime.runtime_activity set earliest_failed_tool_at=null where conversation_id=$1",
+    )
+    .bind(f.session)
+    .execute(&admin)
+    .await
+    .unwrap();
+    // Accepted deletion immediately excludes self and identity-based statistics.
+    f.retire().await;
+    let (status, marked) = f.analytics(Some("alice"), request.clone()).await;
+    assert_eq!(status, 200, "{marked}");
+    assert_eq!(
+        marked["results"]["turns"]["rows"][0]["values"]["activity.completed_turns"],
+        "4"
+    );
+    assert_eq!(
+        marked["results"]["turns"]["rows"][0]["values"]["activity.active_users"],
+        "1"
+    );
+    let mut personal = json!({"queries":[query("self",vec!["activity.completed_turns"],vec![])]});
+    personal["queries"][0]["scope"] = json!({"kind":"self","organization_id":f.organization});
+    assert_eq!(
+        f.analytics(Some("alice"), personal).await.1["results"]["self"]["rows"][0]["values"]["activity.completed_turns"],
+        "0"
+    );
+    // FK purge erases all attributable facts, not anonymous totals.
+    sqlx::query("delete from control_plane.session_metadata where session_id=$1")
+        .bind(f.session)
+        .execute(&admin)
+        .await
+        .unwrap();
+    let (status, after) = f.analytics(Some("alice"), request.clone()).await;
+    assert_eq!(status, 200, "{after}");
+    assert_eq!(
+        after["results"]["turns"]["rows"][0]["values"]["activity.completed_turns"],
+        "4"
+    );
+    assert_eq!(
+        after["results"]["skills_total"]["rows"][0]["values"]["skills.total_loads"],
+        "4"
+    );
+    assert_eq!(
+        after["results"]["turns"]["availability"]["activity.active_users"],
+        "retained_conversations"
+    );
+    assert!(!after.to_string().contains("SECRET"));
+    let (status, partial) = f.analytics(Some("alice"), partial).await;
+    assert_eq!(status, 200, "{partial}");
+    assert!(
+        partial["results"]["turns"]["rows"][0]["values"]
+            .get("activity.completed_turns")
+            .is_none()
+    );
+    assert_eq!(
+        partial["results"]["turns"]["availability"]["activity.completed_turns"],
+        "unavailable_after_purge"
+    );
+    // A later intact fraction remains available; calendar exclusions remove missing days too.
+    let mut intact = json!({"queries":[query("intact",vec!["activity.completed_turns"],vec![])]});
+    intact["queries"][0]["time"]["since"] = json!("2026-01-02T11:00:00Z");
+    assert_eq!(
+        f.analytics(Some("alice"), intact).await.1["results"]["intact"]["rows"][0]["values"]["activity.completed_turns"],
+        "2"
+    );
+    let mut holiday = json!({"queries":[query("holiday",vec!["activity.completed_turns"],vec![])]});
+    holiday["queries"][0]["time"]["since"] = json!("2026-01-01T11:00:00Z");
+    holiday["queries"][0]["time"]["calendar"] = json!({"exclude_holidays":true});
+    assert_eq!(
+        f.analytics(Some("alice"), holiday).await.1["results"]["holiday"]["rows"][0]["values"]["activity.completed_turns"],
+        "2"
+    );
+    sqlx::query("update runtime.runtime_activity_daily set earliest_failed_tool_at='2025-12-31T23:55:00Z' where space_id=$1 and kind='turn'").bind(f.space).execute(&admin).await.unwrap();
+    let (status, purged_midnight) = f.analytics(Some("alice"), midnight).await;
+    assert_eq!(status, 200, "{purged_midnight}");
+    assert_eq!(
+        purged_midnight["results"]["midnight"]["availability"]["tools.attempts"],
+        "unavailable_incomplete_activity"
+    );
+    // Every authorization is resolved before any native source is consulted.
+    sqlx::query("alter view runtime.analytics_activity rename to temporarily_unavailable")
+        .execute(&admin)
+        .await
+        .unwrap();
+    assert_eq!(f.analytics(Some("bob"), request).await.0, 403);
 }

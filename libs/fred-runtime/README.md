@@ -561,6 +561,25 @@ initializes its standalone checkpoint tables separately. No data conversion
 from team ancestry is provided. The unused history-to-owner backfill helper has
 been removed; invocation writes supply retention metadata directly.
 
+Native activity uses the same PostgreSQL turn fence. Typed turn, tool and skill
+receipts increment collective UTC-day counters in the same short transaction;
+normal turn completion also shares the history transaction. Conversation deletion
+cascades to the receipts. Daily counters retain no user, conversation or execution
+identifiers, and no private agent or skill dimensions. Organization deletion removes
+its daily counters. Control Plane reads only the two analytics views and filters
+collective resource dimensions by their admitted source placement.
+
+A statistics-write failure preserves an executed tool's real result and marks the
+affected tool or skill measures incomplete when the activity completion receipt can commit.
+A savepoint rolls back both statistics writes without aborting history or staged
+publication. The incomplete interval starts at the first failed statistics write;
+after conversation purge its end is conservatively the end of the completion's UTC day.
+A failed completion receipt, crash or lost lease cannot produce such a durable marker;
+the operational log records statistics-write failures without recording content.
+Personal statistics and population measures use retained conversations; collective
+partial-day windows become unavailable only where purged facts prevent an exact
+answer. Model consumption accounting and operational latency metrics are unchanged.
+
 Successful final replies from managed SQL turns retain their exact committed root
 checkpoint, selected composer settings, exact admitted attachment versions and
 capability-owned editor manifests in private history columns when that checkpoint

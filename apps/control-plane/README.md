@@ -2315,18 +2315,16 @@ For one recorded report containing 100 input tokens, the response is:
 {"calculation":"exact","collection_completeness":"unknown","results":{"input":{"since":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z","timezone":"UTC","calendar":{"exclude_weekends":false,"exclude_holidays":false},"measures":[{"id":"usage.input_tokens","unit":"token","value_type":"integer","calculation":"exact"}],"rows":[{"dimensions":{"kind":"total"},"values":{"usage.input_tokens":"100"}}],"truncated":false}}}
 ```
 
-Configure optional `storage.history` with `url`, one concrete `index`, and paired
-`username`/`password_env_var` references if authentication is required. Grant read,
-search and mapping inspection on that index only; credentials follow existing env
-Secret conventions. The adapter pools one reqwest client, verifies TLS, disables
-redirects, bounds connection time at 2s and each HTTP call at 5s, with 4s search and
-10s batch deadlines. No runtime index creation or mapping mutation occurs.
+Native activity is read through the SELECT-only runtime views
+`analytics_activity` and `analytics_activity_daily`; no analytics source configuration
+is required. The existing PostgreSQL connection, authority and transaction cover
+consumption, activity and inventory queries in the same batch. Runtime migration
+follows Control Plane initialization, which grants the required foreign-key references.
 
-`tests/support/usage.rs` exercises SQL isolation, estimates, cache, coverage and bounds;
-`tests/analytics_history.rs` exercises the actual HTTP adapter and optionally a real
-three-shard disposable OpenSearch via `CONTROL_PLANE_IT_OPENSEARCH`. Frontend tests
-exercise rendering and real RTK cache/identity isolation. Production capacity and
-functional browser reception remain separate.
+`tests/support/usage.rs` covers SQL scope, estimates, bounds, native activity,
+privacy and retention. Native tests require the checkout's runtime virtual environment
+to apply the real Alembic tree in their disposable database. Frontend tests exercise
+cards, cache isolation and export metadata. Browser/deployment reception is separate.
 
 ### Footprint catalogue
 
@@ -2355,297 +2353,66 @@ file. `analytics::factors` validates the catalogue at startup and in its unit
 tests; the `analytics_impact_*` and `analytics_estimation_*` integration tests
 cover the SQL.
 
-### Team analytics (implementation; reception pending)
+### Team and personal activity (implementation; reception pending)
 
-`TeamUsagePage` now uses only the common analytics POST for its collective cards.
-Direct Owner/Analyst `ReadUsage`, organization participation, admission and current
-consent gate consumption, retained creations, completed turns and skill loads.
-The established team perimeter includes its projects, including retained deletion
-receipts; a project stays local. The SQL predicate is shared by all these readers.
-No user/session identity or conversation content is returned by aggregate reads.
+The existing analytics POST supplies native turns, tool outcomes and successful
+skill loads. Collective access requires direct Owner/Analyst `ReadUsage`, current
+organization access, admission and consent. The team perimeter includes projects
+and their retained deletion receipts; a project stays local. No person/conversation
+identity or content is returned. Native execution IDs deduplicate retries; a new
+HITL resume is a new execution. Titles do not contribute. Delegated executions
+count toward agent activity without forming or lengthening user conversations.
 
-`activity.active_users`, `activity.observed_conversations`, `activity.failed_turns`
-and `activity.single_turn_conversations` extend completed-turn totals. Distinct
-identities are exact over the bounded aggregation, not approximate cardinalities.
-Missing/erased attribution omits affected values; missing outcome omits failed turns.
-Empty valid history returns zero. Turns remain completion events, not unique messages;
-conversation counts here mean observed conversations, not SQL creation counts.
-A turn one agent asked of another (`dims.delegated="true"`) stays in completed turns,
-failures, users and agent rankings, but never forms or lengthens a conversation.
-`activity.retained_conversations` also supports collective scope, with the same
-retained-catalogue definition as below. None of these counts grants content access.
+Runtime retains attributable facts with the conversation and anonymous collective
+daily counts separately. Conversation and child-space purge preserves those counts;
+organization deletion removes them. Full UTC days use the daily counts and boundary
+fractions use facts. Hourly series use facts. A purged contribution in a fraction
+that cannot be reconstructed omits affected measures with
+`availability:unavailable_after_purge`; it never rounds the requested window.
+Intact fractions, including periods ending now, remain available.
 
-Time grouping of turns supports UTC hour/day/week buckets, filled only after a valid
-read. Attribution uses at most 10,000 composite groups across space, agent, user,
-session and optional bucket. Exceeding this budget fails the batch rather than
-silently dropping identities. Historical and SQL batches remain independent.
-Consumption by agent/model now displays the existing estimates and their coverage;
-comparison windows have equal elapsed duration. The collective Excel export rereads
-the selected tab through the same authorized endpoint, preserves values as text,
-and drops late results after context changes. It contains no personal dashboards.
+Personal activity and collective distinct-user, distinct-agent, conversation-depth
+and frequency statistics use conversations still retained, excluding pending
+session/space deletion. Their per-measure `availability:retained_conversations`
+is shown in the UI and export. SQL computes exact distincts and medians before
+ranking; six-digit truncated ratios preserve the existing empty-denominator contract.
 
-The [lot 5 coverage matrix and acceptance scenarios](../../WEAVER_SWIFT_PORTAGE_A_REPRENDRE.md#lot-5---analytiques-déquipe-et-consommation-15-novembre-2026)
-record the remaining Swift gaps and exact counting examples. Automated checks and
-manual reception are distinct; the latter remains pending.
-No migration, index mutation, backfill or deployed validation accompanies this code.
+Collective agent/skill rankings expose names and keys only when their resource
+source belongs to the authorized analytic perimeter; built-in skills are also
+visible. Private and out-of-scope resources contribute anonymously to totals both
+before and after purge. Skill totals include all successful loads by user/agent
+origin; the named ranking cannot be summed to recover that total. Tool counts retain
+success, failure, cancellation and human-wait outcomes. Capability rankings exclude
+human waits and also provide distinct agents/users from retained terminal calls.
+These two distinct measures accept only total or capability grouping, never tool grouping.
 
-#### Additional team measures (implementation; acceptance pending)
+Runtime recording failure preserves the original tool result and marks the terminal
+turn with the earliest failed tool/skill recording timestamp. Affected measures are omitted with
+`availability:unavailable_incomplete_activity` when the interval from recording
+failure to terminal commit intersects the requested period, even across midnight.
+After purge its end is conservatively the closing UTC day's end. A process crash or loss of the turn
+lease before any terminal commit cannot supply that marker; collection completeness
+therefore remains unknown. There is no replay queue or second billing journal.
+`model_usage` and its token/impact calculations are unchanged. Activity covers the
+native runtime recorder only; external pods without it are not measured, and an
+empty native result is not proof of no external activity. If native views are not
+initialized, native measures return `availability:unavailable_source` while CP-owned
+consumption, catalogue and conversation results remain available in the batch.
 
-The common POST and its existing authorization remain the only read/export path.
-There is no new table, migration, historical journal, endpoint, backfill or upgrade
-path. Installation assumes an empty Weaver database. SQL catalogue and receipt
-reads share the existing read-only snapshot; historical observations are separate
-reads. Targeted automated regressions have passed, including disposable SQL and
-OpenSearch fixtures. The complete numerical/browser/Excel acceptance below remains pending.
+Catalogue counters keep their existing meaning: retained conversation/agent
+creations, currently enabled agents and retained successful source-import receipts.
+Agent publication has no lifecycle producer and stays unavailable. Adoption, visits,
+retention cohorts and permanent catalogue creation history remain outside this scope.
 
-All period measures use `[since,until)`, UTC completion/creation instants, and the
-same server-side `time.calendar` object, echoed in each result. Its optional
-`exclude_weekends` and `exclude_holidays` flags default to false. Dates are UTC,
-not Europe/Paris; an offset-bearing input is converted to UTC before counting.
-The holiday reference is the eleven national French holidays in
-[article L3133-1](https://www.legifrance.gouv.fr/codes/article_lc/LEGIARTI000033020901/),
-as listed by [Service Public](https://www.service-public.gouv.fr/entreprendre/vosdroits/F2405):
-eight fixed dates plus Easter Monday, Ascension and Whit Monday. Local additions
-(Alsace-Moselle, overseas territories), bridges and individual work schedules are
-excluded from this calendar. Years 1970..9999 and maximum 366 elapsed days are
-accepted. Partial UTC days touched by the half-open window count as one day.
-Current stocks do not acquire a historical meaning from the selected period.
-
-The preceding period has the same elapsed duration, ending at `since`; its own
-excluded dates and denominators are computed from the same flags. Excluded facts
-are removed before totals, rankings, ratios and estimates. Continuous time series
-retain zero buckets on excluded days; the result and export announce the filter.
-For recorded exchanges, the first consumption remains the first unfiltered fact:
-a later included resume never turns an excluded first report into a new exchange.
-
-The collective population is the authorized team and its projects, or the selected
-project alone, including historical space references under the existing contract.
-Current membership lists never supply analytic denominators. No person/conversation
-identity is returned. The following definitions describe source observations, not
-complete collection; `collection_completeness` remains unknown.
-
-| Measures | Canonical fact and population | Calculation / absence | Deletion and retention |
-| --- | --- | --- | --- |
-| `inventory.enabled_agents` | Current `agent_instance.enabled`, instances owned by non-deleting scoped spaces | Current stock, independent of period/calendar. Not a guarantee that a pod/model is executable. Zero when the valid catalogue has none. | Agent removal or space retirement removes it. No past-stock comparison. |
-| `inventory.retained_agents_created` | Retained instances by immutable `agent_instance.created_at`, enabled or disabled | Count created in the filtered period, not an immutable creation-event journal. | Removing an instance or retiring its space changes both period comparisons. |
-| `inventory.agents_published` | **No agent publication field, relation, producer or operation exists in Weaver**; prompt publication is a different fact | Always absent: explicitly "not collected", never zero or inferred from `enabled`. | No historical reconstruction. Publication belongs to the agent catalogue owner, outside this increment. |
-| `inventory.documents_added` | `document_upload` source receipts, `stored`, no `session_id`, by `completed_at` | Count retained successful drive imports in the filtered period. Failed/pending uploads, attachments, previews, output files and reprocessing do not count. | Document purge deletes its successful receipts; the count is therefore not a permanent import history. |
-| `activity.retained_conversations_per_creator_median` | `session_metadata.created_at`, sessions/spaces not marked for deletion; only creators with at least one retained creation in the filtered window | Median retained creations per creator. Empty population: absent. This is **not** conversations per active user or all historical creations. | Deletion changes population, distribution and both comparisons. |
-| `activity.creators_1`, `_2_3`, `_4_10`, `_11_30`, `_31_plus` | The same retained-creation population | Number of creators in each inclusive range; zeros on an empty valid catalogue. No identities exposed. | Same as retained creations. |
-| `activity.retained_conversations_top_decile_share` | The same retained-creation population | Sum of creations of the top `ceil(creators/10)` creators / all retained creations. Empty denominator: absent. | Same as retained creations. |
-| `activity.median_usage_days` | Observed `agent.turn_completed`, distinct `(user_id, UTC date)` in filtered period | Median active dates among users with at least one observed completion. Missing user attribution or empty population: absent. | History retention/erasure applies, independently of current membership or session deletion. |
-| `activity.median_days_per_week` | Same users and dates; `D` = retained UTC dates touched by window | Median days / `max(1,D/5)` when weekends excluded, otherwise / `max(1,D/7)`. Holiday-only filtering still uses seven-day weeks. | Same history rule. |
-| `activity.mean_daily_active`, `activity.daily_usage_share` | Same users/dates; `P` = distinct user/date pairs; `U` = observed users | `P/D` and `P/(D*U)` respectively. Zero users permits mean 0 if D>0; any zero denominator is absent. Missing user attribution: absent. | Same history rule. |
-| `activity.median_turns_per_conversation`, `activity.single_turn_rate` | Observed completions grouped by conversation within the filtered window, delegated callee turns excluded | Median completions; conversations with exactly one completion / observed conversations. Missing conversation attribution or empty population: absent. Not lifetime length. | Same history rule. |
-| `activity.failure_rate` | All observed completions; `finish_reason=error` | Error completions / all completions, including paused/resumed executions. Any missing outcome or empty denominator: absent. | Same history rule. |
-| `tools.attempts`, `.successes`, `.failures`, `.cancelled`, `.awaiting_human`, `.failure_rate` | One `agent.tool_latency_ms` observation per shared `ToolExecution` boundary, attributed from the admitted binding's space and instance | Attempts include local authorization failure; outcomes are `ok/error/cancelled/awaiting_human`. Failure rate = error/(ok+error). A pause and resume are two attempts; provider-internal retries are not separately observed. | History retention applies. Missing tool/agent attribution rejects the read; missing/unknown outcome preserves attempts but omits all outcome counters/rate for that group. |
-
-Tool timers already exist in ReAct/Deep middleware and Graph execution. A trace
-span, `tool_count`, skill-load event or the separate `agent.tool_failed_total`
-counter is not added to these attempts. Same-named tools are grouped across
-providers and agents, explicitly labelled as such; this does not claim capability
-usage attribution. The shared timer now preserves the explicit `awaiting_human`
-state when Graph interruption unwinds it; cancellation remains separate and an
-ordinary exception remains an error. No new telemetry event is introduced.
-Runtimes not emitting these canonical observations (including embedded Rust) are
-outside historical counts; a valid empty source does not prove zero real activity.
-
-Counts and medians remain exact decimal strings. Ratios/normalized frequencies
-use integer long division truncated to six fractional digits and declare
-`calculation=rounded`, `value_type=decimal`; no JavaScript floating conversion is
-required. Missing values are absent, stocks have no previous value, and publication
-is explicitly non-collected. Excel preserves the same definitions, units,
-precision, filters, collection uncertainty and truncation flags as text cells.
-
-Bounds remain 8 queries/batch, 12 measures/query, 366 days, 1,000 series points,
-5,000 returned rows, 2 MiB response, 10 seconds overall and 5 seconds/SQL statement.
-Creator statistics refuse more than 10,000 creators. Historical composite reads
-refuse more than 10,000 groups rather than approximating medians/tails. Tool
-rankings return at most 100 names; totals cover all bounded groups before ranking.
-Daily frequency reads share existing turn reads except hourly series, which need
-a separate resolution. The SQL first-consumption search remains unfiltered;
-calendar exclusions apply to resulting facts. No production capacity is inferred
-from compilation, and SQL plans have not been exercised.
-
-Missing historical facts are not manufactured: permanent agent creation history
-would require the agent create/delete owner to emit future observations through an
-agreed existing observation mechanism; publication first needs a catalogue lifecycle
-contract and its producer. Permanent document-import history would require the
-upload completion owner to retain/emit that fact beyond receipt purge. These are
-explicit gaps, not an invitation to add a second journal in this analytics lot.
-Adoption, visits, retention cohorts and membership-based adoption rates remain deferred.
-
-#### Additional numerical acceptance scenario (Dimi; not executed)
-
-On an explicitly authorized disposable fixture, use `[2026-01-01T00:00:00Z,
-2026-01-04T00:00:00Z)` and the preceding three days. Team T includes project P.
-Retain the earlier lot's three-turn/token fixture: Alice/S1/G on Jan 1 and Jan 2,
-Bob/S2/H on Jan 2 with error; S2 was created before the window. The title on Jan 1
-has consumption but no completed turn. Total token reports are 135 on Jan 1 and
-90 on Jan 2 (190 input, 35 output, 45 cache read, 10 cache created overall).
-A single prior-period turn on Dec 30 consumes 25 tokens. Include conspicuous
-out-of-team and out-of-organization facts which must never contribute.
-
-Also retain S3 created by Alice and S4 by Bob on Jan 2, with no turns. Thus S1/S3/S4
-are the three current creations, while observed conversations remain S1/S2 only.
-Create enabled G on Jan 1 and H on Jan 2. Keep four successful source drive import
-receipts (one Jan 1, two Jan 2, one Jan 3), plus an attachment and a failed upload.
-Observe five tool timers: one `ok` Jan 1; `error`, `awaiting_human`, `cancelled` and
-resumed `ok` Jan 2. The separate error counter must not add another attempt.
-Observe one user skill load Jan 1 and two agent skill loads Jan 2.
-
-| Expected team result | All days | Weekends and holidays excluded |
-| --- | ---: | ---: |
-| Counted UTC dates | 3 | 1 (Jan 2) |
-| Completed turns / active users / observed conversations | 3 / 2 / 2 | 2 / 2 / 2 |
-| Failed turns / single-turn conversations | 1 / 1 | 1 / 2 |
-| Failure rate / single-turn share | 0.333333 / 0.5 | 0.5 / 1 |
-| Median usage days / normalized days per week | 1.5 / 1.5 | 1 / 1 |
-| Mean daily active / daily usage share | 1 / 0.5 | 2 / 1 |
-| Median turns per observed conversation | 1.5 | 1 |
-| Retained creations / median per creator | 3 / 1.5 | 2 / 1 |
-| Creator buckets 1, 2-3, 4-10, 11-30, 31+ | 1,1,0,0,0 | 2,0,0,0,0 |
-| Top creator decile share | 0.666666 | 0.5 |
-| Enabled agent stock / retained agents created | 2 / 2 | 2 / 1 |
-| Agent publications | Not collected | Not collected |
-| Imports with retained receipt | 4 | 2 |
-| Tool attempts / success / failure / cancelled / waiting | 5 / 2 / 1 / 1 / 1 | 4 / 1 / 1 / 1 / 1 |
-| Tool failure rate | 0.333333 | 0.5 |
-| Skill loads user / agent | 1 / 2 | 0 / 2 |
-| Input / output / total tokens | 190 / 35 / 225 | 80 / 10 / 90 |
-| Cache read / cache created (not added again) | 45 / 10 | 5 / 0 |
-| Daily token series | 135,90,0 | 0,90,0 |
-| Daily completed-turn series | 1,2,0 | 0,2,0 |
-| Previous tokens / completed turns | 25 / 1 | 25 / 1 |
-
-Recompute costs/CO2e/energy from the included reports and existing factor catalogue;
-compare per-agent/model sums where rankings are not truncated. The fixture's
-selected agent created dates and SQL receipts are input facts, not permission for
-this assistant to edit a database. These figures are an oracle, not executed results.
-
-Additional acceptance obligations:
-
-- Direct Owner/Analyst, editor/member/admin-only refusal, project-only scope,
-  former members included, outside-organization refusal; revoke access before
-  refresh/export and check no cached file or retained aggregate is shown as authorized.
-- Pause/resume, thrown error, typed error, cancellation, local authority refusal,
-  internal provider retry, similarly named tools, and absence of canonical placement.
-  Verify one timer per boundary in ReAct/Deep/Graph; no trace/skill double-counting.
-- Four calendar combinations, holiday/weekend overlap (Nov 1 2026), Easter Monday
-  Apr 6, Ascension May 14, Whit Monday May 25, Dec 26 and Good Friday not excluded
-  as national holidays; offset-bearing boundaries, UTC midnight, DST, partial days,
-  leap day, previous window with a different holiday count, all days excluded.
-- Title/first consumption on an excluded day and included HITL resume: include
-  resume tokens but do not count a new recorded exchange. Export must match the same
-  filters on each selected tab and announce stocks independently of the period.
-- Delete S1: retained creations/distribution change, historical turns follow their
-  own retention. Purge an imported document: its successful receipt and count go
-  away. Remove G: current stock/retained creation change, historical usage follows
-  its retained observations. No inference about a missing publication.
-- Empty valid source vs missing source/mapping, missing user/session/outcome,
-  failed shards/timeouts, >10,000 groups/creators, >100 ranked tools/agents and
-  absent denominators. Exact totals must not be silently reduced to a top-N tail.
-- FR/EN, keyboard/labels, narrow viewport; change account/organization/team/calendar
-  during an in-flight read/export, decline after revocation, open Excel/LibreOffice,
-  exact strings >2^53, blank missing values and formula-like labels stored as text.
-
-Regression coverage: `analytics/{calendar,statistics,history,opensearch,mod}.rs`,
-`tests/analytics_history.rs`, `tests/support/usage.rs`,
-`TeamUsagePage/{teamAnalytics.test.ts,TeamUsagePage.test.tsx,collectiveUsage.test.tsx,exportTeamAnalytics.test.ts}`,
-and `fred-runtime/tests/test_tool_observability_middleware.py`. Targeted validation
-passed 12 Rust unit tests, four historical HTTP tests, one real three-shard
-OpenSearch test (skills and tool attempts), 30 SQL usage regressions across the
-initial run and corrective reruns, 35 frontend tests, 68 core KPI tests and 75 runtime
-observability tests. PostgreSQL/pgvector and OpenSearch were disposable dedicated
-containers, removed afterwards; the local OpenSearch fixture disabled disk allocation
-thresholds because the host disk exceeded 90% usage. Full component quality and
-browser/Excel reception remain with integration and Dimi. These checks establish
-neither deployed reception nor exhaustive Swift parity.
-
-### Personal activity (implementation; reception pending)
-
-The three home counters and two rankings use the same POST service, without an
-additional endpoint or preset. Scope is always the authenticated person AND the
-currently authorized working organization. The UI keeps 7/30/90-day periods and
-requests the preceding equal-duration `[since-duration,since)` window explicitly.
-The window ends at observation time when entering the view or changing period;
-it is not rounded down, so recently created conversations are included.
-The retained-catalogue definition below is an accepted difference from Swift;
-completed turns preserve Swift's event-count meaning, not a unique-message count.
-
-| Indicator / measure | Persistent fact and reference date | Aggregation | Deletion / withdrawal |
-| --- | --- | --- | --- |
-| New retained conversations / `activity.retained_conversations` | SQL `session_metadata.created_at`, non-deleting session and space | Count creations in the period, self only, total only | Marking for deletion removes it immediately; purge does not change it again. Previous-period counts also use today's retained catalogue. |
-| Messages sent / `activity.completed_turns` | Observed `agent.turn_completed`, event completion timestamp | Count events, including errors and HITL pause/resume executions | Retained historical observations survive independent session/agent deletion subject to history retention/erasure; losing organization access denies the read. |
-| Agents used / `activity.agents_used` | Same events, stable instance UUID | Exact distinct UUIDs across the complete bounded read, total only | Homonyms remain distinct, renamed/deleted agents retain their identity. |
-| Activity in teams/spaces / completed turns, `space` grouping | Same events at canonical execution placement; SQL current direct memberships | Count per currently joined team, project or personal space; retain zero rows, rank then limit | Withdrawn/deleting spaces disappear from this ranking; totals still cover the person's organization history. Projects are separate direct-membership spaces, not silently rolled into parent-team rights. |
-| Most-used agents / completed turns, `agent` grouping | Same events and last observed name | Aggregate by UUID across all execution spaces, rank then limit | Deleted instances retain their observed name; space sublabel is the latest observed execution space. |
-
-Retries without a completion event do not add a turn; retries that produce another
-completion event count again, like Swift. There is no exchange-level deduplication.
-Title generation emits a different metric and is excluded. `usage.recorded_exchanges`
-remains unchanged and must not supply these counters. Both rankings sort by descending
-count, then ascending UUID. `limit` is 1..100; home requests 5 and discloses `truncated`.
-A distinct total never comes from the limited list. Integer strings remain `BigInt`
-through UI formatting, comparison and bar scaling.
-
-Final REST bodies for `POST /control-plane/v1/analytics/query`, using 7-day windows
-(the UI substitutes the working organization's UUID and selected period):
-
-```json
-{"queries":[
-  {"name":"current","scope":{"kind":"self","organization_id":"00000000-0000-0000-0000-000000000001"},"time":{"since":"2026-11-06T00:00:00Z","until":"2026-11-13T00:00:00Z","timezone":"UTC"},"measures":["activity.retained_conversations"]},
-  {"name":"previous","scope":{"kind":"self","organization_id":"00000000-0000-0000-0000-000000000001"},"time":{"since":"2026-10-30T00:00:00Z","until":"2026-11-06T00:00:00Z","timezone":"UTC"},"measures":["activity.retained_conversations"]}
-]}
-```
-
-```json
-{"queries":[
-  {"name":"current","scope":{"kind":"self","organization_id":"00000000-0000-0000-0000-000000000001"},"time":{"since":"2026-11-06T00:00:00Z","until":"2026-11-13T00:00:00Z","timezone":"UTC"},"measures":["activity.completed_turns","activity.agents_used"]},
-  {"name":"previous","scope":{"kind":"self","organization_id":"00000000-0000-0000-0000-000000000001"},"time":{"since":"2026-10-30T00:00:00Z","until":"2026-11-06T00:00:00Z","timezone":"UTC"},"measures":["activity.completed_turns","activity.agents_used"]},
-  {"name":"teams","scope":{"kind":"self","organization_id":"00000000-0000-0000-0000-000000000001"},"time":{"since":"2026-11-06T00:00:00Z","until":"2026-11-13T00:00:00Z","timezone":"UTC"},"measures":["activity.completed_turns"],"group_by":["space"],"limit":5},
-  {"name":"agents","scope":{"kind":"self","organization_id":"00000000-0000-0000-0000-000000000001"},"time":{"since":"2026-11-06T00:00:00Z","until":"2026-11-13T00:00:00Z","timezone":"UTC"},"measures":["activity.completed_turns"],"group_by":["agent"],"limit":5}
-]}
-```
-
-Service paths:
-
-- `analytics::query_analytics -> plan -> execute -> sessions::usage::read::retained_conversations`:
-  existing authorization, read-only SQL snapshot and timeouts; the catalogue's
-  space/owner index bounds the owner scan, with creation time as a residual filter.
-- `analytics::query_analytics -> plan -> history::execute -> Reader::completed_turns`:
-  authorize all scopes and resolve organization spaces/current memberships in SQL,
-  release the transaction, then read history once per scope/period. `turn_result`
-  supplies totals and both rankings from that complete set. The adapter reuses the
-  pooled HTTP client, mapping validation, deadline, byte and shard checks. Its
-  composite `(space,instance)` read rejects more than 10,000 groups, missing UUIDs
-  or counts inconsistent with exact matching hits; it does not return an approximate top-N.
-
-`agent_app::_emit_turn_completed` now carries the trusted `space_id` on stream,
-execute and evaluate paths. `team_id` alone cannot attribute personal spaces or
-projects correctly. Old observations without canonical placement cannot be recovered
-by this change and are excluded: no cross-organization fallback or index mutation
-is performed. History can also omit observations from producers that do not emit
-this metric (including the embedded Rust agent). Collection remains explicitly
-unknown; zero means no matching observed events, not proof of no activity. The UI
-states this limitation for figures and comparisons. Missing source/mapping or partial
-source responses yield unavailable, not a successful empty list.
-
-`HomePage::ActivityTab` owns the two generated-client subscriptions. Arguments bind
-session identity, organization and membership snapshot; `currentData` hides old
-organization/account replies. Current Weaver memberships supply names/roles only;
-server authorization and membership selection precede ranking. Shared cards, initials,
-bars and FR/EN translations remain; absent comparison data never produces a stable
-badge. The obsolete five handwritten legacy hook aliases are removed. The frozen
-legacy generated client remains for unmigrated dashboards (its source snapshot is
-not present here); it is not manually edited. Recent agents, cleanup, trends and
-the existing consumption/impact subscriptions are unchanged.
-
-Added regression sources cover canonical project/personal/HITL emission, SQL deletion
-and adjacent windows, Acme/Globex and revocation, shared historical reads, exact counts,
-homonyms, membership filtering before limits, late UI responses and unavailable/empty
-states. Execution of tests and code-quality remains assigned to Dimi; these additions
-are not a claim of passing tests or deployed reception.
+The home view retains 7/30/90-day periods ending at observation time, adjacent
+comparisons, and rankings constrained to current memberships. The usage page retains
+its shared cards/tables, calendars and generated client. Personal consumption and
+skills share one batch; collective tabs use multiple batches only to stay within the
+existing eight-query bound. All requests retain the 366-day, 100-ranking-row,
+1,000-series-point, 5,000-result-row and 2 MiB response limits, a 10-second overall
+deadline, 5-second SQL timeout and 1-second lock timeout. Export rereads authorized
+results, keeps exact values as text, includes availability and rejects late results
+from a changed context. Local checks do not establish browser or deployed reception.
 
 ### Developer diagnostic tracing
 

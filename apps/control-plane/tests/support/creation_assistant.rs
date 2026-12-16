@@ -124,7 +124,6 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
             }],
             ..Default::default()
         },
-        history: None,
         directory: None,
         content: None,
         processing: None,

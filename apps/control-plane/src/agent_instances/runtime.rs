@@ -170,6 +170,8 @@ pub struct RuntimeSpace {
 #[derive(Serialize, ToSchema)]
 pub struct RuntimeAgent {
     pub instance_id: Uuid,
+    /// Trusted instance display name captured with the admitted execution binding.
+    pub display_name: String,
     pub runtime_id: String,
     /// Organization-qualified template identity, distinct from the registry key.
     pub template_id: Uuid,
@@ -862,6 +864,7 @@ async fn resolve_runtime_binding(
         },
         agent: RuntimeAgent {
             instance_id: record.agent_instance_id,
+            display_name: record.display_name,
             runtime_id: record.source_runtime_id,
             template_id: record.template_id,
             template_key: record.source_agent_id,
