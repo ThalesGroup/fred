@@ -3926,6 +3926,11 @@
     "cancel": "Annuler",
     "chatTrace": {
       "readDocument": {
+        "folderAction": "Lecture d'un dossier",
+        "start": "début du document",
+        "passage": "un passage",
+        "otherPassage": "un autre passage",
+        "readAgain": "même passage relu",
         "documentLabel": "Lecture de {{name}}",
         "folderLabel": "Lecture du dossier {{name}}",
         "document": "Document",

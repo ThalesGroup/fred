@@ -243,3 +243,7 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+.documentTarget {
+  overflow-wrap: anywhere;
+}

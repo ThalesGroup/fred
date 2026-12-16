@@ -19,6 +19,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage, ToolFailure } from "../../../../../slices/runtime/runtimeOpenApi";
+import { groupTraceEntries } from "@rework/utils/traceUtils";
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
+import { toThreadMessages } from "../../../pages/ManagedChatPage/toThreadMessages";
+import { TraceDrawerProvider } from "./traceDrawerContext";
 import { ThoughtTrace } from "./ThoughtTrace";
 
 vi.mock("react-i18next", () => ({
@@ -345,5 +349,114 @@ describe("ThoughtTrace", () => {
     const html = render(batch, false, ["b1", "b2"]);
     expect(html.match(/aria-label="awaiting_confirmation"/g)).toHaveLength(2);
     expect(html).not.toContain('aria-label="pending"');
+  });
+});
+
+describe("recorded document row subjects", () => {
+  const filename = "Saved consultation with a long original filename.pdf";
+  const user = msg({
+    role: "user",
+    rank: 0,
+    metadata: { extras: { attachments: [{ attachment_id: "private-document-id", name: filename }] } },
+  });
+  const call = msg({
+    rank: 1,
+    channel: "tool_call",
+    parts: [
+      { type: "tool_call", call_id: "read", name: "read_document", args: { document_uid: "private-document-id" } },
+    ],
+  });
+  const result = msg({
+    rank: 2,
+    role: "tool",
+    channel: "tool_result",
+    parts: [
+      {
+        type: "tool_result",
+        call_id: "read",
+        content:
+          "abc\n\n[More text remains — chars 0–3 of 10 read. Call this tool again with offset=3 to continue reading.]",
+      },
+    ],
+  });
+  const renderRead = (messages: ChatMessage[], history = [user], partialHistory = false) =>
+    renderToStaticMarkup(
+      <TraceDrawerProvider value={{ messages: history }}>
+        <ThoughtTrace messages={messages} alwaysExpanded done partialHistory={partialHistory} />
+      </TraceDrawerProvider>,
+    );
+
+  it("puts the action and cue before the saved attachment name with its full title", () => {
+    const html = renderRead([call, result]);
+    expect(html).toContain(`title="${filename}"`);
+    expect(html).toContain("rework.chatTrace.readDocument.start");
+    expect(html.indexOf("rework.chatTrace.readDocument.start")).toBeLessThan(html.indexOf(`title="${filename}"`));
+    expect(html).not.toContain("private-document-id");
+    expect(html).not.toContain("·");
+    expect(renderRead([call, result], [user], true)).toContain("rework.chatTrace.readDocument.passage");
+  });
+
+  it("retains same-turn progression across steering segments, live and saved", () => {
+    const history = [
+      user,
+      call,
+      result,
+      msg({ role: "user", rank: 3, parts: [{ type: "text", text: "Read that again" }] }),
+      msg({
+        rank: 4,
+        parts: [{ type: "text", text: "Checking again" }],
+        metadata: { extras: { steered_reply_for: ["steer"] } },
+      }),
+      {
+        ...call,
+        rank: 5,
+        parts: [
+          {
+            type: "tool_call" as const,
+            call_id: "reread",
+            name: "read_document",
+            args: { document_uid: "private-document-id" },
+          },
+        ],
+      },
+      { ...result, rank: 6, parts: [{ ...result.parts[0], call_id: "reread" }] },
+    ];
+    for (const saved of [history, JSON.parse(JSON.stringify(history)) as ChatMessage[]]) {
+      const entries = groupTraceEntries(saved);
+      const segments = toThreadMessages(saved, false).filter((row) => row.traceMessages.length);
+      expect(segments).toHaveLength(2);
+      const html = renderToStaticMarkup(
+        <TraceDrawerProvider value={{ entries, messages: saved, readSteps: documentReadTraceSteps(entries) }}>
+          {segments.map((row) => (
+            <ThoughtTrace key={row.id} messages={row.traceMessages} alwaysExpanded done />
+          ))}
+        </TraceDrawerProvider>,
+      );
+      expect(html).toContain("rework.chatTrace.readDocument.readAgain");
+    }
+  });
+
+  it("keeps proposed inputs hidden, but retains a known name after an approved failure", () => {
+    expect(renderRead([call])).not.toContain(filename);
+    for (const code of ["not_approved", "unexpected"] as const) {
+      const failed = {
+        ...result,
+        parts: [{ type: "tool_result" as const, call_id: "read", content: "", failure: { code } }],
+      };
+      const html = renderRead([call, failed]);
+      expect(html.includes(filename)).toBe(code !== "not_approved");
+      expect(html).not.toContain("rework.chatTrace.readDocument.start");
+    }
+  });
+
+  it("does not borrow a later attachment or one from another conversation", () => {
+    const later = { ...user, rank: 3 };
+    const other = { ...user, session_id: "other" };
+    for (const history of [[], [later], [other]]) {
+      const html = renderRead([call, result], history);
+      expect(html).not.toContain(filename);
+      expect(html).not.toContain("private-document-id");
+      expect(html).toContain("rework.chatTrace.toolLabels.capabilities.documents.read_document");
+    }
   });
 });

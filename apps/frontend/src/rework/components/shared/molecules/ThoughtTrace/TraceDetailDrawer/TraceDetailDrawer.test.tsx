@@ -1013,7 +1013,7 @@ describe("TraceDetailDrawer read_document", () => {
 
   it("names the document and its folder, never its text or uid", () => {
     const html = render(read("private-doc-uid", "Confidential body"));
-    expect(html).toContain('aria-label="Reading 01-consultation-overview.md"');
+    expect(html).toContain('aria-label="rework.chatTrace.toolLabels.capabilities.documents.read_document"');
     expect(html).toContain("01-consultation-overview.md");
     expect(html).toContain("Research/public-tender");
     expect(html).toContain('data-status="success"');
@@ -1030,7 +1030,7 @@ describe("TraceDetailDrawer read_document", () => {
       message: "No readable document has this id.",
     };
     const html = render(read("private-folder-id", "Could not read the document", failure));
-    expect(html).toContain('aria-label="Reading the folder public-tender"');
+    expect(html).toContain('aria-label="rework.chatTrace.readDocument.folderAction"');
     expect(html).toContain("No readable document has this id.");
     expect(html).not.toContain("private-folder-id");
   });

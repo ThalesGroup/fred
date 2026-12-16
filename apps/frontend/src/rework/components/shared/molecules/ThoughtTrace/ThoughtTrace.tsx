@@ -30,6 +30,8 @@ import {
   statusForEntry,
   isCancelledByUser,
 } from "../../../../utils/traceUtils";
+import { useTraceDrawer } from "./traceDrawerContext";
+import { documentReadTraceSteps } from "../../../../utils/toolDetailProjection";
 import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
@@ -43,6 +45,7 @@ interface ThoughtTraceProps {
   /** Keep diagnostic replay expanded and highlight its selected call. */
   alwaysExpanded?: boolean;
   selectedEntryKey?: string;
+  partialHistory?: boolean;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
@@ -81,6 +84,7 @@ export function ThoughtTrace({
   done = false,
   alwaysExpanded = false,
   selectedEntryKey,
+  partialHistory = false,
   pendingToolCallIds,
   hitlAnswerSummariesByCallId,
 }: ThoughtTraceProps) {
@@ -88,6 +92,11 @@ export function ThoughtTrace({
   // Memoized: this fold runs on every streamed delta, and the page re-renders
   // for reasons of its own on top of that.
   const entries = useMemo(() => groupTraceEntries(messages), [messages]);
+  const { readSteps: sharedReadSteps } = useTraceDrawer();
+  const readSteps = useMemo(
+    () => sharedReadSteps ?? documentReadTraceSteps(entries, partialHistory),
+    [sharedReadSteps, entries, partialHistory],
+  );
   const initialSkillCount = useMemo(() => {
     const nextActivity = entries.findIndex((entry) => {
       const load = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
@@ -125,6 +134,7 @@ export function ThoughtTrace({
             <TraceEntryRow
               key={traceEntryKey(entry)}
               entry={entry}
+              entries={entries}
               index={index}
               selected={traceEntryKey(entry) === selectedEntryKey}
             />
@@ -165,6 +175,8 @@ export function ThoughtTrace({
               <TraceEntryRow
                 key={traceEntryKey(entry)}
                 entry={entry}
+                entries={entries}
+                readStep={readSteps.get(traceEntryKey(entry))}
                 index={index}
                 selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}

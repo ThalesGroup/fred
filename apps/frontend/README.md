@@ -489,7 +489,10 @@ The execution drawer reads recorded calls and results, including saved conversat
 and admin replay. Known tools expose bounded, localized business facts through
 `toolDetailProjection`; successful and failed calls share the same input allowlist.
 Existing source, document, SQL, web and artifact views keep their own renderers.
-Calls awaiting approval expose no input details. Unknown tools show a readable
+Document-read rows show a known filename below the action. Successful paginated
+reads distinguish the start, another passage and an exact reread within the same
+turn; saved traces reconstruct these cues from completed results. Partial history
+does not imply a first read. Calls awaiting approval expose no input details. Unknown tools show a readable
 status fallback rather than arbitrary arguments or raw provider responses. Opening
 the drawer never runs the tool again.
 

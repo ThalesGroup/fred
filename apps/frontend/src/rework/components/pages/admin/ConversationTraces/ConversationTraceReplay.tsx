@@ -1,6 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
 import { memo, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
@@ -107,16 +108,20 @@ function SavedThread({
   history,
   selection,
   highlightQuestion,
+  partialHistory,
 }: {
   history: ChatMessage[];
   selection?: ReplaySelection;
   highlightQuestion: boolean;
+  partialHistory: boolean;
 }) {
   const { t } = useTranslation();
   const rows = useMemo(() => toThreadMessages(history, false), [history]);
   const pending = useMemo(() => reconstructPendingHitls(history), [history]);
   const [detailKey, setDetailKey] = useState<string>();
   const allTraceMessages = useMemo(() => rows.flatMap((message) => message.traceMessages), [rows]);
+  const entries = useMemo(() => groupTraceEntries(allTraceMessages), [allTraceMessages]);
+  const readSteps = useMemo(() => documentReadTraceSteps(entries, partialHistory), [entries, partialHistory]);
   const drawerEntry = detailKey ? findTraceEntry(allTraceMessages, detailKey) : null;
   const questionIndex = highlightQuestion ? rows.findIndex(({ role }) => role === "user") : -1;
   const activityKeys = selection ? rows.map((row) => activityForSelection(row.traceMessages, selection)) : [];
@@ -133,7 +138,14 @@ function SavedThread({
       : -1;
 
   return (
-    <TraceDrawerProvider value={{ openTrace: (entry: TraceEntry) => setDetailKey(traceEntryKey(entry)) }}>
+    <TraceDrawerProvider
+      value={{
+        entries,
+        readSteps,
+        messages: history,
+        openTrace: (entry: TraceEntry) => setDetailKey(traceEntryKey(entry)),
+      }}
+    >
       {rows.map((row, index) => {
         if (row.role === "hitl_response" && row.hitlAnswerSummary) {
           return <HitlAnswerSummary key={row.id} summary={row.hitlAnswerSummary} />;
@@ -188,6 +200,7 @@ function SavedThread({
               done
               selectedEntryKey={activeEntry}
               alwaysExpanded
+              partialHistory={partialHistory}
               hitlAnswerSummariesByCallId={row.hitlAnswerSummariesByCallId}
             />
             <div className={styles.answer} aria-current={index === activeAnswerIndex || undefined}>
@@ -226,7 +239,7 @@ function SavedThread({
           localLinksAsText
           entry={drawerEntry}
           messages={history}
-          entries={groupTraceEntries(allTraceMessages)}
+          entries={entries}
           onClose={() => setDetailKey(undefined)}
         />
       )}
@@ -448,6 +461,7 @@ const ReplayTurn = memo(function ReplayTurn({
         <SavedThread
           key={afterRank}
           history={replay.history}
+          partialHistory={afterRank != null}
           selection={replaySelection}
           highlightQuestion={current && !replaySelection && !selectedCallRef && afterRank == null}
         />

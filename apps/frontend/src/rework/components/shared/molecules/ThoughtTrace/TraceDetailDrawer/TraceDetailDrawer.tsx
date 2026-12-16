@@ -252,7 +252,7 @@ function ReadDocumentDetail({ target }: { target: TraceDocumentRef | null }) {
   const { t } = useTranslation();
   return (
     <div className={styles.detail}>
-      <div className={styles.toolSection}>
+      <div className={`${styles.toolSection} ${styles.documentTarget}`}>
         <p className={styles.sectionLabel}>{t(`rework.chatTrace.readDocument.${target?.kind ?? "document"}`)}</p>
         <p className={styles.detailTitle}>{target?.name ?? t("rework.chatTrace.readDocument.unnamed")}</p>
         {target?.folder && <p className={styles.metaInfo}>{target.folder}</p>}
@@ -331,7 +331,7 @@ function RecordedToolDetail({
       <ToolFacts
         section="request"
         facts={
-          isReadDocumentTool(toolName(entry.call)) && readDocumentTarget(entry, entries)
+          isReadDocumentTool(toolName(entry.call)) && readDocumentTarget(entry, entries, messages)
             ? projection.request.filter(({ label }) => label !== "file_name" && label !== "folder")
             : projection.request
         }
@@ -475,7 +475,7 @@ function ToolDetail({
   if (isReadDocumentTool(name))
     return (
       <div className={styles.detail}>
-        <ReadDocumentDetail target={readDocumentTarget(entry, entries)} />
+        <ReadDocumentDetail target={readDocumentTarget(entry, entries, messages)} />
         <RecordedToolDetail entry={entry} entries={entries} messages={messages} />
       </div>
     );
@@ -515,7 +515,13 @@ export function TraceDetailDrawer({
   localLinksAsText = false,
 }: TraceDetailDrawerProps) {
   const { t } = useTranslation();
-  const label = entry ? entryLabel(entry, (key, values) => t(key, values), entries) : "";
+  const target = entry?.kind === "combo" ? readDocumentTarget(entry, entries, messages) : null;
+  const label =
+    target?.kind === "folder"
+      ? t("rework.chatTrace.readDocument.folderAction")
+      : entry
+        ? entryLabel(entry, (key, values) => t(key, values), target ? undefined : entries)
+        : "";
   const isError = entry?.kind === "solo" && statusForEntry(entry) === "error";
   const toolStatus =
     entry?.kind === "combo"

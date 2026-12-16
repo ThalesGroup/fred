@@ -563,7 +563,7 @@ function documentRefIn(tool: string, result: ChatMessage, id: string): TraceDocu
     return null;
   }
   const hit = asRagSearchResult(parseToolResultContent(result))?.hits.find((item) => item.uid === id);
-  const name = hit?.title || hit?.file_name;
+  const name = hit?.file_name || hit?.title;
   return name ? { kind: "document", name, folder: null } : null;
 }
 
@@ -572,15 +572,35 @@ function documentRefIn(tool: string, result: ChatMessage, id: string): TraceDocu
  * trees and search hits before this call in the conversation; the nearest one
  * wins. The id itself is never displayed.
  */
-export function resolveTraceDocument(entries: TraceEntry[], id: string, beforeCallId: string): TraceDocumentRef | null {
+export function resolveTraceDocument(
+  entries: TraceEntry[],
+  id: string,
+  beforeCallId: string,
+  messages: ChatMessage[] = [],
+): TraceDocumentRef | null {
   const beforeIndex = entries.findIndex((entry) => entry.kind === "combo" && toolCallId(entry.call) === beforeCallId);
+  const before = entries[beforeIndex];
+  if (before?.kind !== "combo") return null;
   for (let index = beforeIndex - 1; index >= 0; index--) {
     const entry = entries[index];
     if (entry.kind !== "combo" || !entry.result || !toolResultOk(entry.result)) continue;
+    if (entry.call.session_id !== before.call.session_id) continue;
     const ref = documentRefIn(toolName(entry.call), entry.result, id);
     if (ref) return ref;
   }
-  return null;
+  const attachment = messages
+    .filter(
+      (message) =>
+        message.session_id === before.call.session_id &&
+        message.role === "user" &&
+        message.timestamp <= before.call.timestamp &&
+        (message.exchange_id !== before.call.exchange_id || message.rank < before.call.rank),
+    )
+    .flatMap((message) => message.metadata?.extras?.attachments ?? [])
+    .find((item) => item && typeof item === "object" && "attachment_id" in item && item.attachment_id === id);
+  return attachment && typeof attachment === "object" && "name" in attachment && typeof attachment.name === "string"
+    ? { kind: "document", name: attachment.name, folder: null }
+    : null;
 }
 
 export function isReadDocumentTool(name: string): boolean {
@@ -591,10 +611,12 @@ export function isReadDocumentTool(name: string): boolean {
 export function readDocumentTarget(
   entry: Extract<TraceEntry, { kind: "combo" }>,
   entries: TraceEntry[],
+  messages: ChatMessage[] = [],
 ): TraceDocumentRef | null {
+  if (!toolInputsVisible(entry)) return null;
   const uid = toolArgs(entry.call).document_uid;
   return isReadDocumentTool(toolName(entry.call)) && typeof uid === "string"
-    ? resolveTraceDocument(entries, uid, toolCallId(entry.call))
+    ? resolveTraceDocument(entries, uid, toolCallId(entry.call), messages)
     : null;
 }
 
