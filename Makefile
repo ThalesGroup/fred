@@ -126,6 +126,11 @@ setup-env: ## Create each backend's .env from its .env.template (idempotent), fi
 	fi
 	@echo "✓ setup-env done. Review apps/*/config/.env yourself for anything beyond local docker-compose defaults (Azure, proxy, Prometheus, ...)."
 
+.PHONY: setup-mcp-oauth-key
+# Serialize writes to .env when both setup targets are requested in parallel.
+setup-mcp-oauth-key: $(filter setup-env,$(MAKECMDGOALS)) ## Initialize the MCP OAuth Fernet key in Fred Agents' local .env
+	@uv run scripts/setup_mcp_oauth_key.py
+
 ##@ Run
 
 .PHONY: run-frontend

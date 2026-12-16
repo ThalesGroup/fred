@@ -14,10 +14,27 @@
 
 import { createApi } from "@reduxjs/toolkit/query/react";
 import { createDynamicBaseQuery } from "../../common/dynamicBaseQuery";
+import { createCapabilityBaseQuery } from "../../common/capabilityBaseQuery";
+
+const staticRuntimeQuery = createDynamicBaseQuery();
+const generatedOAuthPrefix = "/pod/v1/agents/mcp-oauth/";
+
+export function mcpOAuthRuntimeKey(teamId: string, agentInstanceId: string): string {
+  return `mcp-oauth/${teamId}/${agentInstanceId}`;
+}
 
 export const runtimeApi = createApi({
   reducerPath: "runtimeApi",
-  baseQuery: createDynamicBaseQuery(),
+  baseQuery: (args, api, options) => {
+    if (typeof args !== "string" && args.url.startsWith(generatedOAuthPrefix)) {
+      const { team_id: teamId, agent_instance_id: agentInstanceId } = args.params ?? {};
+      if (typeof teamId === "string" && typeof agentInstanceId === "string") {
+        const query = createCapabilityBaseQuery(mcpOAuthRuntimeKey(teamId, agentInstanceId));
+        return query({ ...args, url: args.url.slice("/pod/v1".length) }, api, options);
+      }
+    }
+    return staticRuntimeQuery(args, api, options);
+  },
 
   // Runtime chat/history traffic should stay explicit during the migration.
   refetchOnFocus: false,

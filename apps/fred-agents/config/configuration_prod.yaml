@@ -23,6 +23,11 @@ app:
 skills:
   directory: package
 
+# Local Vite callback for the optional external OAuth mock catalog.
+mcp_oauth:
+  public_runtime_url: http://localhost:5173/fred/agents/v2
+  encryption_key_env: FRED_MCP_OAUTH_ENCRYPTION_KEY
+
 security:
   profile: c3
   m2m:

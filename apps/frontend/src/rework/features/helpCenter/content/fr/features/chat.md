@@ -69,6 +69,16 @@ partager un document avec l'équipe, utilisez ses
 Joindre un fichier suppose que l'agent dispose du pack **Pièces jointes** ;
 sinon le trombone n'apparaît pas.
 
+## Connecter un outil externe
+
+Quand un outil externe demande votre autorisation, utilisez l'icône de puzzle
+près du champ de saisie pour ouvrir **Connexions aux outils externes**. Cliquez
+sur l'icône de connexion à droite du serveur et terminez l'autorisation dans la
+fenêtre qui s'ouvre. L'outil devient alors disponible dans la conversation.
+Utilisez l'icône de déconnexion pour retirer le compte externe.
+
+Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
+
 ## Choisir les sources de la réponse
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,

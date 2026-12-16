@@ -28,7 +28,8 @@ import { KeyCloakService } from "./security/KeycloakService.ts";
 import { getPlatformUiThemes, loadConfig } from "./common/config.tsx";
 import { applyResolvedTheme } from "./app/uiThemes.ts";
 import { initializeUserPreferences } from "./app/userPreferences.ts";
-import { loadThemeTranslations } from "./i18n";
+import i18n, { loadThemeTranslations } from "./i18n";
+import { MCP_OAUTH_COMPLETION_CHANNEL, MCP_OAUTH_COMPLETION_HASH } from "./common/mcpOAuthCompletion";
 import { installStaleChunkReload } from "./common/staleChunkReload.ts";
 import "@fontsource/inter/100.css";
 import "@fontsource/inter/200.css";
@@ -94,4 +95,13 @@ const startApp = async () => {
   }
 };
 
-startApp(); // <-- Start everything
+if (window.location.hash === MCP_OAUTH_COMPLETION_HASH) {
+  const channel = new BroadcastChannel(MCP_OAUTH_COMPLETION_CHANNEL);
+  channel.postMessage(null);
+  channel.close();
+  document.title = i18n.t("chatbot.mcpOAuth.title");
+  document.getElementById("root").textContent = i18n.t("chatbot.mcpOAuth.completed");
+  window.close();
+} else {
+  void startApp();
+}

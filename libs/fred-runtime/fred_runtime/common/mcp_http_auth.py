@@ -12,7 +12,9 @@ from fred_core.common.fastapi_handlers import (
     DENIAL_CAUSE_HEADER,
 )
 from fred_core.logs.propagation import CONTEXT_HEADER, outbound_context_headers
+from fred_sdk.contracts.models import MCPServerConfiguration
 
+from fred_runtime.common.mcp_oauth import MCPOAuthService, OAuthConnectionRequired
 from fred_runtime.common.outbound_credentials import (
     DelegatedCredentialProvider,
     OutboundCredentialProvider,
@@ -99,3 +101,47 @@ def _authority_refused(response: httpx2.Response) -> bool:
             == ACCOUNT_STATUS_UNAVAILABLE_CAUSE
         )
     )
+
+
+class MCPOAuthHTTPAuth(httpx2.Auth):
+    """Resolve the current user's bearer for exactly one configured MCP URL."""
+
+    requires_request_body = True
+
+    def __init__(
+        self,
+        service: MCPOAuthService,
+        server: MCPServerConfiguration,
+        person: str,
+        authority: OutboundCredentialProvider,
+    ) -> None:
+        self._service = service
+        self._server = server
+        self._person = person
+        self._authority = authority
+        self._target = httpx2.URL(server.url or "")
+
+    async def async_auth_flow(
+        self, request: httpx2.Request
+    ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        if request.url != self._target:
+            raise OAuthConnectionRequired("The MCP request destination changed.")
+        if self._authority.delegated:
+            await self._authority.credentials()
+        token = await self._service.token(self._person, self._server)
+        if self._authority.delegated:
+            await self._authority.credentials()
+        await request.aread()
+        request.headers.pop(CONTEXT_HEADER, None)
+        request.headers["Authorization"] = f"Bearer {token}"
+        response = yield request
+        if response.status_code == 401:
+            await response.aread()
+            await response.aclose()
+            token = await self._service.token(
+                self._person, self._server, rejected=token
+            )
+            if self._authority.delegated:
+                await self._authority.credentials()
+            request.headers["Authorization"] = f"Bearer {token}"
+            yield request

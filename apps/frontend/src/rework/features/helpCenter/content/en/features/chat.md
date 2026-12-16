@@ -64,6 +64,16 @@ team's [resources](/help/en/features/resources).
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.
 
+## Connecting an external tool
+
+When an external tool needs your authorization, use the puzzle icon next to
+the input field to open **External tool connections**. Select the sign-in icon
+beside the server and authorize the connection in the separate window. The tool
+then becomes available in the conversation. Use the sign-out icon to disconnect
+the external account.
+
+Servers listed under **Enterprise SSO** share one sign-in session.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps
