@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { KeyCloakService } from "../../../../../security/KeycloakService";
+import { ConversationSearchDialog } from "./ConversationSearchDialog";
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -52,6 +54,9 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
   const location = useLocation();
   const deleteConversation = useDeleteConversation(spaceId);
   const [groupByAgent, setGroupByAgent] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const actor = KeyCloakService.GetSessionIdentity();
+  useEffect(() => setSearchOpen(false), [spaceId, actor]);
 
   const [forkPending, setForkPending] = useState(false);
   const { currentData, isFetching, error, isError, refetch } = useListSessionsQuery(
@@ -125,18 +130,35 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
     <div className={styles.chatListContainer} data-team-id={teamId} data-tour={TOUR_ANCHORS.conversations}>
       <div className={styles.chatListHeader}>
         {t("rework.sidebar.chatList.title")}
-        <Tooltip text={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}>
-          <IconButton
-            color={groupByAgent ? "primary" : "on-surface-retreat"}
-            variant="icon"
-            size="small"
-            icon={{ category: "outlined", type: "category", filled: groupByAgent }}
-            aria-pressed={groupByAgent}
-            aria-label={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}
-            onClick={() => setGroupByAgent((value) => !value)}
-          />
-        </Tooltip>
+        <div className={styles.headerActions}>
+          <Tooltip text={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}>
+            <IconButton
+              color={groupByAgent ? "primary" : "on-surface-retreat"}
+              variant="icon"
+              size="small"
+              icon={{ category: "outlined", type: "category", filled: groupByAgent }}
+              aria-pressed={groupByAgent}
+              aria-label={t("rework.sidebar.chatList.groupByAgent", { agentsNicknameSingular })}
+              onClick={() => setGroupByAgent((value) => !value)}
+            />
+          </Tooltip>
+          {spaceId && (
+            <Tooltip text={t("rework.sidebar.chatList.search.title")}>
+              <IconButton
+                variant="icon"
+                size="small"
+                icon={{ category: "outlined", type: "search" }}
+                aria-label={t("rework.sidebar.chatList.search.title")}
+                data-tour={TOUR_ANCHORS.conversationSearch}
+                onClick={() => setSearchOpen(true)}
+              />
+            </Tooltip>
+          )}
+        </div>
       </div>
+      {searchOpen && spaceId && (
+        <ConversationSearchDialog key={`${actor}/${spaceId}`} spaceId={spaceId} onClose={() => setSearchOpen(false)} />
+      )}
       <div className={styles.chatListItems}>
         {isLoading && <div className={styles.chatListPlaceholder}>{t("rework.sidebar.chatList.loading")}</div>}
         {isError && managedSessions.length === 0 && (

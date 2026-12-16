@@ -72,6 +72,11 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from fred_core.history.base_history_store import BaseHistoryStore
+from fred_core.history.conversation_search import (
+    ConversationSearchMatch,
+    RuntimeConversationSearch,
+    select_message_matches,
+)
 from fred_core.history.history_models import (
     SessionHistoryRow,
     SessionTraceIncidentRow,
@@ -281,6 +286,36 @@ class PostgresHistoryStore(BaseHistoryStore):
         self._kpi = kpi
         self._sessions = make_session_factory(engine)
         self._trace_sql = BoundedSqlWork(trace_sql_slots)
+        self._search_sql = BoundedSqlWork(2, queued=8)
+
+    async def search_conversations(
+        self,
+        session_ids: list[str],
+        user_id: str,
+        space_id: str,
+        query: str,
+        *,
+        limit: int = 5,
+    ) -> list[ConversationSearchMatch]:
+        """Search authorized IDs without loading transcripts or truncating history."""
+        if not session_ids:
+            return []
+        search = RuntimeConversationSearch(
+            session_ids=session_ids, query=query, limit=limit
+        )
+
+        async def lookup() -> list[ConversationSearchMatch]:
+            async with self._sessions() as session:
+                return await select_message_matches(
+                    session,
+                    session_ids=list(dict.fromkeys(search.session_ids)),
+                    user_id=user_id,
+                    space_id=space_id,
+                    query=search.query,
+                    limit=search.limit,
+                )
+
+        return await self._search_sql.run(lookup, timeout=4, queue_timeout=0.25)
 
     async def fork_reply(
         self,

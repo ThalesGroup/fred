@@ -789,6 +789,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     sessionId: locallyCreatingSession && !sessionData ? null : sessionId,
     spaceId,
     revision: historyRevision,
+    visitKey: searchParams.has("message") ? locationKey : undefined,
     messagesUrl:
       fork && fork.state !== "ready"
         ? undefined
@@ -1858,6 +1859,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     waitingForContentExplanation,
     isLoadingHistory,
     isHistorySettled,
+    isHistoryAuthorized,
     handleSend,
     retryPendingMessage,
     runCommand,

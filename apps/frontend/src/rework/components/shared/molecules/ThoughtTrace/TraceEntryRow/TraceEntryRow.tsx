@@ -48,6 +48,7 @@ interface TraceEntryRowProps {
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
   hitlAnswerSummary?: Summary;
+  searchMatch?: boolean;
 }
 
 function DotStatus({ status }: { status: TraceStatus }) {
@@ -61,6 +62,7 @@ export function TraceEntryRow({
   index = null,
   pendingToolCallIds,
   hitlAnswerSummary,
+  searchMatch,
   selected,
 }: TraceEntryRowProps) {
   const { t } = useTranslation();
@@ -223,7 +225,7 @@ export function TraceEntryRow({
       {failureText && <div className={styles.failureText}>{failureText}</div>}
       {hitlAnswerSummary && (
         <div className={styles.answerWrap}>
-          <HitlAnswerSummary summary={hitlAnswerSummary} inTrace />
+          <HitlAnswerSummary summary={hitlAnswerSummary} inTrace searchMatch={searchMatch} />
         </div>
       )}
     </div>

@@ -48,6 +48,7 @@ rmcp = { version = "=3.9.0", default-features = false, features = ["client", "tr
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 
 [dev-dependencies]
+rig-core = { version = "=0.46.0", default-features = false }
 opentelemetry.workspace = true
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 jsonwebtoken = { workspace = true }

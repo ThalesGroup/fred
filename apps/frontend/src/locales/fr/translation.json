@@ -4923,7 +4923,35 @@
         "loading": "Chargement...",
         "title": "Conversations",
         "unknownAgent": "{{agentsNicknameSingular}} inconnu",
-        "unread": "Non lue"
+        "unread": "Non lue",
+        "search": {
+          "title": "Rechercher dans les conversations",
+          "field": "Texte à rechercher",
+          "placeholder": "Rechercher dans vos messages et les réponses",
+          "hint": "Retrouvez un passage dans vos conversations.",
+          "loading": "Recherche en cours...",
+          "loadingMore": "Préparation des prochains résultats...",
+          "error": "La recherche a échoué. Réessayez.",
+          "timeout": "La recherche a atteint sa limite de temps. Réessayez pour reprendre.",
+          "partial": "L'historique de certaines conversations de cet espace est indisponible.",
+          "noMatches": "Aucune conversation ne correspond à votre recherche.",
+          "results": "Conversations trouvées",
+          "matchCount_one": "{{count}} conversation trouvée",
+          "matchCount_other": "{{count}} conversations trouvées",
+          "addedCount_one": "{{count}} nouvelle conversation trouvée",
+          "addedCount_other": "{{count}} nouvelles conversations trouvées",
+          "messageCount_one": "{{count}} message correspondant",
+          "messageCount_other": "{{count}} messages correspondants",
+          "untitled": "Conversation sans titre",
+          "author": {
+            "user": "Vous",
+            "assistant": "Réponse"
+          },
+          "retry": "Réessayer",
+          "more": "Voir plus de résultats",
+          "end": "Tous les résultats sont affichés.",
+          "scopeUnavailable": "Cet espace n'est plus accessible."
+        }
       },
       "marketplace": {
         "menu": {
@@ -7751,6 +7779,10 @@
         "openTeam": {
           "title": "Ouvrir une équipe",
           "body": "Cliquez sur l'une de vos équipes pour y entrer."
+        },
+        "conversationSearch": {
+          "title": "Rechercher dans les conversations",
+          "body": "Utilisez la loupe pour retrouver un passage de vos messages ou des réponses dans cet espace. Le texte recherché apparaît en gras. Cliquez sur un résultat pour ouvrir le message. Le groupe suivant se prépare automatiquement."
         }
       },
       "personal-space": {

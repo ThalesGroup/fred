@@ -317,6 +317,16 @@ const injectedRtkApi = api.injectEndpoints({
     listSessionWorkspaceFiles: build.query<ListSessionWorkspaceFilesApiResponse, ListSessionWorkspaceFilesApiArg>({
       query: (queryArg) => ({ url: `/pod/v1/agents/sessions/${queryArg.sessionId}/workspace/files` }),
     }),
+    searchOwnedHistoryPodV1AgentsSpacesSpaceIdSessionsSearchPost: build.mutation<
+      SearchOwnedHistoryPodV1AgentsSpacesSpaceIdSessionsSearchPostApiResponse,
+      SearchOwnedHistoryPodV1AgentsSpacesSpaceIdSessionsSearchPostApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/spaces/${queryArg.spaceId}/sessions/search`,
+        method: "POST",
+        body: queryArg.runtimeConversationSearch,
+      }),
+    }),
     listAgentTemplatesPodV1AgentsTemplatesGet: build.query<
       ListAgentTemplatesPodV1AgentsTemplatesGetApiResponse,
       ListAgentTemplatesPodV1AgentsTemplatesGetApiArg
@@ -626,6 +636,12 @@ export type ReadSessionWorkspaceFileApiArg = {
 export type ListSessionWorkspaceFilesApiResponse = /** status 200 Successful Response */ WorkspaceFile[];
 export type ListSessionWorkspaceFilesApiArg = {
   sessionId: string;
+};
+export type SearchOwnedHistoryPodV1AgentsSpacesSpaceIdSessionsSearchPostApiResponse =
+  /** status 200 Successful Response */ ConversationSearchMatch[];
+export type SearchOwnedHistoryPodV1AgentsSpacesSpaceIdSessionsSearchPostApiArg = {
+  spaceId: string;
+  runtimeConversationSearch: RuntimeConversationSearch;
 };
 export type ListAgentTemplatesPodV1AgentsTemplatesGetApiResponse =
   /** status 200 Successful Response */ AgentTemplateSummary[];
@@ -1938,6 +1954,19 @@ export type WorkspaceFile = {
   path: string;
   size: number;
 };
+export type ConversationSearchMatch = {
+  excerpt: string;
+  matching_messages: number;
+  message_rank: number;
+  message_timestamp: string;
+  role: "user" | "assistant";
+  session_id: string;
+};
+export type RuntimeConversationSearch = {
+  limit?: number;
+  query: string;
+  session_ids: string[];
+};
 export type ClientAuthMode = "user_token" | "no_token" | "delegated";
 export type FredService = "knowledge_flow" | "control_plane";
 export type McpServerConfiguration = {
@@ -2132,6 +2161,7 @@ export const {
   useLazyReadSessionWorkspaceFileQuery,
   useListSessionWorkspaceFilesQuery,
   useLazyListSessionWorkspaceFilesQuery,
+  useSearchOwnedHistoryPodV1AgentsSpacesSpaceIdSessionsSearchPostMutation,
   useListAgentTemplatesPodV1AgentsTemplatesGetQuery,
   useLazyListAgentTemplatesPodV1AgentsTemplatesGetQuery,
   useExportAgentTuningPodV1AgentsTemplatesAgentIdExportTuningPostMutation,

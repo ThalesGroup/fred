@@ -974,10 +974,22 @@ establish a k3d/integration-validated journey. Paths below are relative to the C
 | --- | --- |
 | `POST /spaces/{space_id}/sessions` | Register `{session_id, agent_instance_id, title?}`; 201 new, 200 identical association replay. The frontend ID is retained. |
 | `GET /spaces/{space_id}/sessions` | Only the authenticated owner's conversations, ordered by `updated_at DESC, session_id`. |
+| `POST /spaces/{space_id}/sessions/search` | Search the owner's visible conversations in this space; return up to five matching conversations with excerpts, message ranks and counts. |
 | `GET /spaces/{space_id}/sessions/{session_id}` | Private metadata, retained instance/template/runtime IDs, current or registration-snapshot agent name, deletion/disabled flags, nullable public `messages_url`. |
 | `PATCH /spaces/{space_id}/sessions/{session_id}` | Only `title` and/or `updated_at`; omitted/null values are unchanged. Empty title clears; activity is monotonic and capped at server time. |
 | `DELETE /spaces/{space_id}/sessions/{session_id}` | Retire the owned session immediately and create its retained deletion receipt. Effective erasure follows the lifecycle policy. |
 | `POST /spaces/{space_id}/agent-instances/{agent_instance_id}/prepare-execution?session_id=...` | Admission, space Read, template Use, instance/source state and optional private association checks; public runtime/history routes and browser-safe model facts. |
+
+Search traverses session metadata by immutable creation time and UUID. It reads
+content from the owning Python runtime or embedded Ralph history, including
+conversations whose agent is no longer available for execution. Only displayed
+user text, clarification replies and final assistant replies are searchable;
+prompt commands use their displayed draft. Internal delegated conversations,
+retired sessions and incomplete forks are excluded. The response retains a retry
+cursor on runtime failure or deadline, rather than reporting false exhaustion.
+Ralph reuses its public Rig reader and browser-history projection; decoding runs
+outside HTTP handling with bounded concurrency, while memory per journal remains
+proportional to its size. No transcript copy or separate search authority is added.
 
 `POST /spaces/{space_id}/sessions/{source_id}/forks` accepts
 `{session_id, source_exchange_id}`. It reserves one private conversation, copies

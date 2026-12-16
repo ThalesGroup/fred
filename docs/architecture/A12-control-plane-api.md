@@ -416,6 +416,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | DELETE | `/spaces/{space_id}/prompts/{prompt_id}/favorite` | `remove_prompt_favorite` | Required |
 | GET | `/spaces/{space_id}/sessions` | `list_sessions` | Required |
 | POST | `/spaces/{space_id}/sessions` | `create_session` | Required |
+| POST | `/spaces/{space_id}/sessions/search` | `search_sessions` | Required |
 | GET | `/spaces/{space_id}/sessions/{session_id}` | `get_session` | Required |
 | PATCH | `/spaces/{space_id}/sessions/{session_id}` | `update_session` | Required |
 | DELETE | `/spaces/{space_id}/sessions/{session_id}` | `delete_session` | Required |

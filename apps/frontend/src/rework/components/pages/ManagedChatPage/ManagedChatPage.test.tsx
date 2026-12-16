@@ -82,7 +82,11 @@ const fileRead = vi.hoisted(() => ({ query: vi.fn(), refetch: vi.fn(), isUniniti
 
 const deleteConversation = vi.hoisted(() => vi.fn());
 vi.mock("@core/hooks/useDeleteConversation", () => ({ useDeleteConversation: () => deleteConversation }));
-vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "team-1", agentInstanceId: "agent-1" }) }));
+const navigation = { key: "visit", search: "" };
+vi.mock("react-router-dom", () => ({
+  useParams: () => ({ teamId: "team-1", agentInstanceId: "agent-1" }),
+  useLocation: () => navigation,
+}));
 // The home question hook has its own test; here the router is reduced to useParams.
 vi.mock("./useInitialPrompt", () => ({ useInitialPrompt: () => undefined }));
 // A fresh object per read, like a real selector over changing store state: the
@@ -178,6 +182,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
 vi.mock("./ConversationThread/ConversationThread", () => ({
   ConversationThread: (props: {
     messages: ThreadMessage[];
+    searchMatch?: { rank: number; key: string };
     maxChatInputChars?: number;
     traceConsentSpaceId?: string;
     hitlFreeText: string;
@@ -190,6 +195,8 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
     return (
       <div
         data-testid="thread"
+        data-search-rank={props.searchMatch?.rank}
+        data-search-navigation={props.searchMatch?.key}
         data-trace-space={props.traceConsentSpaceId}
         data-character-limit={props.maxChatInputChars}
         data-hitl-draft={props.hitlFreeText}
@@ -2117,4 +2124,31 @@ it("shows the queued fork and keeps Stop available while the composer is locked"
   act(() => composerKeys.interrupt?.());
   expect(handleAbort).toHaveBeenCalledOnce();
   act(() => root.unmount());
+});
+
+it("exposes a search destination only after the current history read is authorized and settled", () => {
+  navigation.search = "?session=session-1&message=7";
+  navigation.key = "search-visit";
+  chatValue = {
+    ...baseChatValue([{ session_id: "session-1", rank: 7 }]),
+    isHistoryAuthorized: false,
+    isHistorySettled: false,
+  };
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    act(() => root.render(<ManagedChatPage />));
+    expect(host.querySelector("[data-search-rank]")).toBeNull();
+    chatValue = { ...chatValue, isHistoryAuthorized: true, isHistorySettled: true };
+    act(() => root.render(<ManagedChatPage />));
+    expect(host.querySelector("[data-search-rank]")?.getAttribute("data-search-rank")).toBe("7");
+    expect(host.querySelector("[data-search-navigation]")?.getAttribute("data-search-navigation")).toBe("search-visit");
+    chatValue = { ...chatValue, sessionUnavailable: true };
+    act(() => root.render(<ManagedChatPage />));
+    expect(host.querySelector("[data-search-rank]")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    navigation.search = "";
+    navigation.key = "visit";
+  }
 });

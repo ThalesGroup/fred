@@ -790,6 +790,7 @@ dependencies = [
  "prost",
  "regex",
  "reqwest",
+ "rig-core",
  "rig-memory",
  "ring",
  "rmcp",
