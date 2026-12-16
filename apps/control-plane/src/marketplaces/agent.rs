@@ -205,12 +205,14 @@ pub(super) async fn export(
     } else {
         None
     };
+    let selected = tuning::saved_selection(&record.tuning.0)?;
     let mut word_bytes = Vec::new();
-    if let Some(entries) = record
-        .tuning
-        .0
-        .pointer("/capability_config/word_template/config/template_library")
-        .and_then(Value::as_array)
+    if selected.iter().any(|id| id == "word_template")
+        && let Some(entries) = record
+            .tuning
+            .0
+            .pointer("/capability_config/word_template/config/template_library")
+            .and_then(Value::as_array)
     {
         let storage = s
             .content
@@ -233,7 +235,6 @@ pub(super) async fn export(
             word_bytes.push(STANDARD.encode(bytes));
         }
     }
-    let selected = tuning::saved_selection(&record.tuning.0)?;
     if selected.len() > 32 {
         return Err(incompatible(
             "An agent snapshot supports at most 32 capabilities",

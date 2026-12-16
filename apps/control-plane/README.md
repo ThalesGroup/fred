@@ -1653,6 +1653,12 @@ withdrawal and source deletion do not modify installed resources. Copies and
 imports are independent; names never identify publications and installation never
 replaces a homonym.
 
+Agent selection edits retain inactive envelopes in `capability_config`; selecting a
+capability again validates its saved values with the pod. Only selected capabilities
+contribute to readiness, admitted runtime configuration and export, including their
+configuration files. Retained
+settings and originals still belong to the agent and follow its deletion lifecycle.
+
 Agent exports use the pod's template-field and capability owners. Each capability's
 `validate_export` checks the stored configuration before scope-private settings are
 reset: active DocumentAccess corpus selections and Tabular library bindings reject

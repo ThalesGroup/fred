@@ -7241,8 +7241,8 @@ export type ExecutionPreparation = {
   supports_ui_parts: boolean;
 };
 export type RuntimeAgent = {
-  /** Saved tuning, including model offer selection and invocation options.
-    No refresh from the catalog; fields, values and capability envelopes are preserved. */
+  /** Saved tuning with only selected capability envelopes, model offers and invocation options.
+    No refresh from the catalog; inactive capability settings remain in storage. */
   configuration: any;
   configuration_revision: number;
   configuration_updated_at: string;

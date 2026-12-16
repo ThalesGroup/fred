@@ -2267,8 +2267,30 @@ async fn powerpoint_durable_preparation_acceptance_and_fencing() {
         .0,
         200
     );
+    // A pending preparation can finish while deselected, on the new revision.
+    let inactive = d
+        .json("writer", "PATCH", &agent_path, json!({"capability_ids":[]}))
+        .await;
+    assert_eq!(inactive.0, 200, "{inactive:?}");
+    assert_eq!(inactive.1["preparation_state"], "ready");
+    assert_eq!(d.preparation(&file).await, prep);
     assert_eq!(d.confirm_ppt(prep, None).await.0, 204);
     assert_eq!(d.confirm_ppt(prep, None).await.0, 204);
+    let reselected = d
+        .json(
+            "writer",
+            "PATCH",
+            &agent_path,
+            json!({"capability_ids":["ppt_builder"]}),
+        )
+        .await;
+    assert_eq!(reselected.0, 200, "{reselected:?}");
+    assert_eq!(reselected.1["preparation_state"], "ready");
+    assert_eq!(
+        reselected.1["capability_config"],
+        inactive.1["capability_config"]
+    );
+    assert_eq!(d.preparation(&file).await, prep);
     let edited = d
         .json("writer", "PATCH", &agent_path, json!({"display_name":"Renamed while ready", "description":"A useful presentation agent", "role":"Presentation specialist"}))
         .await;
@@ -2344,6 +2366,23 @@ async fn powerpoint_durable_preparation_acceptance_and_fencing() {
         d.json("reader", "GET", &path, json!({})).await.1["preparation_state"],
         "failed"
     );
+    for patch in [json!({"capability_ids":[]}), json!({})] {
+        let inactive = d.json("writer", "PATCH", &agent_path, patch).await;
+        assert_eq!(inactive.0, 200, "{inactive:?}");
+        assert_eq!(inactive.1["preparation_state"], "ready");
+        assert!(inactive.1["preparation_error"].is_null());
+        assert_eq!(d.preparation(&next).await, second);
+    }
+    let reselected = d
+        .json(
+            "writer",
+            "PATCH",
+            &agent_path,
+            json!({"capability_ids":["ppt_builder"]}),
+        )
+        .await;
+    assert_eq!(reselected.0, 200, "{reselected:?}");
+    assert_eq!(reselected.1["preparation_state"], "failed");
     let failed_edit = d
         .json(
             "writer",
@@ -2384,6 +2423,11 @@ async fn powerpoint_durable_preparation_acceptance_and_fencing() {
         d.json("reader", "GET", &path, json!({})).await.1["preparation_state"],
         "pending"
     );
+    let inactive = d
+        .json("writer", "PATCH", &agent_path, json!({"capability_ids":[]}))
+        .await;
+    assert_eq!(inactive.0, 200, "{inactive:?}");
+    assert_eq!(inactive.1["preparation_state"], "ready");
     assert_eq!(
         d.json(
             "writer",

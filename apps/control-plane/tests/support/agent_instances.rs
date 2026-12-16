@@ -123,6 +123,21 @@ impl Catalog {
             let config: Value = serde_json::from_str(&form["config"]).unwrap();
             Json(json!({"schema_version":"1","config":config}))
         }));
+        let mut app = app;
+        for capability in ["ppt_builder", "word_template"] {
+            app =
+                app.route(
+                    &format!("/agents/capabilities/{capability}/validate-config"),
+                    post(
+                        |axum::Form(form): axum::Form<
+                            std::collections::BTreeMap<String, String>,
+                        >| async move {
+                            let config: Value = serde_json::from_str(&form["config"]).unwrap();
+                            Json(json!({"schema_version":"1","config":config}))
+                        },
+                    ),
+                );
+        }
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -610,7 +625,7 @@ async fn instances_capabilities_fail_explicitly_and_metadata_preserves_config() 
     }
     catalog.state.lock().await.status = 200;
     for value in [Value::Null, json!({})] {
-        let cleared = request(
+        let retained = request(
             &app,
             &identity,
             Some("alice"),
@@ -619,8 +634,8 @@ async fn instances_capabilities_fail_explicitly_and_metadata_preserves_config() 
             json!({"capability_config_values":value}),
         )
         .await;
-        assert_eq!(cleared.0, 200);
-        assert_eq!(cleared.1["capability_config"], json!({}));
+        assert_eq!(retained.0, 200);
+        assert_eq!(retained.1["capability_config"], before["capability_config"]);
     }
     for visibility in ["public", "team_instantiable"] {
         catalog.state.lock().await.templates[0][visibility] = json!(false);
@@ -701,6 +716,203 @@ async fn instances_capabilities_fail_explicitly_and_metadata_preserves_config() 
                 "{result:?}"
             );
         }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn deselected_capabilities_retain_config_and_export_only_selection() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    grant(&e, org.id, Role::Editor, "alice").await;
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    enable_capability(&e, org.id, "tool").await;
+    let mut body = creation(template, "Retained configuration");
+    body["capability_ids"] = json!(["tool"]);
+    body["capability_config_values"] = json!({"tool":{"endpoint":"https://example.test/retained"}});
+    let instance = create(&app, &identity, team.id, body).await;
+    let path = item(team.id, &instance);
+    let before = instance["capability_config"].clone();
+    for selection in [json!([]), json!(["tool"]), json!([])] {
+        let updated = request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PATCH",
+            &path,
+            json!({"capability_ids":selection}),
+        )
+        .await;
+        assert_eq!(updated.0, 200, "{updated:?}");
+        assert_eq!(updated.1["capability_config"], before);
+        let admitted = request(
+            &app,
+            &identity,
+            Some("alice"),
+            "GET",
+            &format!("{path}/runtime"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(admitted.0, 200, "{admitted:?}");
+        assert_eq!(
+            admitted.1["agent"]["configuration"]["capability_config"],
+            if selection == json!([]) {
+                json!({})
+            } else {
+                before.clone()
+            }
+        );
+        let fetched = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
+        assert_eq!(fetched.0, 200);
+        assert_eq!(fetched.1["capability_config"], before);
+
+        assert_eq!(
+            saved(&e, team.id, &instance).await.tuning.0["selected_capability_ids"],
+            selection
+        );
+    }
+    // Dormant Word settings must not require storage or export their files.
+    let dormant = json!({"word_template":{"schema_version":"1","config":{"template_library":[{"template_key":"unavailable.docx"}]}}});
+    sqlx::query("update agent_instance set tuning=jsonb_set(tuning,'{capability_config}',(tuning->'capability_config') || $2) where agent_instance_id=$1")
+        .bind(saved(&e, team.id, &instance).await.agent_instance_id).bind(dormant).execute(&e.pool).await.unwrap();
+    let record = saved(&e, team.id, &instance).await;
+    let submitted = support::request_with_headers(&app, &identity, Some("alice"), "POST",
+        &format!("/spaces/{}/marketplace/proposals", org.id),
+        json!({"source_space_id":team.id,"source_resource_id":record.agent_instance_id,"kind":"agent","expected_revision":record.configuration_revision.to_string()}),
+        &[("Idempotency-Key", Uuid::new_v4().to_string())]).await;
+    assert_eq!(submitted.0, 200, "{submitted:?}");
+    assert_eq!(submitted.1["package"]["content"]["capabilities"], json!({}));
+    assert_eq!(
+        saved(&e, team.id, &instance).await.tuning.0,
+        record.tuning.0
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn deselected_template_preparations_follow_revision_and_owner_lifecycle() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100000,0,0),($2,'local',100000,0,0)")
+        .bind(org.id).bind(team.id).execute(&e.pool).await.unwrap();
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    catalog.state.lock().await.templates[0]["available_capabilities"] = json!([
+        {"id":"ppt_builder","kind":"tool"}, {"id":"word_template","kind":"tool"}
+    ]);
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    for capability in ["ppt_builder", "word_template"] {
+        enable_capability(&e, org.id, capability).await;
+        let mut body = creation(template, capability);
+        body["capability_ids"] = json!([capability]);
+        body["capability_config_values"] = json!({capability:{"setting":"retained"}});
+        let instance = create(&app, &identity, team.id, body).await;
+        let path = item(team.id, &instance);
+        let record = saved(&e, team.id, &instance).await;
+        let file = Uuid::new_v4();
+        // Metadata fixture: ordinary immutable receipt and preparation ownership.
+        sqlx::query("insert into powerpoint_file(id,request_key,actor,organization_id,space_id,agent_instance_id,live_space_id,live_agent_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,cleanup_due_at,runtime_id,capability_id) values($1,$1,'alice',$2,$3,$4,$3,$4,$3,'template','application/octet-stream',3,repeat('a',64),$1::text,'pending',now()+interval '1 hour',now(),'fixture',$5)")
+            .bind(file).bind(org.id).bind(team.id).bind(record.agent_instance_id).bind(capability).execute(&e.pool).await.unwrap();
+        sqlx::query("update powerpoint_file set status='stored',published_at=now() where id=$1")
+            .bind(file)
+            .execute(&e.pool)
+            .await
+            .unwrap();
+        let prep = Uuid::new_v4();
+        sqlx::query("insert into capability_preparation(id,file_id,runtime_id,capability_id,space_id,agent_instance_id,configuration_revision,config,state,reference,workflow_id,task_queue) values($1,$2,'fixture',$3,$4,$5,$6,'{}','ready',$1::text,$1::text,'fixture')")
+            .bind(prep).bind(file).bind(capability).bind(team.id).bind(record.agent_instance_id).bind(record.configuration_revision).execute(&e.pool).await.unwrap();
+        for selection in [json!([]), json!([capability]), json!([])] {
+            let updated = request(
+                &app,
+                &identity,
+                Some("alice"),
+                "PATCH",
+                &path,
+                json!({"capability_ids":selection}),
+            )
+            .await;
+            assert_eq!(updated.0, 200, "{updated:?}");
+            let fetched = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
+            assert_eq!(fetched.0, 200);
+            assert_eq!(
+                fetched.1["capability_config"],
+                instance["capability_config"]
+            );
+            assert_eq!(fetched.1["preparation_state"], "ready");
+            let kept: (String, i64) = sqlx::query_as(
+                "select state,configuration_revision from capability_preparation where id=$1",
+            )
+            .bind(prep)
+            .fetch_one(&e.pool)
+            .await
+            .unwrap();
+            assert_eq!(kept.0, "ready");
+            assert_eq!(
+                kept.1,
+                fetched.1["configuration_revision"].as_i64().unwrap()
+            );
+        }
+        sqlx::query("update capability_preparation set state='failed',reference=null,error='fixture failure' where id=$1").bind(prep).execute(&e.pool).await.unwrap();
+        let inactive = request(&app, &identity, Some("alice"), "PATCH", &path, json!({})).await;
+        assert_eq!(inactive.0, 200, "{inactive:?}");
+        assert_eq!(inactive.1["preparation_state"], "ready");
+        assert!(inactive.1["preparation_error"].is_null());
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("select state from capability_preparation where id=$1")
+                .bind(prep)
+                .fetch_one(&e.pool)
+                .await
+                .unwrap(),
+            "failed"
+        );
+        // A dormant capability never starts work when no reusable result remains.
+        sqlx::query("update capability_preparation set state='obsolete' where id=$1")
+            .bind(prep)
+            .execute(&e.pool)
+            .await
+            .unwrap();
+        let inactive = request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PATCH",
+            &path,
+            json!({"description":"Inactive edit"}),
+        )
+        .await;
+        assert_eq!(inactive.0, 200, "{inactive:?}");
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(
+                "select count(*) from capability_preparation where file_id=$1"
+            )
+            .bind(file)
+            .fetch_one(&e.pool)
+            .await
+            .unwrap(),
+            1
+        );
+        // Deleting an inactive agent retires both the original and derived result.
+        assert_eq!(
+            request(&app, &identity, Some("alice"), "DELETE", &path, Value::Null)
+                .await
+                .0,
+            202
+        );
+        let retired: (String, String) = sqlx::query_as("select f.status,p.state from powerpoint_file f join capability_preparation p on p.file_id=f.id where p.id=$1").bind(prep).fetch_one(&e.pool).await.unwrap();
+        assert_eq!(retired, ("retired".into(), "obsolete".into()));
+        assert!(
+            storage::get_for_space(&e.pool, team.id, record.agent_instance_id)
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 }
 

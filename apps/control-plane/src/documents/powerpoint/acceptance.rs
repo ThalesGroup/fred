@@ -177,7 +177,7 @@ pub(crate) async fn saved_agent(
         &record.source_runtime_id,
     )
     .await?;
-    if !selected || row.is_none() {
+    if row.is_none() {
         sqlx::query("update capability_preparation set state='obsolete' where agent_instance_id=$1 and capability_id='ppt_builder' and state<>'obsolete'").bind(record.agent_instance_id).execute(&mut **tx).await?;
         return Ok(());
     }
@@ -187,8 +187,8 @@ pub(crate) async fn saved_agent(
     // Rebind the current preparation to the new admission revision under the save lock,
     // preserving both in-flight work and the confirmation/result revision fences.
     let reused = sqlx::query("update capability_preparation set configuration_revision=$2 where agent_instance_id=$1 and capability_id='ppt_builder' and file_id=$3 and (state in ('pending','ready') or (state='failed' and not $4))")
-        .bind(record.agent_instance_id).bind(record.configuration_revision).bind(row.file.id).bind(retry_failed).execute(&mut **tx).await?.rows_affected() > 0;
-    if reused {
+        .bind(record.agent_instance_id).bind(record.configuration_revision).bind(row.file.id).bind(retry_failed && selected).execute(&mut **tx).await?.rows_affected() > 0;
+    if reused || !selected {
         return Ok(());
     }
     sqlx::query("update capability_preparation set state='obsolete' where agent_instance_id=$1 and capability_id='ppt_builder' and state<>'obsolete'").bind(record.agent_instance_id).execute(&mut **tx).await?;
