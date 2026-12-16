@@ -140,6 +140,9 @@ dev = [
 ]
 
 [tool.uv]
+# PaddleX pins opencv-contrib-python, which also supplies RapidOCR's cv2 APIs.
+# OpenCV variants share files; exclude RapidOCR's duplicate headless distribution.
+exclude-dependencies = ["opencv-python-headless"]
 # Cover transitive torch variants on architectures outside the explicit pins above.
 constraint-dependencies = ["torch>=2.13.0", "torchvision>=0.28.0"]
 # Using `editable_mode = "compat"` when installing fred-core to make editable install work with Pylance (vscode):
