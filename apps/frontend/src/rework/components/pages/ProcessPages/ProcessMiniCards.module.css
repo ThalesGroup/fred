@@ -113,7 +113,8 @@
   font-size: 1rem;
 }
 
-.card[data-status="in_progress"] > .head .icon {
+.card[data-status="in_progress"] > .head .icon,
+.card[data-status="in_progress"] > .head .label {
   color: var(--info);
 }
 

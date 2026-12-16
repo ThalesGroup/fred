@@ -389,7 +389,7 @@ export function ProjectProcessView({
           onClick={() => select(phase.key)}
         >
           <span className={styles.cardHead}>
-            <span className={styles.cardKicker}>
+            <span className={styles.cardKicker} data-status={status}>
               {t("rework.processes.editor.phase", { number: number(phase.key) })}
             </span>
             <ProcessWorkBadge

@@ -422,6 +422,11 @@
   color: var(--state-text-disabled);
 }
 
+/* A phase in progress is named in its status's colour, as its activities are. */
+.cardKicker[data-status="in_progress"] {
+  color: var(--info);
+}
+
 .cardKicker {
   color: var(--on-surface-retreat);
   font: var(--font-label-medium-emphasized);
