@@ -37,7 +37,6 @@ from knowledge_flow_worker.core.processors.input.common.image_describer import b
 from knowledge_flow_worker.core.processors.input.common.ocr.paddle_ocr import PaddleOCRmodel
 from knowledge_flow_worker.core.processors.input.lightweight_markdown_processor.lite_markdown_structures import collapse_whitespace
 from knowledge_flow_worker.core.processors.input.pdf_markdown_processor.base_pdf_extractor import BasePdfExtractor
-from knowledge_flow_worker.core.processors.input.pdf_markdown_processor.docling_processor import DoclingPdfExtractor
 from knowledge_flow_worker.core.processors.input.pdf_markdown_processor.utils.image_transcription import ImageTranscription
 from knowledge_flow_worker.core.processors.input.pdf_markdown_processor.utils.images_feature_extraction import calcul_canny, calcul_pourcentage_area
 
@@ -141,6 +140,8 @@ class PdfMarkdownProcessor(BaseMarkdownProcessor):
 
     def _build_extractor(self, extractor_name: str, docling_num_threads: int = 4) -> BasePdfExtractor:
         if extractor_name == "docling":
+            from knowledge_flow_worker.core.processors.input.pdf_markdown_processor.docling_processor import DoclingPdfExtractor
+
             return DoclingPdfExtractor(num_threads=docling_num_threads)
         if extractor_name == "pymupdf":
             from knowledge_flow_worker.core.processors.input.pdf_markdown_processor.optional_pymupdf import require_pymupdf

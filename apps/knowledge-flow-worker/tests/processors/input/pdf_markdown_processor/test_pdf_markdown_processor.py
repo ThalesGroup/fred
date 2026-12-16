@@ -16,9 +16,11 @@
 
 import asyncio
 import os
+import sys
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from docling.datamodel.base_models import InputFormat
@@ -462,3 +464,29 @@ def test_pdf_child_timer_drops_when_channel_is_full(processor, caplog):
         finally:
             extraction_kpi_socket.reset(token)
     assert any("Dropping timing" in record.message for record in caplog.records)
+
+
+@pytest.mark.parametrize("bundled_models", [False, True])
+def test_pdf_ocr_first_use_preserves_model_selection_and_prediction(monkeypatch, app_context, tmp_path, bundled_models):
+    from knowledge_flow_worker.core.processors.input.common.ocr.paddle_ocr import PaddleOCRmodel
+
+    app_context.configuration.processing.path_base_model = str(tmp_path)
+    models = tmp_path / PaddleOCRmodel.MODELS_SUBDIR
+    detection = models / "PP-OCRv6_tiny_det_onnx"
+    recognition = models / "latin_PP-OCRv5_mobile_rec_onnx"
+    if bundled_models:
+        detection.mkdir(parents=True)
+        recognition.mkdir()
+    paddle = Mock()
+    paddle.return_value.predict.return_value = [{"rec_texts": ["Read from the image"]}]
+    monkeypatch.setitem(sys.modules, "paddleocr", SimpleNamespace(PaddleOCR=paddle))
+
+    processor = PdfMarkdownProcessor()
+    paddle.assert_not_called()
+    model = processor._get_ocr_model()
+    assert processor._get_ocr_model() is model
+    paddle.assert_called_once()
+    assert paddle.call_args.kwargs["text_detection_model_dir"] == (detection if bundled_models else None)
+    assert paddle.call_args.kwargs["text_recognition_model_dir"] == (recognition if bundled_models else None)
+    assert model.predict(["page.png"]) == [{"rec_texts": ["Read from the image"]}]
+    paddle.return_value.predict.assert_called_once_with(["page.png"])

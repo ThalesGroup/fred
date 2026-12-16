@@ -14,8 +14,6 @@
 
 from pathlib import Path
 
-from paddleocr import PaddleOCR
-
 from knowledge_flow_worker.application_context import get_configuration
 
 
@@ -32,6 +30,8 @@ class PaddleOCRmodel:
     MODELS_SUBDIR = Path("models") / "official_models"
 
     def __init__(self) -> None:
+        from paddleocr import PaddleOCR
+
         base_models_dir = Path(get_configuration().processing.path_base_model) / self.MODELS_SUBDIR
 
         path_model_det = base_models_dir / "PP-OCRv6_tiny_det_onnx"
