@@ -70,12 +70,10 @@ export function SimpleCapabilitiesView({
 }: SimpleCapabilitiesViewProps) {
   const { t } = useTranslation();
   const activeIds = new Set(selection.selectedCapabilityIds);
-  const selectableIds = new Set([...availableIds].filter((id) => !requiredIds.has(id)));
   const included = supportsCapabilities
     ? includedCapabilities.filter((capability) => requiredIds.has(capability.id))
     : includedCapabilities;
   const sections = TOOL_PACK_SECTIONS;
-  const documentPacks = sections.flatMap((section) => section.packs).filter((pack) => pack.documentSource);
 
   return (
     <div className={styles.view}>
@@ -85,7 +83,7 @@ export function SimpleCapabilitiesView({
         // and drop a section left with none rather than print a bare heading.
         // An agent still carrying a withdrawn capability is not left
         // unexplained: the form's suspension banner names it.
-        const visiblePacks = section.packs.filter((pack) => isPackSelectable(pack, selectableIds));
+        const visiblePacks = section.packs.filter((pack) => isPackSelectable(pack, availableIds, requiredIds));
         if (visiblePacks.length === 0) return null;
 
         return (
@@ -96,12 +94,12 @@ export function SimpleCapabilitiesView({
                 <ToolPackCard
                   key={pack.id}
                   pack={pack}
-                  checked={derivePackChecked(pack, selection, selectableIds)}
+                  checked={derivePackChecked(pack, selection, availableIds, requiredIds)}
                   disabled={disabled}
                   availableIds={availableIds}
                   activeIds={activeIds}
                   onToggle={(nextOn) =>
-                    onSelectionChange(applyPackToggle(pack, nextOn, selection, selectableIds, documentPacks))
+                    onSelectionChange(applyPackToggle(pack, nextOn, selection, availableIds, requiredIds))
                   }
                   options={renderPackOptions?.(pack)}
                 />
