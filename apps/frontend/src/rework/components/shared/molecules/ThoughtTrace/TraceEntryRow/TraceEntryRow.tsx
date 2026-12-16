@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
+import type { DocumentReadTraceStep } from "../../../../../utils/toolDetailProjection";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import Icon from "@shared/atoms/Icon/Icon";
 import { useTranslation } from "react-i18next";
@@ -20,6 +22,7 @@ import { delegationStatusKey } from "../../../../../utils/agentDelegation";
 import {
   delegationOf,
   entryLabel,
+  readDocumentTarget,
   inactiveHitlStatus,
   isCancelledByUser,
   primaryTextForEntry,
@@ -38,6 +41,8 @@ import { skillPresentation } from "@rework/utils/skillPresentation";
 interface TraceEntryRowProps {
   selected?: boolean;
   entry: TraceEntry;
+  entries?: TraceEntry[];
+  readStep?: DocumentReadTraceStep;
   /** 1-based activity step number. Null for ordinary notes/errors. */
   index?: number | null;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
@@ -51,15 +56,22 @@ function DotStatus({ status }: { status: TraceStatus }) {
 
 export function TraceEntryRow({
   entry,
+  entries: turnEntries = [],
+  readStep,
   index = null,
   pendingToolCallIds,
   hitlAnswerSummary,
   selected,
 }: TraceEntryRowProps) {
   const { t } = useTranslation();
-  const { openTrace, entries, openDelegation } = useTraceDrawer();
+  const { openTrace, entries = turnEntries, messages, openDelegation } = useTraceDrawer();
+  const target = entry.kind === "combo" ? readDocumentTarget(entry, entries, messages) : null;
+  const readCue = readStep ? t(`rework.chatTrace.readDocument.${readStep}`) : "";
   const status = statusForEntry(entry, pendingToolCallIds);
-  const label = entryLabel(entry, (key, values) => t(key, values), entries);
+  const label =
+    target?.kind === "folder"
+      ? t("rework.chatTrace.readDocument.folderAction")
+      : entryLabel(entry, (key, values) => t(key, values), target ? undefined : entries);
   const primary = primaryTextForEntry(entry);
   const secondary = secondaryTextForEntry(entry);
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
@@ -129,13 +141,13 @@ export function TraceEntryRow({
   return (
     <div
       aria-current={selected || undefined}
-      className={`${styles.row} ${hitlAnswerSummary || failureText ? styles.hasAnswer : ""} ${open ? "" : styles.inert}`}
+      className={`${styles.row} ${target || readCue ? styles.documentRow : ""} ${hitlAnswerSummary || failureText ? styles.hasAnswer : ""} ${open ? "" : styles.inert}`}
       role={open ? "button" : undefined}
       tabIndex={open ? 0 : undefined}
       // An inert row is read from its visible text: a plain element takes no name.
       aria-label={
         open
-          ? `${index !== null ? `${index}. ` : ""}${label}${primary ? `: ${primary}` : ""}${delegationStatus ? `: ${t(delegationStatus)}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}${openExchange ? `. ${t("rework.chatTrace.delegation.open")}` : ""}`
+          ? `${index !== null ? `${index}. ` : ""}${label}${readCue ? ` ${readCue}` : ""}${target ? `: ${target.name}` : ""}${primary ? `: ${primary}` : ""}${delegationStatus ? `: ${t(delegationStatus)}` : ""}${failureText ? `: ${failureText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}${openExchange ? `. ${t("rework.chatTrace.delegation.open")}` : ""}`
           : undefined
       }
       onClick={open ?? undefined}
@@ -162,7 +174,21 @@ export function TraceEntryRow({
         </span>
       </div>
 
-      <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
+      {target || readCue ? (
+        <span className={styles.documentLabel}>
+          <span className={styles.readHeading}>
+            <span className={styles.label}>{label}</span>
+            {readCue && <span className={styles.readCue}>{readCue}</span>}
+          </span>
+          {target && (
+            <span className={styles.documentName} title={target.name}>
+              <FilenameLabel name={target.name} />
+            </span>
+          )}
+        </span>
+      ) : (
+        <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
+      )}
 
       {/* Next to "Asked <agent>": this row opens the other agent's exchange, not the step details. */}
       {openExchange && (

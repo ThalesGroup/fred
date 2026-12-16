@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatMessage, ToolFailure } from "../../slices/runtime/runtimeOpenApi";
-import { decodeToolDetail, projectToolDetail, toolRequestFacts } from "./toolDetailProjection";
-import { entryLabel, type TraceEntry } from "./traceUtils";
+import { documentReadTraceSteps, decodeToolDetail, projectToolDetail, toolRequestFacts } from "./toolDetailProjection";
+import { groupTraceEntries, toolResultContent, entryLabel, type TraceEntry } from "./traceUtils";
 import en from "../../locales/en/translation.json";
 import fr from "../../locales/fr/translation.json";
 
@@ -229,4 +229,111 @@ describe("producer citation suffixes", () => {
       expect(partial.excerpt).toBe("Hello");
     },
   );
+});
+
+describe("document read progression from recorded results", () => {
+  const read = (rank: number, start = 0, body = "abc", total = 12) => {
+    const end = start + [...body].length;
+    const footer =
+      end < total
+        ? `\n\n[More text remains — chars ${start}–${end} of ${total} read. You have NOT seen the whole document yet; do not present this page as the complete document. You may call this tool again with offset=${end} to continue reading.]`
+        : `\n\n[End of document (${total} chars total).]`;
+    const value = entry("read_document", { document_uid: "doc", offset: start }, body + footer);
+    value.call.rank = rank;
+    value.result!.rank = rank + 1;
+    value.call.parts = [
+      {
+        type: "tool_call",
+        call_id: `read-${rank}`,
+        name: "read_document",
+        args: { document_uid: "doc", offset: start },
+      },
+    ];
+    value.result!.parts = [{ type: "tool_result", call_id: `read-${rank}`, content: body + footer }];
+    return value;
+  };
+  const steps = (entries: TraceEntry[], partial = false) => [...documentReadTraceSteps(entries, partial).values()];
+
+  it("reconstructs the start, another passage and exact reread after saving", () => {
+    const entries = [read(1), read(3, 3), read(5, 3), read(7, 3, "xyz")];
+    expect(steps(entries)).toEqual(["start", "otherPassage", "readAgain", "otherPassage"]);
+    const saved = groupTraceEntries(JSON.parse(JSON.stringify(entries.flatMap((item) => [item.call, item.result!]))));
+    expect(steps(saved)).toEqual(steps(entries));
+    // Same body at a different range is a different passage.
+    expect(steps([read(1), read(3, 3)])).toEqual(["start", "otherPassage"]);
+  });
+
+  it("uses completion ranks, including a parallel call completing first", () => {
+    const slow = read(1);
+    slow.result!.rank = 8;
+    expect(steps([slow, read(2), read(4)])).toEqual(["start", "passage", "readAgain"]);
+    delete slow.result;
+    expect(steps([slow, read(2), read(4)])).toEqual(["passage", "readAgain"]);
+  });
+
+  it("does not infer an initial read from a partial history", () => {
+    expect(steps([read(5)], true)).toEqual(["passage"]);
+    expect(steps([read(5), read(7, 3), read(9, 3)], true)).toEqual(["passage", "otherPassage", "readAgain"]);
+  });
+
+  it("isolates documents, sessions and exchanges", () => {
+    const otherTurn = read(3);
+    otherTurn.call.exchange_id = otherTurn.result!.exchange_id = "other-turn";
+    const otherSession = read(5);
+    otherSession.call.session_id = otherSession.result!.session_id = "other-session";
+    const otherDocument = read(7);
+    otherDocument.call.parts = [
+      { type: "tool_call", call_id: "other-doc", name: "read_document", args: { document_uid: "other-doc" } },
+    ];
+    expect(steps([read(1), otherTurn, otherSession, otherDocument])).toEqual(["start", "start", "start", "start"]);
+  });
+
+  it("counts Unicode code points in the last passage and leaves one-call reads unchanged", () => {
+    expect(steps([read(1, 0, "abc", 3)])).toEqual([]);
+    expect(steps([read(1, 0, "abc", 5), read(3, 3, "😀é", 5), read(5, 3, "😀é", 5)])).toEqual([
+      "start",
+      "otherPassage",
+      "readAgain",
+    ]);
+  });
+
+  it.each([sourceReference, wikiCitation])("reuses the producer decoder for direct and Graph pages: %s", (suffix) => {
+    const direct = read(1);
+    const content = toolResultContent(direct.result!) + suffix;
+    direct.result!.parts = [{ type: "tool_result", call_id: "read-1", content }];
+    const graph = read(3);
+    graph.result!.parts = [
+      {
+        type: "tool_result",
+        call_id: "read-3",
+        content: JSON.stringify({
+          tool_ref: "read_document",
+          is_error: false,
+          blocks: [{ kind: "text", text: content }],
+        }),
+      },
+    ];
+    expect(steps([direct, graph])).toEqual(["start", "readAgain"]);
+  });
+
+  it("keeps failed, empty, unrecognized and third-party reads without a cue", () => {
+    const failed = read(1);
+    failed.result!.parts = [
+      {
+        type: "tool_result",
+        call_id: "read-1",
+        content: toolResultContent(failed.result!),
+        failure: { code: "not_approved" },
+      },
+    ];
+    expect(
+      steps([
+        failed,
+        entry("read_document", { document_uid: "doc" }, "unrecognized"),
+        entry("read_document", { document_uid: "doc" }, "\n\n[The document has no readable text content.]"),
+        entry("mcp__external__read_document", { document_uid: "doc" }, toolResultContent(read(3).result!)),
+      ]),
+    ).toEqual([]);
+    expect(steps([read(1, 0, "", 12), read(3, -1), read(5, 0, "abc", 2)])).toEqual([]);
+  });
 });

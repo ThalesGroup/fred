@@ -13,6 +13,8 @@
 // limitations under the License.
 
 import { createContext, useContext } from "react";
+import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { DocumentReadTraceStep } from "../../../../utils/toolDetailProjection";
 import type { TraceEntry } from "../../../../utils/traceUtils";
 
 /**
@@ -28,6 +30,8 @@ export interface TraceDrawerApi {
   openTrace?: (entry: TraceEntry) => void;
   /** The conversation's entries, so a row names what earlier steps found. */
   entries?: TraceEntry[];
+  messages?: ChatMessage[];
+  readSteps?: Map<string, DocumentReadTraceStep>;
   /** Opens the conversation another agent held for a `delegate` call. Absent
    *  where no such panel exists (the row then offers no open action). */
   openDelegation?: (delegation: OpenedDelegation) => void;

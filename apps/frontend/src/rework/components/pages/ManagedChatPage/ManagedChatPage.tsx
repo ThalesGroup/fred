@@ -1,3 +1,4 @@
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import Button from "@shared/atoms/Button/Button";
 // Copyright Thales 2026
 //
@@ -277,6 +278,8 @@ function ManagedChatContent({
   const traceDrawerApi = useMemo(
     () => ({
       entries: traceEntries,
+      readSteps: documentReadTraceSteps(traceEntries),
+      messages: chat.messages,
       openTrace: (entry: TraceEntry) => {
         const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
         if (skillFileReadOf(entry)) {
@@ -301,7 +304,7 @@ function ManagedChatContent({
         );
       },
     }),
-    [openSkill, traceEntries],
+    [openSkill, traceEntries, chat.messages],
   );
   // Kept after close, so the panel still shows its conversation while it slides out.
   const lastDelegation = useRef<OpenedDelegation | null>(null);

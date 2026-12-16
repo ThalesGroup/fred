@@ -243,3 +243,39 @@
 .dot_unavailable {
   background: var(--on-surface-muted);
 }
+
+/* Document subjects keep their extension on a separate line; pagination stays with the action. */
+.documentRow {
+  --trace-marker-y: 16px;
+  align-items: flex-start;
+  height: auto;
+  min-height: 32px;
+}
+
+.documentLabel {
+  flex: 1;
+  min-width: 0;
+}
+
+.readHeading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-2xs);
+}
+
+.readCue,
+.documentName {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.documentName {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.documentRow .primary:empty {
+  display: none;
+}

@@ -4,7 +4,9 @@
 import type { ChatMessage } from "../../slices/runtime/runtimeOpenApi";
 import {
   resolveTraceDocument,
+  isReadDocumentTool,
   toolArgs,
+  traceEntryKey,
   toolCallId,
   toolName,
   toolResultContent,
@@ -185,6 +187,65 @@ export function decodeToolDetail(content: string): { content: string; data: Reco
   }
 }
 
+function documentReadPage(content: string) {
+  const page =
+    /\n\n\[More text remains — chars (\d+)–(\d+) of (\d+) read\.[\s\S]*offset=(\d+) to continue reading\.\]$/.exec(
+      content.slice(-500),
+    );
+  const last = /\n\n\[End of document \((\d+) chars total\)\.\]$/.exec(content.slice(-100));
+  const footer = page ?? last;
+  if (!footer) return null;
+  const body = content.slice(0, -footer[0].length);
+  const total = Number(page?.[3] ?? last?.[1]);
+  const start = page ? Number(page[1]) : total - [...body].length;
+  const end = page ? Number(page[2]) : total;
+  if (![start, end, total].every(Number.isSafeInteger) || start < 0 || start > end || end > total) return null;
+  return { body, start, end, total, nextOffset: page ? Number(page[4]) : undefined };
+}
+
+export type DocumentReadTraceStep = "start" | "passage" | "otherPassage" | "readAgain";
+
+/** Only earlier completed reads in this turn establish progression, even when calls overlap. */
+export function documentReadTraceSteps(entries: TraceEntry[], partialHistory = false) {
+  const steps = new Map<string, DocumentReadTraceStep>();
+  const firstResults = new Map<string, number>();
+  const passages = new Map<string, Map<string, number>>();
+  for (const entry of entries) {
+    if (entry.kind !== "combo" || !isReadDocumentTool(toolName(entry.call))) continue;
+    const uid = toolArgs(entry.call).document_uid;
+    if (typeof uid !== "string" || !uid) continue;
+    const key = JSON.stringify([entry.call.session_id, entry.call.exchange_id, uid]);
+    const first = firstResults.get(key);
+    if (!entry.result) {
+      if (first === undefined) firstResults.set(key, Infinity);
+      continue;
+    }
+    if (!toolResultOk(entry.result)) continue;
+    const raw = toolResultContent(entry.result);
+    const page = raw.length <= 256_000 ? documentReadPage(decodeToolDetail(raw).content) : null;
+    if (!page || page.start >= page.end) continue;
+    const { body, start, end, total } = page;
+    const range = JSON.stringify([key, start, end]);
+    const results = passages.get(range) ?? new Map<string, number>();
+    const previous = results.get(body);
+    if (start > 0 || end < total) {
+      const step =
+        previous !== undefined && previous < entry.call.rank
+          ? "readAgain"
+          : (first ?? Infinity) < entry.call.rank
+            ? "otherPassage"
+            : !partialHistory && first === undefined && start === 0
+              ? "start"
+              : "passage";
+      steps.set(traceEntryKey(entry), step);
+    }
+    results.set(body, Math.min(previous ?? Infinity, entry.result.rank));
+    passages.set(range, results);
+    firstResults.set(key, Math.min(first ?? Infinity, entry.result.rank));
+  }
+  return steps;
+}
+
 const OUTPUT_FIELDS = ["file_name", "title", "version", "slide_count", "sheet_count", "item_count", "chunks_processed"];
 
 export function projectToolDetail(entry: ToolEntry, entries: TraceEntry[], messages: ChatMessage[] = []) {
@@ -196,23 +257,8 @@ export function projectToolDetail(entry: ToolEntry, entries: TraceEntry[], messa
   if (!entry.result || !toolResultOk(entry.result) || !name) return { request, result, excerpt, notice };
   const args = toolArgs(entry.call);
   if (typeof args.document_uid === "string") {
-    const target = resolveTraceDocument(entries, args.document_uid, toolCallId(entry.call));
-    const attachment = messages
-      .filter(
-        (message) =>
-          message.session_id === entry.call.session_id &&
-          message.role === "user" &&
-          message.timestamp <= entry.call.timestamp &&
-          (message.exchange_id !== entry.call.exchange_id || message.rank < entry.call.rank),
-      )
-      .flatMap((message) => message.metadata?.extras?.attachments ?? [])
-      .find(
-        (item) =>
-          item && typeof item === "object" && "attachment_id" in item && item.attachment_id === args.document_uid,
-      );
-    const file =
-      target?.name ?? (attachment && typeof attachment === "object" && "name" in attachment ? attachment.name : null);
-    if (typeof file === "string") request.unshift({ label: "file_name", value: toolPreview(file) });
+    const target = resolveTraceDocument(entries, args.document_uid, toolCallId(entry.call), messages);
+    if (target?.name) request.unshift({ label: "file_name", value: toolPreview(target.name) });
     if (target?.folder) request.push({ label: "folder", value: toolPreview(target.folder) });
   }
   const raw = toolResultContent(entry.result);
@@ -241,19 +287,14 @@ export function projectToolDetail(entry: ToolEntry, entries: TraceEntry[], messa
     if (skill) result.push({ label: "skill_name", value: toolPreview(skill[1]) });
   }
   if (name === "read_document") {
-    const page =
-      /\n\n\[More text remains — chars (\d+)–(\d+) of (\d+) read\.[\s\S]*offset=(\d+) to continue reading\.\]$/.exec(
-        content.slice(-500),
-      );
-    const end = /\n\n\[End of document \((\d+) chars total\)\.\]$/.exec(content.slice(-100));
-    const footer = page ?? end;
-    if (footer) {
-      excerpt = toolPreview(content.slice(0, -footer[0].length));
-      result.push({ label: "total_chars", value: Number(page?.[3] ?? end?.[1]) });
-      if (page)
+    const page = documentReadPage(content);
+    if (page) {
+      excerpt = toolPreview(page.body);
+      result.push({ label: "total_chars", value: page.total });
+      if (page.nextOffset !== undefined)
         result.push(
-          { label: "read_range", value: `${page[1]}-${page[2]}` },
-          { label: "next_offset", value: Number(page[4]) },
+          { label: "read_range", value: `${page.start}-${page.end}` },
+          { label: "next_offset", value: page.nextOffset },
         );
       else notice = "endOfDocument";
     } else if (content.trim() === "[The document has no readable text content.]") notice = "emptyDocument";

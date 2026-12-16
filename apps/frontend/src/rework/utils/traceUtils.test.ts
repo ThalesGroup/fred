@@ -1838,7 +1838,10 @@ describe("read_document names its target from earlier authorized results", () =>
   });
 
   it("resolves search hits and tabular listings, the nearest earlier result winning", () => {
-    const hits = { query: "tender", hits: [{ uid: DOC, title: "Consultation overview", content: "x", score: 1 }] };
+    const hits = {
+      query: "tender",
+      hits: [{ uid: DOC, title: "Consultation overview", file_name: "Consultation.pdf", content: "x", score: 1 }],
+    };
     const tabular = [{ document_uid: DOC, document_name: "Budget.xlsx", kind: "spreadsheet", tables: [] }];
     const entries = groupTraceEntries([
       ...listing,
@@ -1849,7 +1852,7 @@ describe("read_document names its target from earlier authorized results", () =>
       toolResultMsg("tabular", JSON.stringify(tabular)),
       toolCallMsg("read-2", "read_document", { document_uid: DOC }),
     ]);
-    expect(resolveTraceDocument(entries, DOC, "read-1")?.name).toBe("Consultation overview");
+    expect(resolveTraceDocument(entries, DOC, "read-1")?.name).toBe("Consultation.pdf");
     expect(resolveTraceDocument(entries, DOC, "read-2")?.name).toBe("Budget.xlsx");
   });
 
