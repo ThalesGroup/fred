@@ -33,6 +33,11 @@ export interface ResolvedProcessAgent {
   origin: ProcessAgentOrigin;
   /** The ref points at no available agent: the activity stays doable without it. */
   missing?: boolean;
+  /** The agent exists but waits, disabled, for its Engagement to be validated
+   *  on its page; `missing` is also set. */
+  awaiting_validation?: boolean;
+  /** The space holding the agent, whose Agents page shows it. */
+  space_id?: string | null;
 }
 
 /** One change between two YAML revisions (publish or apply to a project). */

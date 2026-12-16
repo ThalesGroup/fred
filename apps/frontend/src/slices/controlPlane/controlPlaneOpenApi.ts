@@ -8759,15 +8759,21 @@ export type PowerPointSettingsChange = {
 export type AgentOrigin = "organization" | "team" | "project" | "process";
 export type ResolvedAgent = {
   agent_instance_id: string | null;
+  /** The agent exists but waits, disabled, for its Engagement to be
+    validated; `missing` is also true and the id points to its page. */
+  awaiting_validation: boolean;
   description: string | null;
   display_name: string | null;
-  /** Unknown, disabled or unreadable here; the activity stays doable without it. */
+  /** Not usable here now (unknown, disabled, unreadable or awaiting its
+    Engagement review); the activity stays doable without it. */
   missing: boolean;
   origin: AgentOrigin | null;
   /** As written in the YAML, e.g. `team/analyste-ao`. */
   reference: string;
   /** The agent's short role line, as on its card; none for an agent still to create. */
   role: string | null;
+  /** The space holding the agent, whose Agents page shows it. */
+  space_id: string | null;
 };
 export type Severity = "error" | "warning";
 export type ProcessDiagnostic = {

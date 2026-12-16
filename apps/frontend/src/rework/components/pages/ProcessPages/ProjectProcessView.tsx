@@ -74,6 +74,8 @@ export interface ProjectProcessViewProps {
   onAdjust?: () => void;
   /** Opens the chat of the agent of a leaf (an activity or a phase without activities). */
   onLaunchAgent?: (activityKey: string, agent: ResolvedProcessAgent) => void;
+  /** Opens an agent's page, where an agent awaiting its review gets its Engagement validated. */
+  onOpenAgent?: (agent: ResolvedProcessAgent) => void;
   /** Links a document to a deliverable (of an activity or a checkpoint) or an expected
    *  document; `inputsOf` names the activity whose inputs folder the picker opens on,
    *  for an expected document. */
@@ -128,6 +130,7 @@ export function ProjectProcessView({
   onAction,
   onAdjust,
   onLaunchAgent,
+  onOpenAgent,
   onLinkDeliverable,
   onUnlinkDeliverable,
   onOpenDocument,
@@ -414,6 +417,7 @@ export function ProjectProcessView({
                   key={agent.ref}
                   agent={agent}
                   onChat={onLaunchAgent && canWork ? () => onLaunchAgent(work.key, agent) : undefined}
+                  onOpen={onOpenAgent && (() => onOpenAgent(agent))}
                 />
               ))}
             </ProcessItemGroup>

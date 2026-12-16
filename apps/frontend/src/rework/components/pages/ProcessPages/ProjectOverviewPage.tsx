@@ -364,6 +364,14 @@ export default function ProjectOverviewPage() {
     );
   };
 
+  // The Agents page of the agent's space, opened on the agent.
+  const openAgent = (agent: ResolvedProcessAgent) => {
+    if (!agent.agent_instance_id) return;
+    navigate(
+      `/team/${encodeURIComponent(agent.space_id ?? spaceId)}/agents?resource=${encodeURIComponent(agent.agent_instance_id)}`,
+    );
+  };
+
   const openApply = async () => {
     const revision = await engine.flush();
     if (revision === null) return;
@@ -556,6 +564,7 @@ export default function ProjectOverviewPage() {
           onAction={(input, onDone) => runAction(input, onDone)}
           onAdjust={() => void adjust()}
           onLaunchAgent={launchAgent}
+          onOpenAgent={openAgent}
           onLinkDeliverable={(key, inputsOf) => setLinking({ key, inputsOf })}
           onUnlinkDeliverable={(key) => runAction({ action: "link_deliverable", target: key })}
           onOpenDocument={(documentUid, fileName) => setReading({ documentUid, fileName })}

@@ -1405,6 +1405,70 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
         instructions.starts_with("Tu relis le CCAP"),
         "{instructions}"
     );
+    // The process shows the waiting agent as such, pointing to its page, and
+    // says what it waits for; once validated and enabled it serves.
+    let created: Uuid =
+        sqlx::query_scalar("select agent_instance_id from agent_instance where space_id = $1")
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let read_agent = || async {
+        let read = request(
+            &app,
+            &identity,
+            Some("editor"),
+            "GET",
+            &format!("/spaces/{project}/process"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(read.0, 200, "{read:?}");
+        let agent = read.1["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["reference"].as_str().unwrap().starts_with("project/"))
+            .cloned()
+            .unwrap_or_else(|| panic!("{read:?}"));
+        (agent, read.1["draft_diagnostics"].clone())
+    };
+    let (waiting, diagnostics) = read_agent().await;
+    assert_eq!(waiting["awaiting_validation"], true, "{waiting}");
+    assert_eq!(waiting["missing"], true);
+    assert_eq!(waiting["agent_instance_id"], json!(created));
+    assert_eq!(waiting["space_id"], json!(project));
+    assert_eq!(waiting["display_name"], "Juriste marchés publics");
+    assert!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["rule"] == "agent_unavailable"
+                && d["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("Engagement must be validated")),
+        "{diagnostics}"
+    );
+    sqlx::query("update agent_instance set enabled = true, usage_validated_at = now(), usage_validated_by = 'editor' where agent_instance_id = $1")
+        .bind(created)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (serving, _) = read_agent().await;
+    assert_eq!(serving["awaiting_validation"], false, "{serving}");
+    assert_eq!(serving["missing"], false);
+    // Disabled after its validation, it is missing like any disabled agent.
+    sqlx::query("update agent_instance set enabled = false where agent_instance_id = $1")
+        .bind(created)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (disabled, _) = read_agent().await;
+    assert_eq!(disabled["awaiting_validation"], false, "{disabled}");
+    assert_eq!(disabled["missing"], true);
+    assert!(disabled["agent_instance_id"].is_null());
     pod_task.abort();
 }
 
@@ -2263,9 +2327,9 @@ async fn process_permissions_follow_the_person_before_they_act() {
         .execute(&pool)
         .await
         .unwrap();
-    // One enabled team agent, one disabled.
+    // One enabled team agent, one switched off after its Engagement review.
     for (name, enabled) in [("team-helper", true), ("team-off", false)] {
-        sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,updated_by,logical_name,enabled) values($1,$2,$3,'native',$4,$4,'{}','lead','lead',$4,$5)")
+        sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,updated_by,logical_name,enabled,usage_validated_at,usage_validated_by) values($1,$2,$3,'native',$4,$4,'{}','lead','lead',$4,$5,now(),'lead')")
             .bind(Uuid::new_v4()).bind(team).bind(template).bind(name).bind(enabled).execute(&pool).await.unwrap();
     }
     let identity = IdentityServer::start().await;

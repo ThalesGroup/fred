@@ -8624,7 +8624,10 @@
         "toCreate": "To create",
         "toCreateHint": "The assistant will create this agent in the project",
         "missing": "Not found",
-        "missingHint": "Agent not found or disabled: the activity can still be done without it"
+        "missingHint": "Agent not found or disabled: the activity can still be done without it",
+        "toValidate": "To validate",
+        "toValidateHint": "The agent exists but its Commitments must be validated before it can serve",
+        "validate": "Validate the Commitments"
       },
       "checks": {
         "title": "Checks",

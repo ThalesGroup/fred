@@ -130,7 +130,9 @@ whenever one fits the role: read_process lists the team's agents with their name
 logical name and description. Add it under agents with its key, name, mission and \
 team_agent set to its logical name (never a brief), and point the activity to \
 process/<key>: applying the process adds that agent to the project. A project \
-agent can also be named directly, as read_process lists it (project/<name>).
+agent can also be named directly, as read_process lists it (project/<name>). \
+An agent marked awaiting_validation exists but serves only once a person \
+validates its Engagement on its page: name it rather than proposing a duplicate.
 - Only when no existing agent fits, propose a new agent in one sentence describing \
 its mission, and wait for the person to accept. Then add it under agents with its \
 key, name, mission and brief, and point the activity to process/<key>.
@@ -147,7 +149,7 @@ only edit the draft. Answer in the person's language.
 ";
 
 pub fn assistant_prompt_revised_at() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 12, 15).unwrap_or_default()
+    NaiveDate::from_ymd_opt(2026, 12, 16).unwrap_or_default()
 }
 
 pub(crate) fn is_platform_agent(instance: &AgentInstance) -> bool {
@@ -590,6 +592,6 @@ mod tests {
 
     #[test]
     fn revised_date_is_a_real_date() {
-        assert_eq!(assistant_prompt_revised_at().to_string(), "2026-12-15");
+        assert_eq!(assistant_prompt_revised_at().to_string(), "2026-12-16");
     }
 }

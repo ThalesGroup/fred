@@ -52,11 +52,13 @@ export function toAgentDirectory(agents: ResolvedAgent[]): Record<string, Resolv
       {
         ref: agent.reference,
         agent_instance_id: agent.agent_instance_id,
+        space_id: agent.space_id,
         display_name: agent.display_name ?? lastSegment(agent.reference),
         description: agent.description,
         role: agent.role,
         origin: agent.origin === "process" ? "to_create" : (agent.origin ?? "team"),
         missing: agent.missing,
+        awaiting_validation: agent.awaiting_validation,
       } satisfies ResolvedProcessAgent,
     ]),
   );
@@ -77,11 +79,13 @@ export function instanceDirectory(
     directory[ref] = {
       ref,
       agent_instance_id: instance.agent_instance_id,
+      space_id: instance.space_id,
       display_name: instance.display_name,
       description: instance.description || instance.usage_statement || null,
       role: instance.role || null,
       origin: scope,
       missing: instance.status !== "enabled",
+      awaiting_validation: instance.status !== "enabled" && instance.usage_validated_at === null,
     };
   }
   return directory;

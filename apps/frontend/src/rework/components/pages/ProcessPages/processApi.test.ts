@@ -2,8 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ProcessView } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { deliverableFolderId, diffProcesses, toAgentDirectory, toApplyPlan, toViewState } from "./processApi";
+import type { ManagedAgentInstanceSummary, ProcessView } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import {
+  deliverableFolderId,
+  diffProcesses,
+  instanceDirectory,
+  toAgentDirectory,
+  toApplyPlan,
+  toViewState,
+} from "./processApi";
 import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
 import { parseProcessYaml } from "./processYaml";
 import { DraftAutosave } from "./useDraftAutosave";
@@ -151,11 +158,13 @@ it("turns process agents into to-create chips and names plan targets", () => {
     {
       reference: "process/juriste",
       agent_instance_id: null,
+      space_id: null,
       display_name: null,
       description: null,
       role: null,
       origin: "process",
       missing: false,
+      awaiting_validation: false,
     },
   ]);
   expect(agents["process/juriste"]).toMatchObject({ origin: "to_create", display_name: "juriste" });
@@ -221,4 +230,19 @@ it("retries a failed save on flush, and resolves to null after a conflict", asyn
   expect(handlers.onConflict).toHaveBeenCalledOnce();
   expect(await engine.flush()).toBeNull();
   expect(save).toHaveBeenCalledTimes(3);
+});
+
+it("tells a disabled agent awaiting its Engagement review from a disabled one", () => {
+  const instance = (logical_name: string, usage_validated_at: string | null) =>
+    ({
+      agent_instance_id: logical_name,
+      space_id: "p-1",
+      logical_name,
+      display_name: logical_name,
+      status: "disabled",
+      usage_validated_at,
+    }) as ManagedAgentInstanceSummary;
+  const directory = instanceDirectory("project", [instance("waiting", null), instance("off", "2026-12-01T00:00:00Z")]);
+  expect(directory["project/waiting"]).toMatchObject({ missing: true, awaiting_validation: true, space_id: "p-1" });
+  expect(directory["project/off"]).toMatchObject({ missing: true, awaiting_validation: false });
 });

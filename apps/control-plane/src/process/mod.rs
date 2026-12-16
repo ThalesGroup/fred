@@ -179,6 +179,9 @@ pub struct ResolvedAgent {
     pub reference: String,
     #[schema(required = true)]
     pub agent_instance_id: Option<Uuid>,
+    /// The space holding the agent, whose Agents page shows it.
+    #[schema(required = true)]
+    pub space_id: Option<Uuid>,
     #[schema(required = true)]
     pub display_name: Option<String>,
     #[schema(required = true)]
@@ -188,8 +191,12 @@ pub struct ResolvedAgent {
     pub role: Option<String>,
     #[schema(required = true)]
     pub origin: Option<AgentOrigin>,
-    /// Unknown, disabled or unreadable here; the activity stays doable without it.
+    /// Not usable here now (unknown, disabled, unreadable or awaiting its
+    /// Engagement review); the activity stays doable without it.
     pub missing: bool,
+    /// The agent exists but waits, disabled, for its Engagement to be
+    /// validated; `missing` is also true and the id points to its page.
+    pub awaiting_validation: bool,
 }
 
 #[derive(Serialize, ToSchema)]

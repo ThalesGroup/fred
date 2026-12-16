@@ -8,6 +8,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { ExpandableInfoContainer } from "@shared/molecules/ExpandableInfoContainer/ExpandableInfoContainer";
 import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
+import Button from "@shared/atoms/Button/Button";
 import AgentChatButton from "@shared/organisms/AgentCard/AgentChatButton";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import type { IconType } from "@shared/utils/Type";
@@ -86,6 +87,9 @@ export function ProcessItemGroup({ label, children }: { label: string; children:
  */
 export function ProcessAgentChip({ agent, context }: { agent: ResolvedProcessAgent; context: "editor" | "project" }) {
   const { t } = useTranslation();
+  if (agent.awaiting_validation) {
+    return <Chip label={t("rework.processes.agent.toValidate")} title={t("rework.processes.agent.toValidateHint")} />;
+  }
   if (agent.missing) {
     return <Chip label={t("rework.processes.agent.missing")} title={t("rework.processes.agent.missingHint")} />;
   }
@@ -115,9 +119,18 @@ export function ProcessAgentChip({ agent, context }: { agent: ResolvedProcessAge
  * An activity's agent, laid out like the Agents page card without its
  * description and info icon: icon, name and role on top, origin chip and the Chat
  * button below. Without onChat the button shows disabled; a missing agent or
- * one still to create has no button.
+ * one still to create has no button. An agent awaiting its Engagement review
+ * offers its page instead, through onOpen.
  */
-export function ProcessAgentCard({ agent, onChat }: { agent: ResolvedProcessAgent; onChat?: () => void }) {
+export function ProcessAgentCard({
+  agent,
+  onChat,
+  onOpen,
+}: {
+  agent: ResolvedProcessAgent;
+  onChat?: () => void;
+  onOpen?: () => void;
+}) {
   const { t } = useTranslation();
   const { agentIconName } = useFrontendProperties();
   const reachable = !agent.missing && !!agent.agent_instance_id;
@@ -140,6 +153,17 @@ export function ProcessAgentCard({ agent, onChat }: { agent: ResolvedProcessAgen
         <ProcessAgentChip agent={agent} context="project" />
         {reachable && (
           <AgentChatButton onClick={onChat} aria-label={`${t("rework.agentCard.chat")} · ${agent.display_name}`} />
+        )}
+        {agent.awaiting_validation && agent.agent_instance_id && onOpen && (
+          <Button
+            size="small"
+            color="primary"
+            variant="text"
+            onClick={onOpen}
+            aria-label={`${t("rework.processes.agent.validate")} · ${agent.display_name}`}
+          >
+            {t("rework.processes.agent.validate")}
+          </Button>
         )}
       </span>
     </div>

@@ -16,6 +16,7 @@ vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
 }));
 import { ProcessEditorView } from "./ProcessEditorView";
+import { ProcessAgentCard, ProcessAgentChip } from "./ProcessItem";
 import { ProjectProcessView } from "./ProjectProcessView";
 import {
   ACTIVITY_CARDS_EXAMPLE_YAML,
@@ -1120,4 +1121,39 @@ it("tells why a checkpoint between activities waits while the work holding it is
   const decision = container.querySelector<HTMLElement>('section[aria-label="rework.processes.checkpoint.decision"]')!;
   expect(decision.textContent).toContain("rework.processes.project.opensAfter:BKO — Bid Kick-Off");
   expect(decision.textContent).not.toContain("rework.processes.project.decidedBy");
+});
+
+it("shows an agent awaiting its Engagement review as to validate, with a way to its page", () => {
+  const onOpen = vi.fn();
+  const waiting = {
+    ref: "project/juriste",
+    agent_instance_id: "a-1",
+    space_id: "p-1",
+    display_name: "Juriste",
+    origin: "project" as const,
+    missing: true,
+    awaiting_validation: true,
+  };
+  act(() => root.render(<ProcessAgentCard agent={waiting} onChat={vi.fn()} onOpen={onOpen} />));
+  const text = container.textContent ?? "";
+  expect(text).toContain("rework.processes.agent.toValidate");
+  expect(text).not.toContain("rework.processes.agent.missing");
+  // It cannot serve yet: no Chat button, only the way to its Engagement.
+  expect(container.querySelector('button[aria-label="rework.agentCard.chat · Juriste"]')).toBeNull();
+  const validate = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="rework.processes.agent.validate · Juriste"]',
+  );
+  act(() => validate?.click());
+  expect(onOpen).toHaveBeenCalledOnce();
+
+  // The editor shows the same chip; a truly missing agent stays "missing".
+  act(() => root.render(<ProcessAgentChip agent={waiting} context="editor" />));
+  expect(container.textContent).toContain("rework.processes.agent.toValidate");
+  act(() =>
+    root.render(
+      <ProcessAgentCard agent={{ ...waiting, awaiting_validation: false, agent_instance_id: null }} onOpen={onOpen} />,
+    ),
+  );
+  expect(container.textContent).toContain("rework.processes.agent.missing");
+  expect(container.querySelector("button")).toBeNull();
 });

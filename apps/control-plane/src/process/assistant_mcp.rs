@@ -81,6 +81,10 @@ struct ListedAgent {
     logical_name: Option<String>,
     name: String,
     description: Option<String>,
+    /// Exists but waits, disabled, for its Engagement to be validated on its
+    /// page; it serves once validated.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    awaiting_validation: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -210,12 +214,14 @@ async fn agents(
         }
         _ => vec![space.id],
     };
-    let rows: Vec<(SpaceKind, String, String, Option<String>)> = sqlx::query_as(
-        "select s.kind, a.logical_name, a.display_name, coalesce(a.tuning->>'role', a.description)
+    let rows: Vec<(SpaceKind, String, String, Option<String>, bool)> = sqlx::query_as(
+        "select s.kind, a.logical_name, a.display_name, coalesce(a.tuning->>'role', a.description),
+                not a.enabled
          from agent_instance a join space s on s.id = a.space_id
          join agent_template_policy policy
              on policy.template_id = a.template_id and policy.organization_id = $2
-         where a.space_id = any($1) and a.enabled and a.platform_role is null
+         where a.space_id = any($1) and a.platform_role is null
+           and (a.enabled or a.usage_validated_at is null)
          order by array_position($1, a.space_id), a.logical_name limit $3",
     )
     .bind(&spaces)
@@ -225,19 +231,22 @@ async fn agents(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(kind, logical, name, description)| ListedAgent {
-            logical_name: (kind != SpaceKind::Project).then(|| logical.clone()),
-            reference: format!(
-                "{}/{logical}",
-                if kind == SpaceKind::Project {
-                    "project"
-                } else {
-                    "team"
-                }
-            ),
-            name,
-            description: description.map(|d| truncate(&d, 200)),
-        })
+        .map(
+            |(kind, logical, name, description, awaiting_validation)| ListedAgent {
+                logical_name: (kind != SpaceKind::Project).then(|| logical.clone()),
+                reference: format!(
+                    "{}/{logical}",
+                    if kind == SpaceKind::Project {
+                        "project"
+                    } else {
+                        "team"
+                    }
+                ),
+                name,
+                description: description.map(|d| truncate(&d, 200)),
+                awaiting_validation,
+            },
+        )
         .collect())
 }
 

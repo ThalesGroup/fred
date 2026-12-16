@@ -43,6 +43,8 @@ Les agents prévus par le
 processus vous sont proposés : retirez ceux dont vous ne voulez pas. Les
 agents créés restent désactivés jusqu'à la validation de leur
 [engagement](/help/fr/features/agents#l-onglet-engagement-relire-avant-d-activer).
+En attendant, leur carte affiche **À valider** et le bouton **Valider
+l'engagement** ouvre l'agent pour le relire et l'activer.
 
 Le projet travaille sur **sa propre copie** du processus : une nouvelle
 version publiée par l'équipe ne la change pas.

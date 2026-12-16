@@ -8624,7 +8624,10 @@
         "toCreate": "À créer",
         "toCreateHint": "Cet agent sera créé dans le projet par l'assistant",
         "missing": "Introuvable",
-        "missingHint": "Agent introuvable ou désactivé : l'activité reste réalisable sans lui"
+        "missingHint": "Agent introuvable ou désactivé : l'activité reste réalisable sans lui",
+        "toValidate": "À valider",
+        "toValidateHint": "L'agent existe mais son engagement doit être validé avant qu'il puisse servir",
+        "validate": "Valider l'engagement"
       },
       "checks": {
         "title": "Vérifications",

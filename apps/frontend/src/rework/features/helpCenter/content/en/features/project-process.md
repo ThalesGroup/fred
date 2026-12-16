@@ -41,7 +41,8 @@ whoever changes the process. The agents the process plans are
 offered to you: remove those you do not want. Created agents stay disabled
 until their
 [Commitments](/help/en/features/agents#the-commitments-tab-review-before-enabling)
-are validated.
+are validated. Meanwhile their card shows **To validate**, and the **Validate
+the Commitments** button opens the agent to review and enable it.
 
 The project works on **its own copy** of the process: a new version published
 by the team does not change it.
