@@ -141,6 +141,7 @@ def _runtime_binding(request: httpx.Request, template_id: str) -> WeaverRuntimeB
             },
             "agent": {
                 "instance_id": INSTANCE_ID,
+                "display_name": "Offline assistant",
                 "runtime_id": "fred-agents",
                 "template_id": "00000000-0000-0000-0000-000000000004",
                 "template_key": template_id,
