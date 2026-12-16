@@ -58,6 +58,7 @@ const contextChain = vi.hoisted(() => ({
 const composerKeys = vi.hoisted(() => ({
   recall: undefined as undefined | ((event: unknown) => boolean),
   send: undefined as undefined | (() => void),
+  interrupt: undefined as undefined | (() => void),
 }));
 const dictation = vi.hoisted(() => ({
   transcribe: vi.fn(() => ({ unwrap: () => Promise.resolve({ text: "Message dicté" }) })),
@@ -131,10 +132,12 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
     };
     value?: string;
     onSend?: () => void;
+    onInterrupt?: () => void;
     onRecallKeyDown?: (event: unknown) => boolean;
   }) => {
     composerKeys.recall = props.onRecallKeyDown;
     composerKeys.send = props.onSend;
+    composerKeys.interrupt = props.onInterrupt;
     dictation.record = props.onTranscribeAudio;
     return (
       <div
@@ -2084,3 +2087,34 @@ it.each(["waitResponse", "attachmentsUploading", "isLoadingHistory", "inputTooLo
     act(() => root.unmount());
   },
 );
+
+it.each([false, true])("dispatches /fork locally while streaming=%s", (waitResponse) => {
+  const requestFork = vi.fn();
+  const handleSend = vi.fn();
+  chatValue = { ...baseChatValue([]), input: "/fork", sessionId: "saved", waitResponse, requestFork, handleSend };
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(<ManagedChatPage />));
+  act(() => composerKeys.send?.());
+  expect(requestFork).toHaveBeenCalledOnce();
+  expect(handleSend).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});
+
+it("shows the queued fork and keeps Stop available while the composer is locked", () => {
+  const handleAbort = vi.fn();
+  chatValue = {
+    ...baseChatValue([]),
+    sessionId: "saved",
+    forkQueued: true,
+    waitingForContentExplanation: true,
+    handleAbort,
+  };
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  act(() => root.render(<ManagedChatPage />));
+  expect(container.textContent).toContain("chatbot.fork.queued");
+  expect(container.querySelector('[data-testid="composer"]')?.getAttribute("data-composer-disabled")).toBe("true");
+  act(() => composerKeys.interrupt?.());
+  expect(handleAbort).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+});

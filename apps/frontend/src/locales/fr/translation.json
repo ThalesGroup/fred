@@ -1040,6 +1040,8 @@
   },
   "chatbot": {
     "fork": {
+      "queued": "La bifurcation démarrera après le tour courant et les messages déjà en attente. Arrêter annule cette demande.",
+      "latestUnavailable": "La dernière réponse ne permet pas de bifurquer. Aucune branche n'a été créée.",
       "conversation": "Conversation issue d'une branche",
       "action": "Créer une branche depuis cette réponse",
       "pending": "Préparation de la conversation…",
@@ -1082,6 +1084,7 @@
     },
     "commandMenu": {
       "actions": {
+        "fork": "Bifurquer depuis la dernière réponse",
         "new": "Démarrer une nouvelle conversation avec cet agent",
         "clear": "Supprimer cette conversation et en démarrer une nouvelle"
       },

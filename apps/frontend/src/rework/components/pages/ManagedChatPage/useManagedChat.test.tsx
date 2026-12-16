@@ -35,10 +35,11 @@ vi.mock("react-redux", async (importOriginal) => ({
   ...(await importOriginal<typeof import("react-redux")>()),
   useDispatch: () => dispatchMock,
 }));
+let sessionActor = "alice-session";
 vi.mock("../../../../security/KeycloakService", () => ({
   KeyCloakService: {
     GetUserId: () => "alice",
-    GetSessionIdentity: () => "alice-session",
+    GetSessionIdentity: () => sessionActor,
     ensureFreshToken: async () => true,
     GetToken: () => "test-token",
   },
@@ -59,12 +60,14 @@ vi.mock("react-i18next", () => ({
 // arbitrary previously-visited sid (e.g. clicking a session in a sidebar) —
 // something `startNewConversation()`/`handleSend()` alone can't simulate,
 // since both only ever mint a brand-new sid, never rebind to an existing one.
+let locationKey = "test-location";
 let postponeNavigation = false;
 let commitNavigation: (() => void) | undefined;
 let capturedSetSearchParams:
   | ((updater: URLSearchParams | ((prev: URLSearchParams) => URLSearchParams)) => void)
   | undefined;
 vi.mock("react-router-dom", () => ({
+  useLocation: () => ({ key: locationKey }),
   useSearchParams: () => {
     const [params, setParams] = useState(new URLSearchParams());
     const setSearchParams = (
@@ -263,6 +266,7 @@ let sessionData:
 let sessionQueryUnresolved = false;
 const refetchSessionMock = vi.fn();
 const createForkMock = vi.fn();
+let forkMutationLoading = false;
 // True only for the regression test below modeling RTK Query's data/
 // currentData divergence during a session switch (`data` reuses the last
 // resolved result across an arg change; `currentData` doesn't). Every other
@@ -327,7 +331,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     },
     { isLoading: false },
   ],
-  useCreateSessionForkMutation: () => [createForkMock, { isLoading: false }],
+  useCreateSessionForkMutation: () => [createForkMock, { isLoading: forkMutationLoading }],
   useCreateSessionMutation: () => [
     (args: unknown) => {
       registerSessionCalls.push(args);
@@ -342,8 +346,9 @@ import { abortTurn } from "@core/hooks/backgroundTurns";
 import { clearSessionHistoryCache, getCachedSessionHistory } from "./sessionHistoryCache";
 import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 
+let chatScope = { teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1" };
 function TestHost({ onRender }: { onRender: (hook: ReturnType<typeof useManagedChat>) => void }) {
-  const hook = useManagedChat({ teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1" });
+  const hook = useManagedChat(chatScope);
   onRender(hook);
   return null;
 }
@@ -516,6 +521,316 @@ describe("useManagedChat — session write reliability", () => {
     },
   );
 
+  const forkReply = (exchange: string, rank = 1, forkable = true): ChatMessage => ({
+    session_id: "session-1",
+    exchange_id: exchange,
+    rank,
+    role: "assistant",
+    channel: "final",
+    parts: [{ type: "text", text: exchange }],
+    timestamp: `2026-01-01T00:00:0${rank}Z`,
+    metadata: { forkable },
+  });
+  const prepareFork = () => {
+    mount();
+    chatSseMessages = [forkReply("older"), forkReply("latest", 2)];
+    bindSession("session-1");
+    createForkMock.mockImplementation((args) =>
+      mockMutationResult(Promise.resolve({ session_id: args.forkSessionRequest.session_id })),
+    );
+  };
+
+  it("branches exactly the latest assistant reply without sending a command to the agent", async () => {
+    prepareFork();
+    act(() => latest.requestFork());
+    await tick();
+    expect(createForkMock).toHaveBeenCalledOnce();
+    expect(createForkMock.mock.calls[0][0].forkSessionRequest.source_exchange_id).toBe("latest");
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(steerActiveTurnMock).not.toHaveBeenCalled();
+  });
+
+  it("waits through submission uncertainty and the existing queued-turn drain before branching", async () => {
+    prepareFork();
+    chatSseWaitResponse = true;
+    const pending = {
+      ...forkReply("pending:steer", 3, false),
+      role: "user" as const,
+      rank: -1,
+      parts: [{ type: "text" as const, text: "earlier steering" }],
+      metadata: {
+        extras: { steering_state: "pending", steered_message_id: "steer", steering_submission: "submitting" },
+      },
+    };
+    chatSseMessages = [forkReply("older"), pending];
+    chatSseChatControls = [{ widget: "attach_files" }];
+    rerender();
+    act(() => latest.requestFork());
+    expect(latest.forkQueued).toBe(true);
+    act(() => latest.setInput("later message"));
+    await act(async () => {
+      await latest.handleSend();
+      await latest.handleAddAttachments([new File(["x"], "later.txt")], "picker");
+    });
+    expect(steerActiveTurnMock).not.toHaveBeenCalled();
+    expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
+    chatSseWaitResponse = false;
+    pending.metadata.extras.steering_submission = "uncertain";
+    chatSseMessages = [forkReply("first-finished", 2), pending];
+    rerender();
+    expect(createForkMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    const admission = deferred<boolean>();
+    sendMock.mockImplementationOnce(() => admission.promise);
+    pending.metadata.extras.steering_submission = "";
+    chatSseMessages = [...chatSseMessages];
+    rerender();
+    await tick();
+    expect(sendMock).toHaveBeenCalledWith(
+      "earlier steering",
+      "session-1",
+      expect.any(Object),
+      undefined,
+      undefined,
+      "steer",
+    );
+    expect(createForkMock).not.toHaveBeenCalled();
+    chatSseWaitResponse = true;
+    chatSseMessages = [
+      forkReply("first-finished", 2),
+      { ...pending, metadata: { extras: { steering_state: "delivered" } } },
+    ];
+    await act(async () => admission.resolve(true));
+    rerender();
+    expect(createForkMock).not.toHaveBeenCalled();
+    chatSseWaitResponse = false;
+    chatSseMessages = [forkReply("first-finished", 2), forkReply("steering-finished", 4)];
+    rerender();
+    await tick();
+    expect(createForkMock).toHaveBeenCalledOnce();
+    expect(createForkMock.mock.calls[0][0].forkSessionRequest.source_exchange_id).toBe("steering-finished");
+  });
+
+  it("waits for a human answer and its asynchronous resume without blocking either", async () => {
+    prepareFork();
+    chatSseWaitResponse = true;
+    rerender();
+    act(() => latest.requestFork());
+    chatSseWaitResponse = false;
+    act(() =>
+      capturedOnAwaitingHuman?.({
+        ...awaitingHumanEvent,
+        payload: { stage: "agent_question", question: "Proceed?", interrupt_id: "question" },
+      }),
+    );
+    expect(createForkMock).not.toHaveBeenCalled();
+    const resume = deferred<boolean>();
+    sendHitlResumeMock.mockImplementationOnce(() => resume.promise);
+    act(() => latest.handleHitlAnswer("yes"));
+    expect(sendHitlResumeMock).toHaveBeenCalledOnce();
+    expect(createForkMock).not.toHaveBeenCalled();
+    chatSseWaitResponse = true;
+    await act(async () => resume.resolve(true));
+    rerender();
+    expect(createForkMock).not.toHaveBeenCalled();
+    chatSseMessages = [forkReply("after-human", 3)];
+    chatSseWaitResponse = false;
+    rerender();
+    await tick();
+    expect(createForkMock.mock.calls[0][0].forkSessionRequest.source_exchange_id).toBe("after-human");
+  });
+
+  it.each(["nonforkable", "error", "missing"])(
+    "does not fall back to an older reply when the latest is %s",
+    async (kind) => {
+      prepareFork();
+      chatSseWaitResponse = true;
+      rerender();
+      act(() => latest.requestFork());
+      const last = forkReply("failed", 3, false);
+      if (kind === "error") last.channel = "error";
+      if (kind === "missing") last.role = "user";
+      chatSseMessages = [forkReply("older"), last];
+      chatSseWaitResponse = false;
+      rerender();
+      await tick();
+      expect(createForkMock).not.toHaveBeenCalled();
+      expect(latest.forkQueued).toBe(false);
+      expect(showErrorMock).toHaveBeenCalledWith({
+        summary: "chatbot.fork.failed",
+        detail: "chatbot.fork.latestUnavailable",
+      });
+    },
+  );
+
+  it.each(["stop", "new", "away-back", "same-url-visit", "actor", "agent", "space", "error"])(
+    "drops the queued fork on %s",
+    async (change) => {
+      prepareFork();
+      chatSseWaitResponse = true;
+      rerender();
+      act(() => latest.requestFork());
+      if (change === "stop") act(() => latest.handleAbort());
+      if (change === "new") act(() => latest.startNewConversation());
+      if (change === "away-back") {
+        bindSession("other");
+        bindSession("session-1");
+      }
+      if (change === "same-url-visit") {
+        locationKey = "new-visit";
+        rerender();
+      }
+      if (change === "actor") {
+        sessionActor = "another";
+        rerender();
+        sessionActor = "alice-session";
+        rerender();
+      }
+      if (change === "agent") {
+        chatScope = { ...chatScope, agentInstanceId: "agent-2" };
+        rerender();
+      }
+      if (change === "space") {
+        chatScope = { ...chatScope, spaceId: "space-2" };
+        rerender();
+      }
+      if (change === "error") act(() => capturedOnError?.("Failed"));
+      chatSseWaitResponse = false;
+      rerender();
+      await tick();
+      expect(createForkMock).not.toHaveBeenCalled();
+      expect(latest.forkQueued).toBe(false);
+    },
+  );
+
+  it.each(["resolve", "reject"])("ignores a native fork %s after navigating away and back", async (outcome) => {
+    prepareFork();
+    const request = deferred<{ session_id: string }>();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(request.promise));
+    let attempt: Promise<void>;
+    act(() => {
+      attempt = latest.forkConversation("latest");
+    });
+    bindSession("other");
+    bindSession("session-1");
+    await act(async () => {
+      if (outcome === "resolve") request.resolve({ session_id: "late-copy" });
+      else request.reject({ status: "FETCH_ERROR" });
+      await attempt!;
+    });
+    expect(latest.sessionId).toBe("session-1");
+    expect(showErrorMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["navigate", "resolve"],
+    ["navigate", "reject"],
+    ["new", "resolve"],
+    ["new", "reject"],
+  ])("releases an abandoned fork for %s while its late outcome is %s", async (departure, outcome) => {
+    prepareFork();
+    const abandoned = deferred<{ session_id: string }>();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(abandoned.promise));
+    let abandonedAttempt: Promise<void>;
+    act(() => {
+      abandonedAttempt = latest.forkConversation("latest");
+    });
+    forkMutationLoading = true;
+    rerender();
+    expect(latest.forkBusy).toBe(true);
+    if (departure === "navigate") bindSession("session-2");
+    else act(() => latest.startNewConversation());
+    // RTK is still loading the old request; neither the destination's UI nor
+    // its hook guards should inherit that visit's local lock.
+    expect(latest.forkBusy).toBe(false);
+    chatSseChatControls = [{ widget: "attach_files" }];
+    act(() => latest.setInput("destination message"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(sendMock).toHaveBeenCalledOnce();
+    const destination = latest.sessionId;
+    expect(destination).not.toBe("session-1");
+    await act(async () => {
+      await latest.handleAddAttachments([new File(["x"], "destination.txt")], "picker");
+    });
+    expect(chatAttachmentsValue.addFiles).toHaveBeenCalledWith(expect.any(Array), "picker", destination);
+    chatSseMessages = [{ ...forkReply("destination-reply"), session_id: destination! }];
+    rerender();
+    const current = deferred<{ session_id: string }>();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(current.promise));
+    let currentAttempt: Promise<void>;
+    act(() => {
+      currentAttempt = latest.forkConversation("destination-reply");
+    });
+    rerender();
+    expect(createForkMock).toHaveBeenCalledTimes(2);
+    expect(latest.forkBusy).toBe(true);
+    await act(async () => {
+      if (outcome === "resolve") abandoned.resolve({ session_id: "abandoned-copy" });
+      else abandoned.reject({ status: "FETCH_ERROR" });
+      await abandonedAttempt!;
+    });
+    rerender();
+    expect(latest.sessionId).toBe(destination);
+    expect(showErrorMock).not.toHaveBeenCalled();
+    expect(latest.forkBusy).toBe(true);
+    await act(async () => {
+      await latest.forkConversation("destination-reply");
+    });
+    expect(createForkMock).toHaveBeenCalledTimes(2);
+    forkMutationLoading = false;
+    await act(async () => {
+      current.resolve({ session_id: "current-copy" });
+      await currentAttempt!;
+    });
+    expect(latest.sessionId).toBe("current-copy");
+    expect(latest.forkBusy).toBe(false);
+  });
+
+  it("revokes queued and in-flight forks on unmount", async () => {
+    prepareFork();
+    chatSseWaitResponse = true;
+    rerender();
+    act(() => latest.requestFork());
+    act(() => root.unmount());
+    expect(createForkMock).not.toHaveBeenCalled();
+    mount();
+    chatSseWaitResponse = false;
+    bindSession("session-1");
+    const request = deferred<{ session_id: string }>();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(request.promise));
+    let attempt: Promise<void>;
+    act(() => {
+      attempt = latest.forkConversation("latest");
+    });
+    act(() => root.unmount());
+    await act(async () => {
+      request.resolve({ session_id: "late-copy" });
+      await attempt!;
+    });
+    expect(showErrorMock).not.toHaveBeenCalled();
+    // Leave the fixture mounted for its normal cleanup.
+    mount();
+    expect(latest.sessionId).toBeNull();
+  });
+
+  it("drops a failed command attempt and retains the native idempotent retry destination", async () => {
+    prepareFork();
+    createForkMock.mockImplementationOnce(() => mockMutationResult(Promise.reject({ status: "FETCH_ERROR" })));
+    act(() => latest.requestFork());
+    await tick();
+    rerender();
+    expect(latest.forkQueued).toBe(false);
+    expect(createForkMock).toHaveBeenCalledOnce();
+    expect(showErrorMock).toHaveBeenCalledOnce();
+    const target = createForkMock.mock.calls[0][0].forkSessionRequest.session_id;
+    act(() => latest.requestFork());
+    await tick();
+    expect(createForkMock).toHaveBeenCalledTimes(2);
+    expect(createForkMock.mock.calls[1][0].forkSessionRequest.session_id).toBe(target);
+  });
+
   it("sends the pinned draft revision and permits a clean restart after a configuration refusal", async () => {
     registerSessionImpl = async () => {
       throw { status: 409, data: { code: "agent_configuration_changed" } };
@@ -548,7 +863,11 @@ describe("useManagedChat — session write reliability", () => {
   });
 
   beforeEach(() => {
+    locationKey = "test-location";
+    sessionActor = "alice-session";
+    chatScope = { teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1" };
     createForkMock.mockReset();
+    forkMutationLoading = false;
     abortTurn("session-1");
     historyToLoad = undefined;
     useRealSessionHistory = false;
@@ -1922,6 +2241,32 @@ describe("useManagedChat — session write reliability", () => {
       metadata: { node_id: "publish", interruption_id: "int-1" },
     },
   };
+
+  it("Later cancels a queued fork when interruption removed the optimistic latest turn", async () => {
+    prepareFork();
+    chatSseWaitResponse = true;
+    chatSseMessages = [
+      forkReply("older"),
+      {
+        ...forkReply("interrupted", 3, false),
+        role: "user",
+        metadata: { extras: { optimistic_user: true } },
+      },
+    ];
+    rerender();
+    act(() => latest.requestFork());
+    // execution_interrupted removes the optimistic user before showing the choice.
+    chatSseMessages = [forkReply("older")];
+    chatSseWaitResponse = false;
+    act(() => capturedOnAwaitingHuman?.(interruptedEvent));
+    expect(latest.forkQueued).toBe(true);
+    expect(createForkMock).not.toHaveBeenCalled();
+    act(() => latest.handleHitlAnswer("later"));
+    await tick();
+    expect(latest.forkQueued).toBe(false);
+    expect(createForkMock).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+  });
 
   it("Later dismisses unfinished work without sending or losing the draft", () => {
     mount();

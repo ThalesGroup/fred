@@ -22,7 +22,7 @@ import styles from "./CommandMenu.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
 
-export const CHAT_ACTIONS = ["new", "clear"] as const;
+export const CHAT_ACTIONS = ["new", "clear", "fork"] as const;
 export type ChatAction = (typeof CHAT_ACTIONS)[number];
 
 /** A conversation action, a library prompt command, a platform skill, or an agent to mention. */
@@ -199,7 +199,10 @@ export const CommandMenu = memo(function CommandMenu({
                   {entry.kind === "skill" ? (
                     <Icon category="outlined" type="customPlatformSkill" />
                   ) : entry.kind === "action" ? (
-                    <Icon category="outlined" type={entry.command === "new" ? "add" : "delete"} />
+                    <Icon
+                      category="outlined"
+                      type={entry.command === "new" ? "add" : entry.command === "fork" ? "fork_right" : "delete"}
+                    />
                   ) : entry.kind === "agent" ? (
                     <Icon category="outlined" type={entry.icon ?? "support_agent"} />
                   ) : (

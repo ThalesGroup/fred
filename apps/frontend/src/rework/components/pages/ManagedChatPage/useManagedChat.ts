@@ -21,7 +21,7 @@ import { enhancedControlPlaneApi } from "../../../../slices/controlPlane/control
 import type { ExecutionPreparation } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useComposerSettings } from "./useComposerSettings";
 import { DOCUMENT_SELECTION_SUPPORTED } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { setCapabilityBaseUrls } from "../../../../common/capabilityRoutingSlice";
 import { v4 as uuidv4 } from "uuid";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -109,6 +109,17 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
 
   const sessionId = searchParams.get("session");
+  const { key: locationKey } = useLocation();
+  const actor = KeyCloakService.GetSessionIdentity();
+  // A new object per visit also revokes requests when navigating away and back.
+  const visit = useMemo(
+    () => ({ locationKey, sessionId, teamId, spaceId, agentInstanceId, actor }),
+    [locationKey, sessionId, teamId, spaceId, agentInstanceId, actor],
+  );
+  const visitRef = useRef(visit);
+  visitRef.current = visit;
+  const [forkIntent, setForkIntent] = useState<object | null>(null);
+  const forkIntentRef = useRef<object | null>(null);
   const actorRef = useRef(KeyCloakService.GetSessionIdentity());
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -328,12 +339,36 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const [registerSession] = useCreateSessionMutation();
   const [createFork, { isLoading: forkBusy }] = useCreateSessionForkMutation();
-  const forkRequestRef = useRef<{ source: string; exchange: string; target: string; busy: boolean } | null>(null);
+  const forkRequestRef = useRef<{
+    visit: object;
+    source: string;
+    exchange: string;
+    target: string;
+    busy: boolean;
+    cancelled: boolean;
+  } | null>(null);
+  const cancelFork = useCallback(() => {
+    forkIntentRef.current = null;
+    setForkIntent(null);
+    if (forkRequestRef.current) {
+      forkRequestRef.current.cancelled = true;
+      forkRequestRef.current.busy = false;
+    }
+  }, []);
+  useEffect(() => cancelFork, [visit, cancelFork]);
   const forkConversation = useCallback(
     async (exchangeId?: string) => {
       const source = exchangeId ? sessionId : fork?.source_session_id;
       const exchange = exchangeId ?? fork?.source_exchange_id;
-      if (!source || !exchange || forkRequestRef.current?.busy || !isScopeCurrent()) return;
+      if (
+        !source ||
+        !exchange ||
+        forkIntentRef.current ||
+        forkRequestRef.current?.busy ||
+        !isScopeCurrent() ||
+        visitRef.current !== visit
+      )
+        return;
       if (
         exchangeId &&
         (availabilityDisabled ||
@@ -350,7 +385,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         : previous?.source === source && previous.exchange === exchange
           ? previous.target
           : uuidv4();
-      const request = { source, exchange, target, busy: true };
+      const request = { visit, source, exchange, target, busy: true, cancelled: false };
       forkRequestRef.current = request;
       let confirmed = false;
       try {
@@ -360,7 +395,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           forkSessionRequest: { session_id: target, source_exchange_id: exchange },
         }).unwrap();
         confirmed = true;
-        if (!isScopeCurrent() || activeSessionIdRef.current !== sessionId) return;
+        if (!isScopeCurrent() || visitRef.current !== visit || request.cancelled) return;
         setSearchParams((previous) => {
           const next = new URLSearchParams(previous);
           next.set("session", created.session_id);
@@ -368,7 +403,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         });
         refetchSessionRef.current();
       } catch (error) {
-        if (isScopeCurrent() && activeSessionIdRef.current === sessionId) {
+        if (isScopeCurrent() && visitRef.current === visit && !request.cancelled) {
           const code = normalizeApiError(error).code;
           showError({
             summary: t("chatbot.fork.failed"),
@@ -388,6 +423,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       spaceId,
       availabilityDisabled,
       sameSession,
+      visit,
       createFork,
       isScopeCurrent,
       setSearchParams,
@@ -521,11 +557,12 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   );
   const handleChatError = useCallback(
     (msg: string, code?: string, inline = false, summary = t("chatbot.errors.agentErrorSummary")) => {
+      cancelFork();
       if (code === "agent_configuration_changed") setConfigurationRefused(true);
       if (!inline) showError({ summary, detail: msg });
       refetchSessionRef.current();
     },
-    [showError, t],
+    [cancelFork, showError, t],
   );
   // Fires only once prepare-execution has actually succeeded and the turn is
   // really starting — clearing the composer any earlier would lose the
@@ -908,7 +945,12 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const handleAddAttachments = useCallback(
     async (files: File[], source: AttachmentSource) => {
-      if (executionDisabledRef.current || !chatControlsRef.current.some((control) => control.widget === "attach_files"))
+      if (
+        forkIntentRef.current ||
+        forkRequestRef.current?.busy ||
+        executionDisabledRef.current ||
+        !chatControlsRef.current.some((control) => control.widget === "attach_files")
+      )
         return;
       const confirmation = ensureSessionForAttachments();
       const pendingSid = activeSessionIdRef.current;
@@ -998,6 +1040,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       const awaitingAgentQuestion =
         hitlHoldsComposer(pendingHitl, sessionId) || hitlHoldsComposer(hitlResumeOwnerRef.current, sessionId);
       if (
+        (!resumingPending && !interrupted && (forkIntentRef.current !== null || forkRequestRef.current?.busy)) ||
         executionDisabledRef.current ||
         !text ||
         waitResponse ||
@@ -1169,7 +1212,13 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const handleSend = useCallback(
     async (mentions?: Mention[]) => {
-      if (executionDisabledRef.current || waitingForContentExplanation) return;
+      if (
+        forkIntentRef.current ||
+        forkRequestRef.current?.busy ||
+        executionDisabledRef.current ||
+        waitingForContentExplanation
+      )
+        return;
       const text = input.trim();
       if (!text || inputTooLong) return;
       if (waitResponse) {
@@ -1271,6 +1320,64 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     attachmentPreparations,
     pendingHitl,
   ]);
+  const requestFork = () => {
+    if (forkIntentRef.current || forkRequestRef.current?.busy || !isScopeCurrent()) return;
+    forkIntentRef.current = visit;
+    setForkIntent(visit);
+    setInput("");
+  };
+  useEffect(() => {
+    if (!forkIntent || forkIntentRef.current !== visit || forkIntent !== visit) return;
+    if (!isScopeCurrent() || executionDisabled || !sessionId || historyUnavailable) {
+      cancelFork();
+      showError({ summary: t("chatbot.fork.failed"), detail: t("chatbot.fork.latestUnavailable") });
+      return;
+    }
+    if (
+      waitResponse ||
+      waitResponseRef.current ||
+      sendAttemptRef.current ||
+      pendingHitlsRef.current.length ||
+      hitlResumeOwnerRef.current ||
+      hitlResumePreparingRef.current ||
+      !sameSession ||
+      !isHistorySettled ||
+      isLoadingHistory ||
+      attachments.hasUploadingAttachments ||
+      (attachmentPreparations[sessionId] ?? 0) > 0 ||
+      messages.some((message) => message.metadata?.extras?.steering_state === "pending")
+    )
+      return;
+    // Never skip an unfinished/failed last exchange to branch an older answer.
+    const latest = threadMessages[threadMessages.length - 1];
+    cancelFork();
+    if (latest?.role !== "assistant" || !latest.forkExchangeId) {
+      showError({ summary: t("chatbot.fork.failed"), detail: t("chatbot.fork.latestUnavailable") });
+      return;
+    }
+    void forkConversation(latest.forkExchangeId);
+  }, [
+    forkIntent,
+    visit,
+    isScopeCurrent,
+    executionDisabled,
+    sessionId,
+    historyUnavailable,
+    cancelFork,
+    showError,
+    t,
+    waitResponse,
+    sameSession,
+    isHistorySettled,
+    isLoadingHistory,
+    attachments.hasUploadingAttachments,
+    attachmentPreparations,
+    messages,
+    threadMessages,
+    forkConversation,
+    pendingHitl,
+    resumingAgentQuestionSessionId,
+  ]);
   // Read at answer time, like buildTurnContextRef, so the card's handler keeps
   // its identity across keystrokes.
   const restartLastTurn = () => {
@@ -1320,7 +1427,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         const prompt = pendingHitl;
         const interruptionId = prompt.payload.metadata?.interruption_id;
         replacePendingHitls([]);
-        if (answer === "later") return;
+        if (answer === "later") {
+          cancelFork();
+          return;
+        }
         // A request that never started leaves the run interrupted: offer the choice again.
         const restoreIfNotSent = (started: boolean) => {
           if (!started && activeSessionIdRef.current === prompt.session_id) {
@@ -1438,7 +1548,17 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           if (prompt.payload.stage === "agent_question") setResumingAgentQuestionSessionId(null);
         });
     },
-    [agentInstanceId, maxChatInputChars, pendingHitl, replacePendingHitls, send, sendHitlResume, showError, t],
+    [
+      agentInstanceId,
+      maxChatInputChars,
+      pendingHitl,
+      replacePendingHitls,
+      send,
+      sendHitlResume,
+      showError,
+      t,
+      cancelFork,
+    ],
   );
 
   const submitHitlBatch = useCallback(
@@ -1540,6 +1660,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const startNewConversation = useCallback(() => {
     if (availabilityDisabled && !agentConfigurationChanged) return;
+    cancelFork();
     setConfigurationRefused(false);
     const attempt = sendAttemptRef.current;
     if (attempt) attempt.cancelled = true;
@@ -1576,6 +1697,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     sessionId,
     composer.discardDraft,
     composer.reset,
+    cancelFork,
     availabilityDisabled,
     agentConfigurationChanged,
     prepareChatControls,
@@ -1642,7 +1764,11 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     isReadOnly,
     executionDisabled: executionDisabled || restoringFork,
     fork,
-    forkBusy,
+    forkBusy:
+      (forkBusy && forkRequestRef.current?.visit === visit && !forkRequestRef.current.cancelled) ||
+      forkIntent === visit,
+    forkQueued: forkIntent === visit,
+    requestFork,
     canFork: !availabilityDisabled && sameSession,
     forkConversation,
     forkSource:
@@ -1700,7 +1826,12 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       (attachmentPreparations[sessionId ?? locallyCreatedSessionIdRef.current ?? ""] ?? 0) > 0,
     handleAddAttachments,
     retryAttachmentUpload: async (id: string, file: File) => {
-      if (!executionDisabledRef.current && chatControlsRef.current.some((control) => control.widget === "attach_files"))
+      if (
+        !forkIntentRef.current &&
+        !forkRequestRef.current?.busy &&
+        !executionDisabledRef.current &&
+        chatControlsRef.current.some((control) => control.widget === "attach_files")
+      )
         await attachments.retryUpload(id, file);
     },
     attachmentListError: attachments.listError,
@@ -1735,6 +1866,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     handleSendAllHitl,
     handleSkipAllHitl,
     handleAbort: () => {
+      cancelFork();
       abort();
     },
     startNewConversation,
