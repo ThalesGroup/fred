@@ -6761,7 +6761,6 @@
       "close": "Close",
       "where": {
         "chat": "Open a conversation with an agent: this part will start automatically.",
-        "compliance": "Open Administration, then Compliance.",
         "conversationTraces": "Open conversation traces in the technical console."
       },
       "dialog": {
@@ -7065,14 +7064,6 @@
         "submit": {
           "title": "Create your prompt",
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
-        }
-      },
-      "compliance-export": {
-        "label": "Export the compliance inventory",
-        "summary": "Find teams, their administrators and monthly usage figures.",
-        "download": {
-          "title": "Download both workbooks",
-          "body": "Choose a completed month, 12 completed months, or a custom period. In a custom period, Until now includes usage already recorded this month. Download ZIP export retrieves both workbooks."
         }
       },
       "conversation-traces": {

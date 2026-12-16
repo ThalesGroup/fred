@@ -5956,7 +5956,7 @@ existing platform-role endpoints (see Section 43).
 The route returns a non-cacheable ZIP with two XLSX workbooks. The
 authenticated bootstrap projects `compliance_officer` in `platform_roles`
 and reports `compliance_export_available` when ReBAC is enforced. The
-administration page and guided tour use both signals. A successful export
+administration page uses both signals. A successful export
 emits `compliance.inventory.exported` with the actor and aggregate counts.
 
 - Teams use the collaborative team registry. The member count is the union

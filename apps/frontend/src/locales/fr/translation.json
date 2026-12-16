@@ -6761,7 +6761,6 @@
       "close": "Fermer",
       "where": {
         "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
-        "compliance": "Ouvrez Administration, puis Compliance.",
         "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
       },
       "dialog": {
@@ -7065,14 +7064,6 @@
         "submit": {
           "title": "Créez votre prompt",
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
-        }
-      },
-      "compliance-export": {
-        "label": "Exporter l'inventaire de conformité",
-        "summary": "Consultez les équipes, leurs administrateurs et les chiffres d'usage mensuels.",
-        "download": {
-          "title": "Téléchargez les deux classeurs",
-          "body": "Choisissez un mois clos, 12 mois clos ou une période personnalisée. Dans la période personnalisée, Jusqu'à maintenant inclut l'usage déjà enregistré ce mois-ci. Télécharger l'export ZIP récupère les deux classeurs."
         }
       },
       "conversation-traces": {

@@ -45,7 +45,7 @@ it("reports a busy export and downloads the ZIP when the admin retries", async (
   const root = createRoot(element);
   try {
     await act(async () => root.render(<CompliancePage />));
-    const button = element.querySelector<HTMLButtonElement>('[data-tour="compliance-download"]')!;
+    const button = element.querySelector<HTMLButtonElement>("button[aria-busy]")!;
     await act(async () => button.click());
     expect(element.querySelector('[role="alert"]')?.textContent).toBe("busy");
     expect(mocks.download).not.toHaveBeenCalled();
@@ -84,7 +84,7 @@ it("exports a custom period with an inclusive date or a rolling end at now", asy
     );
     act(() => custom!.click());
 
-    const button = element.querySelector<HTMLButtonElement>('[data-tour="compliance-download"]')!;
+    const button = element.querySelector<HTMLButtonElement>("button[aria-busy]")!;
     expect(button.disabled).toBe(true);
     const [since, until] = element.querySelectorAll<HTMLInputElement>('input[type="date"]');
     const setDate = (input: HTMLInputElement, value: string) =>

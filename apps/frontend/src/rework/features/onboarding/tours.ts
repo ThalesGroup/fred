@@ -730,19 +730,6 @@ const CONVERSATION_TRACES_TOUR: TourDefinition = {
   ],
 };
 
-export const COMPLIANCE_EXPORT_FEATURE = "compliance-export";
-
-const COMPLIANCE_EXPORT_TOUR: TourDefinition = {
-  id: "compliance-export",
-  version: 1,
-  group: "discover",
-  icon: "shield",
-  page: TOUR_ANCHORS.compliancePage,
-  requiresFeature: COMPLIANCE_EXPORT_FEATURE,
-  whereKey: "rework.onboarding.where.compliance",
-  steps: [{ key: "download", anchor: TOUR_ANCHORS.complianceDownload, side: "bottom", lookOnly: true }],
-};
-
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
   TEAM_TOUR,
@@ -754,7 +741,7 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR, COMPLIANCE_EXPORT_TOUR];
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

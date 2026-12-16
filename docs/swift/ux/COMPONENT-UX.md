@@ -6934,9 +6934,9 @@ why. The dialog reports a changed selection or grant and prompts for a retry.
 ## Admin Compliance (2026-12-15)
 
 Platform administrators and holders of **Compliance officer** see
-**Compliance** in Administration and its guided tour in Discover. Compliance
-is the landing page for a user whose only platform role is Compliance
-officer. Platform administrators manage the role from **Platform roles**.
+**Compliance** in Administration. Compliance is the landing page for a user
+whose only platform role is Compliance officer. Platform administrators manage
+the role from **Platform roles**.
 
 The usage-period selector offers the last completed calendar month, the last
 12 and a custom period. A custom period uses a start date and an inclusive

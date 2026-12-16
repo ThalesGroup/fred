@@ -8,7 +8,6 @@ import Checkbox from "@shared/atoms/Checkbox/Checkbox";
 import TextInput from "@shared/atoms/TextInput/TextInput";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import Select from "@shared/molecules/Select/Select";
-import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { handlePlatformAccessResponse } from "../../../../../common/platformAccess";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
 import { KeyCloakService } from "../../../../../security/KeycloakService";
@@ -83,7 +82,7 @@ export default function CompliancePage() {
   }
 
   return (
-    <section className={styles.page} data-tour={TOUR_ANCHORS.compliancePage} aria-label={t("title")}>
+    <section className={styles.page} aria-label={t("title")}>
       <PageHeader title={t("title")} subtitle={t("subtitle", { agentsNicknamePlural })} />
       <div className={styles.controls}>
         <Select<UsagePeriod>
@@ -157,7 +156,6 @@ export default function CompliancePage() {
           icon={{ category: "outlined", type: "download" }}
           disabled={exporting || !canExport}
           aria-busy={exporting}
-          data-tour={TOUR_ANCHORS.complianceDownload}
           onClick={() => void exportInventory()}
         >
           {t(exporting ? "preparing" : "export")}
