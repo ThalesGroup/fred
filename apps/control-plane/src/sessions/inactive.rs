@@ -62,6 +62,7 @@ pub(super) async fn inactive_sessions(
     let mut items: Vec<InactiveSession> = sqlx::query_as(concat!(subject_spaces!(), "select m.space_id,m.session_id,m.title,m.agent_instance_id,m.agent_display_name,m.updated_at
         from subject_spaces s join session_metadata m on m.space_id=s.id
         where s.organization_id=$3 and s.active and s.direct_roles && $4::text[]
+        and (s.kind <> 'personal' or exists(select 1 from organization_participants p where p.organization_id=s.organization_id))
         and m.user_id=$1 and m.parent_session_id is null and m.deletion_id is null
         and m.updated_at <= now()-interval '5 days'
         and ($5::timestamptz is null or (m.updated_at,m.session_id)<($5,$6))
