@@ -991,7 +991,7 @@ impl Server {
             return json(list(state, bound, decode(args)?).await?);
         }
         let call = Call::new(bound, meta, name, &args)?;
-        agent_actions::propose(state, &call, async {
+        let mut outcome = agent_actions::propose(state, &call, async {
             match name {
                 "create_folder" => create(state, bound, decode(args)?).await,
                 "save_to_folder" => save(state, bound, decode(args)?).await,
@@ -1005,8 +1005,41 @@ impl Server {
                 _ => Err(AppError::NotFound),
             }
         })
-        .await
+        .await?;
+        if name == "create_folder" {
+            point_to_deliverables_folders(state, bound.space, &mut outcome).await?;
+        }
+        Ok(outcome)
     }
+}
+
+/// In a project with a process, every activity and checkpoint already has its deliverables
+/// folder: a decided folder creation tells the model so, whatever the person decided.
+async fn point_to_deliverables_folders(
+    state: &AppState,
+    space: Uuid,
+    outcome: &mut Value,
+) -> AppResult<()> {
+    // A proposal still waiting for the person is read by the runtime, not the model.
+    if outcome.get("status").is_none() {
+        return Ok(());
+    }
+    let process: bool =
+        sqlx::query_scalar("select exists(select 1 from process_instance where space_id = $1)")
+            .bind(space)
+            .fetch_one(&state.pool)
+            .await?;
+    if process {
+        let hint = "This project's process already has a deliverables folder for each activity \
+            and checkpoint: read_process_element gives it as deliverables_folder. Save a \
+            deliverable there, never in a folder you create.";
+        let note = match outcome.get("note").and_then(Value::as_str) {
+            Some(note) => format!("{note} {hint}"),
+            None => hint.to_owned(),
+        };
+        outcome["note"] = note.into();
+    }
+    Ok(())
 }
 
 impl ServerHandler for Server {
@@ -1027,11 +1060,11 @@ impl ServerHandler for Server {
                 )?,
                 agent_actions::proposing(tool::<CreateFolder>(
                     "create_folder",
-                    "Create a folder in this conversation's space, at the top level or under parent_id. The person accepts or refuses it on a card first; the result says what they decided. If a folder with this name is already there, it is returned.",
+                    "Create a folder in this conversation's space, at the top level or under parent_id. The person accepts or refuses it on a card first; the result says what they decided. If a folder with this name is already there, it is returned. Never create one for a deliverable of a project's process: each activity and checkpoint already has its deliverables_folder, which read_process_element gives.",
                 )?),
                 agent_actions::proposing(tool::<SaveToFolder>(
                     "save_to_folder",
-                    "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. A name already taken in the folder gets a number: to update that document instead, use add_version. Returns the saved document and its final name, or what the person decided.",
+                    "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. A name already taken in the folder gets a number: to update that document instead, use add_version. A deliverable of a project's process activity or checkpoint goes into that activity's or checkpoint's deliverables_folder (read_process_element gives its id): never into a folder you create. Returns the saved document and its final name, or what the person decided.",
                 )?),
                 agent_actions::proposing(tool::<RenameDocument>(
                     "rename_document",

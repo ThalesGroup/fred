@@ -516,6 +516,10 @@ async fn agent_actions_create_folders_on_acceptance() {
     let outcome = a.answered(&call, &id, "create_folder", create).await;
     assert_eq!(outcome["status"], "done", "{outcome}");
     assert_eq!(outcome["folder"]["id"], created.to_string());
+    assert!(
+        !outcome.to_string().contains("deliverables_folder"),
+        "no process here: {outcome}"
+    );
 
     // Already there when proposed: done, with no proposal and no card.
     let proposals = a.count("select count(*) from agent_action").await;
@@ -1254,6 +1258,25 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     );
     assert_eq!(a.count(actions).await, before);
 
+    // A folder proposed in a project with a process: whatever the person decides, the
+    // agent reads that each activity already has its deliverables folder.
+    let folders = ToolCall {
+        service: "documents",
+        ..call("c6")
+    };
+    let create = json!({"name": "Livrables 1.1"});
+    let id = awaiting(&a.tool(&folders, "create_folder", create.clone()).await);
+    let (status, _) = a.card(&a.person("writer"), &id, Some("refusal")).await;
+    assert_eq!(status, 200);
+    let outcome = a.answered(&folders, &id, "create_folder", create).await;
+    assert_eq!(outcome["status"], "refused", "{outcome}");
+    assert!(
+        outcome["note"]
+            .as_str()
+            .unwrap()
+            .contains("deliverables_folder"),
+        "{outcome}"
+    );
 }
 
 // The resumed call reads its proposal by id, whatever ids the resumed run gives it; an
