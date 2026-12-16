@@ -70,7 +70,7 @@ class DocumentExtractCapability(
         id="document_extract",
         supports_default_activation=True,
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
-        version="0.1.4",
+        version="0.1.5",
         name="capability.document_extract.name",
         description="capability.document_extract.description",
         icon="find_in_page",

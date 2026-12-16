@@ -1,51 +1,37 @@
 ---
 schema: 1
-title: "Require auto-added capabilities on eligible agents"
+title: "Apply auto-add as a mandatory policy"
 after: [capability-agent-defaults]
 impact: none
 configuration: none
-configuration_reason: "The existing admin auto-add setting now requires eligible tools in spaces where they can be used."
-no_action_reason: "Existing policy rows, agent selections, settings and assets are reused without a data migration."
+configuration_reason: "Auto-add uses the policy and agent configuration described in the companion migration note."
+no_action_reason: "The mandatory policy requires no extra operation beyond the Control Plane migration and rollout documented in the companion procedure."
 ---
+
 ## Applicability
 
-Deployments upgrading from opt-out capability auto-add.
+Managed agents eligible for tools granted to their personal or team space.
 
 ## Prerequisites
 
-Use the normal release deployment procedure.
+Complete the rollout described in [Configure mandatory tools for eligible agents](capability-agent-defaults.md).
 
 ## Configuration
 
-Existing auto-add settings take effect as mandatory policy after the upgrade.
-An old opt-out no longer prevents a tool from being active in an eligible space.
+Review and manage Auto-add from Capabilities administration as described in the companion procedure.
 
 ## Upgrade
 
-Deploy normally. Review the existing auto-add settings before upgrading if you
-want some tools to remain optional. Each open conversation applies the policy
-on its next turn.
+Use the companion procedure for the supported upgrade from v3.21.0.
 
 ## Validation
 
-Turn auto-add on for an eligible capability. On an existing agent in a space
-with access, open Tools and verify the capability is active and only its
-settings can be changed. Turn auto-add off and manually reactivate it. Verify
-that the saved settings and any uploaded asset are still available.
+Turn Auto-add on for a tool and verify that an eligible agent inherits it on the next turn. Turn Auto-add off, activate the tool manually, and verify that its saved settings and files are available.
 
 ## Rollback
 
-Deploy the previous version to restore opt-out behavior. The upgrade does not
-rewrite existing opt-outs or explicit selections.
+Use the companion procedure to roll back to v3.21.0. Rolling back to an intermediate build that supported opt-outs restores its original policy and editor behavior.
 
 ## Limitations
 
-The old editor saved a customized inherited tool as an explicit selection.
-Those existing selections are kept because they are indistinguishable from
-manual selections. While rolling back, the previous editor has its original
-save behavior for capabilities whose new configuration was saved through
-auto-add.
-
-Agent duplication and marketplace publication carry manually selected tools.
-Configuration and assets saved on an inherited tool remain on the source
-agent.
+The release does not rewrite selections saved by intermediate builds. A customized inherited tool previously saved as a manual selection is still treated as manual.

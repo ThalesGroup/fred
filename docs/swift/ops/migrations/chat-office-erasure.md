@@ -22,10 +22,9 @@ client was disabled, configure it for Control Plane before rollout.
 
 ## Upgrade
 
-Upgrade Knowledge Flow first so its internal Office deletion route accepts
-ordinary session identifiers. Then deploy Control Plane, its lifecycle worker
-and the frontend. Older Knowledge Flow pods reject ordinary IDs and leave
-erasure pending for retry.
+1. Upgrade Knowledge Flow first and verify all replicas accept ordinary session identifiers for Office deletion. Older Knowledge Flow pods reject ordinary IDs and leave erasure pending for retry.
+2. Run the Control Plane and Runtime migration jobs before rolling out the remaining services. The Runtime job includes its capability migration trees. Verify both jobs completed successfully.
+3. Roll out Control Plane, its lifecycle worker, all Runtime replicas and the frontend. After the rollout, check erasure and any optional activation separately.
 
 ## Validation
 
