@@ -353,12 +353,12 @@ export function ProjectProcessView({
     t(`rework.processes.project.${denial.reason === "decider_required" ? "deciderOnly" : "decidedBy"}`, {
       role: roleNames(denial.roles),
     });
-  // Link or Unlink a deliverable: always open to a writer.
+  // Link or Unlink a deliverable: always open to a writer. Linking stands out, unlinking stays quiet.
   const linkButton = (linked: boolean, onClick: () => void) => (
     <IconButton
       variant="icon"
       size="medium"
-      color="on-surface-retreat"
+      color={linked ? "on-surface-retreat" : "primary"}
       icon={{ category: "outlined", type: linked ? "link_off" : "add_link" }}
       title={t(linked ? "rework.processes.project.unlinkDocument" : "rework.processes.project.linkDocument")}
       disabled={busy}
