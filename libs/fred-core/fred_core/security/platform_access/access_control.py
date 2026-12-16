@@ -269,7 +269,10 @@ async def initialize_platform_access(
             "platform_access_pending_emails",
         ],
         component="platform-access",
-        migrate_command="make db-upgrade (apps/control-plane-backend)",
+        migrate_command=(
+            "make db-upgrade (apps/control-plane-backend) on the shared Control "
+            "Plane database, which every platform-access reader must use"
+        ),
         version_table="alembic_version_control_plane",
     )
     access = PlatformAccess(PlatformAccessStore(engine), rebac)

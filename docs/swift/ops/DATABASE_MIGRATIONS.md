@@ -225,6 +225,18 @@ from that state: drop the prematurely created table when it holds nothing
 worth keeping (or replay the migration's backfill by hand and stamp), then
 rerun the migration job.
 
+**Platform-access readers share the Control Plane database.** When user and
+M2M authentication and ReBAC are all enabled, knowledge-flow and every
+fred-runtime pod, including external agent pods built on the published
+packages, read the control-plane-owned admission tables (`platform_access_*`,
+`users`, `teammetadata`) through their own SQL connection (`storage.postgres`
+for a pod). That database must therefore be the shared Control Plane
+database. The runtime tables live there alongside it under their own
+`alembic_version_runtime` tree. A dedicated runtime-only database is
+supported only with platform access disabled. Otherwise startup fails with
+`[SCHEMA] platform-access`, even after `python -m fred_runtime migrate`
+succeeds.
+
 ### Recovering a database whose `session_history` was self-created
 
 Symptom: the platform works, but `alembic upgrade head` fails with
