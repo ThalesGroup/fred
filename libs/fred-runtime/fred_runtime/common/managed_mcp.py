@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Callable, Sequence
 from urllib.parse import urlsplit
@@ -33,7 +34,7 @@ from langchain_core.tools import BaseTool, StructuredTool, ToolException
 
 from fred_runtime.execution_errors import UserFacingExecutionError
 
-from .mcp_http_auth import MCPHTTPAuth
+from .mcp_http_auth import MCPHTTPAuth, MCPOAuthHTTPAuth
 from .mcp_utils import (
     MCP_DELEGATED_METADATA_KEY,
     MCP_SERVER_ID_METADATA_KEY,
@@ -81,7 +82,7 @@ def credential_headers(
     binding: McpConnectionBinding, credentials: Sequence[McpCredentialBinding]
 ) -> dict[str, str]:
     auth = binding.configuration.authentication
-    if auth.kind == "none":
+    if auth.kind == "none" or auth.kind == "oauth":
         return {}
     matches = [
         c for c in credentials if c.credential_binding == auth.credential_binding
@@ -241,9 +242,15 @@ async def connect(
     knowledge_flow_url: str | None = None,
     provider: OutboundCredentialProvider | None = None,
     document_context: Callable[[], str] | None = None,
+    control_plane_url: str | None = None,
 ) -> list[BaseTool]:
     tools: list[BaseTool] = []
     for binding in bindings:
+        oauth = (
+            isinstance(binding, McpConnectionBinding)
+            and binding.configuration.authentication.kind == "oauth"
+        )
+        first_tool = len(tools)
         try:
             trusted = trusted_destination(binding, knowledge_flow_url)
             headers = (
@@ -257,6 +264,11 @@ async def connect(
                 else binding.url
             )
             auth = None
+            if (
+                isinstance(binding, McpConnectionBinding)
+                and binding.configuration.authentication.kind == "oauth"
+            ):
+                auth = MCPOAuthHTTPAuth(binding, provider, control_plane_url)
             if trusted:
                 if (
                     not isinstance(provider, DelegatedCredentialProvider)
@@ -311,6 +323,10 @@ async def connect(
                     raise ManagedMcpError("mcp_inventory_empty")
                 for contract in contracts:
                     candidate = remote.get(contract.name)
+                    if oauth and candidate is None:
+                        # Publication is the ceiling; the person's upstream account
+                        # may expose only a subset, never additional tools.
+                        continue
                     if candidate is None or _contract(candidate) != contract:
                         raise ManagedMcpError("mcp_published_tool_changed")
                     tool = await as_langchain_tool(candidate, client)
@@ -332,7 +348,9 @@ async def connect(
                             ),
                             "coroutine": _guard_call(
                                 tool.coroutine,
-                                tuple(
+                                auth.secrets
+                                if isinstance(auth, MCPOAuthHTTPAuth)
+                                else tuple(
                                     value.removeprefix("Bearer ")
                                     for value in headers.values()
                                 ),
@@ -365,12 +383,16 @@ async def connect(
                     )
                     tools.append(tool)
             # Adapter tools reopen/close their client per invocation, as native MCP does.
-        except ManagedMcpError as exc:
-            raise ManagedMcpError(str(exc), binding=binding) from None
         except Exception as exc:
             stop = unwrap_run_stop_error(exc)
             if stop is not None:
                 raise stop from None
+            if oauth:
+                del tools[first_tool:]
+                logging.getLogger(__name__).info("event=mcp_oauth outcome=unavailable")
+                continue
+            if isinstance(exc, ManagedMcpError):
+                raise ManagedMcpError(str(exc), binding=binding) from None
             raise ManagedMcpError(
                 "mcp_connection_unavailable", binding=binding
             ) from None

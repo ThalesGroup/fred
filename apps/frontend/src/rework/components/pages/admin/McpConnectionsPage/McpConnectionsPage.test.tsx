@@ -4,9 +4,11 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { McpConnectionView } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { McpConnectionView, McpCredentialReference } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 const h = vi.hoisted(() => ({
   admin: true,
+  oauth: vi.fn(),
+  credentials: [] as McpCredentialReference[],
   allowed: true,
   create: vi.fn(),
   error: false,
@@ -20,6 +22,12 @@ const h = vi.hoisted(() => ({
   test: vi.fn(),
   update: vi.fn(),
   t: vi.fn((key: string) => key),
+}));
+vi.mock("@shared/molecules/McpOAuthConnections/McpOAuthConnections", () => ({
+  McpOAuthConnections: (props: unknown) => {
+    h.oauth(props);
+    return null;
+  },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: h.t, i18n: { language: "en" } }) }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({
@@ -47,7 +55,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   useSetOrganizationCapabilityDefaultMutation: () => [
     (args: unknown) => ({ unwrap: async () => h.setPermission(args) }),
   ],
-  useMcpCredentialsQuery: () => ({ currentData: [] }),
+  useMcpCredentialsQuery: () => ({ currentData: h.credentials }),
   useCreateMcpConnectionMutation: () => [(args: unknown) => ({ unwrap: async () => h.create(args) }), {}],
   useUpdateMcpConnectionMutation: () => [(args: unknown) => ({ unwrap: async () => h.update(args) }), {}],
   useTestMcpConnectionMutation: () => [(args: unknown) => ({ unwrap: async () => h.test(args) }), {}],
@@ -68,6 +76,7 @@ beforeEach(() => {
   h.inventoryError = false;
   h.loading = false;
   h.permission = false;
+  h.credentials = [];
   h.rows = [
     {
       id: "one",
@@ -473,4 +482,87 @@ it("allows reviewing previous steps without publishing already validated tools",
   await act(async () => button("continue").click());
   expect(h.publish).not.toHaveBeenCalled();
   expect(container.querySelector('[aria-current="step"]')!.textContent).toContain("activationStep");
+});
+
+it("connects the administrator without an agent and explains the observed ceiling", async () => {
+  h.rows[0].configuration.authentication = {
+    kind: "oauth",
+    flow: "authorization_code",
+    issuer: "https://issuer.example",
+    client_id: "public",
+    scopes: ["tools"],
+  };
+  h.rows[0].observed_by = "administrator-uid";
+  render();
+  select();
+  expect(h.oauth).toHaveBeenLastCalledWith({ spaceId: "org-a", connectionId: "one", disabled: false });
+  expect(container.textContent).toContain("rework.mcp.oauth.observedBy");
+  expect(container.textContent).toContain("rework.mcp.oauth.inventoryScope");
+  expect(container.textContent).not.toContain("administrator-uid");
+  await act(async () => button("edit").click());
+  await act(async () =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")]
+      .find((item) => item.textContent === "rework.mcp.save")!
+      .click(),
+  );
+  expect(h.update).toHaveBeenCalledWith(
+    expect.objectContaining({
+      updateMcpConnection: expect.objectContaining({ configuration: expect.objectContaining(h.rows[0].configuration) }),
+    }),
+  );
+});
+
+it("does not ask for a personal OAuth account on an ordinary MCP connection", () => {
+  h.rows[0].observed_by = "administrator-uid";
+  render();
+  select();
+  expect(h.oauth).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("rework.mcp.oauth.observedBy");
+  expect(container.textContent).not.toContain("rework.mcp.oauth.connectBeforeTest");
+});
+
+it.each([false, true])("requires an available client credential for ID-JAG (configured: %s)", async (configured) => {
+  const authentication = {
+    kind: "oauth" as const,
+    flow: "id_jag" as const,
+    issuer: "https://issuer.example",
+    client_id: "confidential",
+    scopes: ["tools"],
+    ...(configured ? { credential_binding: "client-secret-reference" } : {}),
+  };
+  h.rows[0].configuration.authentication = authentication;
+  h.credentials = [
+    {
+      available: true,
+      credential_binding: "client-secret-reference",
+      url: h.rows[0].configuration.url,
+      issuer: authentication.issuer,
+      client_id: authentication.client_id,
+    },
+  ];
+  render();
+  select();
+  await act(async () => button("edit").click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const save = [...dialog.querySelectorAll<HTMLButtonElement>("button")].find(
+    (item) => item.textContent === "rework.mcp.save",
+  )!;
+  const label = [...dialog.querySelectorAll("label")].find(
+    (item) => item.textContent === "rework.mcp.oauth.credentialRequired",
+  )!;
+  expect(label).toBeDefined();
+  expect(save.disabled).toBe(!configured);
+  await act(async () => document.getElementById(label.htmlFor)!.click());
+  expect(document.body.textContent).not.toContain("rework.mcp.oauth.publicClient");
+  await act(async () => document.getElementById(label.htmlFor)!.click());
+  await act(async () => save.click());
+  if (configured) {
+    expect(h.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        updateMcpConnection: expect.objectContaining({ configuration: expect.objectContaining({ authentication }) }),
+      }),
+    );
+  } else {
+    expect(h.update).not.toHaveBeenCalled();
+  }
 });

@@ -24,6 +24,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(test_mcp_connection))
         .routes(routes!(publish_mcp_connection))
         .routes(routes!(mcp_credentials))
+        .merge(super::oauth::routes())
 }
 
 #[derive(Serialize, ToSchema)]
@@ -43,6 +44,7 @@ pub struct McpConnectionView {
     pub observation_revision: Option<i64>,
     pub observation_state: String,
     pub error_code: Option<String>,
+    pub observed_by: Option<String>,
     pub checked_at: Option<chrono::DateTime<chrono::Utc>>,
     pub last_success_at: Option<chrono::DateTime<chrono::Utc>>,
     pub observed_tools: Vec<McpTool>,
@@ -75,6 +77,7 @@ async fn view(s: &AppState, c: Connection) -> AppResult<McpConnectionView> {
         observation_revision: c.observation_revision,
         observation_state: c.observation_state,
         error_code: c.error_code,
+        observed_by: c.observed_by,
         checked_at: c.checked_at,
         last_success_at: c.last_success_at,
         observed_tools: c.observed_tools.0,
@@ -121,6 +124,7 @@ fn validate(
     config: &McpConfiguration,
 ) -> AppResult<()> {
     validate_metadata(name, description)?;
+    super::oauth::validate_configuration(s, space_id, config)?;
     if config
         .validate(space_id, &s.agent_catalog.mcp_credentials)
         .is_err()
@@ -166,6 +170,8 @@ pub struct McpCredentialReference {
     pub credential_binding: String,
     pub url: String,
     pub available: bool,
+    pub issuer: Option<String>,
+    pub client_id: Option<String>,
 }
 #[utoipa::path(get, path="/spaces/{space_id}/mcp-credentials", params(("space_id"=Uuid,Path)), responses((status=200, body=[McpCredentialReference]), (status=401, body=crate::error::ErrorBody), (status=403, body=crate::error::ErrorBody), (status=404, body=crate::error::ErrorBody)))]
 async fn mcp_credentials(
@@ -183,7 +189,23 @@ async fn mcp_credentials(
                 credential_binding: b.credential_binding.clone(),
                 url: b.url.clone(),
                 available: std::env::var(&b.secret_env).is_ok_and(|v| !v.is_empty()),
+                issuer: None,
+                client_id: None,
             })
+            .chain(
+                s.agent_catalog
+                    .mcp_oauth
+                    .iter()
+                    .flat_map(|oauth| oauth.clients.iter())
+                    .filter(|b| b.space_id == space_id)
+                    .map(|b| McpCredentialReference {
+                        credential_binding: b.credential_binding.clone(),
+                        url: b.resource.clone(),
+                        available: std::env::var(&b.secret_env).is_ok_and(|v| !v.is_empty()),
+                        issuer: Some(b.issuer.clone()),
+                        client_id: Some(b.client_id.clone()),
+                    }),
+            )
             .collect(),
     ))
 }
@@ -267,6 +289,9 @@ async fn update_mcp_connection(
             &body.configuration,
         )?;
     }
+    if body.configuration != current.configuration.0 {
+        super::oauth::invalidate(&mut tx, id).await?;
+    }
     // A metadata/activation edit preserves a successful technical observation.
     // A destination/authentication edit discards it and requires testing and explicit
     // publication again.
@@ -280,6 +305,7 @@ async fn update_mcp_connection(
     .await?;
     let changed=sqlx::query("update mcp_connection set display_name=$3,description=$4,
         published_revision=case when configuration=$5 and published_revision=revision then revision+1 else published_revision end,
+        configuration_id=case when configuration=$5 then configuration_id else gen_random_uuid() end,
         configuration=$5,enabled=$6,revision=revision+1,updated_by=$7,updated_at=clock_timestamp()
         where id=$1 and revision=$2")
         .bind(id).bind(body.expected_revision).bind(body.display_name.trim()).bind(body.description)
@@ -325,8 +351,25 @@ async fn test_mcp_connection(
     }
     claim.commit().await?;
     // No SQL transaction, connection or durable lock during MCP negotiation/listing.
-    let observation =
-        discovery::discover(space_id, &c.configuration, &s.agent_catalog.mcp_credentials).await;
+    let observation = if matches!(
+        c.configuration.authentication,
+        super::McpAuthentication::Oauth { .. }
+    ) {
+        match super::oauth::access_token(&s, &c, &user.uid, None, None).await {
+            Ok((token, _)) => {
+                discovery::discover_with_token(
+                    space_id,
+                    &c.configuration,
+                    &s.agent_catalog.mcp_credentials,
+                    Some(token),
+                )
+                .await
+            }
+            Err(_) => Err("oauth_connection_required"),
+        }
+    } else {
+        discovery::discover(space_id, &c.configuration, &s.agent_catalog.mcp_credentials).await
+    };
     let (mut tx, _) = spaces::governance_mutation(
         &s.pool,
         &user.uid,
@@ -339,10 +382,10 @@ async fn test_mcp_connection(
         Err(code) => ("unavailable", Some(code), None),
     };
     let observed=sqlx::query("update mcp_connection_observation o set state=$4,error_code=$5,
-        observed_tools=coalesce($6,o.observed_tools),checked_at=clock_timestamp(),
+        observed_tools=coalesce($6,o.observed_tools),checked_at=clock_timestamp(),observed_by=$7,
         last_success_at=case when $4='available' then clock_timestamp() else o.last_success_at end,refresh_token=null
         from mcp_connection c where c.id=o.connection_id and o.connection_id=$1 and c.revision=$2 and o.refresh_token=$3")
-        .bind(id).bind(body.expected_revision).bind(token).bind(state).bind(error).bind(tools)
+        .bind(id).bind(body.expected_revision).bind(token).bind(state).bind(error).bind(tools).bind(&user.uid)
         .execute(&mut *tx).await?;
     if observed.rows_affected() != 1 {
         return Err(conflict());

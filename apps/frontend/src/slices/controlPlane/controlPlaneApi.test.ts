@@ -983,3 +983,32 @@ it.each(["policy", "refresh", "failed refresh"])("refreshes agent choices and re
   for (const url of readUrls) expect(fetch.mock.calls.filter(([request]) => request.url === url)).toHaveLength(2);
   store.dispatch(api.util.resetApiState());
 });
+
+it("routes personal MCP OAuth through Control Plane and refreshes the account state on disconnect", async () => {
+  const { store, fetch } = setup([]);
+  await store.dispatch(api.endpoints.listMcpOauthConnections.initiate({ spaceId: "org-a" }));
+  const first = fetch.mock.calls[0][0];
+  expect(new URL(first.url).pathname).toBe("/control-plane/v1/spaces/org-a/mcp-oauth/connections");
+  expect(new URL(first.url).search).toBe("");
+  await store.dispatch(
+    api.endpoints.startMcpOauthConnection.initiate({
+      spaceId: "org-a",
+      connectionId: "connection-a",
+      agentInstanceId: "agent-a",
+      mcpOAuthStart: { return_path: "/team/a/chat#mcp-oauth-complete" },
+    }),
+  );
+  const start = fetch.mock.calls.find(([request]) => request.method === "POST")![0];
+  expect(new URL(start.url).pathname).toBe("/control-plane/v1/spaces/org-a/mcp-oauth/connections/connection-a");
+  expect(new URL(start.url).searchParams.get("agent_instance_id")).toBe("agent-a");
+  expect(await start.json()).toEqual({ return_path: "/team/a/chat#mcp-oauth-complete" });
+  await store.dispatch(
+    api.endpoints.disconnectMcpOauthConnection.initiate({ spaceId: "org-a", connectionId: "connection-a" }),
+  );
+  await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+  expect(fetch.mock.calls.filter(([request]) => request.method === "GET")).toHaveLength(2);
+  const disconnect = new URL(fetch.mock.calls.find(([request]) => request.method === "DELETE")![0].url);
+  expect(disconnect.pathname).toBe("/control-plane/v1/spaces/org-a/mcp-oauth/connections/connection-a");
+  expect(disconnect.search).toBe("");
+  store.dispatch(api.util.resetApiState());
+});

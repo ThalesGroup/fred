@@ -96,7 +96,7 @@ catalogue.
 | `data` (22) | `agent_memory_note`, `agent_memory_proposal`, `artifact`, `avatar`, `business_process_workspace`, `business_process_workspace_decision`, `conversation_trace`, `conversation_trace_model_origin`, `conversation_trace_segment`, `document`, `document_content`, `embedded_agent_conversation`, `folder`, `generation`, `model_usage`, `powerpoint_file`, `prompt_usage`, `session_fork_file`, `session_metadata`, `wiki_page`, `wiki_page_index`, `wiki_revision` |
 | `state` (21) | `capability_preparation`, `conversation_trace_object`, `deletion`, `document_move`, `document_processing`, `document_storage_inventory`, `document_upload`, `kb_run`, `kb_schedule`, `kb_source_document`, `marketplace_entry`, `marketplace_installation`, `marketplace_proposal`, `marketplace_proposal_original`, `mcp_connection_observation`, `model_source_observation`, `organization_model_initialization`, `organization_vector_reindex`, `session_fork_delivery`, `storage_budget`, `vector_corpus_retirement` |
 | `personal` (7) | `conversation_trace_consent`, `prompt_favorite`, `prompt_use_receipt`, `terms_acceptance`, `user_context`, `user_identity`, `users_preferences` |
-| `secret` (2) | `organization_model_credential`, `team_join_link` |
+| `secret` (5) | `mcp_oauth_callback`, `mcp_oauth_grant`, `mcp_oauth_workforce_session`, `organization_model_credential`, `team_join_link` |
 
 | Anchor | Data | Declared as |
 | --- | --- | --- |

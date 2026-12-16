@@ -18,6 +18,7 @@ fn connection() -> Connection {
         display_name: "Search".into(),
         description: "Tools".into(),
         revision: 1,
+        configuration_id: Uuid::new_v4(),
         configuration: Json(McpConfiguration {
             url: "https://tools.invalid/mcp".into(),
             authentication: McpAuthentication::None,
@@ -27,6 +28,7 @@ fn connection() -> Connection {
         observation_revision: Some(1),
         observation_state: "available".into(),
         error_code: None,
+        observed_by: None,
         checked_at: None,
         last_success_at: None,
         observed_tools: Json(vec![tool.clone()]),

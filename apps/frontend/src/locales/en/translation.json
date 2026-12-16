@@ -1590,6 +1590,21 @@
         "evening": "this evening",
         "night": "tonight"
       }
+    },
+    "mcpOAuth": {
+      "title": "My MCP connections",
+      "enterprise": "Enterprise SSO",
+      "connected": "Account connected",
+      "connectionRequired": "Connection required",
+      "connect": "Connect",
+      "disconnect": "Disconnect",
+      "action": "{{action}} {{name}}",
+      "popupBlocked": "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.",
+      "completed": "Authorization complete. You can close this window.",
+      "error": "The connection could not be updated. Try again.",
+      "personal": "Personal account",
+      "reconnect": "Reconnect",
+      "required": "Connect or reconnect your MCP account, then try again."
     }
   },
   "mermaid": {
@@ -7444,7 +7459,8 @@
       "auth": {
         "none": "No authentication",
         "bearer": "Bearer token",
-        "api_key": "API key"
+        "api_key": "API key",
+        "oauth": "OAuth"
       },
       "credential": "Configured technical credential",
       "credentialReady": "Available for verification",
@@ -7520,7 +7536,21 @@
       "authorized": "Authorized in the organization",
       "readyHint": "Select this connection in the configuration of agents that need its tools.",
       "continue": "Continue",
-      "manage": "Manage connection"
+      "manage": "Manage connection",
+      "oauth": {
+        "flow": "Sign-in method",
+        "authorization_code": "Personal OAuth account",
+        "id_jag": "Enterprise SSO (ID-JAG)",
+        "issuer": "OAuth issuer URL",
+        "clientId": "OAuth client ID",
+        "scopes": "Scopes (separated by spaces)",
+        "publicClient": "Public client (no client secret)",
+        "connectBeforeTest": "Connect your own account to test this connection. Other users connect their own accounts.",
+        "observedBy": "Observed using an administrator personal account.",
+        "inventoryScope": "This inventory is the maximum authorized set. Each user can only use tools also accessible to their own external account.",
+        "credential": "Client credential reference (optional)",
+        "credentialRequired": "Client credential reference (required for enterprise SSO)"
+      }
     },
     "consumption": {
       "teamTitle": "Team consumption",

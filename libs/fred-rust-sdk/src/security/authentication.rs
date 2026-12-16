@@ -434,6 +434,16 @@ impl Authenticator {
         })
     }
 
+    /// Map an independently verified workforce assertion using Fred's canonical
+    /// person mapping. This does not authenticate its token or apply login-client roles.
+    pub fn assertion_subject(&self, issuer: &str, claims: &serde_json::Value) -> Option<String> {
+        let verifier = self.verifier.as_ref()?;
+        if verifier.issuer != issuer.trim_end_matches('/') {
+            return None;
+        }
+        canonical_subject(&verifier.settings, &verifier.issuer, claims.as_object()?)
+    }
+
     pub fn enabled(&self) -> bool {
         self.verifier.is_some()
     }
@@ -610,21 +620,11 @@ impl Verifier {
         };
         let client_id = string(&payload, "azp").or_else(|| string(&payload, "client_id"));
 
-        let identity = match payload.get(&s.claims.uid) {
-            Some(Value::String(id)) if !id.trim().is_empty() => id.clone(),
-            _ => {
-                tracing::Span::current().record("otel.status_code", "ERROR");
-                tracing::warn!("JWT token missing or invalid identity claim");
-                return Err(AuthError::InvalidClaims);
-            }
-        };
-        let uid = match s.provider {
-            Provider::Oidc if Uuid::parse_str(&identity).is_err() => {
-                let name = format!("{}#{identity}", self.issuer);
-                Uuid::new_v5(&Uuid::NAMESPACE_URL, name.as_bytes()).to_string()
-            }
-            _ => identity,
-        };
+        let uid = canonical_subject(s, &self.issuer, &payload).ok_or_else(|| {
+            tracing::Span::current().record("otel.status_code", "ERROR");
+            tracing::warn!("JWT token missing or invalid identity claim");
+            AuthError::InvalidClaims
+        })?;
 
         let caller_path = s.directory_delegation.roles_path();
         let delegation_caller = claim_path(&payload, &caller_path)
@@ -660,6 +660,25 @@ impl Verifier {
             token_type: string(&payload, "typ"),
         })
     }
+}
+
+fn canonical_subject(
+    settings: &SecuritySettings,
+    issuer: &str,
+    payload: &Map<String, Value>,
+) -> Option<String> {
+    let identity = payload.get(&settings.claims.uid)?.as_str()?;
+    if identity.trim().is_empty() {
+        return None;
+    }
+    Some(match settings.provider {
+        Provider::Oidc if Uuid::parse_str(identity).is_err() => Uuid::new_v5(
+            &Uuid::NAMESPACE_URL,
+            format!("{issuer}#{identity}").as_bytes(),
+        )
+        .to_string(),
+        _ => identity.to_owned(),
+    })
 }
 
 /// Generic OIDC discovery; the discovered issuer must equal the configured one.

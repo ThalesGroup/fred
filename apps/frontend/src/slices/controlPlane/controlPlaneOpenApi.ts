@@ -639,6 +639,31 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.startRun,
       }),
     }),
+    mcpOauthCallback: build.query<McpOauthCallbackApiResponse, McpOauthCallbackApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/mcp-oauth/callback`,
+        params: {
+          state: queryArg.state,
+          code: queryArg.code,
+          iss: queryArg.iss,
+          error: queryArg.error,
+          error_description: queryArg.errorDescription,
+          error_uri: queryArg.errorUri,
+        },
+      }),
+    }),
+    mcpOauthCredential: build.mutation<McpOauthCredentialApiResponse, McpOauthCredentialApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/mcp-oauth/credentials/${queryArg.connectionId}`,
+        method: "POST",
+        body: queryArg.credentialRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
     me: build.query<MeApiResponse, MeApiArg>({
       query: () => ({ url: `/control-plane/v1/me` }),
     }),
@@ -1719,6 +1744,36 @@ const injectedRtkApi = api.injectEndpoints({
     }),
     mcpCredentials: build.query<McpCredentialsApiResponse, McpCredentialsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/mcp-credentials` }),
+    }),
+    listMcpOauthConnections: build.query<ListMcpOauthConnectionsApiResponse, ListMcpOauthConnectionsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/mcp-oauth/connections`,
+        params: {
+          agent_instance_id: queryArg.agentInstanceId,
+        },
+      }),
+    }),
+    startMcpOauthConnection: build.mutation<StartMcpOauthConnectionApiResponse, StartMcpOauthConnectionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/mcp-oauth/connections/${queryArg.connectionId}`,
+        method: "POST",
+        body: queryArg.mcpOAuthStart,
+        params: {
+          agent_instance_id: queryArg.agentInstanceId,
+        },
+      }),
+    }),
+    disconnectMcpOauthConnection: build.mutation<
+      DisconnectMcpOauthConnectionApiResponse,
+      DisconnectMcpOauthConnectionApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/mcp-oauth/connections/${queryArg.connectionId}`,
+        method: "DELETE",
+        params: {
+          agent_instance_id: queryArg.agentInstanceId,
+        },
+      }),
     }),
     replaceSpaceModelPolicy: build.mutation<ReplaceSpaceModelPolicyApiResponse, ReplaceSpaceModelPolicyApiArg>({
       query: (queryArg) => ({
@@ -2880,6 +2935,27 @@ export type StartKnowledgeBaseRunApiArg = {
   id: string;
   startRun: StartRun;
 };
+export type McpOauthCallbackApiResponse = unknown;
+export type McpOauthCallbackApiArg = {
+  /** One-use browser-bound callback state */
+  state: string;
+  code?: string;
+  iss?: string;
+  /** Provider error code; ignored and never reflected */
+  error?: string;
+  /** Ignored; never reflected */
+  errorDescription?: string;
+  /** Ignored; never followed or reflected */
+  errorUri?: string;
+};
+export type McpOauthCredentialApiResponse = /** status 200 undefined */ CredentialReply;
+export type McpOauthCredentialApiArg = {
+  connectionId: string;
+  person: string;
+  run: string;
+  agent: string;
+  credentialRequest: CredentialRequest;
+};
 export type MeApiResponse = /** status 200 Success */ Me;
 export type MeApiArg = void;
 export type MarketplaceProposalSpacesApiResponse = /** status 200 undefined */ ProposalSpacePage;
@@ -3776,6 +3852,24 @@ export type TestMcpConnectionApiArg = {
 export type McpCredentialsApiResponse = /** status 200 undefined */ McpCredentialReference[];
 export type McpCredentialsApiArg = {
   spaceId: string;
+};
+export type ListMcpOauthConnectionsApiResponse = /** status 200 undefined */ McpOAuthConnection[];
+export type ListMcpOauthConnectionsApiArg = {
+  spaceId: string;
+  agentInstanceId?: string;
+};
+export type StartMcpOauthConnectionApiResponse = /** status 200 undefined */ McpOAuthRedirect;
+export type StartMcpOauthConnectionApiArg = {
+  spaceId: string;
+  connectionId: string;
+  agentInstanceId?: string;
+  mcpOAuthStart: McpOAuthStart;
+};
+export type DisconnectMcpOauthConnectionApiResponse = unknown;
+export type DisconnectMcpOauthConnectionApiArg = {
+  spaceId: string;
+  connectionId: string;
+  agentInstanceId?: string;
 };
 export type ReplaceSpaceModelPolicyApiResponse = unknown;
 export type ReplaceSpaceModelPolicyApiArg = {
@@ -5647,6 +5741,15 @@ export type UpdateInstance = {
 export type StartRun = {
   request_key: string;
 };
+export type CredentialReply = {
+  access_token: string;
+  expires_at: string;
+};
+export type CredentialRequest = {
+  configuration_id: string;
+  grant_id: string;
+  rejected_access_token?: string | null;
+};
 export type PlatformRole = "platform_admin" | "platform_observer" | "feature_manager" | "prompt_editor";
 export type Me = {
   platform_roles: PlatformRole[];
@@ -7380,9 +7483,18 @@ export type RuntimeAttachment = {
   mime: string;
   name: string;
 };
+export type OAuthFlow = "authorization_code" | "id_jag";
 export type McpAuthentication =
   | {
       kind: "none";
+    }
+  | {
+      client_id: string;
+      credential_binding?: string | null;
+      flow: OAuthFlow;
+      issuer: string;
+      kind: "oauth";
+      scopes?: string[];
     }
   | {
       credential_binding: string;
@@ -7398,6 +7510,10 @@ export type McpConfiguration = {
   authentication: McpAuthentication;
   url: string;
 };
+export type OAuthGrantReference = {
+  configuration_id: string;
+  grant_id: string;
+};
 export type McpTool = {
   annotations?: any;
   description?: string | null;
@@ -7412,6 +7528,7 @@ export type McpBinding =
       connection_id: string;
       display_name: string;
       kind: "connection";
+      oauth_grant?: OAuthGrantReference | null;
       revision: number;
       tools: McpTool[];
     }
@@ -7906,6 +8023,7 @@ export type McpConnectionView = {
   logical_name: string;
   observation_revision?: number | null;
   observation_state: string;
+  observed_by?: string | null;
   observed_tools: McpTool[];
   published_revision?: number | null;
   published_tools: McpTool[];
@@ -7935,8 +8053,22 @@ export type McpRevision = {
 };
 export type McpCredentialReference = {
   available: boolean;
+  client_id?: string | null;
   credential_binding: string;
+  issuer?: string | null;
   url: string;
+};
+export type McpOAuthConnection = {
+  connected: boolean;
+  connection_id: string;
+  display_name: string;
+  flow: OAuthFlow;
+};
+export type McpOAuthRedirect = {
+  authorization_url: string;
+};
+export type McpOAuthStart = {
+  return_path: string;
 };
 export type ReplaceSpaceModelPolicy = {
   default: ModelOfferKey | null;
@@ -8652,6 +8784,9 @@ export const {
   useKnowledgeBaseRunsQuery,
   useLazyKnowledgeBaseRunsQuery,
   useStartKnowledgeBaseRunMutation,
+  useMcpOauthCallbackQuery,
+  useLazyMcpOauthCallbackQuery,
+  useMcpOauthCredentialMutation,
   useMeQuery,
   useLazyMeQuery,
   useMarketplaceProposalSpacesQuery,
@@ -8882,6 +9017,10 @@ export const {
   useTestMcpConnectionMutation,
   useMcpCredentialsQuery,
   useLazyMcpCredentialsQuery,
+  useListMcpOauthConnectionsQuery,
+  useLazyListMcpOauthConnectionsQuery,
+  useStartMcpOauthConnectionMutation,
+  useDisconnectMcpOauthConnectionMutation,
   useReplaceSpaceModelPolicyMutation,
   useSpaceModelsQuery,
   useLazySpaceModelsQuery,

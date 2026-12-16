@@ -26,6 +26,7 @@ const firstControl = (surface: HTMLElement) =>
 
 interface ComposerActionsMenuProps {
   disabled?: boolean;
+  onOpen?: () => void;
   align?: "left" | "right";
   size?: "2xs" | "small";
   portal?: boolean;
@@ -45,6 +46,7 @@ interface ComposerActionsMenuProps {
 
 export function ComposerActionsMenu({
   disabled = false,
+  onOpen,
   align = "left",
   size = "small",
   portal = false,
@@ -133,6 +135,7 @@ export function ComposerActionsMenu({
                 : { bottom: window.innerHeight - rect.top + 4, right: window.innerWidth - rect.right },
             );
           }
+          if (!open) onOpen?.();
           setOpen((value) => !value);
         }}
       />

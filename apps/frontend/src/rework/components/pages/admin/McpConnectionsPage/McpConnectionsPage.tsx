@@ -15,6 +15,7 @@ import { formatDateTime } from "@rework/utils/formatDateTime";
 import TextArea from "@shared/atoms/TextArea/TextArea";
 import TextInput from "@shared/atoms/TextInput/TextInput";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import { McpOAuthConnections } from "@shared/molecules/McpOAuthConnections/McpOAuthConnections";
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
 import Select from "@shared/molecules/Select/Select";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
@@ -55,23 +56,36 @@ function ConnectionForm({
   const [url, setUrl] = useState(connection?.configuration.url ?? "");
   const [allowHttp, setAllowHttp] = useState(connection?.configuration.allow_insecure_http ?? false);
   const initialAuth = connection?.configuration.authentication;
-  const [auth, setAuth] = useState<"none" | "bearer" | "api_key">(initialAuth?.kind ?? "none");
+  const [auth, setAuth] = useState<"none" | "bearer" | "api_key" | "oauth">(initialAuth?.kind ?? "none");
   const [credential, setCredential] = useState(
-    initialAuth && "credential_binding" in initialAuth ? initialAuth.credential_binding : "",
+    initialAuth && "credential_binding" in initialAuth ? (initialAuth.credential_binding ?? "") : "",
   );
   const [header, setHeader] = useState(initialAuth?.kind === "api_key" ? initialAuth.header : "x-api-key");
+  const [flow, setFlow] = useState<"authorization_code" | "id_jag">(
+    initialAuth?.kind === "oauth" ? initialAuth.flow : "authorization_code",
+  );
+  const [issuer, setIssuer] = useState(initialAuth?.kind === "oauth" ? initialAuth.issuer : "");
+  const [clientId, setClientId] = useState(initialAuth?.kind === "oauth" ? initialAuth.client_id : "");
+  const [scopes, setScopes] = useState(initialAuth?.kind === "oauth" ? initialAuth.scopes.join(" ") : "");
   const [error, setError] = useState("");
   const credentials = useMcpCredentialsQuery({ spaceId }, { refetchOnMountOrArgChange: true });
   const [create, creating] = useCreateMcpConnectionMutation();
   const [update, updating] = useUpdateMcpConnectionMutation();
   const busy = creating.isLoading || updating.isLoading;
+  const matchingCredentials = (credentials.currentData ?? []).filter(
+    (c) => c.url === url && (auth === "oauth" ? c.issuer === issuer && c.client_id === clientId : !c.issuer),
+  );
+  const publicClientAllowed = auth === "oauth" && flow === "authorization_code";
+  const credentialReady = matchingCredentials.some((c) => c.available && c.credential_binding === credential);
   const ready =
     canSave &&
     name.trim() &&
     url.trim() &&
     (connection || /^[a-z0-9_-]{1,64}$/.test(logicalName)) &&
     (auth === "none" ||
-      credentials.currentData?.some((c) => c.available && c.url === url && c.credential_binding === credential));
+      (auth === "oauth"
+        ? issuer.trim() && clientId.trim() && ((publicClientAllowed && !credential) || credentialReady)
+        : credentialReady));
   const save = async () => {
     if (!ready || busy) return;
     const configuration: McpConfiguration = {
@@ -80,9 +94,18 @@ function ConnectionForm({
       authentication:
         auth === "none"
           ? { kind: auth }
-          : auth === "bearer"
-            ? { kind: "bearer", credential_binding: credential }
-            : { kind: "api_key", credential_binding: credential, header },
+          : auth === "oauth"
+            ? {
+                kind: "oauth",
+                flow,
+                issuer: issuer.trim(),
+                client_id: clientId.trim(),
+                scopes: scopes.trim().split(/\s+/).filter(Boolean),
+                ...(credential ? { credential_binding: credential } : {}),
+              }
+            : auth === "bearer"
+              ? { kind: "bearer", credential_binding: credential }
+              : { kind: "api_key", credential_binding: credential, header },
     };
     try {
       const saved = connection
@@ -103,7 +126,12 @@ function ConnectionForm({
           }).unwrap();
       onSaved(saved);
     } catch (e) {
-      setError(t(`${key}.${normalizeApiError(e).status === 409 ? "conflict" : "error"}`));
+      const { code, status } = normalizeApiError(e);
+      setError(
+        code === "mcp_oauth_connection_required" || code === "mcp_oauth_invalid_grant"
+          ? t("chatbot.mcpOAuth.required")
+          : t(`${key}.${status === 409 ? "conflict" : "error"}`),
+      );
     }
   };
   return (
@@ -163,28 +191,75 @@ function ConnectionForm({
           size="small"
           label={t(`${key}.authentication`)}
           value={auth}
-          onChange={setAuth}
-          options={(["none", "bearer", "api_key"] as const).map((kind) => ({
+          onChange={(value) => {
+            setAuth(value);
+            setCredential("");
+          }}
+          options={(["none", "bearer", "api_key", "oauth"] as const).map((kind) => ({
             key: kind,
             value: kind,
             label: t(`${key}.auth.${kind}`),
           }))}
         />
-        {(auth === "bearer" || auth === "api_key") && (
+        {auth === "oauth" && (
+          <>
+            <Select
+              size="small"
+              label={t(`${key}.oauth.flow`)}
+              value={flow}
+              onChange={setFlow}
+              options={(["authorization_code", "id_jag"] as const).map((value) => ({
+                key: value,
+                value,
+                label: t(`${key}.oauth.${value}`),
+              }))}
+            />
+            <TextInput
+              size="small"
+              label={t(`${key}.oauth.issuer`)}
+              value={issuer}
+              required
+              onChange={(e) => {
+                setIssuer(e.target.value);
+                setCredential("");
+              }}
+            />
+            <TextInput
+              size="small"
+              label={t(`${key}.oauth.clientId`)}
+              value={clientId}
+              required
+              onChange={(e) => {
+                setClientId(e.target.value);
+                setCredential("");
+              }}
+            />
+            <TextInput
+              size="small"
+              label={t(`${key}.oauth.scopes`)}
+              value={scopes}
+              onChange={(e) => setScopes(e.target.value)}
+            />
+          </>
+        )}
+        {auth !== "none" && (
           <Select
             size="small"
-            label={t(`${key}.credential`)}
+            label={t(
+              `${key}.${auth === "oauth" ? (publicClientAllowed ? "oauth.credential" : "oauth.credentialRequired") : "credential"}`,
+            )}
             value={credential}
             onChange={setCredential}
-            options={(credentials.currentData ?? [])
-              .filter((c) => c.url === url)
-              .map((c) => ({
+            options={[
+              ...(publicClientAllowed ? [{ key: "public", value: "", label: t(`${key}.oauth.publicClient`) }] : []),
+              ...matchingCredentials.map((c) => ({
                 key: c.credential_binding,
                 value: c.credential_binding,
                 label: c.credential_binding,
                 disabled: !c.available,
                 description: t(`${key}.${c.available ? "credentialReady" : "credentialMissing"}`),
-              }))}
+              })),
+            ]}
           />
         )}
         {auth === "api_key" && (
@@ -261,7 +336,12 @@ function Connections({ spaceId }: { spaceId: string }) {
       await action();
       setViewStep(undefined);
     } catch (e) {
-      setError(t(`${key}.${normalizeApiError(e).status === 409 ? "conflict" : "error"}`));
+      const { code, status } = normalizeApiError(e);
+      setError(
+        code === "mcp_oauth_connection_required" || code === "mcp_oauth_invalid_grant"
+          ? t("chatbot.mcpOAuth.required")
+          : t(`${key}.${status === 409 ? "conflict" : "error"}`),
+      );
     } finally {
       inFlight.current = false;
       setBusy(false);
@@ -430,6 +510,12 @@ function Connections({ spaceId }: { spaceId: string }) {
                 ))}
               </ol>
               {error && <p role="alert">{error}</p>}
+              {selected.configuration.authentication.kind === "oauth" && (
+                <>
+                  <p>{t(`${key}.oauth.connectBeforeTest`)}</p>
+                  <McpOAuthConnections spaceId={spaceId} connectionId={selected.id} disabled={blocked} />
+                </>
+              )}
               <div className={styles.detail} aria-busy={busy}>
                 <h3 aria-live="polite">{t(`${key}.${["test", "reviewTools", "activationTitle", "ready"][step]}`)}</h3>
                 {step === 0 && (
@@ -452,6 +538,12 @@ function Connections({ spaceId }: { spaceId: string }) {
                 {step === 1 && (
                   <>
                     <p>{t(`${key}.reviewHint`)}</p>
+                    {selected.configuration.authentication.kind === "oauth" && selected.observed_by && (
+                      <p>{t(`${key}.oauth.observedBy`)}</p>
+                    )}
+                    {selected.configuration.authentication.kind === "oauth" && (
+                      <p>{t(`${key}.oauth.inventoryScope`)}</p>
+                    )}
                     <p role="status">
                       {validated
                         ? t(`${key}.upToDate`)

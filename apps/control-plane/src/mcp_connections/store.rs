@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 /// The configuration and, when its current configuration has been tested, the observation.
 const CONNECTION: &str = "select c.*,case when o.state<>'not_observed' then c.revision end as observation_revision,
-    coalesce(o.state,'not_observed') as observation_state,o.error_code,o.checked_at,o.last_success_at,
+    coalesce(o.state,'not_observed') as observation_state,o.error_code,o.observed_by,o.checked_at,o.last_success_at,
     coalesce(o.observed_tools,'[]') as observed_tools
     from mcp_connection c left join mcp_connection_observation o on o.connection_id=c.id";
 
@@ -84,6 +84,7 @@ pub(crate) async fn bindings(
     credentials: &[super::McpCredentialBinding],
     selected: &[String],
     knowledge_flow_url: Option<&str>,
+    private_person: Option<&str>,
 ) -> AppResult<Vec<McpBinding>> {
     let mut result = Vec::new();
     if selected.iter().any(|id| id == super::TABULAR_CAPABILITY_ID) {
@@ -107,12 +108,25 @@ pub(crate) async fn bindings(
         {
             return Err(crate::agents::enablement::not_enabled(id));
         }
+        let oauth_grant = if matches!(
+            connection.configuration.authentication,
+            super::McpAuthentication::Oauth { .. }
+        ) {
+            if let Some(person) = private_person {
+                super::oauth::admit(conn, &connection, person).await?
+            } else {
+                None
+            }
+        } else {
+            None
+        };
         result.push(McpBinding::Connection {
+            oauth_grant,
             connection_id: key,
             capability_id: id.clone(),
             revision: connection.revision,
             display_name: connection.display_name,
-            configuration: connection.configuration.0,
+            configuration: Box::new(connection.configuration.0),
             tools: connection.published_tools.0,
         });
     }

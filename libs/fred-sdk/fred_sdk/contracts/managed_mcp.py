@@ -36,10 +36,29 @@ class McpApiKeyAuthentication(McpFact):
         return self
 
 
+class McpOAuthAuthentication(McpFact):
+    kind: Literal["oauth"]
+    flow: Literal["authorization_code", "id_jag"]
+    issuer: str = Field(min_length=1, max_length=2048)
+    client_id: str = Field(min_length=1, max_length=256)
+    scopes: tuple[str, ...]
+    credential_binding: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class McpOAuthGrant(McpFact):
+    """Private admission reference. OAuth credentials remain in Control Plane."""
+
+    grant_id: UUID
+    configuration_id: UUID
+
+
 class McpConfiguration(McpFact):
     url: str = Field(min_length=1, max_length=2048)
     authentication: Annotated[
-        McpNoAuthentication | McpBearerAuthentication | McpApiKeyAuthentication,
+        McpNoAuthentication
+        | McpBearerAuthentication
+        | McpApiKeyAuthentication
+        | McpOAuthAuthentication,
         Field(discriminator="kind"),
     ]
     allow_insecure_http: bool = False
@@ -86,6 +105,7 @@ class McpConnectionBinding(McpFact):
     display_name: str
     configuration: McpConfiguration
     tools: tuple[McpTool, ...] = Field(min_length=1, max_length=256)
+    oauth_grant: McpOAuthGrant | None = None
 
     @model_validator(mode="after")
     def identity(self) -> Self:

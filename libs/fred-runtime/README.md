@@ -280,6 +280,15 @@ HTTP clients that connect agent tools to the Fred platform services:
 | `mcp_runtime` / `mcp_toolkit` | MCP server lifecycle and tool injection                                 |
 | `context_aware_tool`          | Tool base class that propagates the runtime context (user, team, token) |
 
+Managed external OAuth uses the private grant reference in the admitted turn.
+Control Plane owns consent, token exchange and refresh; the pod obtains only an
+expiring access token over its existing workload delegation. The transport caches
+that token for the turn and retries one rejected token once. It checks the admitted
+destination and run lifetime before sending credentials. A missing or refused
+OAuth grant leaves the connection unavailable without removing other tools.
+Published tools form a ceiling: OAuth discovery retains only the tools visible to
+the person's external account whose contracts still match that publication.
+
 During tool execution, an HTTP 403 is a refused tool result, not a loss of the
 admitted turn. The operation remains blocked; another call can run with the same
 credentials and its existing resource checks. REST, outer MCP transport and native

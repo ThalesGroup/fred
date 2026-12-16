@@ -24,6 +24,7 @@ from typing import List, Optional, cast
 import anyio
 from fred_sdk.authoring.knowledge_flow_mcp import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
 from fred_sdk.contracts.context import RuntimeContext as AgentRuntimeContext
+from fred_sdk.contracts.managed_mcp import McpConnectionBinding
 from fred_sdk.contracts.models import (
     MCPServerConfiguration,
 )
@@ -291,6 +292,7 @@ class MCPRuntime:
                     self.managed_bindings,
                     get_runtime_context().config.mcp_credentials,
                     knowledge_flow_url=get_runtime_context().get_knowledge_flow_base_url(),
+                    control_plane_url=get_runtime_context().config.control_plane_url,
                     provider=provider,
                     document_context=getattr(
                         self.agent_instance, "document_context", None
@@ -305,7 +307,10 @@ class MCPRuntime:
                     for binding in self.managed_bindings
                 }
                 for binding in self.managed_bindings:
-                    if not counts[binding.capability_id]:
+                    if not counts[binding.capability_id] and not (
+                        isinstance(binding, McpConnectionBinding)
+                        and binding.configuration.authentication.kind == "oauth"
+                    ):
                         raise ManagedMcpError("mcp_inventory_empty", binding=binding)
                 if {tool.name for tool in tools} & {
                     tool.name for tool in managed_tools

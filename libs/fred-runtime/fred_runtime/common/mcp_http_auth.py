@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator, Callable
+from datetime import datetime, timezone
 
 import httpx2
 from fred_core.common.fastapi_handlers import (
@@ -11,14 +13,19 @@ from fred_core.common.fastapi_handlers import (
 )
 from fred_core.documents.transport import DOCUMENT_CONTEXT_HEADER
 from fred_core.logs.propagation import CONTEXT_HEADER, outbound_context_headers
+from fred_sdk.contracts.managed_mcp import McpConnectionBinding
+from httpx2 import AsyncClient
 
 from fred_runtime.common.outbound_credentials import (
     DelegatedCredentialProvider,
     OutboundCredentialProvider,
+    grant_query_url,
 )
 from fred_runtime.common.structures import TokenRefreshCallback, resolve_refresh_result
 from fred_runtime.common.token_expiry import is_expired_httpx_response
 from fred_runtime.runtime_support.authority import AuthorityLostError
+from fred_runtime.runtime_support.run_scope import RunScope
+from fred_runtime.runtime_support.tool_capture_http import MCP_OAUTH_SECRETS
 
 
 class MCPHTTPAuth(httpx2.Auth):
@@ -93,3 +100,130 @@ def _authority_refused(response: httpx2.Response) -> bool:
         and response.headers.get(DENIAL_CAUSE_HEADER)
         == ACCOUNT_STATUS_UNAVAILABLE_CAUSE
     )
+
+
+class MCPOAuthUnavailable(RuntimeError):
+    """One external connection needs authorization; other tools remain usable."""
+
+    def __init__(self) -> None:
+        super().__init__("mcp_oauth_unavailable")
+
+
+class MCPOAuthHTTPAuth(httpx2.Auth):
+    """Use only a short-lived access token for this admitted connection and turn."""
+
+    requires_request_body = True
+
+    def __init__(
+        self,
+        binding: McpConnectionBinding,
+        provider: OutboundCredentialProvider | None,
+        control_plane_url: str | None,
+    ) -> None:
+        scope = RunScope.current()
+        authority = scope.turn_authority if scope else None
+        if (
+            scope is None
+            or authority is None
+            or not isinstance(provider, DelegatedCredentialProvider)
+            or not control_plane_url
+        ):
+            raise MCPOAuthUnavailable()
+        admitted = next(
+            (item for item in authority.binding.mcp_bindings if item == binding), None
+        )
+        if (
+            not isinstance(admitted, McpConnectionBinding)
+            or admitted.oauth_grant is None
+        ):
+            raise MCPOAuthUnavailable()
+        record = provider.record
+        if (
+            record.person_id != authority.binding.subject_id
+            or provider.run_id != authority.binding.run_id
+            or provider.agent_id != str(authority.binding.agent.instance_id)
+        ):
+            raise MCPOAuthUnavailable()
+        self._authority = authority
+        self._provider = provider
+        self._binding = admitted
+        self._endpoint = f"{control_plane_url.rstrip('/')}/mcp-oauth/credentials/{admitted.connection_id}"
+        self._destination = httpx2.URL(admitted.configuration.url)
+        self._token: str | None = None
+        self._expires_at = datetime.min.replace(tzinfo=timezone.utc)
+        self._lock = asyncio.Lock()
+        # Shared with the output guard, including tokens replaced after a 401.
+        self.secrets: list[str] = []
+
+    async def _access_token(self, rejected: str | None = None) -> str:
+        async with self._lock:
+            self._authority.check()
+            delegation = await self._provider.credentials()
+            if (
+                self._token is not None
+                and self._token != rejected
+                and self._expires_at > datetime.now(timezone.utc)
+            ):
+                return self._token
+            grant = self._binding.oauth_grant
+            if grant is None:
+                raise MCPOAuthUnavailable()
+            url = grant_query_url(self._endpoint, delegation.parameters)
+            payload = grant.model_dump(mode="json")
+            if rejected is not None:
+                payload["rejected_access_token"] = rejected
+            # Credential responses must never enter MCP tool-body capture.
+            async with AsyncClient(
+                auth=MCPHTTPAuth(self._provider, destination=url),
+                timeout=httpx2.Timeout(10),
+                follow_redirects=False,
+            ) as client:
+                self._authority.check()
+                response = await client.post(url, json=payload)
+            self._authority.check()
+            await self._provider.credentials()
+            if response.status_code != 200:
+                raise MCPOAuthUnavailable()
+            try:
+                data = response.json()
+                token = data["access_token"]
+                expires = datetime.fromisoformat(
+                    data["expires_at"].replace("Z", "+00:00")
+                )
+                if (
+                    not isinstance(token, str)
+                    or not 1 <= len(token) <= 16384
+                    or any(ord(char) < 33 or ord(char) > 126 for char in token)
+                    or expires.tzinfo is None
+                    or expires <= datetime.now(timezone.utc)
+                ):
+                    raise ValueError()
+            except (ValueError, KeyError, TypeError, AttributeError):
+                raise MCPOAuthUnavailable() from None
+            self._token, self._expires_at = token, expires
+            if token not in self.secrets:
+                self.secrets.append(token)
+            return token
+
+    async def async_auth_flow(
+        self, request: httpx2.Request
+    ) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
+        self._authority.check()
+        if request.url != self._destination:
+            raise MCPOAuthUnavailable()
+        await request.aread()
+        token = await self._access_token()
+        self._authority.check()
+        request.headers.pop(CONTEXT_HEADER, None)
+        request.headers.pop(DOCUMENT_CONTEXT_HEADER, None)
+        request.headers["Authorization"] = f"Bearer {token}"
+        # Request extensions are local metadata, never HTTP headers or body.
+        request.extensions[MCP_OAUTH_SECRETS] = self.secrets
+        response = yield request
+        if response.status_code == 401:
+            await response.aread()
+            await response.aclose()
+            token = await self._access_token(rejected=token)
+            self._authority.check()
+            request.headers["Authorization"] = f"Bearer {token}"
+            yield request
