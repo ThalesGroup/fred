@@ -322,6 +322,31 @@ def trend_figures(inventory: TemplateInventory) -> bool:
     )
 
 
+def image_hosts(inventory: TemplateInventory) -> Tuple[List[str], List[str]]:
+    """The kinds with a picture zone, then those whose items take a picture."""
+    patterns = assignable(inventory)
+    slides = {p.kind for p in patterns if any(z.role == "image" for z in p.zones)}
+    items = {p.kind for p in patterns for g in p.groups if "image" in g.item_zones}
+    return [k for k in SLIDE_KINDS if k in slides], [
+        k for k in SLIDE_KINDS if k in items
+    ]
+
+
+def _image_rule(inventory: TemplateInventory) -> str:
+    slides, items = image_hosts(inventory)
+    places = []
+    if slides:
+        places.append(f"`image`/`images` on {', '.join(slides)} slides")
+    if items:
+        places.append(f"an item `image` on {', '.join(items)} slides")
+    if not places:
+        return " This template has no picture zone: send no image."
+    return (
+        f" Pictures go only where the template has a zone for them: {'; '.join(places)}"
+        " (only the variants listing images). Any other slide with a picture is refused."
+    )
+
+
 def takeaway_zones(inventory: TemplateInventory) -> bool:
     """Whether a slide can show its takeaway (`show_takeaways` is offered)."""
     return any(z.takeaway for p in assignable(inventory) for z in p.zones)
@@ -1770,6 +1795,7 @@ def _description(
             " after your slides, outside any slide count asked: write one only to give"
             " the user's contact details."
         )
+    rules += _image_rule(inventory)
     if takeaway_zones(inventory):
         rules += (
             " Takeaways stay in the speaker notes; set show_takeaways: true only when the "
