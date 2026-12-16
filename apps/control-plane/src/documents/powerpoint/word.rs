@@ -243,23 +243,19 @@ pub(crate) async fn saved_agent(
         )
         .await?;
     }
-    if !selected(record) {
-        sqlx::query("update capability_preparation set state='obsolete' where agent_instance_id=$1 and capability_id='word_template' and state<>'obsolete'").bind(record.agent_instance_id).execute(&mut **tx).await?;
-    } else {
-        let rows:Vec<Uuid>=sqlx::query_scalar("select id from powerpoint_file where agent_instance_id=$1 and capability_id='word_template' and status='stored'").bind(record.agent_instance_id).fetch_all(&mut **tx).await?;
-        for file in rows {
-            let reused=sqlx::query("update capability_preparation set configuration_revision=$2 where file_id=$1 and state in ('ready','pending')").bind(file).bind(record.configuration_revision).execute(&mut **tx).await?.rows_affected()>0;
-            if !reused {
-                sqlx::query("update capability_preparation set state='obsolete' where file_id=$1 and state<>'obsolete'").bind(file).execute(&mut **tx).await?;
-                capability_preparation::enqueue(
-                    tx,
-                    file,
-                    &record.source_runtime_id,
-                    Some((record.agent_instance_id, record.configuration_revision)),
-                    &json!({}),
-                )
-                .await?;
-            }
+    let rows: Vec<Uuid> = sqlx::query_scalar("select id from powerpoint_file where agent_instance_id=$1 and capability_id='word_template' and status='stored'").bind(record.agent_instance_id).fetch_all(&mut **tx).await?;
+    for file in rows {
+        let reused = sqlx::query("update capability_preparation set configuration_revision=$2 where file_id=$1 and (state in ('ready','pending') or (state='failed' and not $3))").bind(file).bind(record.configuration_revision).bind(selected(record)).execute(&mut **tx).await?.rows_affected() > 0;
+        if !reused && selected(record) {
+            sqlx::query("update capability_preparation set state='obsolete' where file_id=$1 and state<>'obsolete'").bind(file).execute(&mut **tx).await?;
+            capability_preparation::enqueue(
+                tx,
+                file,
+                &record.source_runtime_id,
+                Some((record.agent_instance_id, record.configuration_revision)),
+                &json!({}),
+            )
+            .await?;
         }
     }
     Ok(())

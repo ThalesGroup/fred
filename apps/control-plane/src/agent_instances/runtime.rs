@@ -176,8 +176,8 @@ pub struct RuntimeAgent {
     pub template_key: String,
     pub configuration_revision: i64,
     pub configuration_updated_at: chrono::DateTime<chrono::Utc>,
-    /// Saved tuning, including model offer selection and invocation options.
-    /// No refresh from the catalog; fields, values and capability envelopes are preserved.
+    /// Saved tuning with only selected capability envelopes, model offers and invocation options.
+    /// No refresh from the catalog; inactive capability settings remain in storage.
     pub configuration: Value,
 }
 
@@ -616,6 +616,15 @@ async fn resolve_runtime_binding(
         .0
         .as_object()
         .context("invalid saved agent tuning")?;
+    // Dormant settings belong to editing, never to the admitted runtime context.
+    if let Some(config) = record
+        .tuning
+        .0
+        .get_mut("capability_config")
+        .and_then(Value::as_object_mut)
+    {
+        config.retain(|id, _| selected.contains(id));
+    }
     crate::capability_preparation::bind_result(&mut tx, &mut record, space.organization).await?;
     let models = models::resolve_for_space(&mut tx, &space, &record.tuning.0).await?;
     let platform_prompt = crate::organization_prompt_settings::read(&mut *tx, space.organization)

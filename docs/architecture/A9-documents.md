@@ -619,6 +619,10 @@ prevent later attempts from recreating the files.
 Structural preparation depends on the immutable original. Descriptive edits and
 runtime presentation settings retain that preparation while advancing the agent's
 admission revision; Control Plane keeps its result applicability checks aligned.
+Deselecting PowerPoint or Word keeps its configuration, original and preparation.
+Only selected capabilities contribute to `agent_readiness`; inactive saves neither
+retry failures nor start new preparation. Reselection reuses valid prepared data,
+while file retirement and agent deletion keep their normal cleanup semantics.
 A different original starts new preparation. An unchanged agent PATCH retries a
 failed preparation, retaining pending or ready work; it does not force a successful
 analysis to run again. The UI retry sends no unsaved form fields.

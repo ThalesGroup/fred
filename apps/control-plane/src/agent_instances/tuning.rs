@@ -254,8 +254,8 @@ pub(super) async fn validate_capability_update(
     })
 }
 
-/// Swift materializes the effective selection, stores each pod-returned
-/// envelope and discards configuration of unselected capabilities.
+/// Validate the selection with its owners; inactive envelopes remain available
+/// for a later selection without granting capability use.
 async fn select_capabilities(
     platform: &PlatformConfig,
     authorization: Option<&HeaderValue>,
@@ -304,10 +304,14 @@ async fn select_capabilities(
         )
     }))
     .await?;
-    Ok((
-        selected.to_vec(),
-        selected.iter().cloned().zip(envelopes).collect(),
-    ))
+    let mut config = context
+        .agent
+        .and_then(|agent| agent.tuning.0.get("capability_config"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    config.extend(selected.iter().cloned().zip(envelopes));
+    Ok((selected.to_vec(), config))
 }
 
 /// The effective selection: enrollment always stores it, so absence is corrupt data.
