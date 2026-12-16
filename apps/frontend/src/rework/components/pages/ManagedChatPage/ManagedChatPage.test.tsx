@@ -79,6 +79,8 @@ const threadProps = vi.hoisted(() => ({
 const showError = vi.hoisted(() => vi.fn());
 const fileRead = vi.hoisted(() => ({ query: vi.fn(), refetch: vi.fn(), isUninitialized: true }));
 
+const deleteConversation = vi.hoisted(() => vi.fn());
+vi.mock("@core/hooks/useDeleteConversation", () => ({ useDeleteConversation: () => deleteConversation }));
 vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "team-1", agentInstanceId: "agent-1" }) }));
 // The home question hook has its own test; here the router is reduced to useParams.
 vi.mock("./useInitialPrompt", () => ({ useInitialPrompt: () => undefined }));
@@ -2029,3 +2031,56 @@ it("shows an inherited agent's configured folders in its own space", () => {
   // The panel names the space those folders belong to.
   expect(panel?.getAttribute("data-agent-space-name")).toBe("Bids");
 });
+
+describe("conversation slash actions", () => {
+  it.each(["new", "clear"])("routes /%s through the existing conversation owners", (action) => {
+    const startNewConversation = vi.fn();
+    deleteConversation.mockClear();
+    chatValue = {
+      ...baseChatValue([]),
+      input: `/${action}`,
+      sessionId: "saved",
+      sessionTitle: "Saved",
+      startNewConversation,
+    };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    act(() => root.render(<ManagedChatPage />));
+    act(() => composerKeys.send?.());
+    if (action === "new") expect(startNewConversation).toHaveBeenCalledOnce();
+    else {
+      expect(startNewConversation).not.toHaveBeenCalled();
+      expect(deleteConversation).toHaveBeenCalledWith("saved", "agent-1", "Saved", startNewConversation);
+      act(() => deleteConversation.mock.calls[0][3]());
+      expect(startNewConversation).toHaveBeenCalledOnce();
+    }
+    act(() => root.unmount());
+  });
+});
+
+it("starts fresh without DELETE when /clear has no saved session", () => {
+  const startNewConversation = vi.fn();
+  deleteConversation.mockClear();
+  chatValue = { ...baseChatValue([]), input: "/clear", sessionId: null, startNewConversation };
+  const root = createRoot(document.createElement("div"));
+  act(() => root.render(<ManagedChatPage />));
+  act(() => composerKeys.send?.());
+  expect(startNewConversation).toHaveBeenCalledOnce();
+  expect(deleteConversation).not.toHaveBeenCalled();
+  act(() => root.unmount());
+});
+
+it.each(["waitResponse", "attachmentsUploading", "isLoadingHistory", "inputTooLong", "modelPreparationPending"])(
+  "does not dispatch /clear while %s",
+  (blocked) => {
+    const startNewConversation = vi.fn();
+    deleteConversation.mockClear();
+    chatValue = { ...baseChatValue([]), input: "/clear", sessionId: "saved", startNewConversation, [blocked]: true };
+    const root = createRoot(document.createElement("div"));
+    act(() => root.render(<ManagedChatPage />));
+    act(() => composerKeys.send?.());
+    expect(startNewConversation).not.toHaveBeenCalled();
+    expect(deleteConversation).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  },
+);

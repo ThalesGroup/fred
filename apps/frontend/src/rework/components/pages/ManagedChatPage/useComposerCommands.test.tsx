@@ -163,6 +163,7 @@ const getMentions = vi.fn();
 const onRunSkill = vi.fn();
 const onSkillError = vi.fn();
 const onRunCommand = vi.fn();
+const onChatAction = vi.fn();
 const onSend = vi.fn();
 const onResolveError = vi.fn();
 let renders: ReturnType<typeof useComposerCommands>[] = [];
@@ -170,6 +171,7 @@ let setHostInput: (value: string) => void;
 
 function Host({
   inlineEditor = false,
+  actionsEnabled = false,
   teamId = "team-1",
   agentInstanceId = "instance-1",
   personalTeamId,
@@ -177,6 +179,7 @@ function Host({
   sessionId = "session-1",
 }: {
   inlineEditor?: boolean;
+  actionsEnabled?: boolean;
   teamId?: string;
   agentInstanceId?: string;
   personalTeamId?: string;
@@ -188,6 +191,7 @@ function Host({
   const fullSkillCatalog = useMemo(() => completeSkills(skillCatalog ?? NO_SKILLS), [skillCatalog]);
   const commands = useComposerCommands({
     teamId,
+    onChatAction: actionsEnabled ? onChatAction : undefined,
     skillsEnabled,
     skillCatalog: skillsEnabled && !skillsPending ? fullSkillCatalog : undefined,
     skillsLoading: skillsEnabled && skillsPending,
@@ -3212,4 +3216,89 @@ it.each(["10", "-10"])("offers numeric prompt %s only through the slash menu", a
       command: expect.objectContaining({ command: name, prompt_id: "p-ten" }),
     }),
   );
+});
+
+describe("standalone conversation actions", () => {
+  it.each(["new", "clear"])("dispatches /%s without waiting on catalogs or sending a turn", (action) => {
+    commandsFetching = true;
+    act(() => root.render(<Host actionsEnabled />));
+    act(() => setHostInput(`  /${action}  `));
+    act(() => renders[renders.length - 1].submit());
+    expect(onChatAction).toHaveBeenCalledWith(action);
+    expect(onSend).not.toHaveBeenCalled();
+    expect(onRunCommand).not.toHaveBeenCalled();
+    expect(fetchPrompt).not.toHaveBeenCalled();
+  });
+
+  it.each(["$new", "$clear", "/new please", "please /clear", "/fork"])(
+    "keeps %s out of conversation actions",
+    (draft) => {
+      act(() => root.render(<Host actionsEnabled />));
+      act(() => setHostInput(draft));
+      act(() => renders[renders.length - 1].submit());
+      expect(onChatAction).not.toHaveBeenCalled();
+      expect(onSend).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["/", "$", "text /"])("shows actions only for standalone slash input (%s)", (draft) => {
+    act(() => root.render(<Host actionsEnabled />));
+    act(() => {
+      setHostInput(draft);
+      renders[renders.length - 1].trigger.onFocusChange?.(true);
+      renders[renders.length - 1].trigger.onQueryChange("", { start: draft.length - 1, end: draft.length });
+    });
+    const actions = renders[renders.length - 1].menu?.entries.filter((entry) => entry.kind === "action") ?? [];
+    expect(actions.map((entry) => entry.command)).toEqual(draft === "/" ? ["new", "clear"] : []);
+    if (draft === "/") {
+      const entries = renders[renders.length - 1].menu!.entries;
+      act(() => renders[renders.length - 1].menu!.onActivate(entries.findIndex((entry) => entry.command === "clear")));
+      expect(onChatAction).toHaveBeenCalledWith("clear");
+      expect(onSend).not.toHaveBeenCalled();
+    }
+  });
+
+  it("resolves a dollar homonym as a prompt", async () => {
+    listResult = { data: [promptSummaryFixture({ prompt_id: "p-summary", logical_name: "clear" })] };
+    act(() => root.render(<Host actionsEnabled />));
+    act(() => setHostInput("$clear"));
+    await act(async () => renders[renders.length - 1].submit());
+    expect(onChatAction).not.toHaveBeenCalled();
+    expect(onRunCommand).toHaveBeenCalledOnce();
+  });
+});
+
+it.each(["Enter", "Tab"])("runs a menu action directly with %s", (key) => {
+  act(() => root.render(<Host actionsEnabled />));
+  act(() => textarea().focus());
+  type("/ne");
+  expect(labels()).toEqual(["/new"]);
+  press(key);
+  expect(onChatAction).toHaveBeenCalledWith("new");
+  expect(onSend).not.toHaveBeenCalled();
+  expect(onRunCommand).not.toHaveBeenCalled();
+});
+
+it.each(["ctrlKey", "altKey", "metaKey", "shiftKey", "isComposing"])("does not run an action with %s", (modifier) => {
+  act(() => root.render(<Host actionsEnabled />));
+  act(() => textarea().focus());
+  for (const draft of ["/ne", "/new"]) {
+    type(draft);
+    act(() =>
+      textarea().dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", [modifier]: true, bubbles: true, cancelable: true }),
+      ),
+    );
+  }
+  expect(onChatAction).not.toHaveBeenCalled();
+  expect(onSend).not.toHaveBeenCalled();
+});
+
+it("keeps a dollar skill homonym invocable", () => {
+  skillCatalog = { supported: true, skills: [{ name: "clear", description: "Clear skill" }] };
+  act(() => root.render(<Host actionsEnabled skillsEnabled />));
+  act(() => setHostInput("$clear "));
+  act(() => renders[renders.length - 1].submit());
+  expect(onChatAction).not.toHaveBeenCalled();
+  expect(onRunSkill).toHaveBeenCalledWith(expect.objectContaining({ text: "$clear " }));
 });

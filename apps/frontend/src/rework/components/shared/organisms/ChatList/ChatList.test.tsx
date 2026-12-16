@@ -34,7 +34,11 @@ vi.mock("../../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "" }),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("react-router-dom", () => ({ useNavigate: () => vi.fn() }));
+const navigate = vi.hoisted(() => vi.fn());
+const deleteConversation = vi.hoisted(() => vi.fn());
+const location = { pathname: "/team/team-1/managed-chat/agent-1", search: "?session=saved" };
+vi.mock("react-router-dom", () => ({ useNavigate: () => navigate, useLocation: () => location }));
+vi.mock("@core/hooks/useDeleteConversation", () => ({ useDeleteConversation: () => deleteConversation }));
 vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }));
@@ -52,9 +56,11 @@ vi.mock("./ChatListItem/ChatListItem.tsx", () => ({
     agentName?: string;
     agentTooltipName?: string;
     agentDeleted?: boolean;
+    onDelete: React.MouseEventHandler;
   }) => (
     <a href={props.href} data-agent-deleted={props.agentDeleted} data-agent-tooltip-name={props.agentTooltipName}>
       {props.label} - {props.agentName}
+      <button onClick={props.onDelete}>Delete</button>
     </a>
   ),
 }));
@@ -164,4 +170,19 @@ it("groups by agent identity while preserving distinct live and deleted names", 
     act(() => root.unmount());
     container.remove();
   }
+});
+
+it.each(["saved", "other"])("navigates after deletion only for the selected session (%s)", (selected) => {
+  location.search = `?session=${selected}`;
+  navigate.mockClear();
+  deleteConversation.mockClear();
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  act(() => root.render(<ChatList teamId="team-1" spaceId="space-1" />));
+  act(() => container.querySelector<HTMLButtonElement>("a button")!.click());
+  expect(deleteConversation).toHaveBeenCalledWith("saved", "agent-1", "Preserved conversation", expect.any(Function));
+  expect(navigate).not.toHaveBeenCalled();
+  act(() => deleteConversation.mock.calls[0][3]());
+  expect(navigate).toHaveBeenCalledTimes(selected === "saved" ? 1 : 0);
+  act(() => root.unmount());
 });

@@ -75,6 +75,7 @@ import { useOutlineScrollSpy } from "../../../core/hooks/useOutlineScrollSpy";
 import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import { useManagedChat } from "./useManagedChat";
+import { useDeleteConversation } from "@core/hooks/useDeleteConversation";
 import { useComposerCommands } from "./useComposerCommands";
 import { useComposerMentions } from "./useComposerMentions";
 import { placeMentions } from "@rework/utils/agentMentions";
@@ -840,11 +841,21 @@ function ManagedChatContent({
   });
   // The agents the line mentions, read when the message goes out.
   const pickedMentionsRef = useRef<Mention[]>([]);
-  // Slash commands and inline skills. Owns the menu and resolves the
-  // first token on submit, so `Tab` then `Enter` and `Enter` from the open
-  // menu reach the same send.
+  // Prompts and skills resolve on submit; conversation actions run on selection.
+  const deleteConversation = useDeleteConversation(space.id);
   const commands = useComposerCommands({
     enabled: !chat.executionDisabled,
+    onChatAction: (action) => {
+      if (composerSendDisabled || tourBlocksSend || chat.waitResponse) return;
+      if (action === "new" || !chat.sessionId) chat.startNewConversation();
+      else
+        deleteConversation(
+          chat.sessionId,
+          agentInstanceId,
+          chat.sessionTitle || chat.sessionId.slice(0, 8),
+          chat.startNewConversation,
+        );
+    },
     skillsEnabled: chat.skillsSupported,
     skillCatalog: chat.skills,
     skillsLoading: chat.modelPreparationPending,
@@ -961,6 +972,12 @@ function ManagedChatContent({
   const selectedPromptAnchor = selectedPrompt ? TOUR_ANCHORS.chatSelectedPrompt : undefined;
   const demoPromptReady = !!selectedPrompt && commands.composerValue.slice(selectedPrompt.to).trim().length > 0;
   const tourBlocksSend = useTourBlocksSend(demoPromptReady);
+  const composerSendDisabled =
+    composerInputDisabled ||
+    chat.attachmentsUploading ||
+    chat.inputTooLong ||
+    !!chat.modelPreparationError ||
+    chat.modelPreparationPending;
   const composer = (
     <>
       {chat.modelPreparationError && !chat.executionDisabled && (
@@ -1000,13 +1017,7 @@ function ManagedChatContent({
           ) : undefined
         }
         disabled={composerInputDisabled}
-        sendDisabled={
-          composerInputDisabled ||
-          chat.attachmentsUploading ||
-          chat.inputTooLong ||
-          !!chat.modelPreparationError ||
-          chat.modelPreparationPending
-        }
+        sendDisabled={composerSendDisabled}
         sendHint={chat.attachmentsUploading ? t("chatbot.attachments.waiting") : undefined}
         characterCount={chat.inputCharacterCount}
         characterLimit={chat.maxChatInputChars}

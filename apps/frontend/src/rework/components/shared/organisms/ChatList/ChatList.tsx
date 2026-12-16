@@ -14,23 +14,17 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
-import {
-  useDeleteSessionMutation,
-  useListSessionsQuery,
-} from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { useListSessionsQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { SessionDetails as Session } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { ChatListItem } from "./ChatListItem/ChatListItem.tsx";
-import { useConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider";
+import { useDeleteConversation } from "@core/hooks/useDeleteConversation";
 import styles from "./ChatList.module.scss";
-import { KeyCloakService } from "../../../../../security/KeycloakService";
-import { abortTurn } from "@core/hooks/backgroundTurns";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
-import { clearToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface ChatListProps {
@@ -55,8 +49,8 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
   const { t } = useTranslation();
   const { agentsNicknameSingular } = useFrontendProperties();
   const navigate = useNavigate();
-  const { showConfirmationDialog } = useConfirmationDialog();
-  const [deleteSession] = useDeleteSessionMutation();
+  const location = useLocation();
+  const deleteConversation = useDeleteConversation(spaceId);
   const [groupByAgent, setGroupByAgent] = useState(false);
 
   const [forkPending, setForkPending] = useState(false);
@@ -88,25 +82,11 @@ export default function ChatList({ teamId, spaceId }: ChatListProps) {
     (sessionId: string, agentInstanceId: string, href: string, label: string) => (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      showConfirmationDialog({
-        criticalAction: true,
-        title: t("rework.sidebar.chatList.deleteDialog.title"),
-        message: t("rework.sidebar.chatList.deleteDialog.message", { name: label }),
-        confirmButtonLabel: t("rework.sidebar.chatList.deleteDialog.confirm"),
-        cancelButtonLabel: t("rework.sidebar.chatList.deleteDialog.cancel"),
-        onConfirm: async () => {
-          abortTurn(sessionId);
-          try {
-            await deleteSession({ spaceId: spaceId!, sessionId }).unwrap();
-            clearToolApprovalGrants({ userId: KeyCloakService.GetUserId(), agentInstanceId, sessionId });
-          } catch {
-            // Keep grants if deletion failed and the conversation still exists.
-          }
-          const sessionPath = href.split("?")[0];
-          if (window.location.pathname === sessionPath) {
-            navigate(`/team/${teamId}/agents`);
-          }
-        },
+      deleteConversation(sessionId, agentInstanceId, label, () => {
+        const [sessionPath] = href.split("?");
+        if (location.pathname === sessionPath && new URLSearchParams(location.search).get("session") === sessionId) {
+          navigate(`/team/${teamId}/agents`);
+        }
       });
     };
 
