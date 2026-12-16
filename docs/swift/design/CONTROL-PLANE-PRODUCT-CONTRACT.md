@@ -5961,26 +5961,27 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
 
 - Teams use the collaborative team registry. The member count is the union
   of effective membership roles. Only active team-admin roles are listed
-  by name. Details come from the configured directory, with account IDs as
-  a fallback. The teams workbook contains one filterable row per team with
-  its administrators and agent inventory. The SQL export headers include
+  by name. Details come from the configured directory when available. The
+  teams workbook contains one filterable row per team with the team name
+  first, its administrators and agent inventory. The SQL export headers include
   `admins`, `nb_lumis` and `creee_le`. Agent creators and editors use the same
   directory for `cree_par` and `maj_par`.
 - Agents use the registered managed instances. `agent_actif` reflects the
   stored enablement flag. `etat` gives precedence to suspension. A deleted
-  instance leaves the inventory. The worksheet uses
-  the SQL aliases `runtime`, `agent_source`, `template_id`, `cree_le`, `maj_le`
-  and `id` for inventory details.
+  instance leaves the inventory. The agent name comes first. The workbook
+  uses the template's display name and the `cree_le` and `maj_le` aliases.
+  Both workbooks omit internal inventory and account IDs.
 - Monthly usage uses `agent.turn_completed` in the active KPI store, grouped
   by managed instance ID. The agent workbook has one filterable row per
-  instance and month with the inventory and usage fields. Use `months` for
+  instance. Each month contributes usage columns, named with the month before
+  the measure, for example `2026-10 tokens`. Use `months` for
   1 through 12 completed calendar months, or pass `since` and `until` together
   for a custom period. With no parameters the period has 12 completed months.
   Custom dates follow Europe/Paris and include both selected days. Use `until=now`
   for the server time at export. A custom period ending today also stops at
   the export time. The notes below the table record the exact inclusive start
-  and exclusive end. To keep downloads bounded, a period producing more than
-  100,000 usage rows returns 413.
+  and exclusive end. An export above 100,000 agent-month combinations or
+  Excel's column limit returns 413.
   `conversations` and `utilisateurs` count distinct observed session and
   account IDs. `tours` counts recorded KPI events, including the segments
   of a resumed exchange. `tokens` sums input and output tokens.
@@ -5989,7 +5990,7 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   blank. OpenSearch estimates distinct counts and PostgreSQL counts known IDs
   exactly. KPI outages leave the inventory available and mark usage unavailable.
 - Assigned capabilities combine the managed selection and applicable inherited
-  platform defaults. The runtime template catalogue supplies declared tool
-  references. An older
-  or unavailable runtime leaves the field blank. The download omits tool
-  configuration and conversation contents.
+  platform defaults. The runtime template catalogue supplies declared tools.
+  The workbook displays known labels and flags declarations with unavailable
+  labels. An older or unavailable runtime can leave declarations blank. The
+  download omits tool configuration and conversation contents.

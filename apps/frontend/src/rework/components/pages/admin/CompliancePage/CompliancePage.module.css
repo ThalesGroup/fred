@@ -12,10 +12,6 @@
   gap: var(--spacing-s);
 }
 
-.dateField {
-  width: min(100%, 12rem);
-}
-
 .untilNow {
   align-items: center;
   gap: var(--spacing-2xs);

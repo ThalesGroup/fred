@@ -34,8 +34,11 @@ from pydantic.json_schema import SkipJsonSchema
 from control_plane_backend.app.container import ControlPlaneContainer
 from control_plane_backend.app.dependencies import get_application_container
 from control_plane_backend.compliance.workbook import (
+    EXCEL_MAX_COLUMNS,
+    MONTHLY_USAGE_COLUMNS,
     REPORT_ZONE,
     MonthlyUsage,
+    WorkbookTooWideError,
     build_archive,
 )
 from control_plane_backend.kpi.export_texts import AgentLabels
@@ -56,7 +59,7 @@ from control_plane_backend.users.service import get_users_by_ids
 router = APIRouter(tags=["Compliance"])
 logger = logging.getLogger(__name__)
 # Bound the work of generating a download in the request worker.
-MAX_USAGE_ROWS = 100_000
+MAX_AGENT_MONTHS = 100_000
 # Per-replica admission keeps repeated downloads from monopolizing shared pools.
 _exports = anyio.Semaphore(2)
 
@@ -231,6 +234,8 @@ async def export_compliance_inventory(
     period = bucket_starts(
         start, end - timedelta(microseconds=1), "month", REPORT_ZONE.key
     )
+    if len(period) * len(MONTHLY_USAGE_COLUMNS) >= EXCEL_MAX_COLUMNS:
+        raise HTTPException(413, "compliance_export_too_large")
     try:
         _exports.acquire_nowait()
     except anyio.WouldBlock as exc:
@@ -253,7 +258,7 @@ async def export_compliance_inventory(
         )
         agents = _read_result(agents_result)
         memberships = _read_result(memberships_result)
-        if len(agents) * len(period) > MAX_USAGE_ROWS:
+        if len(agents) * len(period) > MAX_AGENT_MONTHS:
             raise HTTPException(413, "compliance_export_too_large")
         directory_ids = {uid for ids, _ in memberships.values() for uid in ids}
         directory_ids.update(
@@ -308,5 +313,7 @@ async def export_compliance_inventory(
                 "Cache-Control": "no-store",
             },
         )
+    except WorkbookTooWideError as exc:
+        raise HTTPException(413, "compliance_export_too_large") from exc
     finally:
         _exports.release()

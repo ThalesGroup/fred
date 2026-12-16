@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
-import TextInput from "@shared/atoms/TextInput/TextInput";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import Select from "@shared/molecules/Select/Select";
+import TimeRangeFields from "@shared/molecules/TimeRangeSelector/TimeRangeFields";
 import { handlePlatformAccessResponse } from "../../../../../common/platformAccess";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
 import { KeyCloakService } from "../../../../../security/KeycloakService";
@@ -103,39 +103,23 @@ export default function CompliancePage() {
         />
         {period === "custom" && (
           <>
-            <div className={styles.dateField}>
-              <TextInput
-                type="date"
-                compact
-                size="medium"
-                label={t("since")}
-                value={since}
-                max={endDate || today}
-                disabled={exporting}
-                onChange={(event) => {
-                  setSince(event.target.value);
-                  setError(undefined);
-                }}
-              />
-            </div>
-            {!untilNow && (
-              <div className={styles.dateField}>
-                <TextInput
-                  type="date"
-                  compact
-                  size="medium"
-                  label={t("until")}
-                  value={until}
-                  min={since || undefined}
-                  max={today}
-                  disabled={exporting}
-                  onChange={(event) => {
-                    setUntil(event.target.value);
-                    setError(undefined);
-                  }}
-                />
-              </div>
-            )}
+            <TimeRangeFields
+              type="date"
+              since={since}
+              until={untilNow ? null : until}
+              sinceLabel={t("since")}
+              untilLabel={t("until")}
+              max={today}
+              disabled={exporting}
+              onSinceChange={(value) => {
+                setSince(value);
+                setError(undefined);
+              }}
+              onUntilChange={(value) => {
+                setUntil(value);
+                setError(undefined);
+              }}
+            />
             <Checkbox
               className={styles.untilNow}
               label={t("untilNow")}

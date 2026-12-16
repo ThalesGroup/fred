@@ -172,12 +172,12 @@ period**, enter a start date and an inclusive end date. Select **Until now**
 to include usage through the download time. Dates use the Europe/Paris time
 zone.
 
-Each workbook contains one filterable worksheet. The first has a row per
-collaborative team with its administrators and member count. The second has
-a row per assistant and month. The `conversations`, `tours`, `utilisateurs`,
-`tokens` and `minutes_calcul` columns use retained usage KPIs. The exact
-boundaries appear below the table. Names and email addresses come from the
-configured directory. Blank usage cells indicate unavailable data.
+Each workbook contains one filterable worksheet. The first lists one
+collaborative team per row, with the team name first. The second lists one
+assistant per row, with the assistant name first. Monthly usage appears in
+its own columns, such as `2026-10 tokens` and `2026-10 utilisateurs`. The
+exact dates appear below the table. Names and email addresses come from the
+configured directory. Blank usage cells mean there is no recorded value.
 Platform administrators and holders of the **Compliance officer** role
 can download the export.
 

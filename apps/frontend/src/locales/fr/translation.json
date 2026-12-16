@@ -1928,7 +1928,7 @@
         "preparing": "Préparation de l'export...",
         "busy": "Les exports sont occupés. Réessayez dans quelques instants.",
         "invalidRange": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui.",
-        "tooLarge": "Cette période produit trop de lignes pour un seul export. Raccourcissez-la.",
+        "tooLarge": "Cette période produit trop de données pour un seul export. Raccourcissez-la.",
         "error": "Le téléchargement a échoué. Réessayez."
       },
       "conversationTraces": {

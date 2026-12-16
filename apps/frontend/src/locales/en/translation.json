@@ -1928,7 +1928,7 @@
         "preparing": "Preparing the export...",
         "busy": "Other exports are in progress. Try again shortly.",
         "invalidRange": "Choose a start date on or before the end date, up to today.",
-        "tooLarge": "This period produces too many rows for one export. Choose a shorter period.",
+        "tooLarge": "This period produces too much data for one export. Choose a shorter period.",
         "error": "The download failed. Try again."
       },
       "conversationTraces": {

@@ -6939,7 +6939,9 @@ whose only platform role is Compliance officer. Platform administrators manage
 the role from **Platform roles**.
 
 The usage-period selector offers the last completed calendar month, the last
-12 and a custom period. A custom period uses a start date and an inclusive
-end date, with **Until now** available for usage through the download time.
+12 and a custom period. A custom period uses the date fields shared with
+Analytics, with an inclusive end date or **Until now** for usage through the
+download time.
 **Download ZIP export** retrieves two workbooks, each with a single filterable
-worksheet. The first has a row per team. The second has a row per agent and month.
+worksheet. The first has a row per team with the team name first. The second
+has a row per agent with the agent name first and usage in columns by month.

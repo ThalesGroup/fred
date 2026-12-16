@@ -14,8 +14,8 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import DateTimeInput from "@shared/atoms/DateTimeInput/DateTimeInput";
 import Button from "@shared/atoms/Button/Button";
+import TimeRangeFields from "./TimeRangeFields";
 import styles from "./TimeRangeSelector.module.scss";
 
 interface CustomRangePanelProps {
@@ -39,18 +39,7 @@ export default function CustomRangePanel({ initialSince, initialUntil, onApply }
 
   return (
     <div className={styles.customPanel}>
-      <DateTimeInput
-        label={t("rework.analytics.timeRange.since")}
-        value={since}
-        max={until || undefined}
-        onChange={(e) => setSince(e.target.value)}
-      />
-      <DateTimeInput
-        label={t("rework.analytics.timeRange.until")}
-        value={until}
-        min={since || undefined}
-        onChange={(e) => setUntil(e.target.value)}
-      />
+      <TimeRangeFields since={since} until={until} onSinceChange={setSince} onUntilChange={setUntil} />
       <Button
         color="primary"
         variant="filled"
