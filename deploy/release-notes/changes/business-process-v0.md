@@ -121,7 +121,9 @@ Behavior changes:
 - Record a Go with conditions on a checkpoint before its phase is done: the phase's Wiki
   page shows the decision and the following phase loses its lock.
 - In a phase declaring a checkpoint between its activities, the activity after it is
-  locked; record a Go and it can be started.
+  locked (no Finish or Skip, no deliverable link); record a Go and it can be finished.
+  While the phase itself is locked by a checkpoint between phases, the checkpoint
+  inside it cannot be decided yet.
 
 These are functional acceptance steps, not a record of completed deployed validation.
 

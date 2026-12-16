@@ -123,10 +123,11 @@ diamond: its detail shows under the phases, in place of a phase's:
 
 The committee decides when it meets, at any time. Until a decision point is
 decided **Go** or **Go with conditions**, the phases after it are **locked**:
-a padlock replaces their state, and its tooltip names the decision awaited. A
+a padlock replaces their state, and its tooltip names the decision awaited,
+as does their detail. A
 locked phase still opens to read its activities, but at no level can they be finished,
 skipped, have their agent launched or their deliverables linked. A No-Go shows
-a **Process stopped** banner and the following phases stay locked. A phase
+a **Process stopped** banner and the work after it stays locked. A phase
 that follows another with no decision point between them is never locked. The
 decision is also written in the **Automatic follow-up** of the Wiki
 page of each phase it waits for. Once decided, the panel shows the recorded
@@ -137,7 +138,8 @@ cancelled.
 
 A decision point can also stand inside a phase, or inside an activity that
 holds others, between its activities: for example a bid kick-off before the
-writing, or a board review before the filing. It is decided the same way. Its
+writing, or a board review before the filing. It is decided the same way, once
+the phase or activity holding it is no longer locked. Its
 diamond sits on the line, between the activities it waits for and those that
 follow it, with its name underneath; clicking it opens its detail, with its
 path on top (phase › activity › decision point). Until it is decided **Go** or

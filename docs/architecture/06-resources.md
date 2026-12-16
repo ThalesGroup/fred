@@ -192,7 +192,11 @@ same decision, one level down, between its activities. Their `needs` name
 activities beside them; an activity beside them naming one in its `needs`,
 directly or through other activities there, is locked with all its work until
 that checkpoint is decided Go or Go with conditions, and a No-Go stops the
-process. Nothing outside that parent waits for it. Their deliverables get a
+process. Nothing outside that parent waits for it, and it waits for its
+parent: while the work holding it is locked, it cannot be decided, reopened
+nor have its deliverables linked. A decision completes its parent without
+counting as work done: a parent whose activities were all skipped stays
+skipped. Their deliverables get a
 folder of their own under `Decisions` and are upstream of the work after them.
 The UI draws each phase's content with the top-level graph layout, recursively,
 these checkpoints as diamonds on the lines between activities.

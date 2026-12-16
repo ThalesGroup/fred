@@ -129,10 +129,10 @@ détail s'affiche sous les phases, à la place de celui d'une phase :
 Le comité décide quand il se réunit, à tout moment. Tant qu'un point de
 décision n'est pas décidé **Go** ou **Go sous conditions**, les phases qui le
 suivent sont **verrouillées** : un cadenas remplace leur état, et son
-info-bulle nomme la décision attendue. Une phase verrouillée s'ouvre toujours
+info-bulle nomme la décision attendue, que rappelle aussi son détail. Une phase verrouillée s'ouvre toujours
 pour lire ses activités, mais on ne peut, à aucun niveau, ni les terminer, ni les ignorer, ni
 lancer leur agent, ni relier leurs livrables. Un No-Go affiche un bandeau
-**Processus arrêté** et les phases suivantes restent verrouillées. Une phase
+**Processus arrêté** et le travail qui le suit reste verrouillé. Une phase
 qui en suit une autre sans point de décision entre les deux n'est jamais
 verrouillée. La décision est aussi écrite dans le **Suivi
 automatique** de la page Wiki de chaque phase qu'elle attend. Une fois
@@ -145,7 +145,8 @@ qu'elle a été annulée.
 Un point de décision peut aussi se placer à l'intérieur d'une phase, ou d'une
 activité qui en regroupe d'autres, entre ses activités : par exemple un
 lancement de la réponse avant la rédaction, ou une revue du comité avant le
-dépôt. Il se décide de la même façon. Son losange est sur le trait, entre les
+dépôt. Il se décide de la même façon, une fois que la phase ou l'activité qui
+le contient n'est plus verrouillée. Son losange est sur le trait, entre les
 activités qu'il attend et celles qui le suivent, avec son nom dessous ; le
 cliquer ouvre son détail, avec en haut son chemin (phase › activité › point de
 décision). Tant qu'il n'est pas décidé **Go** ou **Go sous conditions**, les
