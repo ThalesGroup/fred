@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4, uuid5
@@ -14,40 +14,10 @@ from pydantic import ValidationError
 
 from knowledge_flow_worker.common.structures import ProcessingConfig, SchedulerConfig
 from knowledge_flow_worker.features.manager_processing.client import ManagerError
-from knowledge_flow_worker.features.manager_processing.contracts import Descriptor, Work
+from knowledge_flow_worker.features.manager_processing.contracts import Descriptor
 from knowledge_flow_worker.features.manager_processing.persistence import ScopedVectors, _placement
 from knowledge_flow_worker.features.scheduler.export_contract import export
 from knowledge_flow_worker.features.scheduler.scheduler_structures import PipelineDefinition
-from tests.model_admissions import indexing_models
-
-
-@pytest.fixture
-def descriptor():
-    organization = uuid4()
-    return Descriptor(
-        work=Work(contract_version=1, installation_id=uuid4(), processing_id=uuid4(), document_id=uuid4(), organization_id=organization, original_sha256="a" * 64, profile="fast"),
-        organization_id=organization,
-        space_id=uuid4(),
-        folder_id=uuid4(),
-        folder_path="/folder",
-        session_id=None,
-        name="test.txt",
-        mime="text/plain",
-        size=10,
-        actor="writer",
-        stage="indexing",
-        generation=uuid4(),
-        expires_at=datetime.now(timezone.utc) + timedelta(hours=1),
-        output_prefix="document/output/generation/",
-        max_output_bytes=100000,
-        max_artifacts=100,
-        max_chunks=100,
-        file={},
-        profile_settings={},
-        predecessor=None,
-        committed=None,
-        models=indexing_models(),
-    )
 
 
 @pytest.fixture
@@ -931,7 +901,7 @@ def test_indexing_publishes_tabular_inclusion_without_vectors(monkeypatch, descr
         metadata.mark_stage_done(ProcessingStage.SQL_INDEXED)
     published, commits = [], []
 
-    def publish(d, output, **counts):
+    def publish(d, output, *, retained, **counts):
         published.append(json.loads((output / "metadata.json").read_text()))
         return Manifest(generation=d.generation, artifacts=[], **counts)
 
@@ -953,6 +923,11 @@ def test_indexing_publishes_tabular_inclusion_without_vectors(monkeypatch, descr
     descriptor.name = "table.xlsx" if kind == "multi" else "table.csv"
     instance.descriptor, instance.settings, instance.vectors = descriptor, object(), None
     instance.artifacts = SimpleNamespace(publish=publish)
+    from knowledge_flow_worker.features.manager_processing.artifacts import describe
+    from knowledge_flow_worker.features.manager_processing.contracts import Predecessor
+
+    (tmp_path / "output.md").write_text("preview")
+    descriptor.predecessor = Predecessor(prefix="previous/", manifest=Manifest(generation=uuid4(), artifacts=[describe(tmp_path / "output.md", "output.md")], chunks=0, vectors=0))
     if not expected:
         with pytest.raises(module.ManagerError, match="indexing_failed"):
             instance._commit(tmp_path, metadata)
@@ -1048,9 +1023,21 @@ def test_managed_tabular_pipeline_publishes_complete_datasets_without_vector_dep
     descriptor = descriptor.model_copy(
         update={"stage": "indexing", "generation": uuid4(), "output_prefix": "index/generation/", "predecessor": Predecessor(prefix=descriptor.output_prefix, manifest=extraction)}
     )
-    artifacts.restore(descriptor, output)
     instance = module.ManagedIngestionService.__new__(module.ManagedIngestionService)
     instance.context, instance.descriptor, instance.settings, instance.artifacts = app_context, descriptor, object(), artifacts
+    artifacts.restore(descriptor, output, selected=instance._indexing_inputs())
+    from contextlib import nullcontext
+
+    artifacts.writing = lambda _: nullcontext()
+    artifacts.bucket = "derived"
+    from minio.helpers import ObjectWriteResult
+    from urllib3._collections import HTTPHeaderDict
+
+    def copy_object(bucket, target, source):
+        objects[target] = objects[source.object_name]
+        return ObjectWriteResult(bucket, target, None, "copied-etag", HTTPHeaderDict())
+
+    artifacts.client = SimpleNamespace(copy_object=copy_object)
     result = instance.process_output(SimpleNamespace(uid=descriptor.actor), descriptor.name, output, metadata, "fast")
     assert instance.vectors is None
 
@@ -1078,8 +1065,13 @@ def test_managed_tabular_pipeline_publishes_complete_datasets_without_vector_dep
     paths = {artifact.path for artifact in manifest.artifacts}
     assert all(table.object_key in paths for table in tables)
     assert all(descriptor.output_prefix + table.object_key in objects for table in tables)
+    # Query the independently published bytes, including Parquet never staged locally.
+    for table in tables:
+        destination = tmp_path / "published" / table.object_key
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(objects[descriptor.output_prefix + table.object_key])
     with duckdb.connect(":memory:") as connection:
-        counts = [connection.read_parquet(str(output / table.object_key)).aggregate("count(*), sum(amount)").fetchall()[0] for table in tables]
+        counts = [connection.read_parquet(str(tmp_path / "published" / table.object_key)).aggregate("count(*), sum(amount)").fetchall()[0] for table in tables]
     assert sum(row[0] for row in counts) == expected_rows
     assert sum(row[1] for row in counts) == expected_sum
     if suffix == ".xlsx":
@@ -1178,8 +1170,13 @@ def test_email_facts_cross_extraction_boundary_and_indexing_restore(descriptor, 
     retried = metadata.model_copy(deep=True)
     retried.identity.title = "stale extracted title"
     retried.identity.created = datetime(2000, 1, 1, tzinfo=timezone.utc)
-    worker.descriptor = descriptor.model_copy(update={"stage": "indexing"})
-    worker.artifacts.restore = lambda d, directory: shutil.copytree(output, directory)
+    from knowledge_flow_worker.features.manager_processing.artifacts import describe
+    from knowledge_flow_worker.features.manager_processing.contracts import Predecessor
+
+    (output / "policy.json").write_text("{}")
+    predecessor = Predecessor(prefix="previous/", manifest=Manifest(generation=uuid4(), artifacts=[describe(path, path.name) for path in output.iterdir() if path.is_file()], chunks=0, vectors=0))
+    worker.descriptor = descriptor.model_copy(update={"stage": "indexing", "predecessor": predecessor})
+    worker.artifacts.restore = lambda d, directory, **kw: shutil.copytree(output, directory)
     worker.get_local_copy(SimpleNamespace(uid=descriptor.actor), retried, tmp_path / "retry")
     output_processor = CapturingOutputProcessor()
     pipeline = ProcessingPipeline(name="output", input_processors={}, output_processors={".md": [output_processor]})

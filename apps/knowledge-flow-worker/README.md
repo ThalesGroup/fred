@@ -4,6 +4,14 @@ Install this application independently with `make dev`. Run all four Temporal ro
 
 The worker owns extraction, processing profiles, generation writes and Temporal workflows. The API reads published artifacts and search projections from its own application and image.
 
+Indexing restores only its policy, selected text and consumed sidecars; CSV alone
+restores its original. Unconsumed previews, media and workbook Parquet objects
+are copied within S3 into the new generation, which remains readable after its
+predecessor is purged. The combined manifest obeys the existing artifact and byte
+limits. Copies use the normal write receipts, including multipart copies above
+5 GiB; an uncertain copy keeps its receipt pending and blocks publication and
+cleanup. Control Plane verifies all destination sizes and hashes before publishing.
+
 Production: `make docker-build`; optional PDF implementation: `docker build -f apps/knowledge-flow-worker/dockerfiles/Dockerfile-prod --build-arg INSTALL_PYMUPDF=true -t knowledge-flow-worker-pymupdf:local .` from the repository root. PyMuPDF selection changes only worker configuration and images. Keep its dependency license notices.
 
 Roles `common`, `extraction-fast`, `extraction-medium`, `extraction-rich`, workflow/activity names, queues and processing profiles are unchanged. Drain active ingestion before changing processor configuration. Schema and deployment validation remain to be performed by the developer.

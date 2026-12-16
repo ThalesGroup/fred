@@ -180,7 +180,7 @@ def test_preview_without_model_uses_the_generation_manifest(tmp_path, monkeypatc
     directory = tmp_path / "out" / "photo.png"
     preview = directory / "image-preview.png"
     assert preview.exists()
-    descriptor = SimpleNamespace(generation=uuid4(), output_prefix="first/", max_artifacts=10, max_output_bytes=1_000_000)
+    descriptor = SimpleNamespace(generation=uuid4(), output_prefix="first/", max_artifacts=10, max_output_bytes=1_000_000, predecessor=None)
     artifacts = Artifacts.__new__(Artifacts)
     objects = {}
     artifacts.put = lambda d, path, item: objects.__setitem__(d.output_prefix + item.path, path.read_bytes())
