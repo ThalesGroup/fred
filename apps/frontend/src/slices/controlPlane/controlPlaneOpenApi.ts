@@ -6783,6 +6783,7 @@ export type PreparationStatus = {
   summary?: string | null;
   error_code?: string | null;
   error_detail?: string | null;
+  blocked_assets?: BlockedAsset[];
   blocked_asset?: BlockedAsset | null;
   result_reference?: string | null;
   assets?: PreparationAsset[];

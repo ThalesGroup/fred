@@ -87,7 +87,7 @@ async def test_platform_block_is_only_visible_to_managers(monkeypatch, manager):
             rebac=SimpleNamespace(has_user_permission=permission)
         )
     )
-    candidate = SimpleNamespace(blocked_asset=object())
+    candidate = SimpleNamespace(blocked_assets=[object()])
     active = object()
     view = SimpleNamespace(candidate=candidate, active=active)
     monkeypatch.setattr(api, "_platform_view", AsyncMock(return_value=view))

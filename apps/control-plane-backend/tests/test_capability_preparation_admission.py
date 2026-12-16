@@ -52,7 +52,11 @@ from fastapi import HTTPException
 from fred_core import TeamPermission
 from fred_core.common import TeamId
 from fred_core.history.history_schema import ContentNotice
-from fred_core.model.policy_decision import BlockedAsset
+from fred_core.model.policy_decision import (
+    BlockedAsset,
+    blocked_asset_detail,
+    parse_blocked_assets,
+)
 from fred_sdk.contracts.capability import CapabilityCatalogEntry
 from fred_sdk.contracts.capability.manifest import AssetSlot
 from fred_sdk.contracts.capability.preparation import PreparationResult, PreparationSpec
@@ -230,6 +234,24 @@ def _word_upload(sha: str) -> StagedAsset:
     )
 
 
+def test_full_word_library_preserves_all_reasons_in_bounded_detail():
+    decisions = [
+        BlockedAsset(
+            asset_id=uuid4(),
+            notice=ContentNotice(
+                kind="content_blocked", categories=("protected_material_text",) * 11
+            ),
+            reason="thales_data_protection",
+        )
+        for _ in range(8)
+    ]
+    detail = blocked_asset_detail(decisions)
+    assert len(detail) <= 2000
+    assert [
+        (b.asset_id, b.notice.kind, b.reason) for b in parse_blocked_assets(detail)
+    ] == [(b.asset_id, b.notice.kind, b.reason) for b in decisions]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("duplicate", [False, True])
 async def test_blocked_library_requires_removal_across_sessions(
@@ -272,8 +294,10 @@ async def test_blocked_library_requires_removal_across_sessions(
     if duplicate:
         b = a
         denied = replace(denied, sha256=b)
-    uploads = [denied, allowed] if duplicate else [allowed, denied]
-    await save("agent", [a, b], uploads)
+    other = _word_upload(c)
+    uploads = [denied, allowed] if duplicate else [allowed, denied, other]
+    hashes = [a, b] if duplicate else [a, b, c]
+    await save("agent", hashes, uploads)
     async with sessions() as session, session.begin():
         row = await session.scalar(select(CapabilityPreparationRow))
         row.state = "running"
@@ -284,13 +308,26 @@ async def test_blocked_library_requires_removal_across_sessions(
             notice=ContentNotice(kind="content_blocked"),
             reason="thales_data_protection",
         )
+        second = BlockedAsset(
+            asset_id=UUID(other.id), notice=ContentNotice(kind="prompt_blocked")
+        )
         result = WorkerPreparationResult(
             input_revision=row.input_revision,
             attempt=1,
             state="failed",
             error_code=blocked.notice.code,
-            error_detail=blocked.model_dump_json(),
+            error_detail=blocked_asset_detail(
+                [blocked] if duplicate else [second, blocked]
+            ),
         )
+        with pytest.raises(ValueError, match="Duplicate blocked asset"):
+            await publish_worker_result(
+                session,
+                preparation_id=row.id,
+                completion=result.model_copy(
+                    update={"error_detail": blocked_asset_detail([blocked, blocked])}
+                ),
+            )
         with pytest.raises(ValueError, match="outside"):
             await publish_worker_result(
                 session,
@@ -309,13 +346,14 @@ async def test_blocked_library_requires_removal_across_sessions(
         assert not await publish_worker_result(
             session, preparation_id=row.id, completion=result
         )
-    await save("agent", [a, b], [])
+    await save("agent", hashes, [])
     async with sessions() as session, session.begin():
         page = await list_agent_preparations(
             session, agent_instance_id="agent", team_id="t", limit=32, offset=0
         )
         status = page.items[0]
         assert status.blocked_asset == blocked
+        assert status.blocked_assets == ([blocked] if duplicate else [blocked, second])
         assert status.error_detail is None
         assert status.assets[0 if duplicate else 1].filename == "b.docx"
         verdict = (
@@ -336,6 +374,10 @@ async def test_blocked_library_requires_removal_across_sessions(
     if duplicate:
         with pytest.raises(ValueError, match="Remove"):
             await save("agent", [a], [], ("b.docx",))
+    else:
+        for keep in (b, c):
+            with pytest.raises(ValueError, match="Remove"):
+                await save("agent", [a, keep], [])
     await save("agent", [a], [], ("a.docx",))
     async with sessions() as session, session.begin():
         page = await list_agent_preparations(

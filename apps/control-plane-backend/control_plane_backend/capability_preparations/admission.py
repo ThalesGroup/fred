@@ -209,8 +209,11 @@ async def persist_agent_preparations(
             previous_names = {asset.id: asset.filename for _, asset in linked}
             previous_sizes = {asset.id: asset.size for _, asset in linked}
         previous_assets = list(assets)
-        blocked = previous.blocked_asset if previous else None
-        blocked_id = str(blocked.asset_id) if blocked else None
+        blocked_ids = (
+            {str(item.asset_id) for item in previous.blocked_assets}
+            if previous
+            else set()
+        )
         if new_assets and spec.asset_sha256_field is None:
             replaced_slots = {asset.slot_key for asset in new_assets}
             assets = [asset for asset in assets if asset[1] not in replaced_slots]
@@ -279,7 +282,7 @@ async def persist_agent_preparations(
                     candidates.sort(
                         key=lambda item: (
                             names[item[0]] != filename,
-                            removed and item[0] == blocked_id,
+                            removed and item[0] in blocked_ids,
                         )
                     )
                 selected.append(candidates.pop(0))
@@ -312,7 +315,7 @@ async def persist_agent_preparations(
         ):
             continue
         if previous is not None:
-            if blocked_id and any(asset_id == blocked_id for asset_id, _, _ in assets):
+            if any(asset_id in blocked_ids for asset_id, _, _ in assets):
                 raise ValueError("Remove the blocked file before preparing again")
             previous.is_current = False
             previous.superseded_at = utcnow()

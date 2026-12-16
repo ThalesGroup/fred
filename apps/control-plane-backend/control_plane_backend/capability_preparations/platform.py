@@ -158,8 +158,10 @@ async def start_platform_candidate(
             with_for_update=True,
         )
         if previous is not None:
-            blocked = previous.blocked_asset
-            if blocked and str(blocked.asset_id) in retained_asset_ids:
+            if any(
+                str(item.asset_id) in retained_asset_ids
+                for item in previous.blocked_assets
+            ):
                 raise ValueError("Remove the blocked file before preparing again")
             previous.is_current = False
             previous.superseded_at = utcnow()
@@ -317,7 +319,7 @@ async def retry_platform_candidate(
         return None
     if previous.state != "failed":
         raise ValueError("Only a failed candidate can be retried")
-    if previous.blocked_asset:
+    if previous.blocked_assets:
         raise ValueError("Remove the blocked file before preparing again")
     linked = (
         (
@@ -391,7 +393,7 @@ async def refresh_platform_candidate(
     )
     if source is None:
         return None
-    if source.blocked_asset:
+    if source.blocked_assets:
         raise ValueError("Remove the blocked file before preparing again")
     if source_id == selection.candidate_preparation_id and source.state in (
         "pending",

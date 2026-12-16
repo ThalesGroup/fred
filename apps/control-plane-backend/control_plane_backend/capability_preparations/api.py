@@ -166,7 +166,7 @@ async def get_platform_capability_preparation(
 ) -> PlatformPreparationSelection:
     await expire_interrupted(deps, platform=(runtime_id, capability_id, slot_key))
     view = await _platform_view(deps, runtime_id, capability_id, slot_key)
-    if view.candidate and view.candidate.blocked_asset:
+    if view.candidate and view.candidate.blocked_assets:
         if not await deps.team_dependencies.rebac.has_user_permission(
             user, OrganizationPermission.CAN_MANAGE_CAPABILITIES, ORGANIZATION_ID
         ):
