@@ -17,7 +17,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
 import TextArea from "@shared/atoms/TextArea/TextArea";
 import TextInput from "@shared/atoms/TextInput/TextInput";
-import { ProcessDescription, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import { ProcessActionBar, ProcessDescription, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
 import type { ProcessCheckpoint, ProcessDeliverable } from "./processYaml";
 import type { ProcessActionInput, ProcessCheckpointAction, ProcessViewState } from "./processTypes";
 import styles from "./CheckpointDetail.module.css";
@@ -374,51 +374,50 @@ export function CheckpointDetail({
                 />
               </>
             )}
-
-            {(deciding || reopening || canReopen) && (
-              <div className={styles.foot}>
-                {reopening && (
-                  <Button
-                    size="small"
-                    color="primary"
-                    variant="text"
-                    onClick={() => {
-                      setReopening(false);
-                      setComment("");
-                    }}
-                  >
-                    {t("common.cancel")}
-                  </Button>
-                )}
-                {deciding || reopening ? (
-                  <Button
-                    size="small"
-                    color="primary"
-                    variant="filled"
-                    disabled={busy || !!reason || !!missingText}
-                    disabledReason={reason ?? missingText}
-                    onClick={submit}
-                  >
-                    {t(reopening ? "rework.processes.actions.reopen_checkpoint" : "rework.processes.checkpoint.record")}
-                  </Button>
-                ) : (
-                  <Button
-                    ref={reopenButton}
-                    size="small"
-                    color="primary"
-                    variant="outlined"
-                    disabled={busy || !!whyNot("reopen_checkpoint")}
-                    disabledReason={whyNot("reopen_checkpoint")}
-                    onClick={() => setReopening(true)}
-                  >
-                    {t("rework.processes.actions.reopen_checkpoint")}
-                  </Button>
-                )}
-              </div>
-            )}
           </section>
         </div>
       </div>
+      {(deciding || reopening || canReopen) && (
+        <ProcessActionBar>
+          {reopening && (
+            <Button
+              size="small"
+              color="primary"
+              variant="text"
+              onClick={() => {
+                setReopening(false);
+                setComment("");
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+          )}
+          {deciding || reopening ? (
+            <Button
+              size="small"
+              color="primary"
+              variant="filled"
+              disabled={busy || !!reason || !!missingText}
+              disabledReason={reason ?? missingText}
+              onClick={submit}
+            >
+              {t(reopening ? "rework.processes.actions.reopen_checkpoint" : "rework.processes.checkpoint.record")}
+            </Button>
+          ) : (
+            <Button
+              ref={reopenButton}
+              size="small"
+              color="primary"
+              variant="outlined"
+              disabled={busy || !!whyNot("reopen_checkpoint")}
+              disabledReason={whyNot("reopen_checkpoint")}
+              onClick={() => setReopening(true)}
+            >
+              {t("rework.processes.actions.reopen_checkpoint")}
+            </Button>
+          )}
+        </ProcessActionBar>
+      )}
     </>
   );
 }

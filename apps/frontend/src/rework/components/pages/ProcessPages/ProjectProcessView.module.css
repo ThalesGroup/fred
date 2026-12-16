@@ -655,17 +655,3 @@
 .textAction:focus-visible {
   outline: 2px solid var(--primary);
 }
-
-/* Skip on the left, Finish on the right; Reopen, alone, on the right too. */
-.activityFoot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-top: auto;
-}
-
-.activityFoot > :only-child {
-  margin-left: auto;
-}

@@ -216,6 +216,11 @@ const DESCRIPTION_TOOLTIP_DELAY_MS = 600;
  * A description on three lines at most, then an ellipsis. Cut, it shows whole in a
  * tooltip once the pointer rests on it.
  */
+/** A side panel's actions, at its foot under the scrolling body: always in sight. */
+export function ProcessActionBar({ children }: { children: ReactNode }) {
+  return <div className={styles.actionBar}>{children}</div>;
+}
+
 export function ProcessDescription({ text }: { text: string }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const [cut, setCut] = useState(false);

@@ -182,15 +182,3 @@
 .textAction:focus-visible {
   outline: 2px solid var(--primary);
 }
-
-/* The decision's buttons, on the right as an activity's are. */
-.foot {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-top: auto;
-  border-top: 1px solid var(--outline-variant);
-  padding-top: var(--spacing-s);
-}

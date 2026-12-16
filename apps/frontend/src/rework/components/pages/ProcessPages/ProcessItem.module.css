@@ -150,3 +150,20 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
 }
+
+/* Under the panel's scrolling body, across its width: the primary action stays on the
+   right, a lone one too, a secondary one on the left. */
+.actionBar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-xs);
+  border-top: 1px solid var(--outline-variant);
+  padding: var(--spacing-s) var(--spacing-m);
+}
+
+.actionBar > :only-child {
+  margin-left: auto;
+}

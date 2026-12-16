@@ -28,7 +28,14 @@ import { useMediaQuery } from "@rework/core/hooks/useMediaQuery";
 import { usePaneResize } from "@rework/core/hooks/usePaneResize";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { CheckpointDetail, CheckpointDiamond, checkpointState } from "./CheckpointDetail";
-import { ProcessAgentCard, ProcessDescription, ProcessGuidance, ProcessItem, ProcessItemGroup } from "./ProcessItem";
+import {
+  ProcessActionBar,
+  ProcessAgentCard,
+  ProcessDescription,
+  ProcessGuidance,
+  ProcessItem,
+  ProcessItemGroup,
+} from "./ProcessItem";
 import { ProcessFlow } from "./ProcessFlow";
 import { ProcessMiniCards, ProcessWorkBadge } from "./ProcessMiniCards";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
@@ -458,7 +465,6 @@ export function ProjectProcessView({
   const renderLeafBody = (work: ProcessWork) => {
     const locked = lockedBy(work.key).length > 0;
     const view = workView(work.key);
-    const buttons = readOnly ? [] : ACTIVITY_BUTTONS.filter(({ action }) => view.actions.includes(action));
     const resolved = work.agent.map((ref) => resolveAgent(ref, agents, definition.agents));
     // Any writer can talk to the leaf's agent, whatever its state, once unlocked.
     const canWork = !readOnly && !locked;
@@ -552,25 +558,31 @@ export function ProjectProcessView({
             </ProcessItemGroup>
           </div>
         )}
-        {/* Skip on the left, Finish on the right; once done or skipped, only Reopen. */}
-        {buttons.length > 0 && (
-          <div className={styles.activityFoot}>
-            {buttons.map(({ action, variant, icon }) => (
-              <Button
-                key={action}
-                size="small"
-                color="primary"
-                variant={variant}
-                icon={icon}
-                disabled={busy}
-                onClick={() => act({ action, target: work.key })}
-              >
-                {t(`rework.processes.actions.${action}`)}
-              </Button>
-            ))}
-          </div>
-        )}
       </>
+    );
+  };
+
+  // Skip on the left, Finish on the right; once done or skipped, only Reopen.
+  const renderLeafActions = (work: ProcessWork) => {
+    const view = workView(work.key);
+    const buttons = readOnly ? [] : ACTIVITY_BUTTONS.filter(({ action }) => view.actions.includes(action));
+    if (!buttons.length) return null;
+    return (
+      <ProcessActionBar>
+        {buttons.map(({ action, variant, icon }) => (
+          <Button
+            key={action}
+            size="small"
+            color="primary"
+            variant={variant}
+            icon={icon}
+            disabled={busy}
+            onClick={() => act({ action, target: work.key })}
+          >
+            {t(`rework.processes.actions.${action}`)}
+          </Button>
+        ))}
+      </ProcessActionBar>
     );
   };
 
@@ -692,6 +704,7 @@ export function ProjectProcessView({
           )}
           {leaf && renderLeafBody(work)}
         </div>
+        {leaf && renderLeafActions(work)}
       </>
     );
   };
