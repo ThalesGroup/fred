@@ -260,7 +260,11 @@ export function ProjectProcessView({
                 </span>
               </Tooltip>
             ) : (
-              <StatusBadge label={t(`rework.processes.phaseStatus.${status}`)} tone={WORK_TONES[status]} />
+              // Work to do stands out on the band.
+              <StatusBadge
+                label={t(`rework.processes.phaseStatus.${status}`)}
+                tone={status === "todo" ? "primary" : WORK_TONES[status]}
+              />
             )}
           </span>
           <span className={styles.cardName}>{phase.name}</span>

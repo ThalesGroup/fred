@@ -15,7 +15,6 @@ vi.mock("react-i18next", () => ({
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
 }));
-import { readTooltip } from "@shared/atoms/Tooltip/Tooltip.testUtils";
 import { ProcessEditorView } from "./ProcessEditorView";
 import { ProjectProcessView } from "./ProjectProcessView";
 import {
@@ -806,18 +805,8 @@ it("shows each phase's activities as small cards that open them", () => {
     button.textContent?.includes("Define"),
   )!;
   expect(defineCard.parentElement!.querySelectorAll("button").length).toBe(1);
-  // A small card's tooltip gives the full name, on hover and on keyboard focus, and
-  // stays out of the accessible description: the button's name already carries it.
-  expect(readTooltip(costing)).toBe("Costing");
-  act(() => {
-    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
-    costing.focus();
-  });
-  const tip = document.getElementById(costing.getAttribute("aria-describedby")!)!;
-  expect(tip.getAttribute("role")).toBe("tooltip");
-  expect(tip.textContent).toBe("Costing");
-  expect(tip.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
-  act(() => costing.blur());
+  // A small card has no tooltip: the button's name carries its full name.
+  expect(costing.getAttribute("aria-describedby")).toBeNull();
   // A small card opens its activity, with its path. Clicked, the focus stays on the card
   // and the page does not move; from the keyboard, it moves to the detail's title.
   act(() => {
@@ -863,4 +852,21 @@ it("shows each phase's activities as small cards that open them", () => {
   )!;
   act(() => baseline.click());
   expect(container.querySelector<HTMLElement>('section[aria-label="Baseline"]')).not.toBeNull();
+});
+
+it("makes a phase still to do stand out on the band", () => {
+  const state: ProcessViewState = { ...CARDS_STATE, phases: { ...CARDS_STATE.phases, define: { locked_by: [] } } };
+  act(() =>
+    root.render(
+      <ProjectProcessView definition={withCards} state={state} agents={{}} roleAssignments={{}} onAction={vi.fn()} />,
+    ),
+  );
+  const badgeOf = (name: string) =>
+    [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")]
+      .find((button) => button.textContent?.includes(name))!
+      .querySelector("span[class*='tone']")!.className;
+  // Its status badge takes the primary tone; the others keep theirs.
+  expect(badgeOf("Define")).toContain("tonePrimary");
+  expect(badgeOf("Baseline")).toContain("toneInfo");
+  expect(badgeOf("Qualify")).toContain("toneSuccess");
 });

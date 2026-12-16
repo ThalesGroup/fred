@@ -25,6 +25,9 @@
   white-space: nowrap;
 }
 
+.tonePrimary {
+  color: var(--primary);
+}
 .toneSuccess {
   color: var(--success);
 }

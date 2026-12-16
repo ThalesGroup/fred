@@ -55,8 +55,8 @@ le suivent (voir plus bas). L'onglet **Processus** de la Vue d'ensemble montre
 les phases dans l'ordre. Chaque
 phase liste ses activités en petites cartes : numéro, nom et une icône d'état ;
 celles qui se suivent sont l'une sous l'autre, celles menées en parallèle côte
-à côte, et une activité qui en regroupe d'autres les montre dans sa carte. Le
-survol d'une petite carte affiche le nom complet. Cliquez une phase ou une
+à côte, et une activité qui en regroupe d'autres les montre dans sa carte. Une phase encore à faire affiche son état en
+couleur, pour se repérer d'un coup d'œil. Cliquez une phase ou une
 petite carte : son détail s'affiche sous les phases, avec en haut son chemin :
 la phase et les activités au-dessus d'elle, qui s'ouvrent d'un clic. Le détail
 d'une activité montre ses propres consignes ; celles de la phase sont sur son

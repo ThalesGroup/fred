@@ -5,11 +5,10 @@
 // nothing more. Activities that come after others (`needs`) stand below them, joined by
 // a short link; those of one row run in parallel. An activity holding activities shows
 // them inside its own card, drawn by this same component. A card selects its activity;
-// a tooltip gives its full name, cut short on the card. The tooltip stays out of the
-// accessible description: the button's name already reads the number, name and status.
+// a long name is cut short on the card, and the button's name reads it in full with
+// the number and status.
 
 import Icon from "@shared/atoms/Icon/Icon";
-import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { IconType } from "@shared/utils/Type";
 import { layered, type ProcessActivity } from "./processYaml";
 import type { ProcessWorkStatus } from "./processTypes";
@@ -48,28 +47,19 @@ export function ProcessMiniCards(props: ProcessMiniCardsProps) {
                   className={`${styles.card} ${selected === activity.key ? styles.selected : ""}`}
                   data-status={status}
                 >
-                  <Tooltip
-                    asChild
-                    content={
-                      <span className={styles.tip} aria-hidden="true">
-                        {activity.name}
-                      </span>
-                    }
+                  <button
+                    type="button"
+                    className={styles.head}
+                    aria-pressed={selected === activity.key}
+                    aria-label={`${number} ${activity.name}, ${statusLabel(status)}`}
+                    onClick={() => onSelect(activity.key)}
                   >
-                    <button
-                      type="button"
-                      className={styles.head}
-                      aria-pressed={selected === activity.key}
-                      aria-label={`${number} ${activity.name}, ${statusLabel(status)}`}
-                      onClick={() => onSelect(activity.key)}
-                    >
-                      <span className={styles.number}>{number}</span>
-                      <span className={styles.name}>{activity.name}</span>
-                      <span className={styles.icon} aria-hidden="true">
-                        <Icon category="outlined" type={STATUS_ICONS[status]} />
-                      </span>
-                    </button>
-                  </Tooltip>
+                    <span className={styles.number}>{number}</span>
+                    <span className={styles.name}>{activity.name}</span>
+                    <span className={styles.icon} aria-hidden="true">
+                      <Icon category="outlined" type={STATUS_ICONS[status]} />
+                    </span>
+                  </button>
                   {activity.activities.length > 0 && <ProcessMiniCards {...props} activities={activity.activities} />}
                 </div>
               );

@@ -87,8 +87,9 @@ Behavior changes:
   take an `owner` and `contributors` (role keys), and an activity a `needs` naming the
   activities beside it that come first: an order shown as "after 1.2", never a lock.
 - The project process graph shows each phase's activities as small cards (number,
-  name, status icon, full name in a tooltip) that open them; the detail starts with
-  its clickable path. The phase card no longer shows a progress bar.
+  name, status icon) that open them; the detail starts with its clickable path. A phase
+  still to do shows its status in the primary colour, and the phase card no longer
+  shows a progress bar.
 - A leaf receives every deliverable of done work elsewhere in its phase or of upstream
   phases and decided checkpoints, and every linked expected document; declared `inputs`
   narrow and require that set.

@@ -96,12 +96,6 @@
   outline-offset: 1px;
 }
 
-/* The full name, for a name cut short on the card. */
-.tip {
-  display: block;
-  padding: var(--spacing-2xs) var(--spacing-s);
-}
-
 .number {
   flex: none;
   color: var(--on-surface-retreat);

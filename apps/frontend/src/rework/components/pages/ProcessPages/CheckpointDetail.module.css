@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* The checkpoint's mark: a diamond whose colour carries the decision. */
+/* The checkpoint's mark: a diamond whose colour carries the decision. On the band it
+   is a little larger than the links' spacing, to read at a glance. */
 .diamond {
   display: flex;
   justify-content: center;
@@ -13,10 +14,10 @@
   border: 1px solid var(--outline);
   border-radius: var(--radius-xs);
   background-color: var(--surface-container);
-  width: var(--spacing-m);
-  height: var(--spacing-m);
+  width: calc(var(--spacing-m) + var(--spacing-2xs));
+  height: calc(var(--spacing-m) + var(--spacing-2xs));
   color: var(--on-surface);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
 }
 
 /* The mark inside stays upright. */
@@ -53,6 +54,14 @@
   align-items: center;
   width: var(--spacing-xl);
   height: var(--spacing-xl);
+}
+
+/* In the header, the diamond spans the mark as a phase's number spans its badge:
+   turned, a side of the badge's size over the square root of two reaches its edges. */
+.mark > .diamond {
+  width: calc(var(--spacing-xl) * 0.7071);
+  height: calc(var(--spacing-xl) * 0.7071);
+  font-size: 1.125rem;
 }
 
 .title {

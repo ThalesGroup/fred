@@ -53,8 +53,8 @@ it back: a decision point not yet decided Go locks the phases after it (see
 below). The **Process** tab of the Overview shows the phases in order. Each phase lists its activities as small
 cards: number, name and a status icon; those that follow one another stand one
 below the other, those run in parallel side by side, and an activity that
-holds others shows them in its card. Hovering a small card shows the full
-name. Click a phase or a small card: its detail shows under the phases, with
+holds others shows them in its card. A phase
+still to do shows its status in colour, to stand out at a glance. Click a phase or a small card: its detail shows under the phases, with
 its path on top: the phase and the activities above it, each opening with a
 click. An activity's detail shows its own guidance; the phase's is on its own
 detail.

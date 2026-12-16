@@ -73,4 +73,7 @@ it("lays many parallel activities in one wrapping row, at any depth", () => {
   expect(rule("\\.row")).toContain("flex-wrap: wrap");
   expect(rule("\\.card")).not.toContain("min-width");
   expect(rule("\\.name")).toContain("min-width: var(--spacing-3xl)");
+  // No tooltip: the button's name reads the full name.
+  expect(card("a").getAttribute("aria-describedby")).toBeNull();
+  expect(card("a").getAttribute("aria-label")).toBe("a Activity a with a rather long name, todo");
 });
