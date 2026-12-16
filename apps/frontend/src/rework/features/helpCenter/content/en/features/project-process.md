@@ -56,7 +56,7 @@ from left to right, joined by lines, and work run in parallel stacks in a
 column. Each activity is a card, with "Activity 1.2" above its name and a
 status icon. An activity that holds others shows its status on that line, and
 its activities below, drawn the same way. Cards take the size of their
-content, and a padlock marks locked work. A phase still to do shows its status
+content; locked work is dimmed, its activities included. A phase still to do shows its status
 in colour, to stand out at a glance. Click a phase or a card: its detail shows
 under the phases, with its path on top: the phase and the activities above
 it, each opening with a click. An activity's detail shows its own guidance;
@@ -123,8 +123,9 @@ diamond: its detail shows under the phases, in place of a phase's:
 
 The committee decides when it meets, at any time. Until a decision point is
 decided **Go** or **Go with conditions**, the phases after it are **locked**:
-a padlock replaces their state, and its tooltip names the decision awaited,
-as does their detail. A
+dimmed, with all their activities, they show **Locked** in place of their
+state (a padlock at the end of a small activity's name), and its tooltip names
+the decision awaited, as does their detail. A
 locked phase still opens to read its activities, but at no level can they be finished,
 skipped, have their agent launched or their deliverables linked. A No-Go shows
 a **Process stopped** banner and the work after it stays locked. A phase

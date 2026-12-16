@@ -44,8 +44,13 @@ L'éditeur montre le même processus de deux façons, à choisir en haut :
 
 - **Vue** : les rôles, puis chaque phase avec ses activités, les
   agents conseillés et les livrables attendus, et entre les phases les
-  **points de décision**. Elle se modifie directement : **Ajouter un point de
-  décision après cette phase**, puis choisissez ses décideurs ; le nom, les
+  **points de décision**. Dans une phase, ou une activité qui en regroupe
+  d'autres, les activités se suivent de gauche à droite comme sur le projet,
+  avec leurs propres points de décision entre elles. Elle se modifie
+  directement : **Ajouter un point de décision** après une phase, ou après une
+  activité qu'une autre activité à côté attend, puis choisissez ses décideurs ;
+  le travail qui l'attendait attend alors le point de décision, et le
+  retrouve si on le supprime ; le nom, les
   critères, les entrants et ses propres livrables, comme un compte rendu,
   s'écrivent dans le YAML ou avec l'assistant. Les points de décision sont
   les seules décisions enregistrées, et la seule chose qui retient le

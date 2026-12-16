@@ -58,7 +58,7 @@ et le travail mené en parallèle s'empile en colonne. Chaque activité est une
 carte, avec « Activité 1.2 » au-dessus de son nom et une icône d'état. Une
 activité qui en regroupe d'autres affiche son état sur cette ligne, et ses
 activités dessous, dessinées de la même façon. Les cartes prennent la taille
-de leur contenu, et un cadenas marque le travail verrouillé. Une phase encore
+de leur contenu ; le travail verrouillé est grisé, activités comprises. Une phase encore
 à faire affiche son état en couleur, pour se repérer d'un coup d'œil. Cliquez
 une phase ou une carte : son détail s'affiche sous les phases, avec en haut
 son chemin : la phase et les activités au-dessus d'elle, qui s'ouvrent d'un
@@ -128,8 +128,10 @@ détail s'affiche sous les phases, à la place de celui d'une phase :
 
 Le comité décide quand il se réunit, à tout moment. Tant qu'un point de
 décision n'est pas décidé **Go** ou **Go sous conditions**, les phases qui le
-suivent sont **verrouillées** : un cadenas remplace leur état, et son
-info-bulle nomme la décision attendue, que rappelle aussi son détail. Une phase verrouillée s'ouvre toujours
+suivent sont **verrouillées** : grisées, avec toutes leurs activités, elles
+affichent **Verrouillée** à la place de leur état (un cadenas au bout du nom
+d'une petite activité), et son info-bulle nomme la décision attendue, que
+rappelle aussi son détail. Une phase verrouillée s'ouvre toujours
 pour lire ses activités, mais on ne peut, à aucun niveau, ni les terminer, ni les ignorer, ni
 lancer leur agent, ni relier leurs livrables. Un No-Go affiche un bandeau
 **Processus arrêté** et le travail qui le suit reste verrouillé. Une phase

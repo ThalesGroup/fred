@@ -42,8 +42,13 @@ the editor: it writes the process with you, from your documents.
 The editor shows the same process in two ways, chosen at the top:
 
 - **View**: the roles, then each phase with its activities, the advised agents and the expected deliverables, and between the phases
-  the **decision points**. You can edit it directly: **Add a decision point
-  after this phase**, then pick its deciders; its name, criteria, inputs and
+  the **decision points**. Inside a phase, or an activity that holds others,
+  the activities follow one another left to right as on the project, with
+  their own decision points between them. You can edit it directly: **Add a
+  decision point** after a phase, or after an activity another activity beside
+  it waits for, then pick its deciders; the work that waited for it then waits
+  for the decision point, and goes back to it if the decision point is
+  removed; its name, criteria, inputs and
   deliverables of its own, such as minutes, are written in the YAML or with
   the assistant. Decision points are the only decisions the process records,
   and the only thing that holds the work back: until one is decided Go, the
