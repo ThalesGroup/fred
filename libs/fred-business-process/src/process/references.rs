@@ -222,12 +222,18 @@ pub(super) fn fix(
                     .is_some_and(|n| n.level == holder.level && n.key != holder.key);
                 return (!beside).then(Vec::new);
             }
-            gone(need)?;
+            let departed_work = !gone(need)?.checkpoint;
+            // A checkpoint that loses work it decides on keeps deciding on the rest,
+            // never on what that work came after; one that loses a checkpoint it came
+            // after comes after what that checkpoint came after.
             let keeps_work = holder.checkpoint
-                && holder
-                    .needs
-                    .iter()
-                    .any(|n| gone(n).is_none() && new_tree.item(n).is_some());
+                && departed_work
+                && holder.needs.iter().any(|n| {
+                    gone(n).is_none()
+                        && new_keys
+                            .get(n.as_str())
+                            .is_some_and(|e| e.level == holder.level)
+                });
             if keeps_work || appended.contains(&(holder.key.to_owned(), need.to_owned())) {
                 return Some(Vec::new());
             }
@@ -236,7 +242,6 @@ pub(super) fn fix(
                     .into_iter()
                     .map(now)
                     .filter(|key| key.as_str() != holder.key)
-                    .filter(|key| !holder.checkpoint || new_tree.item(key).is_some())
                     .collect(),
             )
         };

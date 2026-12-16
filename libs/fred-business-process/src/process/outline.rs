@@ -21,7 +21,8 @@ pub struct OutlineEntry {
     /// The key path that names it in an edit: `phases.proposal.activities.write`,
     /// `checkpoints.go`, `phases.proposal.checkpoints.kickoff`.
     pub path: String,
-    /// For a checkpoint: the numbers of the work it decides on.
+    /// For a checkpoint: what it comes after, the numbers of the work beside it and
+    /// the names of the checkpoints beside it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub after: Vec<String>,
 }
@@ -107,12 +108,18 @@ pub fn outline(def: &ProcessDefinition) -> Vec<OutlineEntry> {
             number: None,
             name: checkpoint.name.clone(),
             path: path.to_string(),
-            // The numbers of the work beside it that it decides on.
+            // What it comes after: the numbers of the work beside it, the names of the
+            // checkpoints beside it.
             after: checkpoint
                 .needs
                 .iter()
-                .filter_map(|need| beside.iter().position(|w| &w.key == need))
-                .map(|index| format!("{prefix}{}", index + 1))
+                .filter_map(|need| {
+                    beside
+                        .iter()
+                        .position(|w| &w.key == need)
+                        .map(|index| format!("{prefix}{}", index + 1))
+                        .or_else(|| list.iter().find(|c| &c.key == need).map(|c| c.name.clone()))
+                })
                 .collect(),
         });
     }

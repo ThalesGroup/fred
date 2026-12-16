@@ -2669,3 +2669,147 @@ checkpoints:
     .await;
     assert_eq!(roles.0, 200, "{roles:?}");
 }
+
+/// Decisions in a row: Gate 0 needs the capture review and the bid needs Gate 0. The
+/// gate is decided only once the review is Go; a No-Go on the review stops the process
+/// before the gate. Disposable database only.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_decisions_in_a_row_are_taken_in_order() {
+    let pool = super::environment::database::database().await;
+    control_plane::bootstrap::grant_root(&pool, "root")
+        .await
+        .unwrap();
+    let (org, team) = (Uuid::new_v4(), Uuid::new_v4());
+    let projects = [Uuid::new_v4(), Uuid::new_v4()];
+    let spaces = [(org, "organization", None), (team, "team", Some(org))]
+        .into_iter()
+        .chain(projects.iter().map(|&p| (p, "project", Some(team))));
+    for (id, kind, parent) in spaces {
+        sqlx::query(
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$3,$4,$5)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(format!("{kind} {id}"))
+        .bind(org)
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'lead','member'),($1,'lead','editor')")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let identity = IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.m2m = None;
+    let app = routes(AppState {
+        pool: pool.clone(),
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        agent_catalog: Default::default(),
+        history: None,
+        directory: None,
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+    let yaml = "schema: 2
+key: bid
+name: Bid
+roles:
+  - { key: lead, name: Lead }
+phases:
+  - { key: capture, name: Capture, owner: lead }
+  - { key: bid, name: Bid, needs: [gate_0] }
+checkpoints:
+  - { key: capture_review, name: Capture review, needs: [capture], by: lead }
+  - { key: gate_0, name: Gate 0, needs: [capture_review], by: lead }
+";
+    let checkpoint = |view: &Value, key: &str| {
+        view["checkpoints"]
+            .as_array()
+            .and_then(|all| all.iter().find(|c| c["key"] == key))
+            .cloned()
+            .unwrap_or_else(|| panic!("no checkpoint {key} in {view}"))
+    };
+    for (index, project) in projects.into_iter().enumerate() {
+        let instance = format!("/spaces/{project}/process");
+        let associated = request(
+            &app,
+            &identity,
+            Some("lead"),
+            "POST",
+            &instance,
+            json!({"source": {"yaml": yaml}, "role_assignments": {"lead": ["lead"]}}),
+        )
+        .await;
+        assert_eq!(associated.0, 201, "{associated:?}");
+        let revision = std::cell::Cell::new(1);
+        let act = |action: &'static str, target: &'static str, extra: Value| {
+            let mut body = json!({"request_id": Uuid::new_v4(), "action": action,
+                "target": target, "expected_state_revision": revision.get(),
+                "decision": {"decided_on": "2026-12-16"}});
+            for (key, value) in extra.as_object().cloned().unwrap_or_default() {
+                body[key] = value;
+            }
+            let app = &app;
+            let identity = &identity;
+            let path = format!("{instance}/actions");
+            let revision = &revision;
+            async move {
+                let response = request(app, identity, Some("lead"), "POST", &path, body).await;
+                if response.0 == 200 {
+                    revision.set(response.1["state_revision"].as_i64().unwrap());
+                }
+                response
+            }
+        };
+        let read = request(&app, &identity, Some("lead"), "GET", &instance, Value::Null).await;
+        let view = &read.1["view"];
+        // The gate waits for the review, the bid for both; the view says so.
+        assert_eq!(
+            checkpoint(view, "gate_0")["locked_by"],
+            json!(["capture_review"])
+        );
+        assert_eq!(checkpoint(view, "gate_0")["actions"], json!([]));
+        assert_eq!(
+            work_in(view, "2")["locked_by"],
+            json!(["capture_review", "gate_0"])
+        );
+        let early = act("decide_go", "gate_0", json!({})).await;
+        assert_eq!(early.0, 409, "{early:?}");
+        if index == 0 {
+            // In order: the review, then the gate, then the bid opens.
+            let review = act("decide_go", "capture_review", json!({})).await;
+            assert_eq!(review.0, 200, "{review:?}");
+            let view = &review.1["view"];
+            assert_eq!(checkpoint(view, "gate_0")["locked_by"], json!([]));
+            assert_eq!(work_in(view, "2")["locked_by"], json!(["gate_0"]));
+            let gate = act("decide_go", "gate_0", json!({})).await;
+            assert_eq!(gate.0, 200, "{gate:?}");
+            assert_eq!(work_in(&gate.1["view"], "2")["locked_by"], json!([]));
+        } else {
+            // A No-Go on the review stops the process: the gate is never reached.
+            let stop = act(
+                "decide_no_go",
+                "capture_review",
+                json!({"comment": "Out of scope."}),
+            )
+            .await;
+            assert_eq!(stop.0, 200, "{stop:?}");
+            assert_eq!(stop.1["view"]["status"], "no_go");
+            let gate = act("decide_go", "gate_0", json!({})).await;
+            assert_eq!(gate.0, 409, "{gate:?}");
+        }
+    }
+}

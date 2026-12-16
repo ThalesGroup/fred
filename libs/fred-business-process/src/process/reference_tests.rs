@@ -503,9 +503,9 @@ fn an_unreadable_result_says_its_references_were_not_checked() {
 }
 
 #[test]
-fn a_checkpoint_keeps_its_decision_only_on_work_still_beside_it() {
-    // The committee also names a checkpoint (an error of its own): that is no work, so
-    // losing `pricing` leaves it deciding on `memo`'s predecessor instead of nothing.
+fn a_checkpoint_keeps_its_decision_only_on_what_is_still_beside_it() {
+    // The committee also comes after the Go: losing `pricing`, it still comes after the
+    // Go alone, never after what `pricing` came after.
     let yaml = DRAFT.replace("needs: [memo, pricing]", "needs: [go, pricing]");
     let out = apply_operations(
         &yaml,
@@ -517,10 +517,7 @@ fn a_checkpoint_keeps_its_decision_only_on_work_still_beside_it() {
     )
     .unwrap();
     let def = out.report.definition.unwrap();
-    assert_eq!(
-        def.checkpoint("committee").unwrap().needs,
-        ["go", "planning"]
-    );
+    assert_eq!(def.checkpoint("committee").unwrap().needs, ["go"]);
 }
 
 #[test]
@@ -615,14 +612,12 @@ fn a_checkpoint_after_work_nothing_follows_creates_its_list() {
 }
 
 #[test]
-fn a_checkpoint_comes_after_work_only() {
-    for after in ["checkpoints.go", "phases.memo.name"] {
-        let refused = apply(json!([{
-            "op": "add_checkpoint", "after": after, "value": {"name": "X"}
-        }]))
-        .unwrap_err();
-        assert_eq!(refused.rule, "invalid_operation", "{after}");
-    }
+fn a_checkpoint_comes_after_an_element_only() {
+    let refused = apply(json!([{
+        "op": "add_checkpoint", "after": "phases.memo.name", "value": {"name": "X"}
+    }]))
+    .unwrap_err();
+    assert_eq!(refused.rule, "invalid_operation");
     let refused = apply(json!([{
         "op": "add_checkpoint", "after": "phases.memo", "value": {"name": "X", "critera": ["a"]}
     }]))
@@ -898,5 +893,57 @@ fn before_names_work_by_key_or_by_path() {
         refused.message.contains("e.g. `memo`"),
         "{}",
         refused.message
+    );
+}
+
+#[test]
+fn a_checkpoint_added_after_a_checkpoint_comes_before_what_followed_it() {
+    // Capture review, then Gate 0: the decision added after the Go stands between.
+    let (out, def) = edited(json!([{
+        "op": "add_checkpoint", "after": "checkpoints.go", "value": {"name": "Gate 0"}
+    }]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    assert_eq!(def.checkpoint("go_review").unwrap().needs, ["go"]);
+    assert_eq!(def.phase("planning").unwrap().needs, ["go_review"]);
+    assert_eq!(
+        fixed(&out),
+        ["phase 2 «Organisation» now comes after «Gate 0» instead of «Go»."]
+    );
+    let gate = outline(&def)
+        .into_iter()
+        .find(|e| e.name == "Gate 0")
+        .unwrap();
+    assert_eq!(gate.after, ["Go"]);
+    // A decision after it then comes after it in turn.
+    let (_, def) = edited(json!([
+        {"op": "add_checkpoint", "after": "checkpoints.go", "value": {"key": "gate", "name": "Gate 0"}},
+        {"op": "add_checkpoint", "after": "checkpoints.go", "value": {"key": "legal", "name": "Juridique"}}
+    ]));
+    assert_eq!(def.checkpoint("legal").unwrap().needs, ["go"]);
+    assert_eq!(def.checkpoint("gate").unwrap().needs, ["legal"]);
+    assert_eq!(def.phase("planning").unwrap().needs, ["gate"]);
+}
+
+#[test]
+fn removing_a_checkpoint_puts_the_one_after_it_after_what_it_came_after() {
+    let (out, def) = edited(json!([
+        {"op": "add_checkpoint", "after": "checkpoints.go", "value": {"key": "gate", "name": "Gate 0"}}
+    ]));
+    let out = apply_operations(
+        &out.yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(
+            json!([{"op": "remove", "path": "checkpoints.go"}]),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(def.checkpoint("go").is_some());
+    let def = out.report.definition.clone().unwrap();
+    assert_eq!(def.checkpoint("gate").unwrap().needs, ["qualification"]);
+    assert_eq!(def.phase("planning").unwrap().needs, ["gate"]);
+    assert_eq!(
+        fixed(&out),
+        ["checkpoint «Gate 0» now comes after «Qualification» instead of «Go»."]
     );
 }

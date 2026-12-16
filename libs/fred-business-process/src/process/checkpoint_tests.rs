@@ -114,7 +114,10 @@ fn a_checkpoint_between_activities_needs_activities_beside_it() {
     );
     let wrong = find(&below, "unknown_reference");
     assert_eq!(wrong.path, "phases[0].checkpoints[0].needs[0]");
-    assert_eq!(wrong.message, "Unknown activity beside it `technical`.");
+    assert_eq!(
+        wrong.message,
+        "Unknown activity or checkpoint beside it `technical`."
+    );
     let unknown = parse_process(
         &with(BID, "needs: [response_strategy]", "needs: [nope]"),
         ProcessScope::Team,
@@ -136,15 +139,39 @@ fn a_checkpoint_between_activities_needs_activities_beside_it() {
     );
     assert_eq!(
         find(&none, "checkpoint_without_needs").message,
-        "Checkpoint `bko` needs at least one activity beside it: the work it decides on."
+        "Checkpoint `bko` needs at least one activity or checkpoint beside it: what it comes after."
     );
+}
+
+#[test]
+fn a_checkpoint_can_come_after_a_checkpoint_beside_it() {
+    // Decisions in a row: the second one comes after the first, nothing more is said.
     let decision = parse_process(
-        &with(BID, "needs: [write_offer]", "needs: [bko]"),
+        &with(BID, "needs: [write_offer]", "needs: [write_offer, bko]"),
         ProcessScope::Team,
     );
-    assert_eq!(
-        find(&decision, "checkpoint_needs_checkpoint").path,
-        "phases[0].checkpoints[1].needs[0]"
+    assert!(
+        decision
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != Severity::Error),
+        "{:?}",
+        decision.diagnostics
+    );
+    let tree = decision.definition.as_ref().unwrap().tree();
+    assert!(tree.upstream("bbr").contains("bko"));
+    // A cycle through checkpoints is refused like any cycle.
+    let cycle = parse_process(
+        &with(BID, "needs: [write_offer]", "needs: [write_offer, bko]").replace(
+            "needs: [response_strategy]",
+            "needs: [response_strategy, bbr]",
+        ),
+        ProcessScope::Team,
+    );
+    assert!(
+        cycle.diagnostics.iter().any(|d| d.rule == "needs_cycle"),
+        "{:?}",
+        cycle.diagnostics
     );
 }
 
@@ -640,4 +667,101 @@ fn a_decided_checkpoint_between_activities_moved_or_removed_is_confirmed() {
     let next = reconcile_state(&after, &state);
     let kept: Vec<&str> = next.checkpoints.keys().map(String::as_str).collect();
     assert_eq!(kept, ["go", "qa"]);
+}
+
+/// Capture review, then Gate 0, then the bid: two decisions in a row between phases.
+const IN_A_ROW: &str = "schema: 2
+key: bid
+name: Bid
+roles:
+  - { key: board, name: Board }
+phases:
+  - key: capture
+    name: Capture
+    deliverables: [{ key: plan, name: Plan }]
+  - key: bid
+    name: Bid
+    needs: [gate]
+    deliverables: [{ key: offer, name: Offer }]
+checkpoints:
+  - { key: review, name: Capture review, needs: [capture], by: board }
+  - { key: gate, name: Gate 0, needs: [review], requires: [plan] }
+";
+
+#[test]
+fn decisions_in_a_row_are_taken_in_order() {
+    let report = parse_process(IN_A_ROW, ProcessScope::Project);
+    // No word against the chain: the review holds the gate back, the gate the bid.
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let def = report.definition.unwrap();
+    let state = ProcessState::default();
+    // The gate waits for the review; the bid waits for both.
+    let refused = check_action(&def, &state, &act(ActionKind::DecideGo, "gate")).unwrap_err();
+    assert_eq!(refused.kind, RefusalKind::Conflict);
+    assert_eq!(
+        refused.message,
+        "Checkpoint `gate` is locked until checkpoint `review` is decided Go or Go with conditions."
+    );
+    let shown = view(&def, &state);
+    let gate = shown.checkpoints.iter().find(|c| c.key == "gate").unwrap();
+    assert_eq!(gate.locked_by, ["review"]);
+    assert!(gate.actions.is_empty() && gate.denied.is_empty());
+    assert_eq!(work(&shown, "2").locked_by, ["review", "gate"]);
+    // Go on the review opens the gate, not the bid.
+    let state = run(&def, &state, act(ActionKind::DecideGo, "review"));
+    let shown = view(&def, &state);
+    assert!(shown.checkpoints.iter().all(|c| c.locked_by.is_empty()));
+    assert_eq!(work(&shown, "2").locked_by, ["gate"]);
+    let state = run(&def, &state, act(ActionKind::DecideGo, "gate"));
+    assert!(work(&view(&def, &state), "2").locked_by.is_empty());
+    // Reopened, the review holds the gate's reopening and the bid again.
+    let reopen = ProcessAction {
+        comment: Some("New facts.".into()),
+        ..act(ActionKind::ReopenCheckpoint, "review")
+    };
+    let state = run(&def, &state, reopen);
+    let shown = view(&def, &state);
+    assert_eq!(work(&shown, "2").locked_by, ["review"]);
+    assert_eq!(
+        check_action(
+            &def,
+            &state,
+            &ProcessAction {
+                comment: Some("x".into()),
+                ..act(ActionKind::ReopenCheckpoint, "gate")
+            }
+        )
+        .unwrap_err()
+        .kind,
+        RefusalKind::Conflict
+    );
+}
+
+#[test]
+fn a_no_go_stops_the_decisions_after_it() {
+    let def = definition(IN_A_ROW);
+    let no_go = ProcessAction {
+        comment: Some("Out of scope.".into()),
+        ..act(ActionKind::DecideNoGo, "review")
+    };
+    let state = run(&def, &ProcessState::default(), no_go);
+    let shown = view(&def, &state);
+    assert_eq!(shown.status, ProcessStatus::NoGo);
+    assert!(check_action(&def, &state, &act(ActionKind::DecideGo, "gate")).is_err());
+    assert_eq!(work(&shown, "2").locked_by, ["review", "gate"]);
+}
+
+#[test]
+fn a_checkpoint_only_a_checkpoint_comes_after_holds_through_it() {
+    // The review is held back by the gate after it: nothing is said of it; the gate,
+    // that nothing comes after, is.
+    let yaml = IN_A_ROW.replace("    needs: [gate]\n", "");
+    let report = parse_process(&yaml, ProcessScope::Team);
+    let warned: Vec<&str> = report
+        .diagnostics
+        .iter()
+        .filter(|d| d.rule == "checkpoint_locks_nothing")
+        .map(|d| d.path.as_str())
+        .collect();
+    assert_eq!(warned, ["checkpoints[1]"]);
 }

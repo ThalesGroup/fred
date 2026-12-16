@@ -870,15 +870,25 @@ impl Checker<'_> {
         }
         for checkpoint in tree.checkpoints() {
             let at = &checkpoint.path;
-            // A checkpoint decides on work: it needs phases between phases, activities
-            // beside it between activities. Two decisions in a row are one decision, or
-            // have work between them.
-            let (work, what, beside): (Vec<&str>, &str, &str) = match checkpoint.parent() {
-                None => (phases.clone(), "phases", "phase"),
+            // A checkpoint comes after what is beside it: phases and checkpoints between
+            // phases, activities and checkpoints between activities.
+            let (beside, what): (Vec<&str>, &str) = match checkpoint.parent() {
+                None => (
+                    phases
+                        .iter()
+                        .copied()
+                        .chain(def.checkpoints.iter().map(|c| c.key.as_str()))
+                        .collect(),
+                    "phase or checkpoint",
+                ),
                 Some(parent) => (
-                    parent.activities.iter().map(|a| a.key.as_str()).collect(),
-                    "activities",
-                    "activity beside it",
+                    parent
+                        .activities
+                        .iter()
+                        .map(|a| a.key.as_str())
+                        .chain(parent.checkpoints.iter().map(|c| c.key.as_str()))
+                        .collect(),
+                    "activity or checkpoint beside it",
                 ),
             };
             if checkpoint.needs.is_empty() {
@@ -886,27 +896,18 @@ impl Checker<'_> {
                     format!("{at}.needs"),
                     "checkpoint_without_needs",
                     format!(
-                        "Checkpoint `{}` needs at least one {beside}: the work it decides on.",
+                        "Checkpoint `{}` needs at least one {what}: what it comes after.",
                         checkpoint.key
                     ),
                 );
             }
             for (n, need) in checkpoint.needs.iter().enumerate() {
-                if tree.checkpoint(need).is_some() {
-                    self.error(
-                        format!("{at}.needs[{n}]"),
-                        "checkpoint_needs_checkpoint",
-                        format!(
-                            "A checkpoint needs {what}, not checkpoint `{need}`: merge the two decisions, or put the work between them in {}.",
-                            if checkpoint.is_nested() { "an activity" } else { "a phase" }
-                        ),
-                    );
-                } else if !work.contains(&need.as_str()) {
+                if !beside.contains(&need.as_str()) {
                     self.unknown(
                         format!("{at}.needs[{n}]"),
-                        beside,
+                        what,
                         need,
-                        work.iter().copied(),
+                        beside.iter().copied(),
                     );
                 }
             }
@@ -1228,16 +1229,25 @@ impl Checker<'_> {
                 );
             }
         }
-        // A checkpoint holds back the work after it: while nothing comes after it, the
-        // work beside it it does not decide on goes on whatever the decision.
+        // A checkpoint holds back what comes after it: while nothing does, the work
+        // beside it it does not decide on goes on whatever the decision.
         for checkpoint in tree.checkpoints() {
-            let beside: Vec<&Work> = match checkpoint.parent() {
-                None => def.phases.iter().map(|phase| &phase.work).collect(),
-                Some(parent) => parent.activities.iter().map(|a| &a.work).collect(),
+            let (beside, checkpoints): (Vec<&Work>, &[Checkpoint]) = match checkpoint.parent() {
+                None => (
+                    def.phases.iter().map(|phase| &phase.work).collect(),
+                    &def.checkpoints,
+                ),
+                Some(parent) => (
+                    parent.activities.iter().map(|a| &a.work).collect(),
+                    &parent.checkpoints,
+                ),
             };
             if beside
                 .iter()
                 .any(|work| work.needs.contains(&checkpoint.key))
+                || checkpoints
+                    .iter()
+                    .any(|c| c.needs.contains(&checkpoint.key))
             {
                 continue;
             }

@@ -267,11 +267,6 @@ fn blocking_rules() {
             "checkpoints[1].needs",
         ),
         (
-            SMALL.replace("needs: [two] }", "needs: [two, review] }"),
-            "checkpoint_needs_checkpoint",
-            "checkpoints[1].needs[1]",
-        ),
-        (
             SMALL.replace("needs: [two] }", "needs: [three] }"),
             "unknown_reference",
             "checkpoints[1].needs[0]",

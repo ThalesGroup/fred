@@ -85,7 +85,7 @@ phases:                            # at least one, 30 at most
     checkpoints:                   # optional, on a phase or activity with activities:
       - key: bid_kickoff           # decision points between its activities, same fields
         name: Lancement de l'offre # as the checkpoints between phases below
-        needs: [risks]             # activities beside it, at least one
+        needs: [risks]             # activities or checkpoints beside it, at least one
         by: bid_manager
   - key: submission                # a phase without activities is worked on itself: it takes
     name: Dépôt                    # the activity fields (agent, inputs, deliverables...)
@@ -97,7 +97,8 @@ checkpoints:                       # optional: decision points between phases
     name: Comité d'engagement      # a committee decides Go, Go with conditions or No-Go
     description: ...               # optional
     guidance: ...                  # optional Markdown: how the committee prepares and decides
-    needs: [qualification]         # the phases it decides on, at least one; phases only
+    needs: [qualification]         # what it comes after, at least one: phases, or checkpoints
+                                   # between phases for decisions in a row
     by: [bid_manager, sales_director]  # deciding role keys, one or a list; absent:
                                    # any member who can write
     criteria: [Budget validé]
@@ -123,7 +124,7 @@ owes at least one required activity; a phase is done once the activities it owes
 `needs` orders the phases and gives a leaf its inputs; a phase never waits for another \
 phase. A phase or an activity with activities may declare `checkpoints` between them: \
 the same decision as a checkpoint between phases, one level down. Their `needs` name \
-activities beside them, and an activity beside them that names one in its `needs` stays \
+activities or checkpoints beside them, and an activity beside them that names one in its `needs` stays \
 locked, with its own activities, until it is decided Go; a parent is done once its \
 activities and its checkpoints are. Without `inputs`, a leaf works from every expected document and every \
 deliverable upstream (the other work of its phase at any depth, the phases it comes \
@@ -135,7 +136,9 @@ project `document:<uuid>`. Checkpoints are the only decisions the process record
 the only thing that waits: propose one where a committee decides whether the work goes \
 on, possibly over several parallel phases at once (one checkpoint needing them all). \
 The phases after it, directly or through other phases, stay locked with all their work \
-until it is decided Go or Go with conditions; a No-Go stops the process. A checkpoint's \
+until it is decided Go or Go with conditions; a No-Go stops the process. Decisions in \
+a row are checkpoints that need the one before them: each is decided once the ones it \
+comes after are decided Go. A checkpoint's \
 own deliverables (its minutes, a decision note) are filed and linked like a leaf's and \
 are inputs of the phases after it. A review that only records its minutes is no \
 checkpoint: it is an activity named like the meeting, whose deliverable is the minutes; \
@@ -163,9 +166,10 @@ deliverables are dropped.
 to another parent, what came after it there comes after what it came after, and it \
 keeps only the `needs` beside it.
 - {op: add_checkpoint, after, before?, value}: adds a checkpoint right after the \
-phase or activity at `after`, at its level: it needs that work. `before` lists the \
-keys of the work beside it that comes after the checkpoint (a checkpoint between X \
-and Y: after X, before [Y]); without it, the work that came after X does. `value` \
+phase, activity or checkpoint at `after`, at its level: it needs it. `before` lists \
+the work or checkpoints beside it, by key or path, that come after the checkpoint (a \
+checkpoint between X and Y: after X, before [Y]); without it, the work that came \
+after X does, and after a checkpoint X, the checkpoints that came after X too. `value` \
 holds its fields (name, by, criteria, requires...); its key is made when absent.
 Whatever the operations, an edit fixes the references they leave dangling, once for \
 the whole batch, and lists them in `changes.references`.
@@ -495,17 +499,27 @@ fn add_checkpoint(
     let work = existing(doc, &target, after)?;
     let mut list = target.clone();
     let placed = matches!(list.pop(), Some(PathSegment::Index(_)))
-        && matches!(list.segments().last(), Some(PathSegment::Key(field)) if field == "phases" || field == "activities");
+        && matches!(list.segments().last(), Some(PathSegment::Key(field)) if matches!(field.as_str(), "phases" | "activities" | "checkpoints"));
+    let after_checkpoint =
+        matches!(list.segments().last(), Some(PathSegment::Key(field)) if field == "checkpoints");
     let work_key = item_name(work).filter(|_| placed && work.kind() == NodeKind::Mapping);
     let Some(work_key) = work_key else {
         return Err(refusal(
             "invalid_operation",
             after,
-            "A checkpoint comes after a phase or an activity.".into(),
+            "A checkpoint comes after a phase, an activity or a checkpoint.".into(),
         ));
     };
     let mut holder = list.clone();
     holder.pop();
+    let mut works = holder.clone();
+    works.push_key(if holder.is_empty() {
+        "phases"
+    } else {
+        "activities"
+    });
+    let mut checkpoints = holder.clone();
+    checkpoints.push_key("checkpoints");
     let Some(mut fields) = value.as_object().cloned() else {
         return Err(refusal(
             "invalid_operation",
@@ -557,16 +571,36 @@ fn add_checkpoint(
                 ),
             }
         })?;
-    // The work that comes after the checkpoint: what is named in `before`, else the
-    // work beside it that came after that work.
-    let beside = doc.get_path(&list).map(names).unwrap_or_default();
+    // What comes after the checkpoint: what is named in `before`, else the work beside
+    // it that came after that element and, after a checkpoint, the checkpoints that did.
+    let mut places: Vec<(Path, usize)> = Vec::new();
+    let mut beside: Vec<String> = Vec::new();
+    for (list, listed) in [
+        (&works, true),
+        (&checkpoints, after_checkpoint || before.is_some()),
+    ] {
+        if !listed {
+            continue;
+        }
+        for (index, name) in doc
+            .get_path(list)
+            .map(names)
+            .unwrap_or_default()
+            .into_iter()
+            .enumerate()
+        {
+            places.push((list.clone(), index));
+            beside.push(name);
+        }
+    }
     let followers: Vec<usize> = match before {
         None => (0..beside.len()).collect(),
         Some(named) => named_followers(doc, &beside, &work_key, named, after)?,
     };
     for index in followers {
-        let mut needs = list.clone();
-        needs.push_index(index);
+        let (list, at) = &places[index];
+        let mut needs = (*list).clone();
+        needs.push_index(*at);
         needs.push_key("needs");
         let entries = doc.get_path(&needs).map(names).unwrap_or_default();
         let named = before.is_some();
@@ -595,8 +629,6 @@ fn add_checkpoint(
     let parent = (!holder.is_empty())
         .then(|| doc.get_path(&holder).and_then(item_name))
         .flatten();
-    let mut checkpoints = holder.clone();
-    checkpoints.push_key("checkpoints");
     if doc.get_path(&checkpoints).map(NodeRef::kind) == Some(NodeKind::Sequence) {
         doc.get_path_mut(&checkpoints)
             .and_then(|mut node| node.push(&checkpoint).map(|_| ()))

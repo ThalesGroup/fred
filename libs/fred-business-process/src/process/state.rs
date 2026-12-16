@@ -247,6 +247,11 @@ pub struct CheckpointView {
     /// Its `requires` not linked yet, except those of a skipped leaf: shown to the
     /// committee, never in its way.
     pub missing: Vec<String>,
+    /// Checkpoints not decided Go that hold its decision, in process order: those
+    /// locking the work holding it, and those it comes after through `needs`.
+    #[serde(default)]
+    #[schema(required = true)]
+    pub locked_by: Vec<String>,
 }
 
 /// A document a leaf works from.
@@ -516,6 +521,55 @@ pub fn locked_by<'d>(
         .collect()
 }
 
+/// The checkpoints a checkpoint comes after through its `needs`, directly or through
+/// other checkpoints, not decided Go nor Go with conditions, in process order. Work
+/// it comes after never holds it.
+fn awaited<'d>(
+    tree: &WorkTree<'d>,
+    state: &ProcessState,
+    checkpoint: &CheckpointItem<'d>,
+) -> Vec<&'d str> {
+    let upstream = tree.upstream(&checkpoint.key);
+    let mut before: BTreeSet<&str> = BTreeSet::new();
+    let mut stack = vec![checkpoint.checkpoint];
+    while let Some(current) = stack.pop() {
+        for need in &current.needs {
+            if let Some(found) = tree
+                .checkpoint(need)
+                .filter(|_| upstream.contains(need.as_str()))
+                && before.insert(found.checkpoint.key.as_str())
+            {
+                stack.push(found.checkpoint);
+            }
+        }
+    }
+    tree.checkpoints()
+        .iter()
+        .map(|c| c.checkpoint.key.as_str())
+        .filter(|key| before.contains(key) && !is_go(state, key))
+        .collect()
+}
+
+/// The checkpoints holding a checkpoint's decision: those locking the work holding
+/// it, then those it comes after (see `awaited`).
+pub fn checkpoint_locked_by<'d>(
+    tree: &WorkTree<'d>,
+    state: &ProcessState,
+    checkpoint: &CheckpointItem<'d>,
+) -> Vec<&'d str> {
+    let mut held = checkpoint
+        .parent()
+        .and_then(|parent| tree.item(&parent.key))
+        .map(|parent| locked_by(tree, state, parent))
+        .unwrap_or_default();
+    for key in awaited(tree, state, checkpoint) {
+        if !held.contains(&key) {
+            held.push(key);
+        }
+    }
+    held
+}
+
 /// A checkpoint's `requires` still to link: shown to its committee, never in its way.
 pub fn missing_requires<'d>(
     tree: &WorkTree<'d>,
@@ -724,6 +778,10 @@ pub fn derive_view(
                     .get(&checkpoint.key)
                     .map(|c| c.record.clone()),
                 missing: missing_requires(&tree, state, checkpoint)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
+                locked_by: checkpoint_locked_by(&tree, state, checkpoint)
                     .into_iter()
                     .map(str::to_owned)
                     .collect(),
@@ -948,20 +1006,29 @@ fn unlocked<'d>(
 }
 
 /// A checkpoint between activities is decided within the work that holds it: while
-/// that work is locked, so is its decision, its reopening and its deliverables. One
-/// between phases never waits.
+/// that work is locked, so is its decision, its reopening and its deliverables. A
+/// checkpoint that comes after checkpoints waits for them to be decided Go; otherwise
+/// it never waits.
 fn checkpoint_unlocked<'d>(
     tree: &WorkTree<'d>,
     state: &ProcessState,
     checkpoint: &CheckpointItem<'d>,
 ) -> Result<(), ActionRefusal> {
-    match checkpoint
+    if let Some(parent) = checkpoint
         .parent()
         .and_then(|parent| tree.item(&parent.key))
     {
-        Some(parent) => unlocked(tree, state, parent),
-        None => Ok(()),
+        unlocked(tree, state, parent)?;
     }
+    let waiting = awaited(tree, state, checkpoint);
+    if waiting.is_empty() {
+        return Ok(());
+    }
+    conflict(format!(
+        "Checkpoint `{}` is locked until checkpoint `{}` is decided Go or Go with conditions.",
+        checkpoint.key,
+        waiting.join("`, `")
+    ))
 }
 
 fn target_checkpoint<'t, 'd>(
