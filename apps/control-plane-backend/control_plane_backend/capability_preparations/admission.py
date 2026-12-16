@@ -208,6 +208,7 @@ async def persist_agent_preparations(
             previous_sizes = {asset.id: asset.size for _, asset in linked}
         previous_assets = list(assets)
         blocked = previous.blocked_asset if previous else None
+        blocked_id = str(blocked.asset_id) if blocked else None
         if new_assets and spec.asset_sha256_field is None:
             replaced_slots = {asset.slot_key for asset in new_assets}
             assets = [asset for asset in assets if asset[1] not in replaced_slots]
@@ -250,13 +251,11 @@ async def persist_agent_preparations(
                 pool.setdefault(asset[2], []).append(asset)
             # Equal hashes can represent several named originals. When one is
             # removed, retain the unblocked originals in their existing order.
-            if blocked:
+            if blocked_id:
                 counts = Counter(hashes)
                 for sha, originals in pool.items():
                     if len(originals) > counts[sha]:
-                        originals.sort(
-                            key=lambda item: item[0] == str(blocked.asset_id)
-                        )
+                        originals.sort(key=lambda item: item[0] == blocked_id)
             selected: list[tuple[str, str, str]] = []
             for sha in hashes:
                 candidates = pool.get(sha)
@@ -291,9 +290,7 @@ async def persist_agent_preparations(
         ):
             continue
         if previous is not None:
-            if blocked and any(
-                asset_id == str(blocked.asset_id) for asset_id, _, _ in assets
-            ):
+            if blocked_id and any(asset_id == blocked_id for asset_id, _, _ in assets):
                 raise ValueError("Remove the blocked file before preparing again")
             previous.is_current = False
             previous.superseded_at = utcnow()
