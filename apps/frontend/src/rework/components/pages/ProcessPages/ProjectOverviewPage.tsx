@@ -3,7 +3,8 @@
 
 // The project overview: the project's process (F2 and its actions), the project's landing
 // page when it has one. Without a process the project has no overview: it lands on its
-// agents, and this page only offers the association to whoever can make it (board 3).
+// agents. A process is associated at creation or from the project settings; a process of
+// the project's own, chosen there, is written here (`createOwnProcess` in the location state).
 // "Ajuster" opens the shared editor on the project draft (saved as it is edited),
 // "Appliquer au projet" previews the changes and the agents to create (F4) before
 // applying them.
@@ -11,7 +12,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ThunkDispatch, UnknownAction } from "@reduxjs/toolkit";
 import { useDispatch } from "react-redux";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
@@ -34,7 +35,6 @@ import {
   useProcessApplyMutation,
   useProcessAssignRolesMutation,
   useProcessAssociateMutation,
-  useProcessAvailableQuery,
   useProcessGetProjectQuery,
   useProcessOpenActivityPageMutation,
   useProcessPreviewApplyMutation,
@@ -54,6 +54,7 @@ import { LinkDeliverableDialog } from "./LinkDeliverableDialog";
 import { initialPromptState } from "../ManagedChatPage/useInitialPrompt";
 import { ProjectProcessView } from "./ProjectProcessView";
 import {
+  CREATE_OWN_PROCESS,
   deliverableFolderId,
   errorStatus,
   instanceDirectory,
@@ -61,7 +62,6 @@ import {
   processLabels,
   toAgentDirectory,
   toApplyPlan,
-  toAvailableOption,
   toMember,
   toRoleHolders,
   toViewState,
@@ -77,6 +77,7 @@ export default function ProjectOverviewPage() {
   const { teamId: spaceId = "" } = useParams();
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const location = useLocation();
   const dispatch = useDispatch<ThunkDispatch<unknown, unknown, UnknownAction>>();
   const { showSuccess, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -89,12 +90,13 @@ export default function ProjectOverviewPage() {
   const none = failed && errorStatus(query.error) === 404;
   const projectName = useMySpacesQuery().currentData?.find((space) => space.id === spaceId)?.name;
   const process = none ? undefined : query.currentData;
-  const [mode, setMode] = useState<Mode>("view");
-  const [associating, setAssociating] = useState(false);
+  // Asked from the project settings: the editor opens on a process of the project's own.
+  const [mode, setMode] = useState<Mode>(() =>
+    (location.state as typeof CREATE_OWN_PROCESS | null)?.createOwnProcess ? "own" : "view",
+  );
   const [showingHistory, setShowingHistory] = useState(false);
   // An activity input being read, beside the process.
   const [reading, setReading] = useState<DocumentPreviewTarget | null>(null);
-  const available = useProcessAvailableQuery({ spaceId }, { skip: !associating, refetchOnMountOrArgChange: true });
   const members = useSpaceMembersQuery({ id: spaceId }, { skip: !spaceId });
   const projectAgents = useListAgentInstancesQuery({ spaceId }, { skip: mode === "view" });
   const inheritedAgents = useListInheritedAgentInstancesQuery({ spaceId }, { skip: mode === "view" });
@@ -169,12 +171,15 @@ export default function ProjectOverviewPage() {
     setMode("view");
   };
 
+  // The request is taken once: a reload or a return to the page shows the overview.
   useEffect(() => {
-    if (!associating || !available.isError) return;
-    setAssociating(false);
-    notifyApiError(available.error, { summary: t("rework.processes.errors.available"), fallbackDetail: retry });
+    if (mode === "own") navigate(location.pathname, { replace: true, state: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [associating, available.isError]);
+  }, []);
+  // A project that has a process meanwhile shows it instead.
+  useEffect(() => {
+    if (mode === "own" && query.currentData) setMode("view");
+  }, [mode, query.currentData]);
 
   // The project's own process is checked by the server as it is written, before it exists.
   // Only the answer for the latest text counts: an older, slower one is dropped.
@@ -253,25 +258,6 @@ export default function ProjectOverviewPage() {
         onDone?.();
       })
       .catch(onError);
-  };
-
-  const submitAssociation = async (input: AssociateProcessInput) => {
-    setDialogError(undefined);
-    try {
-      const created = await associate({
-        spaceId,
-        associateProcessRequest: {
-          source: { definition_id: input.definition_id, version: input.version },
-          role_assignments: input.role_assignments,
-          create_agents: input.create_agents,
-        },
-      }).unwrap();
-      store(created);
-      setAssociating(false);
-      showSuccess({ summary: t("rework.processes.associate.done") });
-    } catch (error) {
-      setDialogError(normalizeApiError(error).detail || retry);
-    }
   };
 
   const associateOwn = async (input: AssociateProcessInput) => {
@@ -401,10 +387,6 @@ export default function ProjectOverviewPage() {
 
   const editing = mode !== "view";
   const draftReady = parsedDraft.ok && checks.valid && status !== "failed";
-  const openAssociation = () => {
-    setDialogError(undefined);
-    setAssociating(true);
-  };
   const editorActions = (
     <>
       <Button color="primary" variant="text" size="small" onClick={closeEditor}>
@@ -482,24 +464,8 @@ export default function ProjectOverviewPage() {
         />
       );
     }
-    if (!process) {
-      // Whoever cannot associate a process finds the project's agents, its landing page.
-      if (!access.settled) return null;
-      if (!access.offered) return <Navigate to={`/team/${spaceId}/agents`} replace />;
-      return (
-        <PageEmptyState
-          icon="account_tree"
-          message={t("rework.processes.project.noProcess")}
-          action={{
-            label: t("rework.processes.associate.title"),
-            icon: "account_tree",
-            // The dialog opens once the published processes are loaded.
-            disabled: !access.allowed || associating,
-            onClick: openAssociation,
-          }}
-        />
-      );
-    }
+    // Without a process, the project's agents are its landing page.
+    if (!process) return <Navigate to={`/team/${spaceId}/agents`} replace />;
     if (!applied) return null;
     return (
       <>
@@ -548,23 +514,6 @@ export default function ProjectOverviewPage() {
         </>
       ) : (
         <div className={styles.readingScroll}>{renderBody()}</div>
-      )}
-      {associating && available.currentData && (
-        <AssociateProcessDialog
-          open
-          options={available.currentData.map(toAvailableOption)}
-          members={roleHolders}
-          busy={association.isLoading}
-          error={dialogError}
-          onCancel={() => setAssociating(false)}
-          onAssociate={(input) => void submitAssociation(input)}
-          onCreateOwn={() => {
-            setAssociating(false);
-            setDraft("");
-            setChecks({ valid: false, diagnostics: [] });
-            setMode("own");
-          }}
-        />
       )}
       {confirmingOwn && parsedDraft.definition && (
         <AssociateProcessDialog

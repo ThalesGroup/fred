@@ -7813,7 +7813,7 @@
         "processAgents_one": "Applying the process “{{name}}” and creating {{count}} agent",
         "processAgents_other": "Applying the process “{{name}}” and creating {{count}} agents"
       },
-      "processFailed": "The project is created, but the process could not be associated. Try again from the overview."
+      "processFailed": "The project is created, but the process could not be associated. Try again from the project settings, Process section."
     },
     "delegatedConversation": {
       "close": "Close the exchange",
@@ -8649,6 +8649,11 @@
         "projectsStay_other": "The {{count}} projects associated with version {{version}} stay on it.",
         "immutable": "A published version can no longer change.",
         "done": "Version {{version}} published"
+      },
+      "settings": {
+        "title": "Process",
+        "follows": "The project follows this process. Its progress is run from the overview.",
+        "openOverview": "Open the overview"
       },
       "associate": {
         "title": "Associate a business process",

@@ -53,6 +53,32 @@
   }
 }
 
+.processPage {
+  gap: var(--spacing-m);
+}
+
+/* The project's process, or the way to give it one. */
+.processCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container);
+  padding: var(--spacing-m);
+}
+
+.processName {
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+  overflow-wrap: anywhere;
+}
+
+.processHint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
 .modelsPage {
   gap: var(--spacing-m);
 }

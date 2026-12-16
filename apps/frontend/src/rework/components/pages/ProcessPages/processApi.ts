@@ -357,3 +357,6 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   for (const item of old.values()) if (!next.has(item.key)) push(`${item.kind}_removed`, item.name);
   return changes;
 }
+
+/** The location state asking the overview of a project without a process to write its own. */
+export const CREATE_OWN_PROCESS = { createOwnProcess: true };

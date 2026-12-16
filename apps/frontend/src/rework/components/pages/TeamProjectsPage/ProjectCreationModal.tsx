@@ -134,6 +134,8 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       }
       return;
     }
+    // A failed association leaves the project without a process: its settings offer it again.
+    let landing = chosen ? "overview" : "agents";
     if (chosen) {
       setSteps(["done", "running"]);
       try {
@@ -147,13 +149,12 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
           },
         }).unwrap();
       } catch {
-        // The project stays: its overview offers to associate the process again.
         showError({ summary: t("rework.projectCreation.processFailed") });
+        landing = "settings/process";
       }
     }
     onClose();
-    // With a process, its overview; even after a failed association, which it offers again.
-    navigate(`/team/${projectId}/${chosen ? "overview" : "agents"}`);
+    navigate(`/team/${projectId}/${landing}`);
   };
 
   return (

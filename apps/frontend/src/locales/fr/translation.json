@@ -7813,7 +7813,7 @@
         "processAgents_one": "Application du processus « {{name}} » et création de {{count}} agent",
         "processAgents_other": "Application du processus « {{name}} » et création de {{count}} agents"
       },
-      "processFailed": "Le projet est créé, mais le processus n'a pas pu être associé. Réessayez depuis la vue d'ensemble."
+      "processFailed": "Le projet est créé, mais le processus n'a pas pu être associé. Réessayez depuis les paramètres du projet, rubrique Processus."
     },
     "delegatedConversation": {
       "close": "Fermer l'échange",
@@ -8649,6 +8649,11 @@
         "projectsStay_other": "Les {{count}} projets associés à la version {{version}} y restent.",
         "immutable": "Une version publiée ne se modifie plus.",
         "done": "Version {{version}} publiée"
+      },
+      "settings": {
+        "title": "Processus",
+        "follows": "Le projet suit ce processus. Son avancement se pilote depuis la vue d'ensemble.",
+        "openOverview": "Ouvrir la vue d'ensemble"
       },
       "associate": {
         "title": "Associer un processus métier",

@@ -15,10 +15,12 @@ project without a process has no Overview: it opens on its agents.
 ## Associating a process
 
 The process is chosen when creating the project, in **Business process** of
-the **New project** window. If associating fails, the project is still created
-and opens on its Overview, which offers **Associate a business process** (you
-need to be an **Editor** of the project). The window that opens gives two
-choices:
+the **New project** window, or later in the project settings, **Process**
+section (you need to be an **Editor** of the project). If associating fails at
+creation, the project is still created and opens on that section. When the
+project already follows a process, the section names it and leads to its
+Overview; a project's process cannot be removed or replaced. Otherwise,
+**Associate a business process** opens a window that gives two choices:
 
 - **pick a process published** by one of your teams, in the version published
   at that time;
@@ -66,8 +68,10 @@ in colour, to stand out at a glance.
 Click a phase, a card or a decision point: its detail opens in a panel, on the
 right of the graph. The graph moves so the chosen card stays in sight beside
 the panel; clicking another card changes the detail without closing the
-panel. On a small screen, the panel sits under the graph. The cross or the
-Escape key closes the panel. When you arrive on the Overview, the panel is
+panel. Drag its left edge to widen or narrow it (or, with that edge selected
+from the keyboard, the left and right arrows): its width is kept. On a small
+screen, the panel sits under the graph. Its header stays at the top while its
+content scrolls. The cross or the Escape key closes the panel. When you arrive on the Overview, the panel is
 already open on what is in progress furthest upstream: an activity in
 progress, or a decision whose awaited work is finished. Otherwise it opens on
 the next work to do, or on the end of the process once everything is done.
@@ -77,12 +81,12 @@ the same detail again.
 
 The panel shows only the work of what you chose, preceded by its number (1.2,
 1.2.1): its state, its description, its own guidance (the phase's is on the
-phase) and its wiki page. An activity, or a phase without activities, shows
-its **Activity work** or **Phase work** card there. A phase or an activity
+phase) and its wiki page, opened by the icon next to the cross. An activity,
+or a phase without activities, shows its work right there. A phase or an activity
 that holds others shows its progress; its activities are chosen in the graph.
 Its state comes from them and it has no button. When the process does not
 describe a phase or an activity without activities yet (no description, agent
-or expected deliverable), its card says so and offers **Adjust process**; it
+or expected deliverable), the panel says so and offers **Adjust process**; it
 is run and finished like the others. When the process names them, the detail
 also shows the **owner** and **contributors**, and "After
 1.1" for an activity that follows another: a suggested order, never a lock.
@@ -93,7 +97,7 @@ activities:
   **Skipped**. An activity moves to **In progress** by itself, as soon as its
   agent is launched from the card or a document lands in its **Deliverables**
   folder, saved by a person or by an agent;
-- at the bottom of the card, **Skip** and **Finish**, for any member who can
+- at the bottom of the panel, **Skip** and **Finish**, for any member who can
   write. Finishing stays possible even when deliverables are missing. A done
   or skipped activity only offers **Reopen**;
 - the **inputs**, when the process names them: the documents the activity
@@ -103,7 +107,7 @@ activities:
   on screen;
 - **Launch the agent**: opens a conversation with the advised agent, the
   message already started with the activity's number and name;
-- **Wiki page** or **Create the wiki page**: the activity's page in the
+- **Wiki page** or **Create the wiki page**, the icon next to the cross: the activity's page in the
   project Wiki. When an activity is finished or reopened, its **Automatic
   follow-up** notes it with the date and the person's name.
 

@@ -5,7 +5,7 @@
 // "Ajuster" opens the editor on the server's saved draft, closing saves the last
 // typing at once, and a draft left in conflict reopens instead of doing nothing.
 // Opening an activity's agent starts the activity silently. Without a process, a project
-// has no overview: only whoever can associate one stays, to do it.
+// has no overview, unless its settings asked it to write a process of the project's own.
 // The server is a fake keeping the draft and its revision; the heavy children are stubs.
 
 import type { ReactNode } from "react";
@@ -31,6 +31,7 @@ const access = vi.hoisted(() => ({ settled: true, offered: true, allowed: true }
 const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
 const acted = vi.hoisted(() => ({ requests: [] as { action: string; target: string | null }[] }));
 const navigate = vi.hoisted(() => vi.fn());
+const location = vi.hoisted(() => ({ pathname: "/team/project-1/overview", state: null as unknown }));
 
 const projectProcess = () => ({
   source_definition_id: null,
@@ -67,6 +68,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ teamId: server.project }),
   useNavigate: () => navigate,
+  useLocation: () => location,
   Navigate: ({ to }: { to: string }) => <span>{`navigate:${to}`}</span>,
 }));
 vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
@@ -189,6 +191,7 @@ beforeEach(() => {
   Object.assign(access, { settled: true, offered: true, allowed: true });
   acted.requests = [];
   navigate.mockClear();
+  location.state = null;
   cached.current = projectProcess();
   Object.values(toast).forEach((mock) => mock.mockClear());
   container = document.createElement("div");
@@ -300,18 +303,25 @@ it("starts an activity still to do when its agent opens, silently, and never one
   expect(navigate).toHaveBeenCalledTimes(2);
 });
 
-it("sends a project without a process to its agents, unless the person can associate one", () => {
+it("sends a project without a process to its agents, whoever the person", () => {
   server.missing = true;
-  Object.assign(access, { offered: false, allowed: false });
+  for (const allowed of [false, true]) {
+    Object.assign(access, { offered: allowed, allowed });
+    act(() => root.render(<ProjectOverviewPage />));
+    expect(container.textContent).toBe("navigate:/team/project-1/agents");
+  }
+});
+
+it("opens the editor on a process of the project's own when its settings ask, once", () => {
+  server.missing = true;
+  location.state = { createOwnProcess: true };
+  act(() => root.unmount());
+  root = createRoot(container);
   act(() => root.render(<ProjectOverviewPage />));
-  expect(container.textContent).toBe("navigate:/team/project-1/agents");
-  Object.assign(access, { offered: true, allowed: true });
-  act(() => root.render(<ProjectOverviewPage />));
-  expect(container.textContent).toContain("rework.processes.project.noProcess");
-  const associate = [...container.querySelectorAll("button")].find((item) =>
-    item.textContent?.endsWith("rework.processes.associate.title"),
-  );
-  expect(associate?.disabled).toBe(false);
+  expect(editor()).not.toBeNull();
+  expect(editor()!.value).toBe("");
+  // The request is taken: a reload shows the overview.
+  expect(navigate).toHaveBeenCalledWith("/team/project-1/overview", { replace: true, state: null });
 });
 
 it("waits for the answer about another project before sending a reader to its agents", () => {

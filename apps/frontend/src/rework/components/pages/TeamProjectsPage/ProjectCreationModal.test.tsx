@@ -157,13 +157,13 @@ it("applies the chosen process with all its agents and no role filled", async ()
   expect(h.navigate).toHaveBeenCalledWith("/team/project-1/overview");
 });
 
-it("keeps the project when the process fails, says so, and still opens its overview", async () => {
+it("keeps the project when the process fails, says so, and opens its process settings", async () => {
   h.associate.mockReturnValue({ unwrap: () => Promise.reject({ status: 500 }) });
   await fill();
   await act(async () => h.selectProcess?.("def-1"));
   await click(button("rework.create"));
   expect(h.showError).toHaveBeenCalledWith({ summary: "rework.projectCreation.processFailed" });
-  expect(h.navigate).toHaveBeenCalledWith("/team/project-1/overview");
+  expect(h.navigate).toHaveBeenCalledWith("/team/project-1/settings/process");
 });
 
 it("stays open on a sibling name conflict", async () => {

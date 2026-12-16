@@ -16,10 +16,13 @@ ses agents.
 ## Associer un processus
 
 Le processus se choisit en créant le projet, dans **Processus métier** de la
-fenêtre **Nouveau projet**. Si l'association échoue, le projet est tout de même
-créé et s'ouvre sur sa Vue d'ensemble, qui propose **Associer un processus
-métier** (il faut être **Éditeur** du projet). La fenêtre qui s'ouvre offre
-deux possibilités :
+fenêtre **Nouveau projet**, ou plus tard dans les paramètres du projet,
+rubrique **Processus** (il faut être **Éditeur** du projet). Si l'association
+échoue à la création, le projet est tout de même créé et s'ouvre sur cette
+rubrique. Quand le projet suit déjà un processus, la rubrique le nomme et mène
+à sa Vue d'ensemble ; le processus d'un projet ne se retire pas et ne se
+remplace pas. Sinon, **Associer un processus métier** ouvre une fenêtre qui
+offre deux possibilités :
 
 - **choisir un processus publié** par l'une de vos équipes, dans la version
   publiée à ce moment-là ;
@@ -71,8 +74,11 @@ de leur contenu ; le travail verrouillé est grisé, activités comprises. Une p
 Cliquez une phase, une carte ou un point de décision : son détail s'ouvre dans
 un panneau, à droite du graphe. Le graphe se décale pour que la carte choisie
 reste visible à côté du panneau ; cliquer une autre carte change le détail
-sans fermer le panneau. Sur un petit écran, le panneau se place sous le graphe.
-La croix ou la touche Échap ferme le panneau. En arrivant sur la Vue
+sans fermer le panneau. Faites glisser son bord gauche pour l'élargir ou le
+rétrécir (ou, une fois ce bord sélectionné au clavier, les flèches gauche et
+droite) : sa largeur est retenue. Sur un petit écran, le panneau se place sous
+le graphe. Son en-tête reste en haut quand son contenu défile. La croix ou la
+touche Échap ferme le panneau. En arrivant sur la Vue
 d'ensemble, le panneau est déjà ouvert sur ce qui est en cours le plus en
 amont : une activité en cours, ou une décision dont le travail attendu est
 fini. Sinon, il s'ouvre sur le prochain travail à faire, ou sur la fin du
@@ -82,13 +88,13 @@ la recharger, ou l'envoyer à un collègue, rouvre le même détail.
 
 Le panneau ne montre que le travail de ce que vous avez choisi, précédé de son
 numéro (1.2, 1.2.1) : son état, sa description, ses propres consignes (celles
-de la phase sont sur la phase) et sa page wiki. Une activité, ou une phase sans
-activités, y montre sa carte **Travail de l'activité** ou **Travail de la
-phase**. Une phase ou une activité qui en regroupe d'autres montre son
+de la phase sont sur la phase) et sa page wiki, ouverte par l'icône à côté de
+la croix. Une activité, ou une phase sans activités, y montre directement son
+travail. Une phase ou une activité qui en regroupe d'autres montre son
 avancement ; ses activités se choisissent dans le graphe. Son état vient
 d'elles et elle n'a pas de bouton. Quand le processus ne décrit pas encore une
 phase ou une activité sans activités (ni description, ni agent, ni livrable
-attendu), sa carte le dit et propose **Ajuster processus** ; elle se mène et se termine comme les
+attendu), le panneau le dit et propose **Ajuster processus** ; elle se mène et se termine comme les
 autres. Le détail indique aussi, quand le processus les nomme, le
 **porteur** et les **contributeurs**, et « Après 1.1 » pour une activité qui
 en suit une autre : un ordre conseillé, jamais un verrou. Les **Consignes**,
@@ -98,7 +104,7 @@ repliées, s'ouvrent d'un clic. Pour chaque activité sans activités :
   **Ignorée**. Une activité passe **En cours** d'elle-même, dès qu'on lance
   son agent depuis la carte ou qu'un document arrive dans son dossier
   **Livrables**, enregistré par une personne ou par un agent ;
-- en bas de la carte, **Ignorer** et **Terminer**, pour tout membre qui peut
+- en bas du panneau, **Ignorer** et **Terminer**, pour tout membre qui peut
   écrire. Terminer reste possible même si des livrables manquent. Une activité
   terminée ou ignorée n'offre plus que **Rouvrir** ;
 - les **entrants**, quand le processus en désigne : les documents dont
@@ -108,7 +114,7 @@ repliées, s'ouvrent d'un clic. Pour chaque activité sans activités :
   sans bloc à l'écran ;
 - **Lancer l'agent** : ouvre une conversation avec l'agent conseillé, le
   message déjà commencé par le numéro et le nom de l'activité ;
-- **Page wiki** ou **Créer la page wiki** : la page de l'activité dans le Wiki
+- **Page wiki** ou **Créer la page wiki**, l'icône à côté de la croix : la page de l'activité dans le Wiki
   du projet. Quand une activité est terminée ou rouverte, son **Suivi
   automatique** le note avec la date et le nom de la personne.
 

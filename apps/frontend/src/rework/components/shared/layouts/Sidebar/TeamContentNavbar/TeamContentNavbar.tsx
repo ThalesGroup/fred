@@ -99,6 +99,8 @@ export default function TeamContentNavbar() {
   const isPersonalTeam = space ? space.kind === "personal" : legacyPersonalTeam;
   const manage = useSpaceAccess(space?.id, "manage");
   const content = useSpaceAccess(space?.id, "read");
+  // Who can give a project its process: its overview's and settings' own check.
+  const write = useSpaceAccess(space?.kind === "project" ? space.id : undefined, "write");
   // Navigation uses the last successful answer while access is rechecked.
   // This does not authorize page actions; access errors offer a retry below.
   // Every role holder is a member: a team's or project's members read its content and open its settings.
@@ -249,6 +251,17 @@ export default function TeamContentNavbar() {
             label: t("rework.teamSettings.navigation.parameters"),
             icon: { category: "outlined", type: "settings" },
             linkProps: { to: `${settingsBase}/parameters` },
+          },
+        ] satisfies NavigationMenuItemProps[])
+      : []),
+    // A project's process, chosen at creation or here later.
+    ...(space?.kind === "project" && write.offered
+      ? ([
+          {
+            type: "link",
+            label: t("rework.processes.settings.title"),
+            icon: { category: "outlined", type: "account_tree" },
+            linkProps: { to: `${settingsBase}/process` },
           },
         ] satisfies NavigationMenuItemProps[])
       : []),
