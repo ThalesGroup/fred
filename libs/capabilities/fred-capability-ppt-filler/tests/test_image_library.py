@@ -30,13 +30,13 @@ import pytest
 from builder_decks import build_showcase_template
 from deck_builders import png_bytes
 from fred_capability_ppt_filler.builder import capability as capability_mod
+from fred_capability_ppt_filler.builder import image_library as library_mod
 from fred_capability_ppt_filler.builder import tools as tools_mod
 from fred_capability_ppt_filler.builder.analysis import analyze_template
 from fred_capability_ppt_filler.builder.capability import (
     PptBuilderCapability,
     PptBuilderConfig,
 )
-from fred_capability_ppt_filler.builder import image_library as library_mod
 from fred_capability_ppt_filler.builder.image_library import (
     CATALOG_FILE,
     PACK_FILE,
@@ -629,7 +629,7 @@ async def test_a_plan_without_a_library_id_never_reads_the_library():
     bound = _Bound()
     library = tools_mod.capability_image_library(_ctx(bound))
     assert library is not None
-    assert await library.lookup({"12c246c0b2a8471cb94b7e6de449cb45", "belgium"}) == {}
+    assert await library.lookup({"doc-belgium-flag", "belgium"}) == {}
     assert bound.reads == []
 
 
