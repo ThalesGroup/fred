@@ -1929,7 +1929,50 @@
         "busy": "Les exports sont occupés. Réessayez dans quelques instants.",
         "invalidRange": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui.",
         "tooLarge": "Cette période produit trop de données pour un seul export. Raccourcissez-la.",
-        "error": "Le téléchargement a échoué. Réessayez."
+        "error": "Le téléchargement a échoué. Réessayez.",
+        "tabs": { "export": "Exports", "analyses": "Analyses", "prompt": "Prompt" },
+        "analysis": {
+          "alignment": {
+            "title": "Cohérence avec la mission de l'équipe",
+            "description": "Repérez les {{agentsNicknamePlural}} dont l'usage déclaré s'écarte de la description de leur équipe."
+          },
+          "ai_act": {
+            "title": "Repérage des usages à haut risque",
+            "description": "Identifiez les usages déclarés à examiner au regard de l'article 6 et de l'annexe III de l'AI Act.",
+            "source": "Consulter l'article 6 et l'annexe III"
+          },
+          "run": "Lancer l'analyse",
+          "running": "Analyse en cours...",
+          "runningDetail": "L'analyse est en cours. Revenez sur cette page pour consulter le rapport.",
+          "loading": "Chargement du dernier rapport...",
+          "retry": "Réessayer",
+          "failed": "L'analyse n'a pas abouti. Réessayez.",
+          "unavailable": "Le service d'analyse est indisponible.",
+          "loadError": "Impossible de charger l'état de l'analyse.",
+          "noReport": "Aucun rapport pour cette analyse.",
+          "noFindings": "Les descriptions examinées n'ont donné lieu à aucun signalement ni cas à qualifier.",
+          "report": "{{date}} · {{count}} à examiner sur {{total}} {{agentsNicknamePlural}} · Prompt {{version}}",
+          "team": "Équipe",
+          "admins": "Administrateurs de l'équipe",
+          "status": "Statut",
+          "reason": "Motif",
+          "noContact": "Contact indisponible",
+          "finding": { "clear": "Aucun signalement", "flagged": "Signalé", "needs_review": "À qualifier" }
+        },
+        "prompt": {
+          "title": "Prompt des analyses Compliance",
+          "description": "Ces critères s'appliquent aux nouvelles analyses des descriptions déclarées.",
+          "label": "Critères d'analyse",
+          "version": "Version {{version}}",
+          "save": "Enregistrer le prompt",
+          "saving": "Enregistrement...",
+          "saved": "Prompt enregistré.",
+          "reload": "Recharger le prompt enregistré",
+          "loading": "Chargement du prompt...",
+          "loadError": "Impossible de charger le prompt.",
+          "conflict": "Le prompt enregistré a changé. Rechargez-le pour continuer.",
+          "failed": "Impossible d'enregistrer le prompt."
+        }
       },
       "conversationTraces": {
         "personalSpace": "Espace personnel",

@@ -3128,6 +3128,31 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    getComplianceAnalysisPrompt: build.query<GetComplianceAnalysisPromptApiResponse, GetComplianceAnalysisPromptApiArg>(
+      {
+        query: () => ({ url: `/control-plane/v1/admin/compliance/analysis-prompt` }),
+      },
+    ),
+    updateComplianceAnalysisPrompt: build.mutation<
+      UpdateComplianceAnalysisPromptApiResponse,
+      UpdateComplianceAnalysisPromptApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/compliance/analysis-prompt`,
+        method: "PUT",
+        body: queryArg.updateCompliancePrompt,
+      }),
+    }),
+    getComplianceAnalysis: build.query<GetComplianceAnalysisApiResponse, GetComplianceAnalysisApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/admin/compliance/analyses/${queryArg.kind}` }),
+    }),
+    startComplianceAnalysis: build.mutation<StartComplianceAnalysisApiResponse, StartComplianceAnalysisApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/compliance/analyses/${queryArg.kind}`,
+        method: "POST",
+        body: queryArg.bodyStartComplianceAnalysis,
+      }),
+    }),
   }),
   overrideExisting: false,
 });
@@ -5319,6 +5344,21 @@ export type ExportComplianceInventoryApiArg = {
   lang?: "fr" | "en";
   agentsNicknameSingular?: string;
   agentsNicknamePlural?: string;
+};
+export type GetComplianceAnalysisPromptApiResponse = /** status 200 Successful Response */ CompliancePrompt;
+export type GetComplianceAnalysisPromptApiArg = void;
+export type UpdateComplianceAnalysisPromptApiResponse = /** status 200 Successful Response */ CompliancePrompt;
+export type UpdateComplianceAnalysisPromptApiArg = {
+  updateCompliancePrompt: UpdateCompliancePrompt;
+};
+export type GetComplianceAnalysisApiResponse = /** status 200 Successful Response */ ComplianceAnalysisState;
+export type GetComplianceAnalysisApiArg = {
+  kind: ComplianceAnalysisKind;
+};
+export type StartComplianceAnalysisApiResponse = /** status 202 Successful Response */ ComplianceAnalysisState;
+export type StartComplianceAnalysisApiArg = {
+  kind: ComplianceAnalysisKind;
+  bodyStartComplianceAnalysis: BodyStartComplianceAnalysis;
 };
 export type HealthResponse = {
   status?: "ok";
@@ -8977,6 +9017,48 @@ export type PlatformStats = {
 export type ResetLaunchResponse = {
   task_id: string;
 };
+export type CompliancePrompt = {
+  text: string;
+  version: string;
+  updated_at?: string | null;
+};
+export type UpdateCompliancePrompt = {
+  text: string;
+  version: string;
+};
+export type ComplianceAnalysisKind = "alignment" | "ai_act";
+export type ComplianceFindingStatus = "clear" | "flagged" | "needs_review";
+export type ComplianceFinding = {
+  team_id: string;
+  team_name: string;
+  agent_name: string;
+  status: ComplianceFindingStatus;
+  reason: string;
+  legal_basis?: string | null;
+};
+export type ComplianceReport = {
+  kind: ComplianceAnalysisKind;
+  generated_at: string;
+  prompt_version: string;
+  language: "en" | "fr";
+  total_agents: number;
+  models: string[];
+  findings: ComplianceFinding[];
+};
+export type ComplianceAdminContact = {
+  name: string | null;
+  email: string | null;
+};
+export type ComplianceAnalysisState = {
+  status: "idle" | "running" | "failed" | "unavailable";
+  report?: ComplianceReport | null;
+  contacts?: {
+    [key: string]: ComplianceAdminContact[];
+  };
+};
+export type BodyStartComplianceAnalysis = {
+  language?: "en" | "fr";
+};
 export const {
   useHealthzControlPlaneV1HealthzGetQuery,
   useLazyHealthzControlPlaneV1HealthzGetQuery,
@@ -9467,4 +9549,10 @@ export const {
   useResetPlatformDataControlPlaneV1ImportExportResetPostMutation,
   useExportComplianceInventoryQuery,
   useLazyExportComplianceInventoryQuery,
+  useGetComplianceAnalysisPromptQuery,
+  useLazyGetComplianceAnalysisPromptQuery,
+  useUpdateComplianceAnalysisPromptMutation,
+  useGetComplianceAnalysisQuery,
+  useLazyGetComplianceAnalysisQuery,
+  useStartComplianceAnalysisMutation,
 } = injectedRtkApi;

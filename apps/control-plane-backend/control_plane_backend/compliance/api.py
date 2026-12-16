@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from fred_core import ORGANIZATION_ID, KeycloakUser, OrganizationPermission, RebacEngine
+from fred_core import KeycloakUser
 from fred_core.common import TeamId, is_personal_team_ref
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import (
@@ -33,6 +33,7 @@ from pydantic.json_schema import SkipJsonSchema
 
 from control_plane_backend.app.container import ControlPlaneContainer
 from control_plane_backend.app.dependencies import get_application_container
+from control_plane_backend.compliance.access import require_compliance_access
 from control_plane_backend.compliance.workbook import (
     EXCEL_MAX_COLUMNS,
     MONTHLY_USAGE_COLUMNS,
@@ -215,14 +216,7 @@ async def export_compliance_inventory(
 ) -> Response:
     """Authorize the caller before reading platform-wide identities and inventory."""
     rebac = container.get_rebac_engine()
-    if not rebac.enabled:
-        raise HTTPException(403, "compliance_export_requires_rebac")
-    await rebac.check_user_permission_or_raise(
-        user,
-        OrganizationPermission.CAN_EXPORT_COMPLIANCE,
-        ORGANIZATION_ID,
-        consistency_token=RebacEngine.HIGHER_CONSISTENCY,
-    )
+    await require_compliance_access(rebac, user)
     now = datetime.now(REPORT_ZONE)
     start, end = _usage_bounds(now, months, since, until)
     period = bucket_starts(

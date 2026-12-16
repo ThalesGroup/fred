@@ -1929,7 +1929,50 @@
         "busy": "Other exports are in progress. Try again shortly.",
         "invalidRange": "Choose a start date on or before the end date, up to today.",
         "tooLarge": "This period produces too much data for one export. Choose a shorter period.",
-        "error": "The download failed. Try again."
+        "error": "The download failed. Try again.",
+        "tabs": { "export": "Exports", "analyses": "Analyses", "prompt": "Prompt" },
+        "analysis": {
+          "alignment": {
+            "title": "Team mission alignment",
+            "description": "Find {{agentsNicknamePlural}} whose declared purpose diverges from their team's description."
+          },
+          "ai_act": {
+            "title": "AI Act screening",
+            "description": "Identify declared uses that warrant a high-risk review under Article 6 and Annex III.",
+            "source": "Read Article 6 and Annex III"
+          },
+          "run": "Run analysis",
+          "running": "Analysing...",
+          "runningDetail": "The review is running. You can return to this page to see the report.",
+          "loading": "Loading the latest report...",
+          "retry": "Retry",
+          "failed": "The analysis did not complete. Try again.",
+          "unavailable": "The analysis service is unavailable.",
+          "loadError": "The analysis status could not be loaded.",
+          "noReport": "No report for this analysis yet.",
+          "noFindings": "The reviewed descriptions produced no flags or cases needing review.",
+          "report": "{{date}} · {{count}} to review out of {{total}} {{agentsNicknamePlural}} · Prompt {{version}}",
+          "team": "Team",
+          "admins": "Team administrators",
+          "status": "Status",
+          "reason": "Reason",
+          "noContact": "Contact unavailable",
+          "finding": { "clear": "No flag", "flagged": "Flagged", "needs_review": "Needs review" }
+        },
+        "prompt": {
+          "title": "Compliance analysis prompt",
+          "description": "These criteria apply to new analyses of the declared descriptions.",
+          "label": "Review criteria",
+          "version": "Version {{version}}",
+          "save": "Save prompt",
+          "saving": "Saving...",
+          "saved": "Prompt saved.",
+          "reload": "Reload saved prompt",
+          "loading": "Loading prompt...",
+          "loadError": "The prompt could not be loaded.",
+          "conflict": "The saved prompt changed. Reload it to continue editing.",
+          "failed": "The prompt could not be saved."
+        }
       },
       "conversationTraces": {
         "personalSpace": "Personal space",

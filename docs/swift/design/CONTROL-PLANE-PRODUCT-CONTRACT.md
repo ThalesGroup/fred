@@ -5990,3 +5990,28 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   The SQL aliases are stable in both workbook languages. Missing coverage remains
   blank. OpenSearch estimates distinct counts and PostgreSQL counts known IDs
   exactly. KPI outages leave the inventory available and mark usage unavailable.
+
+### Description reviews
+
+`GET` and `POST /control-plane/v1/admin/compliance/analyses/{kind}` read and
+start the `alignment` and `ai_act` reviews. `GET` and `PUT` on
+`/control-plane/v1/admin/compliance/analysis-prompt` expose their independent
+prompt. These operations use the same enforced Compliance permission and own
+credential check as the inventory export. A prompt write compares the submitted
+revision with the stored revision. Deployment uses the packaged initial prompt
+until a compliance officer saves an override.
+
+The Temporal worker runs one active workflow per review kind. It reads the prompt
+once for a run and sends bounded batches of declared team and agent descriptions
+to the configured Runtime using the Control Plane workload credential. The
+Runtime uses its default chat profile and validates one structured decision for
+each input. The report retains the actual model names, prompt revision, generation
+time, number of agents and findings. An unsuccessful run leaves the previous
+report available. The response joins current administrator contacts from the
+configured directory. Descriptions and directory contacts stay out of Temporal
+history. Contacts also stay out of model requests.
+
+An alignment finding identifies a concrete divergence from the team's declared
+mission. An AI Act finding identifies an intended use that warrants human review
+under Article 6 or Annex III. Sparse descriptions are marked for qualification.
+[Consolidated Regulation (EU) 2024/1689](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX%3A02024R1689-20260727)

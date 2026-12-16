@@ -204,6 +204,20 @@ Un administrateur de la plateforme peut attribuer et retirer ce rôle dans
 **Administration > Rôles plateforme**. Le rôle donne accès à la page
 **Compliance** et à son export.
 
+### Examiner les usages déclarés
+
+Ouvrez **Compliance > Analyses** pour examiner la cohérence avec la mission
+des équipes ou repérer des usages à haut risque au regard de l'AI Act. Les deux
+analyses lisent les descriptions déclarées des équipes et des assistants. Le
+repérage AI Act renvoie à l'article 6 et à l'annexe III, par exemple pour le
+classement de candidatures en vue d'un recrutement. Les descriptions trop
+vagues donnent le statut **À qualifier**.
+
+Le dernier rapport de chaque analyse indique sa date, la version du prompt,
+les signalements et les administrateurs actuels des équipes à contacter.
+Ouvrez **Compliance > Prompt** pour modifier les critères des prochaines
+analyses.
+
 ## Les analytiques d'une équipe
 
 La page **Analytiques** d'une équipe (dans ses réglages) montre à un

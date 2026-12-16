@@ -26,6 +26,10 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
 
 from control_plane_backend.capability_preparations.dispatcher import run_dispatcher
+from control_plane_backend.compliance.analysis_workflow import (
+    ComplianceAnalysisWorkflow,
+    analysis_queue,
+)
 from control_plane_backend.product.service import purge_released_attachment
 from control_plane_backend.scheduler.dependencies import LifecycleActionDependencies
 from control_plane_backend.scheduler.temporal.activities import (
@@ -41,6 +45,9 @@ from control_plane_backend.sessions.fork_preparation import ForkActivities
 from control_plane_backend.sessions.fork_workflow import ConversationForkWorkflow
 
 if TYPE_CHECKING:
+    from control_plane_backend.compliance.analysis_service import (
+        ComplianceAnalysisActivities,
+    )
     from control_plane_backend.product.dependencies import ProductServiceDependencies
 
 logger = logging.getLogger(__name__)
@@ -52,6 +59,7 @@ async def run_worker(
     preparation_sessions: async_sessionmaker[AsyncSession] | None = None,
     *,
     fork_deps: ProductServiceDependencies | None = None,
+    compliance_activities: ComplianceAnalysisActivities | None = None,
 ) -> None:
     """
     Connect to Temporal and run the control-plane lifecycle worker.
@@ -105,7 +113,7 @@ async def run_worker(
     logger.info("[TEMPORAL] Control-plane Temporal worker running.")
     stop = asyncio.Event()
     async with asyncio.TaskGroup() as tasks:
-        fork_tasks: list[asyncio.Task[None]] = []
+        workload_tasks: list[asyncio.Task[None]] = []
         if preparation_sessions is not None:
             tasks.create_task(run_dispatcher(client, preparation_sessions, stop))
         if fork_deps is not None and fork_deps.get_sql_session_factory is not None:
@@ -122,20 +130,32 @@ async def run_worker(
             logger.info(
                 "[TEMPORAL] Registering conversation fork worker on queue '%s'", queue
             )
-            fork_tasks = [
-                tasks.create_task(fork_worker.run()),
-                tasks.create_task(
-                    run_fork_dispatcher(
-                        client, fork_deps.get_sql_session_factory(), queue
-                    )
-                ),
-                tasks.create_task(_retry_attachment_releases(fork_deps)),
-            ]
+            workload_tasks.extend(
+                [
+                    tasks.create_task(fork_worker.run()),
+                    tasks.create_task(
+                        run_fork_dispatcher(
+                            client, fork_deps.get_sql_session_factory(), queue
+                        )
+                    ),
+                    tasks.create_task(_retry_attachment_releases(fork_deps)),
+                ]
+            )
+        if compliance_activities is not None:
+            compliance_worker = Worker(
+                client=client,
+                task_queue=analysis_queue(config.task_queue),
+                workflows=[ComplianceAnalysisWorkflow],
+                activities=[compliance_activities.analyze],
+                max_concurrent_activities=2,
+                graceful_shutdown_timeout=timedelta(seconds=30),
+            )
+            workload_tasks.append(tasks.create_task(compliance_worker.run()))
         try:
             await worker.run()
         finally:
             stop.set()
-            for task in fork_tasks:
+            for task in workload_tasks:
                 task.cancel()
 
 

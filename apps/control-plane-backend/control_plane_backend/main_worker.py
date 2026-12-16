@@ -34,6 +34,9 @@ from control_plane_backend.scheduler.dependencies import (
     build_lifecycle_action_dependencies,
 )
 from control_plane_backend.scheduler.temporal.worker import run_worker
+from control_plane_backend.compliance.analysis_service import (
+    ComplianceAnalysisActivities,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +93,9 @@ async def main() -> None:
             build_lifecycle_action_dependencies(container),
             make_session_factory(container.get_pg_async_engine()),
             fork_deps=build_product_service_dependencies(container)
+            if configuration.security.m2m.enabled
+            else None,
+            compliance_activities=ComplianceAnalysisActivities(container)
             if configuration.security.m2m.enabled
             else None,
         )

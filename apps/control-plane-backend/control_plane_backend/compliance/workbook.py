@@ -23,6 +23,7 @@ from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.agent_instances.suspension import SuspensionReason
+from control_plane_backend.compliance.access import person_name
 from control_plane_backend.kpi.export_texts import AgentLabels, Lang
 from control_plane_backend.users.schemas import UserSummary
 
@@ -148,14 +149,6 @@ def _stamp(value: datetime | None) -> str | None:
     )
 
 
-def _person_name(person: UserSummary) -> str | None:
-    full_name = " ".join(part for part in (person.first_name, person.last_name) if part)
-    for candidate in (full_name, person.username, person.email):
-        if candidate and (name := candidate.strip()) and name != person.id:
-            return name
-    return None
-
-
 def _split_list(
     entries: Iterable[tuple[str, ...]],
     empty: tuple[str, ...],
@@ -253,7 +246,7 @@ def build_archive(
         team.id: _split_list(
             sorted(
                 (
-                    (_person_name(admin) or unknown_name, admin.email or "")
+                    (person_name(admin) or unknown_name, admin.email or "")
                     for admin in map(person, memberships[team.id][0])
                 ),
                 key=lambda contact: (
@@ -350,9 +343,9 @@ def build_archive(
                 "equipe",
                 item.description,
                 status,
-                _person_name(creator) if creator else None,
+                person_name(creator) if creator else None,
                 _stamp(item.created_at),
-                _person_name(editor) if editor else None,
+                person_name(editor) if editor else None,
                 _stamp(item.updated_at),
                 item.enabled,
                 memberships[item.team_id][1],

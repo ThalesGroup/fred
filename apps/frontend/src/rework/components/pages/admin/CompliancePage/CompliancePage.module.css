@@ -22,3 +22,68 @@
   margin: 0;
   color: var(--error);
 }
+
+.analysisLayout,
+.analysisPanel {
+  display: grid;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+.analysisPanel {
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-m);
+  padding: var(--spacing-l);
+}
+
+.analysisPanel h2,
+.analysisPanel p {
+  margin: 0;
+}
+
+.panelHeading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+}
+
+.panelHeading p {
+  margin-block: var(--spacing-xs);
+}
+
+.reportMetadata,
+.legalBasis {
+  color: var(--on-surface-retreat);
+}
+
+.reportTable {
+  overflow: auto;
+}
+
+.reportTable table {
+  border-collapse: collapse;
+  width: 100%;
+  text-align: left;
+}
+
+.reportTable th,
+.reportTable td {
+  vertical-align: top;
+  border-bottom: 1px solid var(--outline-variant);
+  padding: var(--spacing-s);
+  overflow-wrap: anywhere;
+}
+
+.legalBasis,
+.contacts span,
+.contacts a {
+  display: block;
+}
+
+.contacts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

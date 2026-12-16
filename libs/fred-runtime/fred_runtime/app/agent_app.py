@@ -143,6 +143,10 @@ from fred_sdk.contracts.agent_draft import (
     AgentDraftPodRequest,
     AgentDraftResult,
 )
+from fred_sdk.contracts.compliance_analysis import (
+    ComplianceBatchRequest,
+    ComplianceBatchResult,
+)
 from fred_sdk.contracts.capability import (
     AgentCapability,
     CapabilityCatalogEntry,
@@ -376,7 +380,7 @@ from ..runtime_support.run_scope import (
     reset_owner_execution,
     set_owner_execution,
 )
-from . import creation_assistant
+from . import compliance_analysis, creation_assistant
 from .chat_input_limit import validate_runtime_request
 from .config import AgentPodConfig, ConversationFilesystemQuotaConfig
 from .container import build_pod_container
@@ -8361,6 +8365,19 @@ def _build_agent_router(
     ) -> None:
         if not await fork_workload.accepts(request, caller):
             raise HTTPException(status_code=403, detail="fork_service_required")
+
+    @router.post("/internal/compliance-analysis", include_in_schema=False)
+    async def review_compliance_batch(
+        body: ComplianceBatchRequest,
+        caller: KeycloakUser = Depends(require_own_credential_or_service),
+    ) -> ComplianceBatchResult:
+        from fred_core.security.oidc import is_conversation_fork_workload
+
+        if not is_conversation_fork_workload(
+            caller, fork_workload.client_id or "control-plane"
+        ):
+            raise HTTPException(403, "control_plane_service_required")
+        return await compliance_analysis.review_batch(body)
 
     def _fork_definition(
         request: _ConversationForkScope,

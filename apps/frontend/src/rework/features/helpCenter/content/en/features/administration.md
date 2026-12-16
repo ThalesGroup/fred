@@ -186,6 +186,18 @@ A platform administrator can grant and revoke **Compliance officer** in
 **Administration > Platform roles**. This role gives access to the Compliance
 page and its export.
 
+### Review declared agent purposes
+
+Open **Compliance > Analyses** to run a team mission alignment review or an
+AI Act screening. Both reviews read the declared team and assistant
+descriptions. The AI Act review identifies uses that warrant examination under
+Article 6 and Annex III, such as ranking job applications for recruitment.
+Cases with insufficient information appear as **Needs review**.
+
+The latest report for each review shows its date, prompt version, findings and
+the team's current administrator contacts. Open **Compliance > Prompt** to
+edit the review criteria used by subsequent analyses.
+
 ## A team's analytics
 
 A team's **Analytics** page (in its settings) shows a team **Admin** the same

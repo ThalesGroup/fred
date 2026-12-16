@@ -6947,3 +6947,9 @@ worksheet. The first has a row per team with the team name first. The second has
 a row per agent with the agent name first and usage in columns by month.
 Administrator names and emails appear in adjacent columns in both workbooks.
 The agent workbook has an **About** worksheet with the generation details.
+
+**Analyses** offers two actions for the collaborative inventory, one for team
+mission alignment and one for AI Act screening. Each action displays the last
+report with its date, prompt revision and team contacts. **Prompt** uses the
+shared platform prompt editor for the Compliance criteria. The reports surface
+potential issues and descriptions that need qualification.
