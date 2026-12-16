@@ -6989,7 +6989,7 @@ export type LibraryChange = {
   files: LibraryEntry[];
 };
 export type CreateAgentInstanceRequest = {
-  /** Values for unselected capabilities are ignored. */
+  /** Values for capabilities neither manually selected nor required are ignored. */
   capability_config_values?:
     | {
         [key: string]: {
