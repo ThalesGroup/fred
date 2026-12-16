@@ -1,7 +1,9 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Write the two compliance workbooks without retaining their cells in memory."""
+"""Write the compliance workbooks without retaining their cells in memory."""
+
+from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Iterable
@@ -9,7 +11,7 @@ from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import PureWindowsPath
 from textwrap import wrap
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 from unicodedata import category
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
@@ -27,14 +29,32 @@ from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.kpi.export_texts import AgentLabels, Lang
 from control_plane_backend.users.schemas import UserSummary
 
+if TYPE_CHECKING:
+    from control_plane_backend.compliance.agent_tools import AgentToolInventory
+    from control_plane_backend.teams.service import TeamInventoryMembership
+
 REPORT_ZONE = ZoneInfo("Europe/Paris")
 EXCEL_CELL_LENGTH = 32_767
 EXCEL_CELL_LINE_BREAKS = 253
 EXCEL_MAX_COLUMNS = 16_384
 MAX_CONTACT_LINES = 25
-CONTACT_COLUMN_LAYOUT = {
-    "Team administrator names": (44, 32),
-    "Team administrator email addresses": (56, 42),
+USAGE_FILENAME = "usage.xlsx"
+AGENT_IDENTITY_HEADERS = ("Agent name", "Owning team")
+ADMIN_CONTACT_HEADERS = (
+    "Team administrator names",
+    "Team administrator email addresses",
+)
+EDITOR_NAMES = "Team editor names"
+OTHER_MEMBER_NAMES = "Other team member names"
+ASSIGNED_CAPABILITIES = "Assigned capabilities"
+ACTIVE_TOOLS = "Active tools"
+LIST_COLUMN_LAYOUT = {
+    ADMIN_CONTACT_HEADERS[0]: (44, 32),
+    ADMIN_CONTACT_HEADERS[1]: (56, 42),
+    EDITOR_NAMES: (44, 32),
+    OTHER_MEMBER_NAMES: (44, 32),
+    ASSIGNED_CAPABILITIES: (52, 40),
+    ACTIVE_TOOLS: (52, 40),
 }
 MONTHLY_USAGE_COLUMNS = (
     "Conversations",
@@ -43,6 +63,12 @@ MONTHLY_USAGE_COLUMNS = (
     "Tokens used",
     "Compute time (minutes)",
 )
+PERIOD_USAGE_COLUMNS = (
+    "Total conversations",
+    "Total conversation turns",
+    "Total tokens used",
+    "Total compute time (minutes)",
+)
 type CellValue = str | int | float | None
 
 
@@ -50,7 +76,7 @@ class WorkbookTooWideError(ValueError):
     """The selected months and inventory exceed the Excel column limit."""
 
 
-class MonthlyUsage(NamedTuple):
+class AgentUsage(NamedTuple):
     conversations: int | None = None
     turns: int | None = None
     accounts: int | None = None
@@ -74,7 +100,7 @@ def _agent_workbook_filename(plural: str, teams_filename: str) -> str:
     filename = f"{stem}.xlsx"
     if (
         not stem
-        or filename.casefold() == teams_filename.casefold()
+        or filename.casefold() in (teams_filename.casefold(), USAGE_FILENAME)
         or PureWindowsPath(filename).is_reserved()
     ):
         return "agents.xlsx"
@@ -113,7 +139,7 @@ def _append_sheet(
 
     headings = []
     for index, value in enumerate(headers, 1):
-        layout = CONTACT_COLUMN_LAYOUT.get(value.partition(" (")[0])
+        layout = LIST_COLUMN_LAYOUT.get(value.partition(" (")[0])
         width = max(20, min(42, len(value) + 4))
         if layout is not None:
             width, line_limit = layout
@@ -237,9 +263,11 @@ def _list_cells(parts: list[tuple[str, ...]], count: int) -> Iterable[CellValue]
 def build_archive(
     teams: list[TeamMetadata],
     agents: list[AgentInstanceRecord],
-    memberships: dict[TeamId, tuple[set[str], int | None]],
+    memberships: dict[TeamId, TeamInventoryMembership],
     users: dict[str, UserSummary],
-    usage: dict[tuple[str, str], MonthlyUsage] | None,
+    agent_tools: dict[str, AgentToolInventory],
+    period_usage: dict[str, AgentUsage] | None,
+    monthly_usage: dict[tuple[str, str], AgentUsage] | None,
     period: list[datetime],
     since: datetime,
     until: datetime,
@@ -247,7 +275,7 @@ def build_archive(
     generated_at: datetime,
     labels: AgentLabels,
 ) -> bytes:
-    """Build two self-contained .xlsx files using current inventory and observed usage."""
+    """Write the team inventory, agent inventory with period totals, and monthly usage."""
 
     def t(english: str, french: str) -> str:
         return _text(lang, english, french)
@@ -268,13 +296,15 @@ def build_archive(
     for item in agents:
         agents_by_team[item.team_id].append(item)
     unknown_name = t("Name unavailable", "Nom indisponible")
-    contact_limits = tuple(limit for _, limit in CONTACT_COLUMN_LAYOUT.values())
+    contact_limits = tuple(
+        LIST_COLUMN_LAYOUT[header][1] for header in ADMIN_CONTACT_HEADERS
+    )
     admins_by_team = {
         team.id: _split_list(
             sorted(
                 (
                     (_person_name(admin) or unknown_name, admin.email or "")
-                    for admin in map(person, memberships[team.id][0])
+                    for admin in map(person, memberships[team.id].admin_ids)
                 ),
                 key=lambda contact: (
                     contact[0].casefold(),
@@ -287,6 +317,28 @@ def build_archive(
         )
         for team in teams
     }
+
+    def role_name_parts(ids: set[str], header: str) -> list[tuple[str, ...]]:
+        names = sorted(
+            (_person_name(person(uid)) or unknown_name for uid in ids),
+            key=lambda name: (name.casefold(), name),
+        )
+        return _split_list(
+            ((name,) for name in names),
+            ("",),
+            contact_limits=(LIST_COLUMN_LAYOUT[header][1],),
+        )
+
+    editors_by_team = {
+        team.id: role_name_parts(memberships[team.id].editor_ids, EDITOR_NAMES)
+        for team in teams
+    }
+    other_members_by_team = {
+        team.id: role_name_parts(
+            memberships[team.id].other_member_ids, OTHER_MEMBER_NAMES
+        )
+        for team in teams
+    }
     agent_lists = {
         team.id: _split_list(
             ((agent.display_name,) for agent in agents_by_team[team.id]),
@@ -295,12 +347,14 @@ def build_archive(
         for team in teams
     }
     admin_columns = max(map(len, admins_by_team.values()), default=1)
+    editor_columns = max(map(len, editors_by_team.values()), default=1)
+    other_member_columns = max(map(len, other_members_by_team.values()), default=1)
     agent_columns = max(map(len, agent_lists.values()), default=1)
     team_admin_contacts = {
         team_id: tuple(_list_cells(parts, admin_columns))
         for team_id, parts in admins_by_team.items()
     }
-    admin_headers = tuple(_list_headers(tuple(CONTACT_COLUMN_LAYOUT), admin_columns))
+    admin_headers = tuple(_list_headers(ADMIN_CONTACT_HEADERS, admin_columns))
 
     def team_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in teams:
@@ -310,10 +364,12 @@ def build_archive(
                 item.visibility.value,
                 item.joining_mode.value,
                 *team_admin_contacts[item.id],
+                *_list_cells(editors_by_team[item.id], editor_columns),
+                *_list_cells(other_members_by_team[item.id], other_member_columns),
                 len(agents_by_team[item.id]),
                 _stamp(item.created_at),
                 "equipe",
-                memberships[item.id][1],
+                memberships[item.id].member_count,
                 *_list_cells(agent_lists[item.id], agent_columns),
             )
 
@@ -323,6 +379,8 @@ def build_archive(
         "Team visibility",
         "Team joining mode",
         *admin_headers,
+        *_list_headers((EDITOR_NAMES,), editor_columns),
+        *_list_headers((OTHER_MEMBER_NAMES,), other_member_columns),
         "Number of agents",
         "Team creation timestamp",
         "Workspace type",
@@ -331,13 +389,37 @@ def build_archive(
     )
 
     month_labels = [month.date().isoformat()[:7] for month in period]
-    usage_rows = usage or {}
-    missing_usage = MonthlyUsage()
+    totals = period_usage or {}
+    monthly = monthly_usage or {}
+    missing_usage = AgentUsage()
+    unavailable = t("Unavailable", "Indisponible")
+    none = t("None", "Aucun")
+
+    def tool_name_parts(
+        names: tuple[str, ...] | None, header: str
+    ) -> list[tuple[str, ...]]:
+        return _split_list(
+            ((name,) for name in names or ()),
+            (unavailable if names is None else none,),
+            contact_limits=(LIST_COLUMN_LAYOUT[header][1],),
+        )
+
+    capabilities_by_agent = {
+        agent_id: tool_name_parts(tools.assigned, ASSIGNED_CAPABILITIES)
+        for agent_id, tools in agent_tools.items()
+    }
+    active_tools_by_agent = {
+        agent_id: tool_name_parts(tools.active, ACTIVE_TOOLS)
+        for agent_id, tools in agent_tools.items()
+    }
+    capability_columns = max(map(len, capabilities_by_agent.values()), default=1)
+    active_tool_columns = max(map(len, active_tools_by_agent.values()), default=1)
 
     def agent_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in agents:
             creator = person(item.created_by) if item.created_by else None
             editor = person(item.updated_by) if item.updated_by else None
+            total = totals.get(item.agent_instance_id, missing_usage)
             status = "desactive"
             if item.is_suspended:
                 status = "suspendu"
@@ -354,21 +436,50 @@ def build_archive(
                 _person_name(editor) if editor else None,
                 _stamp(item.updated_at),
                 item.enabled,
-                memberships[item.team_id][1],
+                memberships[item.team_id].member_count,
                 creator.email if creator else None,
                 *team_admin_contacts[item.team_id],
+                *_list_cells(
+                    capabilities_by_agent[item.agent_instance_id], capability_columns
+                ),
+                *_list_cells(
+                    active_tools_by_agent[item.agent_instance_id], active_tool_columns
+                ),
+                total.conversations,
+                total.turns,
+                total.tokens,
+                total.minutes,
+            )
+
+    def period_rows() -> Iterable[tuple[CellValue, ...]]:
+        for item in agents:
+            total = totals.get(item.agent_instance_id, missing_usage)
+            yield (
+                item.display_name,
+                team_by_id[item.team_id].name,
+                total.conversations,
+                total.turns,
+                total.tokens,
+                total.minutes,
+                total.accounts,
+            )
+
+    def monthly_rows() -> Iterable[tuple[CellValue, ...]]:
+        for item in agents:
+            yield (
+                item.display_name,
+                team_by_id[item.team_id].name,
                 *(
                     value
                     for month in month_labels
-                    for value in usage_rows.get(
+                    for value in monthly.get(
                         (item.agent_instance_id, month), missing_usage
                     )
                 ),
             )
 
     agent_headers = (
-        "Agent name",
-        "Owning team",
+        *AGENT_IDENTITY_HEADERS,
         "Workspace type",
         "Agent description",
         "Agent status",
@@ -380,13 +491,22 @@ def build_archive(
         "Number of team members",
         "Creator email address",
         *admin_headers,
+        *_list_headers((ASSIGNED_CAPABILITIES,), capability_columns),
+        *_list_headers((ACTIVE_TOOLS,), active_tool_columns),
+        *PERIOD_USAGE_COLUMNS,
+    )
+    monthly_headers = (
+        *AGENT_IDENTITY_HEADERS,
         *(
             f"{month} {column}"
             for month in month_labels
             for column in MONTHLY_USAGE_COLUMNS
         ),
     )
-    if max(len(team_headers), len(agent_headers)) > EXCEL_MAX_COLUMNS:
+    if (
+        max(len(team_headers), len(agent_headers), len(monthly_headers))
+        > EXCEL_MAX_COLUMNS
+    ):
         raise WorkbookTooWideError
 
     teams_book = Workbook(write_only=True)
@@ -395,8 +515,23 @@ def build_archive(
     _append_sheet(
         agents_book, t("Inventory", "Inventaire"), agent_headers, agent_rows()
     )
+    usage_book = Workbook(write_only=True)
+    _append_sheet(
+        usage_book,
+        t("Period", "Période"),
+        (
+            *AGENT_IDENTITY_HEADERS,
+            *PERIOD_USAGE_COLUMNS,
+            "Unique users over the period",
+        ),
+        period_rows(),
+    )
+    _append_sheet(
+        usage_book, t("By month", "Par mois"), monthly_headers, monthly_rows()
+    )
+    kpi_source = t("Configured analytics store", "Stockage Analytics configuré")
     _append_about(
-        agents_book,
+        usage_book,
         t("About", "À propos"),
         (
             (t("Generated at", "Généré le"), _stamp(generated_at)),
@@ -410,10 +545,12 @@ def build_archive(
             ),
             (t("Usage end (exclusive)", "Fin de l'usage (exclue)"), until.isoformat()),
             (
-                t("KPI source", "Source KPI"),
-                t("Unavailable", "Indisponible")
-                if usage is None
-                else t("Configured analytics store", "Stockage Analytics configuré"),
+                t("Monthly usage source", "Source de l'usage mensuel"),
+                kpi_source if monthly_usage is not None else unavailable,
+            ),
+            (
+                t("Period totals source", "Source des totaux de la période"),
+                kpi_source if period_usage is not None else unavailable,
             ),
             (
                 t("Blank usage cells", "Cellules d'usage vides"),
@@ -425,8 +562,8 @@ def build_archive(
             (
                 t("Distinct counts", "Comptages distincts"),
                 t(
-                    "OpenSearch estimates distinct accounts and conversations. PostgreSQL counts known identifiers exactly.",
-                    "OpenSearch estime les comptes et conversations distincts. PostgreSQL compte exactement les identifiants connus.",
+                    "Each account counts once per agent over the selected period in Period, and once per agent in each month in By month. OpenSearch estimates distinct counts. PostgreSQL counts known identifiers exactly.",
+                    "Chaque compte est compté une fois par agent sur toute la période choisie dans Période, et une fois par agent et par mois dans Par mois. OpenSearch estime les comptages distincts. PostgreSQL compte exactement les identifiants connus.",
                 ),
             ),
             (
@@ -434,6 +571,13 @@ def build_archive(
                 t(
                     f"{labels.plural} registered in collaborative teams. Deletions remove their inventory records.",
                     f"{labels.plural} inscrits dans les équipes collaboratives. La suppression retire la fiche du registre.",
+                ),
+            ),
+            (
+                t("Active tools", "Outils actifs"),
+                t(
+                    "Catalog tools activated by the agent's configuration or platform defaults and permitted for its team at export time.",
+                    "Outils du catalogue activés par la configuration de l'agent ou par défaut sur la plateforme, et autorisés pour son équipe au moment de l'export.",
                 ),
             ),
             (
@@ -452,6 +596,7 @@ def build_archive(
         for name, book in (
             (teams_filename, teams_book),
             (_agent_workbook_filename(labels.plural, teams_filename), agents_book),
+            (USAGE_FILENAME, usage_book),
         ):
             with archive.open(name, "w", force_zip64=True) as entry:
                 book.save(entry)

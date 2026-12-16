@@ -6942,10 +6942,13 @@ The usage-period selector offers the last completed calendar month, the last
 12 and a custom period. A custom period uses the date fields shared with
 Analytics, with an inclusive end date or **Until now** for usage through the
 download time.
-**Download ZIP export** retrieves two workbooks, each with one filterable data
-worksheet. The first has a row per team with the team name first. The second has
-a row per agent with the agent name first and usage in columns by month. Its
-filename uses the configured plural agent label in lowercase. Both workbooks
-use English inventory headers.
-Administrator names and emails appear in adjacent columns in both workbooks.
-The agent workbook has an **About** worksheet with the generation details.
+**Download ZIP export** retrieves three workbooks with English data headers.
+The teams inventory starts with the team name and lists administrators,
+editors and other members. People who hold both roles appear in both columns.
+The agent inventory starts with the agent name and includes assigned
+capabilities, active catalog tools and period totals. Its filename uses the
+configured plural label in lowercase. Both inventories place administrator
+names and emails in adjacent columns. `usage.xlsx` contains **Period** and
+**By month** worksheets with one row per agent, plus **About** with generation
+details. **Period** counts each user once per agent across the selected dates.
+**By month** counts each user once per agent in each month of use.

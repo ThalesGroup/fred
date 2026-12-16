@@ -7,6 +7,7 @@ import asyncio
 import logging
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
+from itertools import batched
 from typing import Annotated, Literal
 
 import anyio
@@ -19,6 +20,7 @@ from fred_core.kpi.kpi_reader_structures import (
     GroupKey,
     KPIAgg,
     KPIQuery,
+    KPIRow,
     TimeBucket,
     all_of,
     any_of,
@@ -33,11 +35,12 @@ from pydantic.json_schema import SkipJsonSchema
 
 from control_plane_backend.app.container import ControlPlaneContainer
 from control_plane_backend.app.dependencies import get_application_container
+from control_plane_backend.compliance.agent_tools import agent_tools_for_inventory
 from control_plane_backend.compliance.workbook import (
     EXCEL_MAX_COLUMNS,
     MONTHLY_USAGE_COLUMNS,
     REPORT_ZONE,
-    MonthlyUsage,
+    AgentUsage,
     WorkbookTooWideError,
     build_archive,
 )
@@ -45,7 +48,10 @@ from control_plane_backend.kpi.export_texts import AgentLabels
 from control_plane_backend.kpi.presets.analytics_agents import AGENT_TURNS, BY_AGENT_ID
 from control_plane_backend.kpi.presets.common import TOKEN_SUMS
 from control_plane_backend.kpi.utils import bucket_starts
-from control_plane_backend.teams.service import team_admins_and_member_counts
+from control_plane_backend.product.dependencies import (
+    build_product_service_dependencies,
+)
+from control_plane_backend.teams.service import team_memberships_for_inventory
 from control_plane_backend.users.dependencies import build_user_service_dependencies
 from control_plane_backend.users.service import get_users_by_ids
 
@@ -53,6 +59,8 @@ router = APIRouter(tags=["Compliance"])
 logger = logging.getLogger(__name__)
 # Bound the work of generating a download in the request worker.
 MAX_AGENT_MONTHS = 100_000
+# Limit the size of each KPI terms filter for large inventories.
+AGENT_IDS_PER_USAGE_QUERY = 10_000
 # Per-replica admission keeps repeated downloads from monopolizing shared pools.
 _exports = anyio.Semaphore(2)
 
@@ -85,87 +93,120 @@ def _usage_bounds(
     return start, end
 
 
-async def _monthly_usage(
+async def _usage_rows(
     store: BaseKPIStore | None,
     team_ids: list[TeamId],
+    agent_ids: list[str],
     start: datetime,
     end: datetime,
-) -> dict[tuple[str, str], MonthlyUsage] | None:
-    """Read retained turns by instance and month; None denotes an unavailable source."""
+    group_by: list[GroupKey],
+) -> list[KPIRow] | None:
     if store is None:
         return None
-    if not team_ids:
-        return {}
-    user_field = "dims.user_id"
+    if not team_ids or not agent_ids:
+        return []
     session_field = "dims.session_id"
-    query = KPIQuery(
-        where=all_of(
-            AGENT_TURNS, eq("dims.team_id", *team_ids), between(start, lt=end)
+    user_field = "dims.user_id"
+    metrics = [
+        *TOKEN_SUMS,
+        KPIAgg(
+            alias="conversations",
+            op="distinct",
+            field=session_field,
+            where=none_of(eq(session_field, "", "unknown")),
         ),
-        group_by=[
-            BY_AGENT_ID,
-            GroupKey(bucket=TimeBucket(unit="month", tz=REPORT_ZONE.key)),
-        ],
-        select=[
-            *TOKEN_SUMS,
-            KPIAgg(
-                alias="conversations",
-                op="distinct",
-                field=session_field,
-                where=none_of(eq(session_field, "", "unknown")),
+        KPIAgg(
+            alias="accounts",
+            op="distinct",
+            field=user_field,
+            where=none_of(eq(user_field, "", "unknown")),
+        ),
+        KPIAgg(
+            alias="turns_with_tokens",
+            op="count",
+            where=any_of(
+                exists("quantities.input_tokens"), exists("quantities.output_tokens")
             ),
-            KPIAgg(
-                alias="accounts",
-                op="distinct",
-                field=user_field,
-                where=none_of(eq(user_field, "", "unknown")),
-            ),
-            KPIAgg(
-                alias="turns_with_tokens",
-                op="count",
-                where=any_of(
-                    *(
-                        exists(field)
-                        for field in (
-                            "quantities.input_tokens",
-                            "quantities.output_tokens",
-                        )
-                    )
-                ),
-            ),
-            KPIAgg(alias="duration_ms", op="sum", field="metric.value"),
-            KPIAgg(
-                alias="turns_with_duration", op="count", where=exists("metric.value")
-            ),
-        ],
-    )
+        ),
+        KPIAgg(alias="duration_ms", op="sum", field="metric.value"),
+        KPIAgg(alias="turns_with_duration", op="count", where=exists("metric.value")),
+    ]
+    rows = []
     try:
-        result = await anyio.to_thread.run_sync(store.query, query)
+        for batch in batched(agent_ids, AGENT_IDS_PER_USAGE_QUERY):
+            query = KPIQuery(
+                where=all_of(
+                    AGENT_TURNS,
+                    eq("dims.team_id", *team_ids),
+                    eq(BY_AGENT_ID.name, *batch),
+                    between(start, lt=end),
+                ),
+                group_by=group_by,
+                select=metrics,
+            )
+            result = await anyio.to_thread.run_sync(store.query, query)
+            rows.extend(result.rows)
     except Exception as exc:
         logger.warning("Compliance usage query failed (%s)", type(exc).__name__)
         return None
-    usage: dict[tuple[str, str], MonthlyUsage] = {}
-    for row in result.rows:
+    return rows
+
+
+def _usage_values(row: KPIRow) -> AgentUsage:
+    minutes = None
+    if row.number("turns_with_duration"):
+        duration = Decimal(str(row.number("duration_ms")))
+        minutes = float(
+            (duration / 60_000).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        )
+    return AgentUsage(
+        conversations=int(row.number("conversations")) or None,
+        turns=row.count,
+        accounts=int(row.number("accounts")) if "accounts" in row.values else None,
+        tokens=int(row.number("input") + row.number("output"))
+        if row.number("turns_with_tokens")
+        else None,
+        minutes=minutes,
+    )
+
+
+async def _period_usage(
+    store: BaseKPIStore | None,
+    team_ids: list[TeamId],
+    agent_ids: list[str],
+    start: datetime,
+    end: datetime,
+) -> dict[str, AgentUsage] | None:
+    rows = await _usage_rows(store, team_ids, agent_ids, start, end, [BY_AGENT_ID])
+    if rows is None:
+        return None
+    usage: dict[str, AgentUsage] = {}
+    for row in rows:
+        if agent_id := row.text(BY_AGENT_ID.name):
+            usage[agent_id] = _usage_values(row)
+    return usage
+
+
+async def _monthly_usage(
+    store: BaseKPIStore | None,
+    team_ids: list[TeamId],
+    agent_ids: list[str],
+    start: datetime,
+    end: datetime,
+) -> dict[tuple[str, str], AgentUsage] | None:
+    month_bucket = GroupKey(bucket=TimeBucket(unit="month", tz=REPORT_ZONE.key))
+    rows = await _usage_rows(
+        store, team_ids, agent_ids, start, end, [BY_AGENT_ID, month_bucket]
+    )
+    if rows is None:
+        return None
+    usage: dict[tuple[str, str], AgentUsage] = {}
+    for row in rows:
         month = row.key.get(TIMESTAMP)
         agent_id = row.text(BY_AGENT_ID.name)
         if isinstance(month, datetime) and agent_id:
-            minutes = None
-            if row.number("turns_with_duration"):
-                duration = Decimal(str(row.number("duration_ms")))
-                minutes = float(
-                    (duration / 60_000).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
-                )
-            usage[agent_id, month.astimezone(REPORT_ZONE).date().isoformat()[:7]] = (
-                MonthlyUsage(
-                    conversations=int(row.number("conversations")) or None,
-                    turns=row.count,
-                    accounts=int(row.number("accounts")),
-                    tokens=int(row.number("input") + row.number("output"))
-                    if row.number("turns_with_tokens")
-                    else None,
-                    minutes=minutes,
-                )
-            )
+            month_label = month.astimezone(REPORT_ZONE).date().isoformat()[:7]
+            usage[agent_id, month_label] = _usage_values(row)
     return usage
 
 
@@ -179,7 +220,7 @@ def _read_result[T](result: T | BaseException) -> T:
 @router.get(
     "/admin/compliance/export",
     operation_id="export_compliance_inventory",
-    summary="Export the platform compliance inventory as two Excel workbooks in a ZIP",
+    summary="Export Compliance teams, agents and usage as three Excel workbooks in a ZIP",
     response_class=Response,
     responses={200: {"content": {"application/zip": {}}}},
 )
@@ -246,34 +287,58 @@ async def export_compliance_inventory(
         team_ids = [team.id for team in teams]
         agents_result, memberships_result = await asyncio.gather(
             container.get_agent_instance_store().list_all(team_ids=team_ids),
-            team_admins_and_member_counts(rebac, team_ids),
+            team_memberships_for_inventory(rebac, team_ids),
             return_exceptions=True,
         )
         agents = _read_result(agents_result)
         memberships = _read_result(memberships_result)
         if len(agents) * len(period) > MAX_AGENT_MONTHS:
             raise HTTPException(413, "compliance_export_too_large")
-        directory_ids = {uid for ids, _ in memberships.values() for uid in ids}
+        directory_ids = {
+            uid
+            for membership in memberships.values()
+            for ids in (
+                membership.admin_ids,
+                membership.editor_ids,
+                membership.other_member_ids,
+            )
+            for uid in ids
+        }
         directory_ids.update(
             uid
             for agent in agents
             for uid in (agent.created_by, agent.updated_by)
             if uid
         )
-        users_result, usage_result = await asyncio.gather(
+        kpi_store = container.get_kpi_store()
+        agent_ids = [agent.agent_instance_id for agent in agents]
+        (
+            users_result,
+            tools_result,
+            period_result,
+            monthly_result,
+        ) = await asyncio.gather(
             get_users_by_ids(directory_ids, build_user_service_dependencies(container)),
-            _monthly_usage(container.get_kpi_store(), team_ids, start, end),
+            agent_tools_for_inventory(
+                agents, build_product_service_dependencies(container), lang
+            ),
+            _period_usage(kpi_store, team_ids, agent_ids, start, end),
+            _monthly_usage(kpi_store, team_ids, agent_ids, start, end),
             return_exceptions=True,
         )
         users = _read_result(users_result)
-        usage = _read_result(usage_result)
+        agent_tools = _read_result(tools_result)
+        period_usage = _read_result(period_result)
+        monthly_usage = _read_result(monthly_result)
         archive = await anyio.to_thread.run_sync(
             build_archive,
             teams,
             agents,
             memberships,
             users,
-            usage,
+            agent_tools,
+            period_usage,
+            monthly_usage,
             period,
             start,
             end,

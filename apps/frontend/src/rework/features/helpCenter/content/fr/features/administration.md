@@ -189,16 +189,28 @@ mensuel. Avec **Période personnalisée**, indiquez une date de début et une
 date de fin incluse. Cochez **Jusqu'à maintenant** pour arrêter l'usage au
 moment du téléchargement. Les dates suivent le fuseau Europe/Paris.
 
-Chaque classeur contient un onglet de données avec les filtres Excel. Le premier liste
-une équipe collaborative par ligne, avec son nom en première colonne. Le
-second liste un assistant par ligne, avec son nom en première colonne. Ce
-classeur porte le nom au pluriel configuré sur la plateforme, en minuscules.
-Pour un nom incompatible avec le ZIP, le classeur s'appelle `agents.xlsx`.
-Les colonnes des deux inventaires ont des en-têtes en anglais. Chaque mois
-ajoute cinq colonnes d'usage, dont `2026-10 Tokens used` et
-`2026-10 Unique users`. Les bornes exactes figurent dans l'onglet **À propos**
-du classeur des assistants. Les noms et les e-mails des administrateurs
-proviennent de l'annuaire configuré et figurent dans des colonnes côte à côte.
+Le ZIP contient trois classeurs Excel dont les colonnes sont nommées en anglais.
+
+- L'inventaire des équipes contient une ligne filtrable par équipe
+  collaborative, avec son nom en première colonne. Une personne qui cumule
+  les rôles d'administrateur et d'éditeur figure dans les deux colonnes et
+  compte pour un seul membre. La colonne des autres membres regroupe ceux
+  qui n'ont aucun de ces deux rôles.
+- L'inventaire des assistants contient une ligne filtrable par assistant,
+  avec son nom en première colonne, les capacités attribuées, les outils
+  actifs du catalogue et les totaux de la période pour les conversations,
+  les tours, les jetons et le temps de calcul. Un outil actif doit être
+  activé pour l'assistant et autorisé pour son équipe. Le fichier porte le
+  nom au pluriel configuré en minuscules, avec `agents.xlsx` comme nom de repli.
+- `usage.xlsx` contient les onglets **Période** et **Par mois**, chacun avec
+  une ligne par assistant. **Par mois** contient cinq colonnes pour chaque mois,
+  dont `2026-10 Tokens used` et `2026-10 Unique users`. Un compte est compté une
+  fois par assistant et par mois d'utilisation. **Période** compte chaque
+  compte une fois par assistant sur toute la période choisie. Les bornes
+  exactes figurent dans l'onglet **À propos**.
+
+Les noms et les e-mails proviennent de l'annuaire configuré. Ceux des
+administrateurs figurent dans deux colonnes côte à côte dans les inventaires.
 Une cellule d'usage vide signale une valeur absente des données enregistrées.
 Les administrateurs de la plateforme et les titulaires du rôle
 **Responsable conformité** peuvent télécharger l'export.

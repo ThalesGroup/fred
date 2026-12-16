@@ -1916,7 +1916,7 @@
     "admin": {
       "compliance": {
         "title": "Compliance",
-        "subtitle": "Téléchargez deux classeurs Excel sur les équipes collaboratives et leurs {{agentsNicknamePlural}}.",
+        "subtitle": "Téléchargez trois classeurs Excel sur les équipes collaboratives, leurs {{agentsNicknamePlural}} et leur usage.",
         "period": "Période d'usage",
         "year": "12 derniers mois clos",
         "month": "Dernier mois clos",

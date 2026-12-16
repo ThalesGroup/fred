@@ -172,16 +172,28 @@ period**, enter a start date and an inclusive end date. Select **Until now**
 to include usage through the download time. Dates use the Europe/Paris time
 zone.
 
-Each workbook contains one filterable data worksheet. The first lists one
-collaborative team per row, with the team name first. The second lists one
-assistant per row, with the assistant name first. Its filename uses the
-platform's configured plural name in lowercase, with `agents.xlsx` as the
-fallback for an incompatible filename. Monthly usage appears in
-five columns per month, such as `2026-10 Tokens used` and
-`2026-10 Unique users`. Both inventories use English column headers. The
-**About** worksheet in the assistant workbook records the exact dates.
-Administrator names and email addresses come from the configured directory and
-appear in adjacent columns. Blank usage cells mean there is no recorded value.
+The ZIP contains three Excel workbooks with English column headers.
+
+- The team inventory has one filterable row per collaborative team, with the
+  team name first. People with both administrator and editor roles appear
+  in both columns and count as one team member. The other members column
+  lists people who hold neither role.
+- The assistant inventory has one filterable row per assistant, with its name
+  first, its assigned capabilities, active catalog tools and period totals
+  for conversations, turns, tokens and compute time. An active tool must be
+  activated for the assistant and permitted for its team. The filename uses
+  the configured plural name in lowercase, with `agents.xlsx` as the fallback
+  for an incompatible filename.
+- `usage.xlsx` has **Period** and **By month** worksheets, one row per assistant
+  in each. **By month** has five columns per month, such as
+  `2026-10 Tokens used` and `2026-10 Unique users`. An account counts once per
+  assistant in each month it uses it. **Period** counts each account once per
+  assistant across the full selected date range. **About** records the exact
+  dates.
+
+Names and email addresses come from the configured directory. Administrator
+names and email addresses appear in adjacent columns in both inventories.
+Blank usage cells mean there is no recorded value.
 Platform administrators and holders of the **Compliance officer** role
 can download the export.
 

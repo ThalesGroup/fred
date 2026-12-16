@@ -21,6 +21,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from threading import Lock
+from typing import NamedTuple
 from uuid import uuid4
 
 from fastapi import UploadFile
@@ -2123,27 +2124,41 @@ async def _bulk_team_membership(
     return admin_ids_map, member_ids_map, my_relations_map, pending_admin_ids_map
 
 
-async def team_admins_and_member_counts(
+class TeamInventoryMembership(NamedTuple):
+    admin_ids: set[str]
+    editor_ids: set[str]
+    other_member_ids: set[str]
+    member_count: int | None
+
+
+async def team_memberships_for_inventory(
     rebac: RebacEngine, team_ids: list[TeamId]
-) -> dict[TeamId, tuple[set[str], int | None]]:
-    """Read fresh admin IDs and member counts for an authorized inventory export."""
+) -> dict[TeamId, TeamInventoryMembership]:
+    """Read the current team roster for an authorized inventory export."""
     slots = asyncio.Semaphore(12)
 
-    async def read(team_id: TeamId) -> tuple[TeamId, tuple[set[str], int | None]]:
+    async def read(team_id: TeamId) -> tuple[TeamId, TeamInventoryMembership]:
         async with slots:
             relations = await rebac.list_direct_relations(
                 RebacReference(Resource.TEAM, team_id),
                 consistency_token=RebacEngine.HIGHER_CONSISTENCY,
             )
         if isinstance(relations, RebacDisabledResult):
-            return team_id, (set(), None)
+            return team_id, TeamInventoryMembership(set(), set(), set(), None)
         roles = _fold_team_role_relations(relations)
         admins = {
             uid
             for uid, assigned in roles.items()
             if UserTeamRelation.TEAM_ADMIN in assigned
         }
-        return team_id, (admins, len(roles))
+        editors = {
+            uid
+            for uid, assigned in roles.items()
+            if UserTeamRelation.TEAM_EDITOR in assigned
+        }
+        return team_id, TeamInventoryMembership(
+            admins, editors, roles.keys() - admins - editors, len(roles)
+        )
 
     async with asyncio.TaskGroup() as group:
         tasks = [group.create_task(read(team_id)) for team_id in team_ids]

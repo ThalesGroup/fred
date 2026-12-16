@@ -1916,7 +1916,7 @@
     "admin": {
       "compliance": {
         "title": "Compliance",
-        "subtitle": "Download two Excel workbooks about collaborative teams and their {{agentsNicknamePlural}}.",
+        "subtitle": "Download three Excel workbooks for collaborative teams, their {{agentsNicknamePlural}} and usage.",
         "period": "Usage period",
         "year": "Last 12 completed months",
         "month": "Last completed month",

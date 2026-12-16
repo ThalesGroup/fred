@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
@@ -23,6 +25,8 @@ from control_plane_backend.models.capability_settings_models import (
 
 if TYPE_CHECKING:
     from control_plane_backend.product.dependencies import ProductServiceDependencies
+
+logger = logging.getLogger(__name__)
 
 
 async def list_agent_defaults(
@@ -99,3 +103,26 @@ async def allowed_agent_defaults(
         )
     usable = await usable_capability_ids(rebac, team_id)
     return defaults if usable is None else defaults.intersection(usable)
+
+
+async def allowed_capability_candidates_by_team(
+    deps: ProductServiceDependencies, candidates: dict[TeamId, set[str]]
+) -> dict[TeamId, set[str] | None]:
+    """Resolve candidate permissions once per team during a bulk read."""
+    slots = asyncio.Semaphore(12)
+
+    async def resolve(team_id: TeamId, ids: set[str]) -> tuple[TeamId, set[str] | None]:
+        async with slots:
+            try:
+                return team_id, await allowed_agent_defaults(deps, team_id, ids)
+            except Exception:
+                logger.warning("Capability grants unavailable for team %s", team_id)
+                return team_id, None
+
+    async with asyncio.TaskGroup() as group:
+        tasks = [
+            group.create_task(resolve(team_id, ids))
+            for team_id, ids in candidates.items()
+            if ids
+        ]
+    return dict(task.result() for task in tasks)
