@@ -33,9 +33,9 @@ offre deux possibilités :
 Avant de confirmer, attribuez les **rôles du processus** à des membres du
 projet. Un rôle peut rester sans membre : les décisions qui lui reviennent
 attendront qu'on l'attribue. Les rôles et leurs membres s'affichent sur une
-ligne, en haut de la Vue d'ensemble ; quand ils n'y tiennent pas tous, **Voir
-les rôles** en bout de ligne les montre tous. Ils se modifient ensuite avec
-**Éditer les rôles**, au même endroit. Un rôle qui a des consignes les ouvre
+ligne, en haut de la Vue d'ensemble ; quand ils n'y tiennent pas tous, l'icône
+en bout de ligne les montre tous. Ils se modifient ensuite par cette même
+icône, **Éditer les rôles**. Un rôle qui a des consignes les ouvre
 avec la petite icône à droite de son choix de membre.
 
 L'association crée aussi un dossier par phase et par activité dans les

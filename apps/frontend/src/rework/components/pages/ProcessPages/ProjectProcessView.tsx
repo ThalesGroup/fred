@@ -809,15 +809,15 @@ export function ProjectProcessView({
                   ))}
                 </div>
                 {(editing || fittingRoles < definition.roles.length) && (
-                  <Button
-                    size="small"
-                    color="primary"
-                    variant="text"
+                  <IconButton
+                    variant="icon"
+                    size="medium"
+                    color="on-surface-retreat"
                     className={styles.rolesMore}
+                    icon={{ category: "outlined", type: "group" }}
+                    title={t(editing ? "rework.processes.roles.edit" : "rework.processes.roles.showAll")}
                     onClick={() => setEditingRoles(true)}
-                  >
-                    {t(editing ? "rework.processes.roles.edit" : "rework.processes.roles.showAll")}
-                  </Button>
+                  />
                 )}
               </div>
             )}

@@ -31,8 +31,8 @@ import type { ProcessViewState } from "./processTypes";
 import { parseProcessYaml } from "./processYaml";
 
 let container: HTMLDivElement;
-const buttonWithText = (text: string) =>
-  [...container.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === text);
+const buttonWithText = (label: string) =>
+  container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`) ?? undefined;
 let root: Root;
 beforeEach(() => {
   container = document.createElement("div");
