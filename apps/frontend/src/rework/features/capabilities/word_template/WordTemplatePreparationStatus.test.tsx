@@ -2,12 +2,13 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
+import type { PreparationStatus } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  items: [] as { capability_id: string; preparation_id: string; state: string }[],
+  items: [] as Partial<PreparationStatus>[],
   refetch: vi.fn(),
   retry: vi.fn(),
   checkReadiness: vi.fn(),
@@ -22,10 +23,6 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useAgentReadinessCheckMutation: () => [h.checkReadiness],
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
-  useGetTeamAgentPreparationsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsGetQuery: () => ({
-    data: { items: h.items },
-    refetch: h.refetch,
-  }),
   usePostTeamAgentPreparationRetryControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsCapabilityIdRetryPostMutation:
     () => [h.retry, { isLoading: false }],
 }));
@@ -43,7 +40,15 @@ let root: Root;
 
 function render(staged = false) {
   act(() =>
-    root.render(<WordTemplatePreparationStatus teamId="team" agentInstanceId="agent" staged={staged} hasLibrary />),
+    root.render(
+      <WordTemplatePreparationStatus
+        teamId="team"
+        agentInstanceId="agent"
+        staged={staged}
+        status={h.items[0] as PreparationStatus | undefined}
+        refetch={h.refetch}
+      />,
+    ),
   );
 }
 
@@ -74,6 +79,20 @@ describe("WordTemplatePreparationStatus", () => {
       agentsNicknameSingular: "Assistant",
     });
     expect(container.querySelector("button")).toBeNull();
+  });
+
+  it("does not offer retry for a policy decision", () => {
+    h.items = [
+      {
+        capability_id: "word_template",
+        preparation_id: "prep",
+        state: "failed",
+        blocked_asset: { asset_id: "b", notice: { kind: "output_filtered" } },
+      },
+    ];
+    render();
+    expect(container.querySelector("button")).toBeNull();
+    expect(h.checkReadiness).toHaveBeenCalledTimes(1);
   });
 
   it("offers retry after failure and refreshes readiness on a terminal result", async () => {

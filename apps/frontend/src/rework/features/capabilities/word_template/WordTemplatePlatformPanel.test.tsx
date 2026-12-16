@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { CapabilityEnablementItem } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { CapabilityEnablementItem, BlockedAsset } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
 const h = vi.hoisted(() => ({
   selection: undefined as
@@ -16,7 +16,12 @@ const h = vi.hoisted(() => ({
           assets: { asset_id: string; filename: string; sha256: string; size: number; slot_key: string }[];
           public_config?: { template_labels: string[] };
         };
-        candidate?: { state: string; assets: { filename: string }[]; public_config?: { template_labels: string[] } };
+        candidate?: {
+          state: string;
+          blocked_asset?: BlockedAsset;
+          assets: { asset_id?: string; filename: string }[];
+          public_config?: { template_labels: string[] };
+        };
       },
   refetch: vi.fn(),
   retry: vi.fn(),
@@ -289,6 +294,21 @@ describe("WordTemplatePlatformPanel", () => {
     };
     render();
     expect(container.textContent).toContain("Rapport annuel");
+  });
+
+  it("shows a blocked candidate without offering a retry", () => {
+    h.selection = {
+      candidate: {
+        state: "failed",
+        assets: [{ asset_id: "b", filename: "B.docx" }],
+        blocked_asset: { asset_id: "b", notice: { kind: "output_filtered" } },
+      },
+    };
+    render();
+    expect(h.translate).toHaveBeenCalledWith("capability.word_template.preparation.blocked.output_filtered", {
+      filename: "B.docx",
+    });
+    expect(container.textContent).not.toContain("capability.word_template.platform.retry");
   });
 
   it("offers retry for a failed candidate only to managers", async () => {

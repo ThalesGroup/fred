@@ -21,7 +21,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityPlatformPanelProps } from "../types";
 import { WordTemplateLibraryEditor } from "./WordTemplateLibraryEditor";
-import { platformTemplateLabels, stagedTemplateFileKey } from "./templateLibrary";
+import { blockedTemplate, platformTemplateLabels, stagedTemplateFileKey } from "./templateLibrary";
 import styles from "./WordTemplateLibraryForm.module.css";
 
 const SLOT = "word_template_library";
@@ -100,6 +100,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
   const [reset, resetState] = useReset();
   const active = selection.data?.active;
   const candidate = selection.data?.candidate;
+  const blocked = blockedTemplate(candidate);
   const candidateLabels = platformTemplateLabels(candidate?.assets ?? [], candidate?.public_config);
   const busy = uploading || retryState.isLoading || resetState.isLoading;
   const original: LibraryDraft = {
@@ -270,7 +271,13 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
                 role={candidate.state === "failed" ? "alert" : "status"}
               >
                 {candidate.state === "pending" || candidate.state === "running" ? <Spinner size={16} /> : null}
-                {t(`${K}.candidate.${candidate.state}`)}
+                {blocked
+                  ? t(`${K}.candidate.blocked`, {
+                      reason: t(`capability.word_template.preparation.blocked.${blocked.message}`, {
+                        filename: blocked.asset.filename,
+                      }),
+                    })
+                  : t(`${K}.candidate.${candidate.state}`)}
               </p>
             </div>
           )
@@ -302,7 +309,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
       />
       {canManage && (candidate?.state === "failed" || active) && (
         <div className={styles.uploadRow}>
-          {candidate?.state === "failed" && (
+          {candidate?.state === "failed" && !candidate.blocked_asset && (
             <Button
               color="on-surface"
               variant="outlined"

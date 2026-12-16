@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   assetChange: vi.fn(),
   blockingChange: vi.fn(),
   platformQuery: vi.fn(),
+  preparations: vi.fn(),
   platformSelection: undefined as
     | undefined
     | {
@@ -22,12 +23,19 @@ const h = vi.hoisted(() => ({
       },
 }));
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { filename?: string; reason?: string }) =>
+      key + (values?.filename ?? values?.reason ?? ""),
+  }),
+}));
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "Assistant" }),
 }));
 vi.mock("./WordTemplatePreparationStatus", () => ({ WordTemplatePreparationStatus: () => null }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+  useGetTeamAgentPreparationsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsGetQuery: () =>
+    h.preparations(),
   useGetPlatformCapabilityPreparationControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyGetQuery: (
     ...args: unknown[]
   ) => {
@@ -72,6 +80,7 @@ beforeEach(() => {
   h.assetChange.mockClear();
   h.blockingChange.mockClear();
   h.platformQuery.mockClear();
+  h.preparations.mockReturnValue({});
   h.platformSelection = undefined;
 });
 
@@ -81,6 +90,35 @@ afterEach(() => {
 });
 
 describe("WordTemplateLibraryForm", () => {
+  it("marks the blocked file by asset ID and clears the error only after removing it", () => {
+    const good = { ...existing, sha256: "a" };
+    const bad = { ...existing, label: "Second", template_key: "key-b", filename: "B.docx", sha256: "b" };
+    h.preparations.mockReturnValue({
+      currentData: {
+        items: [
+          {
+            capability_id: "word_template",
+            state: "failed",
+            assets: [
+              { asset_id: "id-b", filename: "B.docx", sha256: "b" },
+              { asset_id: "id-a", filename: good.filename, sha256: "a" },
+            ],
+            blocked_asset: { asset_id: "id-b", reason: "thales_data_protection", notice: { kind: "content_blocked" } },
+          },
+        ],
+      },
+    });
+    render([good, bad]);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("dataProtectionB.docx");
+    const rows = container.querySelectorAll("li");
+    expect(rows[0].textContent).not.toContain("blockedFile");
+    expect(rows[1].textContent).toContain("blockedFile");
+    expect(h.blockingChange).toHaveBeenLastCalledWith(expect.stringContaining("B.docx"));
+    render([good]);
+    expect(h.blockingChange).toHaveBeenLastCalledWith(null);
+    expect(container.textContent).not.toContain("blockedFile");
+  });
+
   it("shows a blocking library error without opening the editor", () => {
     render([existing, { template_key: "other-key", label: "Old template" }]);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(

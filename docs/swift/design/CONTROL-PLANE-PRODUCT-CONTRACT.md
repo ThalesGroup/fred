@@ -5403,7 +5403,16 @@ Both first check that the agent belongs to the target team:
 | Route | Response or effect |
 | --- | --- |
 | `GET /teams/{team_id}/agent-instances/{agent_instance_id}/preparations?limit=32&offset=0` | Current status per capability, ordered by capability ID. `limit` is 1-100; `has_more` indicates another page. No binary, configuration or object key is returned. |
-| `POST /teams/{team_id}/agent-instances/{agent_instance_id}/preparations/{capability_id}/retry` | A failed current intention becomes historical and a new pending intention reuses its config and immutable assets. A non-failed intention returns 409. |
+| `POST /teams/{team_id}/agent-instances/{agent_instance_id}/preparations/{capability_id}/retry` | A failed current intention becomes historical and a new pending intention reuses its config and immutable assets. A non-failed or policy-blocked intention returns 409. |
+
+For a confirmed policy block the worker reports `content_policy_blocked`.
+Control Plane validates the asset ID against the current preparation and stores
+the bounded decision in the existing error detail. The editor status exposes
+`blocked_asset` with that ID, the normalized notice and an optional reason.
+The agent summary carries only `word_template_policy_blocked` as its suspension
+detail. The failed library gates readiness until the file is removed. Saving a
+changed library with the blocked original still attached is rejected. Revised
+uploads undergo normal preparation.
 
 Platform capability managers use the platform preparation selection routes. A
 Word library candidate `PUT /platform/capability-preparations/{runtime_id}/word_template/word_template_library/candidate`

@@ -98,6 +98,15 @@ restent actives.
 > l'interface fait foi** : elle évolue avec la plateforme, et chaque
 > déploiement n'ouvre pas les mêmes capacités.
 
+### Si un modèle Word est bloqué
+
+Une règle de sécurité peut bloquer l'analyse d'un modèle Word. L'agent reste
+indisponible même si les autres modèles sont valides. Dans **Capacités**, ouvrez
+**Modèles Word**, retirez le fichier marqué **Analyse bloquée** et enregistrez
+les modifications. Conservez les autres fichiers. L'agent redevient disponible
+une fois les vérifications terminées avec succès. Vous pourrez ensuite ajouter
+une version révisée du fichier pour une nouvelle analyse.
+
 ### N'activez que ce dont l'agent a besoin
 
 Activer tous les packs « au cas où » est un réflexe courant, et c'est le

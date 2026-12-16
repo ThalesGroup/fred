@@ -509,6 +509,7 @@
           "cancel": "Annuler"
         },
         "candidate": {
+          "blocked": "{{reason}} Envoyez une nouvelle bibliothèque sans ce fichier. La bibliothèque actuelle reste inchangée.",
           "pending": "Analyse en attente. La bibliothèque ne changera qu'en cas de réussite.",
           "running": "Analyse en cours. La bibliothèque ne changera qu'en cas de réussite.",
           "succeeded": "Nouveaux modèles disponibles.",
@@ -516,6 +517,15 @@
         }
       },
       "preparation": {
+        "blockedFile": "Analyse bloquée",
+        "removeBlocked": "{{reason}} Retirez ce fichier et enregistrez vos modifications. Vous pourrez ensuite ajouter une version révisée.",
+        "blocked": {
+          "dataProtection": "Un contrôle de protection des données a bloqué l'analyse de \"{{filename}}\".",
+          "prompt_blocked": "Une règle de sécurité a bloqué la demande d'analyse de \"{{filename}}\".",
+          "output_filtered": "Une règle de sécurité a bloqué le résultat de l'analyse de \"{{filename}}\".",
+          "model_refusal": "Le modèle de langage a refusé d'analyser \"{{filename}}\".",
+          "content_blocked": "Une règle de sécurité a bloqué l'analyse de \"{{filename}}\"."
+        },
         "staged": "Les modèles seront analysés après l'enregistrement de votre {{agentsNicknameSingular}}.",
         "pending": "Analyse des modèles Word en attente. Votre {{agentsNicknameSingular}} sera disponible une fois terminée.",
         "running": "Analyse des modèles Word en cours. Votre {{agentsNicknameSingular}} sera disponible une fois terminée.",
@@ -2916,6 +2926,7 @@
       "suspendedToggleLocked": "Suspendu",
       "preparing": "En préparation — l'agent redeviendra disponible automatiquement dans quelques minutes. Rien à faire de votre côté.",
       "preparingDetail": "En préparation — {{detail}} L'agent redeviendra disponible automatiquement dans quelques minutes.",
+      "wordTemplateBlocked": "Indisponible. Une règle de sécurité a bloqué un modèle Word. Un éditeur doit le retirer des modèles Word et enregistrer les modifications.",
       "preparationFailed": "Indisponible — une capacité utilisée par cet agent n'a pas pu préparer sa configuration : {{detail}} Modifiez l'agent pour corriger le problème.",
       "pendingToggleLocked": "En préparation",
       "duplicate": "Dupliquer",
