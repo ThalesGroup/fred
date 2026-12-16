@@ -13,6 +13,12 @@ import { promptFixture, promptSummaryFixture } from "../../PromptsPage/weaverPro
 
 const h = vi.hoisted(() => ({
   context: { currentData: undefined as MySpace[] | undefined, isFetching: false, isError: false },
+  marketplace: {
+    currentData: { items: [] as { space_id: string }[] },
+    isError: false,
+    isLoading: false,
+    refetch: vi.fn(),
+  },
   refetch: vi.fn(),
   navigate: vi.fn(),
 }));
@@ -36,7 +42,11 @@ vi.mock("../../../../../security/KeycloakService", () => ({
 }));
 vi.mock("../../../../../common/platformAccess", () => ({ handlePlatformAccessDenial: vi.fn() }));
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
-  useWorkingOrganization: () => ({ organizationId: "org", memberships: { ...h.context, refetch: h.refetch } }),
+  useWorkingOrganization: () => ({
+    organizationId: "org",
+    marketplaces: h.marketplace,
+    memberships: { ...h.context, refetch: h.refetch },
+  }),
 }));
 import { enhancedControlPlaneApi as api } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { useHomeSearchIndex } from "./useHomeSearchIndex";
@@ -73,7 +83,7 @@ function Probe() {
     <>
       <p>{sources.teams.map((team) => team.name).join(",")}</p>
       <p>{sources.prompts.map((prompt) => prompt.name).join(",")}</p>
-      <p>{sources.isError ? "failed" : "ready"}</p>
+      <p>{sources.isError ? "failed" : sources.isLoading ? "loading" : "ready"}</p>
       <button onClick={() => setClicks((value) => value + 1)}>clicks {clicks}</button>
     </>
   );
@@ -93,6 +103,7 @@ async function search(query: string) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  h.marketplace = { currentData: { items: [] }, isError: false, isLoading: false, refetch: vi.fn() };
   h.context = { currentData: undefined, isFetching: false, isError: false };
   renders = 0;
   fetch.mockImplementation(async () => response());
@@ -171,7 +182,7 @@ it("surfaces an unavailable catalog without a render or request loop", async () 
   expect(fetch).toHaveBeenCalledTimes(calls);
 });
 
-it("indexes every page in all four spaces without expanding agent calls or navigation", async () => {
+it("indexes complete catalogs including project agents", async () => {
   h.context.currentData = ALL_SPACES;
   fetch.mockImplementation(async (request) => {
     const url = new URL(request.url);
@@ -192,15 +203,16 @@ it("indexes every page in all four spaces without expanding agent calls or navig
   });
   await render();
   for (const space of ALL_SPACES) expect(host.textContent).toContain(`${space.id} last`);
-  expect(host.querySelector("p")!.textContent).toBe("team,personal");
+  expect(host.querySelector("p")!.textContent).toBe("team,project,personal");
   const agentPaths = fetch.mock.calls
     .map(([request]) => new URL(request.url).pathname)
     .filter((path) => !path.endsWith("/prompts"));
   expect(agentPaths).toEqual([
     "/control-plane/v1/spaces/team/agent-instances",
+    "/control-plane/v1/spaces/project/agent-instances",
     "/control-plane/v1/spaces/personal/agent-instances",
   ]);
-  expect(fetch).toHaveBeenCalledTimes(10);
+  expect(fetch).toHaveBeenCalledTimes(11);
 });
 
 it.each([403, 404])("discards cached prompt and agent results after a catalog refusal (%s)", async (status) => {
@@ -312,4 +324,82 @@ it("removes a prompt preview when its detail is refused after access is revoked"
   expect(host.querySelector('[role="option"]')).toBeNull();
   expect(document.body.textContent).not.toContain("Real prompt text");
   expect(fetch).toHaveBeenCalledTimes(3);
+});
+
+it("includes authorized publications and discards an incomplete global index", async () => {
+  h.context.currentData = [SPACES[0]];
+  h.marketplace.currentData = { items: [{ space_id: "org" }] };
+  fetch.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/marketplace/entries"))
+      return response([
+        {
+          entry_id: "publication",
+          display_name: "Published prompt",
+          description: "Public text",
+          marketplace_space_id: "org",
+          origin_name: "Team",
+        },
+      ]);
+    return response(path.endsWith("/prompts") ? [promptSummaryFixture()] : []);
+  });
+  await render();
+  expect(host.textContent).toContain("Published prompt");
+  expect(host.textContent).toContain("ready");
+});
+
+it("does not present a complete index when marketplace discovery failed", async () => {
+  h.context.currentData = [SPACES[0]];
+  h.marketplace.isError = true;
+  await render();
+  expect(host.textContent).toContain("failed");
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("enforces the resource bound after a late marketplace page", async () => {
+  h.context.currentData = [SPACES[0]];
+  h.marketplace.currentData = { items: [{ space_id: "org" }] };
+  fetch.mockImplementation(async (request) => {
+    if (new URL(request.url).pathname.endsWith("/marketplace/entries")) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return response(
+        Array.from({ length: 10_000 }, (_, i) => ({
+          entry_id: `publication-${i}`,
+          display_name: "Published prompt",
+          description: "",
+          origin_name: "Team",
+        })),
+      );
+    }
+    return response(new URL(request.url).pathname.endsWith("/prompts") ? [promptSummaryFixture()] : []);
+  });
+  await render();
+  expect(host.textContent).toContain("failed");
+  expect(host.textContent).not.toContain("Published prompt");
+});
+
+it("retains the server's ranked page and does not expand the Home limit", async () => {
+  fetch.mockImplementation(async (request) => {
+    const url = new URL(request.url);
+    expect(url.searchParams.get("sort")).toBe("usage");
+    expect(url.searchParams.get("limit")).toBe("8");
+    return new Response(
+      JSON.stringify({
+        items: [
+          { entry_id: "z", display_name: "Popular", usage_count: 100 },
+          { entry_id: "a", display_name: "Other", usage_count: 2 },
+        ],
+        next_cursor: "a",
+        next_usage_count: 2,
+      }),
+    );
+  });
+  const request = store.dispatch(
+    api.endpoints.marketplaceEntries.initiate({ marketplaceSpaceId: "org", kind: "prompt", sort: "usage", limit: 8 }),
+  );
+  const result = await request.unwrap();
+  expect(result.items.map((item) => item.entry_id)).toEqual(["z", "a"]);
+  expect(result.next_usage_count).toBe(2);
+  expect(fetch).toHaveBeenCalledOnce();
+  request.unsubscribe();
 });

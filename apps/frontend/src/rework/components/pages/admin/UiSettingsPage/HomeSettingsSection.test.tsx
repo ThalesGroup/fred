@@ -125,6 +125,8 @@ describe("HomeSettingsSection", () => {
     expect(h.save).toHaveBeenCalledWith({
       organizationId: "org",
       setOrganizationHomeRequest: {
+        show_trends: true,
+        show_responsible_ai: true,
         layout: "classic",
         ask_agent_instance_id: "old",
         featured: [
@@ -144,6 +146,8 @@ describe("HomeSettingsSection", () => {
     expect(h.save).toHaveBeenCalledWith({
       organizationId: "org",
       setOrganizationHomeRequest: {
+        show_trends: true,
+        show_responsible_ai: true,
         layout: "advanced",
         ask_agent_instance_id: "old",
         featured: [{ agent_instance_id: "ppt", badge: "Nouveau", highlights: ["Plan", "Charte"] }],
@@ -185,6 +189,27 @@ describe("HomeSettingsSection", () => {
     expect(h.save).toHaveBeenCalledWith({
       organizationId: "org",
       setOrganizationHomeRequest: expect.objectContaining({ ask_agent_instance_id: "word" }),
+    });
+  });
+  it("keeps visibility switches as a draft through refetch, cancel and save", async () => {
+    const trends = () =>
+      container.querySelector<HTMLInputElement>('input[aria-label="rework.uiSettings.home.showTrends"]')!;
+    const responsible = () =>
+      container.querySelector<HTMLInputElement>('input[aria-label="rework.uiSettings.home.showResponsibleAi"]')!;
+    expect(trends().checked).toBe(true);
+    expect(responsible().checked).toBe(true);
+    act(() => trends().click());
+    h.query.currentData = stored();
+    act(() => root.render(<HomeSettingsEditor organizationId="org" />));
+    expect(trends().checked).toBe(false);
+    expect(h.save).not.toHaveBeenCalled();
+    act(() => button("rework.uiSettings.home.cancel").click());
+    expect(trends().checked).toBe(true);
+    act(() => responsible().click());
+    await act(async () => saveButton().click());
+    expect(h.save).toHaveBeenLastCalledWith({
+      organizationId: "org",
+      setOrganizationHomeRequest: expect.objectContaining({ show_trends: true, show_responsible_ai: false }),
     });
   });
 });

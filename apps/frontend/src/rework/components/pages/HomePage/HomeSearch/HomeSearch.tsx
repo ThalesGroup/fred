@@ -23,6 +23,7 @@ import TeamInitials from "@shared/atoms/TeamInitials/TeamInitials.tsx";
 import { resolveAgentIcon } from "@shared/utils/agentIcon.ts";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import { enhancedControlPlaneApi as api } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import MarketplaceDetailDialog from "../../marketplace/MarketplaceDetailDialog";
 import PromptViewDialog from "../../PromptsPage/PromptViewDialog/PromptViewDialog.tsx";
 import {
   filterHomeSearch,
@@ -34,7 +35,7 @@ import {
 import { useHomeSearchIndex } from "./useHomeSearchIndex.ts";
 import styles from "./HomeSearch.module.scss";
 
-type PromptDialogState = { spaceId: string; promptId: string; spaceName: string };
+type PromptDialogState = { spaceId: string; promptId: string; spaceName: string; marketplaceSpaceId?: string };
 
 /**
  * Home "Spotlight" — one search field over agents, teams and prompts. There is
@@ -68,19 +69,28 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
   // Land on Home ready to type: focus the spotlight on mount. This also latches
   // `active` (via onFocus) so the per-space aggregation warms up right away.
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!compact) inputRef.current?.focus();
+  }, [compact]);
 
   const sources = useHomeSearchIndex(active);
   // Observe the dialog's existing request; a refusal must also clear the search preview.
   const { error: promptError } = api.endpoints.getPrompt.useQueryState(
     { spaceId: promptDialog?.spaceId ?? "", promptId: promptDialog?.promptId ?? "" },
-    { skip: !promptDialog },
+    { skip: !promptDialog || !!promptDialog.marketplaceSpaceId },
+  );
+  const { error: marketplaceError } = api.endpoints.marketplaceEntry.useQueryState(
+    { marketplaceSpaceId: promptDialog?.marketplaceSpaceId ?? "", entryId: promptDialog?.promptId ?? "" },
+    { skip: !promptDialog?.marketplaceSpaceId },
   );
   const { retry } = sources;
   useEffect(() => {
-    if (promptError && "status" in promptError && (promptError.status === 403 || promptError.status === 404)) retry();
-  }, [promptError, retry]);
+    if (
+      [promptError, marketplaceError].some(
+        (error) => error && "status" in error && (error.status === 403 || error.status === 404),
+      )
+    )
+      retry();
+  }, [promptError, marketplaceError, retry]);
   useEffect(() => {
     setPromptDialog(null);
   }, [sources.scope]);
@@ -111,7 +121,12 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
   };
 
   const openPrompt = (hit: PromptHit) =>
-    setPromptDialog({ spaceId: hit.spaceId, promptId: hit.id, spaceName: hit.spaceName });
+    setPromptDialog({
+      spaceId: hit.spaceId,
+      promptId: hit.id,
+      spaceName: hit.spaceName,
+      marketplaceSpaceId: hit.marketplaceSpaceId,
+    });
 
   const activate = (hit: SearchHit) => {
     if (hit.kind === "agent") {
@@ -196,7 +211,7 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
       >
         {rowVisual(hit)}
         <span className={styles.rowText}>
-          <span className={styles.rowLabel} title={hit.kind === "agent" ? hit.name : undefined}>
+          <span className={styles.rowLabel} title={hit.name}>
             {hit.name}
           </span>
           {sublabel && <span className={styles.rowSublabel}>{sublabel}</span>}
@@ -227,7 +242,8 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
           aria-expanded={showMenu}
           aria-controls="home-search-listbox"
           autoComplete="off"
-          placeholder={t("rework.home.search.placeholder")}
+          aria-label={t("rework.home.search.placeholder")}
+          placeholder={t(compact ? "rework.home.search.placeholderSmall" : "rework.home.search.placeholder")}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -267,8 +283,15 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
         </div>
       )}
 
+      {promptDialog?.marketplaceSpaceId && (
+        <MarketplaceDetailDialog
+          marketplaceSpaceId={promptDialog.marketplaceSpaceId}
+          entryId={promptDialog.promptId}
+          onClose={() => setPromptDialog(null)}
+        />
+      )}
       <PromptViewDialog
-        open={!!promptDialog}
+        open={!!promptDialog && !promptDialog.marketplaceSpaceId}
         onClose={() => setPromptDialog(null)}
         spaceId={promptDialog?.spaceId}
         promptId={promptDialog?.promptId}

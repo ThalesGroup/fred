@@ -43,6 +43,8 @@ pub struct FeaturedAgentEntry {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SetOrganizationHomeRequest {
+    pub show_trends: Option<bool>,
+    pub show_responsible_ai: Option<bool>,
     pub layout: HomeLayout,
     #[schema(max_items = 10)]
     pub featured: Vec<FeaturedAgentEntry>,
@@ -74,6 +76,8 @@ pub struct AdminHomeAgent {
 }
 #[derive(Serialize, ToSchema)]
 pub struct OrganizationHomeSettings {
+    pub show_trends: bool,
+    pub show_responsible_ai: bool,
     pub layout: HomeLayout,
     pub featured: Vec<AdminHomeAgent>,
     pub ask_agent: Option<AdminHomeAgent>,
@@ -82,6 +86,8 @@ pub struct OrganizationHomeSettings {
 }
 #[derive(Serialize, ToSchema)]
 pub struct HomeShowcase {
+    pub show_trends: bool,
+    pub show_responsible_ai: bool,
     pub recent_agents: Vec<HomeAgent>,
     pub layout: HomeLayout,
     pub featured: Vec<FeaturedHomeAgent>,
@@ -139,7 +145,7 @@ async fn available(
         where s.organization_id=$3 and s.active and (s.kind in ('team','project') or ($8 and s.kind='personal' and exists(select 1 from organization_participants p where p.organization_id=s.organization_id))) and s.direct_roles && $4::text[]
         and a.enabled and (select preparation_state from agent_readiness(a.agent_instance_id,a.configuration_revision))='ready' and a.source_runtime_id=any($5)
         and ($6::uuid[] is null or a.agent_instance_id=any($6)) and a.agent_instance_id > $7
-        order by case when $8 then (select max(sm.updated_at) from session_metadata sm where sm.space_id in (select id from subject_spaces) and sm.agent_space_id=a.space_id and sm.user_id=$1 and sm.agent_instance_id=a.agent_instance_id and sm.deletion_id is null and sm.parent_session_id is null) end desc nulls last,a.agent_instance_id limit case when $8 then 5 else 101 end"))
+        order by case when $8 then (select max(sm.updated_at) from session_metadata sm where sm.space_id in (select id from subject_spaces) and sm.agent_space_id=a.space_id and sm.user_id=$1 and sm.agent_instance_id=a.agent_instance_id and sm.deletion_id is null and sm.parent_session_id is null) end desc nulls last,a.agent_instance_id limit case when $8 then 6 else 101 end"))
         .bind(subject).bind(authorization::roles_granting(SpacePermission::CreatePersonalSpace)).bind(organization)
         .bind(authorization::roles_granting(SpacePermission::Read)).bind(runtimes).bind(ids).bind(after.unwrap_or(Uuid::nil())).bind(recent)
         .fetch_all(&mut *conn).await?;
@@ -168,10 +174,16 @@ async fn available(
 async fn settings<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     organization: Uuid,
-) -> AppResult<(HomeLayout, Option<String>, Option<DateTime<Utc>>)> {
-    let row: Option<(String,String,DateTime<Utc>)> = sqlx::query_as("select layout,updated_by,updated_at from organization_home_settings where organization_id=$1").bind(organization).fetch_optional(ex).await?;
+) -> AppResult<(
+    HomeLayout,
+    Option<String>,
+    Option<DateTime<Utc>>,
+    bool,
+    bool,
+)> {
+    let row: Option<(String,String,DateTime<Utc>,bool,bool)> = sqlx::query_as("select layout,updated_by,updated_at,show_trends,show_responsible_ai from organization_home_settings where organization_id=$1").bind(organization).fetch_optional(ex).await?;
     Ok(match row {
-        Some((layout, by, at)) => (
+        Some((layout, by, at, trends, responsible)) => (
             if layout == "advanced" {
                 HomeLayout::Advanced
             } else {
@@ -179,8 +191,10 @@ async fn settings<'e>(
             },
             Some(by),
             Some(at),
+            trends,
+            responsible,
         ),
-        None => (HomeLayout::Classic, None, None),
+        None => (HomeLayout::Classic, None, None, true, true),
     })
 }
 async fn entries<'e>(
@@ -205,7 +219,8 @@ async fn organization_home_settings(
         .execute(&mut *tx)
         .await?;
     owner(&mut *tx, &user.uid, id).await?;
-    let (layout, updated_by, updated_at) = settings(&mut *tx, id).await?;
+    let (layout, updated_by, updated_at, show_trends, show_responsible_ai) =
+        settings(&mut *tx, id).await?;
     let saved = entries(&mut *tx, id).await?;
     let ids: Vec<_> = saved.iter().map(|e| e.agent_instance_id).collect();
     let visible = available(&mut tx, &s, &user.uid, id, Some(&ids), None, false)
@@ -231,6 +246,8 @@ async fn organization_home_settings(
     }
     tx.commit().await?;
     Ok(Json(OrganizationHomeSettings {
+        show_trends,
+        show_responsible_ai,
         layout,
         featured,
         ask_agent,
@@ -269,7 +286,7 @@ async fn organization_home(
         return Err(AppError::NotFound);
     }
     facts.require_active()?;
-    let (layout, _, _) = settings(&mut *tx, id).await?;
+    let (layout, _, _, show_trends, show_responsible_ai) = settings(&mut *tx, id).await?;
     let saved = entries(&mut *tx, id).await?;
     let ids: Vec<_> = saved.iter().map(|e| e.agent_instance_id).collect();
     let visible = available(&mut tx, &s, &user.uid, id, Some(&ids), None, false)
@@ -301,6 +318,8 @@ async fn organization_home(
         .items;
     tx.commit().await?;
     Ok(Json(HomeShowcase {
+        show_trends,
+        show_responsible_ai,
         recent_agents,
         layout,
         featured,
@@ -353,8 +372,8 @@ async fn set_organization_home(
     }) {
         return Err(AppError::NotFound);
     }
-    sqlx::query("insert into organization_home_settings(organization_id,layout,updated_by) values($1,$2,$3) on conflict(organization_id) do update set layout=excluded.layout,updated_by=excluded.updated_by,updated_at=now()")
-        .bind(id).bind(body.layout.as_str()).bind(&user.uid).execute(&mut *tx).await?;
+    sqlx::query("insert into organization_home_settings(organization_id,layout,updated_by,show_trends,show_responsible_ai) values($1,$2,$3,coalesce($4,true),coalesce($5,true)) on conflict(organization_id) do update set layout=excluded.layout,updated_by=excluded.updated_by,updated_at=now(),show_trends=coalesce($4,organization_home_settings.show_trends),show_responsible_ai=coalesce($5,organization_home_settings.show_responsible_ai)")
+        .bind(id).bind(body.layout.as_str()).bind(&user.uid).bind(body.show_trends).bind(body.show_responsible_ai).execute(&mut *tx).await?;
     sqlx::query("delete from organization_home_agent where organization_id=$1")
         .bind(id)
         .execute(&mut *tx)

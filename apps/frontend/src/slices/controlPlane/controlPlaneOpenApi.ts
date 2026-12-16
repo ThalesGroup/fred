@@ -1254,6 +1254,9 @@ const injectedRtkApi = api.injectEndpoints({
         params: {
           after: queryArg.after,
           kind: queryArg.kind,
+          sort: queryArg.sort,
+          limit: queryArg.limit,
+          after_usage_count: queryArg.afterUsageCount,
         },
       }),
     }),
@@ -1270,6 +1273,13 @@ const injectedRtkApi = api.injectEndpoints({
         headers: {
           "Idempotency-Key": queryArg["Idempotency-Key"],
         },
+      }),
+    }),
+    useMarketplacePrompt: build.mutation<UseMarketplacePromptApiResponse, UseMarketplacePromptApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.marketplaceSpaceId}/marketplace/entries/${queryArg.entryId}/use`,
+        method: "POST",
+        body: queryArg.marketplacePromptUseRequest,
       }),
     }),
     withdrawMarketplaceEntry: build.mutation<WithdrawMarketplaceEntryApiResponse, WithdrawMarketplaceEntryApiArg>({
@@ -1337,6 +1347,16 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.organizationId}/home-settings`,
         method: "PUT",
         body: queryArg.setOrganizationHomeRequest,
+      }),
+    }),
+    inactiveSessions: build.query<InactiveSessionsApiResponse, InactiveSessionsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/inactive-sessions`,
+        params: {
+          before_updated_at: queryArg.beforeUpdatedAt,
+          before_session_id: queryArg.beforeSessionId,
+          limit: queryArg.limit,
+        },
       }),
     }),
     getCommonPromptSettings: build.query<GetCommonPromptSettingsApiResponse, GetCommonPromptSettingsApiArg>({
@@ -1517,6 +1537,7 @@ const injectedRtkApi = api.injectEndpoints({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/${queryArg.agentInstanceId}/runtime`,
         method: "POST",
+        body: queryArg.body,
         params: {
           person: queryArg.person,
           run: queryArg.run,
@@ -2013,6 +2034,13 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/generated-title`,
         method: "POST",
         body: queryArg.generatedTitle,
+      }),
+    }),
+    recordSessionPromptUses: build.mutation<RecordSessionPromptUsesApiResponse, RecordSessionPromptUsesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}/prompt-uses`,
+        method: "POST",
+        body: queryArg.promptUsesRequest,
       }),
     }),
     getTraceConsent: build.query<GetTraceConsentApiResponse, GetTraceConsentApiArg>({
@@ -3349,6 +3377,9 @@ export type MarketplaceEntriesApiArg = {
   marketplaceSpaceId: string;
   after?: string;
   kind?: MarketplaceKind;
+  sort?: CatalogueSort;
+  limit?: number;
+  afterUsageCount?: number;
 };
 export type MarketplaceEntryApiResponse = /** status 200 undefined */ MarketplaceEntryDetail;
 export type MarketplaceEntryApiArg = {
@@ -3361,6 +3392,12 @@ export type InstallMarketplaceEntryApiArg = {
   entryId: string;
   "Idempotency-Key": string;
   installRequest: InstallRequest;
+};
+export type UseMarketplacePromptApiResponse = unknown;
+export type UseMarketplacePromptApiArg = {
+  marketplaceSpaceId: string;
+  entryId: string;
+  marketplacePromptUseRequest: MarketplacePromptUseRequest;
 };
 export type WithdrawMarketplaceEntryApiResponse = unknown;
 export type WithdrawMarketplaceEntryApiArg = {
@@ -3415,6 +3452,13 @@ export type SetOrganizationHomeApiResponse = unknown;
 export type SetOrganizationHomeApiArg = {
   organizationId: string;
   setOrganizationHomeRequest: SetOrganizationHomeRequest;
+};
+export type InactiveSessionsApiResponse = /** status 200 undefined */ InactiveSessionPage;
+export type InactiveSessionsApiArg = {
+  organizationId: string;
+  beforeUpdatedAt?: string;
+  beforeSessionId?: string;
+  limit?: number;
 };
 export type GetCommonPromptSettingsApiResponse = /** status 200 undefined */ CommonPromptSettings;
 export type GetCommonPromptSettingsApiArg = {
@@ -3586,6 +3630,7 @@ export type AdmitRuntimeApiArg = {
   /** Explicit effort supported by the admitted offer, or none to disable reasoning. Exclusive with reasoning; unsupported effort returns 409. */
   reasoningEffort?: RequestedReasoningEffort;
   resume?: boolean;
+  body: PromptUsesRequest | null;
 };
 export type TranscribeAgentAudioApiResponse = /** status 200 undefined */ DictationTranscript;
 export type TranscribeAgentAudioApiArg = {
@@ -4000,6 +4045,12 @@ export type RecordTitleApiArg = {
   spaceId: string;
   sessionId: string;
   generatedTitle: GeneratedTitle;
+};
+export type RecordSessionPromptUsesApiResponse = unknown;
+export type RecordSessionPromptUsesApiArg = {
+  spaceId: string;
+  sessionId: string;
+  promptUsesRequest: PromptUsesRequest;
 };
 export type GetTraceConsentApiResponse = /** status 200 undefined */ TraceConsentState;
 export type GetTraceConsentApiArg = {
@@ -4520,10 +4571,15 @@ export type RuntimeEvent =
       sequence: number;
       sources: SearchHit[];
     };
+export type PromptUse = {
+  occurrence_id: string;
+  prompt_id: string;
+};
 export type ExecuteRequest = {
   agent_id?: string | null;
   agent_instance_id?: string | null;
   input?: string;
+  prompt_uses?: PromptUse[];
   runtime_context?:
     | {
         [key: string]: any;
@@ -6657,11 +6713,16 @@ export type MarketplaceEntrySummary = {
   proposal_id: string;
   publication_version: number;
   published_at: string;
+  /** Total source-prompt uses, including public copies. Zero for other kinds. */
+  usage_count: number;
 };
 export type MarketplaceEntryPage = {
   items: MarketplaceEntrySummary[];
   next_cursor: string | null;
+  /** Present with next_cursor only when ordered by usage. */
+  next_usage_count: number | null;
 };
+export type CatalogueSort = "usage";
 export type PromptPackage = {
   description?: string | null;
   display_name: string;
@@ -6767,6 +6828,9 @@ export type InstallRequest = {
   options: InstallOptions;
   proposal_id: string;
 };
+export type MarketplacePromptUseRequest = {
+  proposal_id: string;
+};
 export type WithdrawRequest = {
   expected_publication_version: number;
 };
@@ -6837,6 +6901,8 @@ export type HomeShowcase = {
   featured: FeaturedHomeAgent[];
   layout: HomeLayout;
   recent_agents: HomeAgent[];
+  show_responsible_ai: boolean;
+  show_trends: boolean;
 };
 export type HomeAgentPage = {
   items: HomeAgent[];
@@ -6852,6 +6918,8 @@ export type OrganizationHomeSettings = {
   ask_agent?: AdminHomeAgent | null;
   featured: AdminHomeAgent[];
   layout: HomeLayout;
+  show_responsible_ai: boolean;
+  show_trends: boolean;
   updated_at?: string | null;
   updated_by?: string | null;
 };
@@ -6864,6 +6932,24 @@ export type SetOrganizationHomeRequest = {
   ask_agent_instance_id?: string | null;
   featured: FeaturedAgentEntry[];
   layout: HomeLayout;
+  show_responsible_ai?: boolean | null;
+  show_trends?: boolean | null;
+};
+export type InactiveSession = {
+  agent_display_name: string;
+  agent_instance_id: string;
+  session_id: string;
+  space_id: string;
+  title?: string | null;
+  updated_at: string;
+};
+export type InactiveSessionCursor = {
+  session_id: string;
+  updated_at: string;
+};
+export type InactiveSessionPage = {
+  items: InactiveSession[];
+  next_cursor: InactiveSessionCursor | null;
 };
 export type RuntimePromptDefaults = {
   creation_assistant_prompt?: string | null;
@@ -7374,6 +7460,9 @@ export type RuntimeBinding = {
   user_context?: string | null;
 };
 export type RequestedReasoningEffort = "none" | "low" | "medium" | "high";
+export type PromptUsesRequest = {
+  prompt_uses?: PromptUse[];
+};
 export type DictationTranscript = {
   text: string;
 };
@@ -8688,6 +8777,7 @@ export const {
   useMarketplaceEntryQuery,
   useLazyMarketplaceEntryQuery,
   useInstallMarketplaceEntryMutation,
+  useUseMarketplacePromptMutation,
   useWithdrawMarketplaceEntryMutation,
   useMarketplaceProposalsQuery,
   useLazyMarketplaceProposalsQuery,
@@ -8703,6 +8793,8 @@ export const {
   useOrganizationHomeSettingsQuery,
   useLazyOrganizationHomeSettingsQuery,
   useSetOrganizationHomeMutation,
+  useInactiveSessionsQuery,
+  useLazyInactiveSessionsQuery,
   useGetCommonPromptSettingsQuery,
   useLazyGetCommonPromptSettingsQuery,
   usePutCommonPromptSettingsMutation,
@@ -8827,6 +8919,7 @@ export const {
   useLazyPreviewConversationFileQuery,
   useCreateSessionForkMutation,
   useRecordTitleMutation,
+  useRecordSessionPromptUsesMutation,
   useGetTraceConsentQuery,
   useLazyGetTraceConsentQuery,
   useSetTraceConsentMutation,

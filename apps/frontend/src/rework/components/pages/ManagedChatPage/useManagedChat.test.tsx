@@ -608,6 +608,7 @@ describe("useManagedChat — session write reliability", () => {
       undefined,
       "steer",
       [],
+      undefined,
     );
     expect(createForkMock).not.toHaveBeenCalled();
     chatSseWaitResponse = true;
@@ -1180,6 +1181,109 @@ describe("useManagedChat — session write reliability", () => {
     });
     expect(sendMock).toHaveBeenCalledOnce();
     expect(capturedIsTurnCurrent?.(latest.sessionId!)).toBe(true);
+  });
+
+  it("keeps insertion identity across rejection and retry, then renews it after another insertion", async () => {
+    mount();
+    act(() => latest.insertPrompt("prompt-a", "Instructions"));
+    act(() => latest.insertPrompt("prompt-a", "Instructions"));
+    await act(async () => latest.handleSend());
+    const uses = sendMock.mock.calls[0][7];
+    expect(uses).toEqual([{ prompt_id: "prompt-a", occurrence_id: expect.any(String) }]);
+    act(() => capturedOnTurnStarted?.());
+    expect(latest.input).toBe("");
+    act(() => capturedOnTurnRejected?.("Instructions", latest.sessionId!));
+    expect(latest.input).toBe("Instructions\n\nInstructions");
+    await act(async () => latest.handleSend());
+    expect(sendMock.mock.calls[1][7]).toEqual(uses);
+    act(() => capturedOnTurnStarted?.());
+    act(() => latest.insertPrompt("prompt-a", "Instructions"));
+    await act(async () => latest.handleSend());
+    expect(sendMock.mock.calls[2][7]).not.toEqual(uses);
+  });
+
+  it("drops only the removed insertion and does not reconstruct it when text is pasted back", async () => {
+    mount();
+    act(() => latest.insertPrompt("prompt-a", "First"));
+    act(() => latest.insertPrompt("prompt-b", "Second"));
+    act(() => latest.insertPrompt("prompt-c", "Third"));
+    act(() => {
+      latest.onDraftEdit([{ from: 7, to: 13, insert: 0 }]);
+      latest.setInput("First\n\n\n\nThird");
+    });
+    act(() => latest.setInput("First\n\nSecond\n\nThird"));
+    await act(async () => latest.handleSend());
+    expect(sendMock.mock.calls[0][7]).toEqual([
+      { prompt_id: "prompt-a", occurrence_id: expect.any(String) },
+      { prompt_id: "prompt-c", occurrence_id: expect.any(String) },
+    ]);
+  });
+
+  it("preserves attribution on a partial edit but clears it on a new conversation", async () => {
+    mount();
+    act(() => latest.insertPrompt("prompt-a", "First"));
+    act(() => {
+      latest.onDraftEdit([{ from: 1, to: 2, insert: 1 }]);
+      latest.setInput("Fxrst");
+    });
+    await act(async () => latest.handleSend());
+    expect(sendMock.mock.calls[0][7]).toHaveLength(1);
+    act(() => latest.startNewConversation());
+    act(() => latest.setInput("First"));
+    await act(async () => latest.handleSend());
+    expect(sendMock.mock.calls[1][7]).toEqual([]);
+  });
+
+  it("sends prompt insertions with steering and restores their occurrence after refusal", async () => {
+    mount();
+    bindSession("session-1");
+    act(() => latest.insertPrompt("prompt-a", "First"));
+    chatSseWaitResponse = true;
+    rerender();
+    steerActiveTurnMock.mockResolvedValueOnce("rejected");
+    await act(async () => latest.handleSend());
+    expect(latest.input).toBe("First");
+    const uses = steerActiveTurnMock.mock.calls[0][3];
+    expect(uses).toEqual([{ prompt_id: "prompt-a", occurrence_id: expect.any(String) }]);
+    await act(async () => latest.handleSend());
+    expect(steerActiveTurnMock.mock.calls[1][3]).toEqual(uses);
+    expect(latest.input).toBe("");
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("does not resurrect prompt attribution from a steering refusal after identity changes", async () => {
+    mount();
+    bindSession("session-1");
+    act(() => latest.insertPrompt("prompt-a", "First"));
+    chatSseWaitResponse = true;
+    rerender();
+    const response = deferred<string>();
+    steerActiveTurnMock.mockImplementationOnce(() => response.promise);
+    let sending!: ReturnType<typeof latest.handleSend>;
+    act(() => {
+      sending = latest.handleSend();
+    });
+    sessionActor = "bob-session";
+    rerender();
+    await act(async () => {
+      response.resolve("rejected");
+      await sending;
+    });
+    expect(latest.input).toBe("");
+  });
+
+  it("renews attribution after removing and reinserting a prompt, and clears it on identity change", async () => {
+    mount();
+    act(() => latest.insertPrompt("prompt-a", "First"));
+    await act(async () => latest.handleSend());
+    const first = sendMock.mock.calls[0][7];
+    act(() => latest.setInput(""));
+    act(() => latest.insertPrompt("prompt-a", "First"));
+    await act(async () => latest.handleSend());
+    expect(sendMock.mock.calls[1][7]).not.toEqual(first);
+    sessionActor = "bob-session";
+    rerender();
+    expect(latest.input).toBe("");
   });
 
   it("keeps the effective first-turn identity when preparation precedes router binding", async () => {
@@ -2133,7 +2237,7 @@ describe("useManagedChat — session write reliability", () => {
     bindSession("session-1");
     act(() => latest.setInput("focus on Marseille"));
     await act(async () => latest.handleSend());
-    expect(steerActiveTurnMock).toHaveBeenCalledWith("session-1", expect.any(String), "focus on Marseille");
+    expect(steerActiveTurnMock).toHaveBeenCalledWith("session-1", expect.any(String), "focus on Marseille", []);
     expect(latest.input).toBe("");
     expect(sendMock).not.toHaveBeenCalled();
   });
@@ -2185,6 +2289,7 @@ describe("useManagedChat — session write reliability", () => {
       undefined,
       "m1",
       [],
+      undefined,
     );
     expect(sendMock).toHaveBeenCalledTimes(1);
     act(() => latest.setInput("unsent draft"));
@@ -2229,7 +2334,7 @@ describe("useManagedChat — session write reliability", () => {
     chatSseWaitResponse = false;
     await act(async () => rerender());
     expect(sendMock).toHaveBeenCalledTimes(1);
-    expect(steerActiveTurnMock).toHaveBeenCalledWith("session-1", expect.any(String), "next");
+    expect(steerActiveTurnMock).toHaveBeenCalledWith("session-1", expect.any(String), "next", []);
     chatAttachmentsValue.hasUploadingAttachments = false;
     chatAttachmentsValue.attachments = status === "ready" ? [readyAttachment] : [];
     await act(async () => rerender());
@@ -2390,6 +2495,28 @@ describe("useManagedChat — session write reliability", () => {
     rerender();
 
     expect(latest.pendingHitl).toEqual(interruptedEvent);
+  });
+
+  it("keeps the submitted prompt occurrence on Restart and creates a new one after Stop", async () => {
+    mount();
+    bindSession("session-1");
+    act(() => latest.insertPrompt("prompt-a", "Instructions"));
+    await act(async () => latest.handleSend());
+    const uses = sendMock.mock.calls[0][7];
+    act(() => capturedOnTurnStarted?.());
+    act(() => capturedOnAwaitingHuman?.(interruptedEvent));
+    await act(async () => {
+      latest.handleHitlAnswer("restart");
+      await Promise.resolve();
+    });
+    expect(sendMock.mock.calls[1][4]).toEqual({ action: "restart" });
+    expect(sendMock.mock.calls[1][7]).toEqual(uses);
+    act(() => capturedOnTurnStarted?.());
+    act(() => latest.handleAbort());
+    act(() => latest.insertPrompt("prompt-a", "New instructions"));
+    await act(async () => latest.handleSend());
+    expect(sendMock.mock.calls[2][7]).toEqual([{ prompt_id: "prompt-a", occurrence_id: expect.any(String) }]);
+    expect(sendMock.mock.calls[2][7]).not.toEqual(uses);
   });
 
   it("restart on an interrupted run re-sends the same turn, command and mentions included, with restart", async () => {

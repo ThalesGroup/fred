@@ -22,14 +22,19 @@ vi.mock("react-i18next", () => ({
     t: (key: string, opts?: { name?: string }) => (opts?.name ? `${key}:${opts.name}` : key),
   }),
 }));
+vi.mock("../../../../hooks/useFrontendProperties", () => ({
+  useFrontendProperties: () => ({ siteDisplayName: "Fred" }),
+}));
 vi.mock("../../../../security/KeycloakService", () => ({
   KeyCloakService: { GetUserGivenName: () => givenName },
 }));
-vi.mock("@shared/atoms/ButtonGroup/ButtonGroup.tsx", () => ({ default: () => null }));
+vi.mock("@shared/atoms/ButtonGroup/ButtonGroup.tsx", () => ({
+  default: ({ items }: { items: { label: string }[] }) => items.map((item) => item.label).join(" "),
+}));
 vi.mock("./HomeSearch/HomeSearch.tsx", () => ({ default: () => null }));
 vi.mock("./RecentAgents/RecentAgents.tsx", () => ({ default: () => null }));
 vi.mock("./ActivityKpis/ActivityKpis.tsx", () => ({ default: () => null }));
-vi.mock("./ResponsibleAiSection/ResponsibleAiSection.tsx", () => ({ default: () => null }));
+vi.mock("./ResponsibleAiSection/ResponsibleAiSection.tsx", () => ({ default: () => "responsible-ai-panel" }));
 vi.mock("./TopAgents/TopAgents.tsx", () => ({ default: () => null }));
 vi.mock("./TopTeams/TopTeams.tsx", () => ({ default: () => null }));
 vi.mock("./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx", () => ({ default: () => null }));
@@ -95,4 +100,18 @@ describe("HomePage mode", () => {
     expect(html).not.toContain("rework.home.subtitle");
     expect(html).not.toContain("advanced:");
   });
+});
+
+it("hides optional sections from saved settings and defaults omitted settings to visible", () => {
+  homeQuery.current = {
+    currentData: { layout: "classic", featured: [], show_trends: false, show_responsible_ai: false },
+    isLoading: false,
+  };
+  let html = renderToStaticMarkup(<HomePage />);
+  expect(html).not.toContain("rework.home.tabs.trending");
+  expect(html).not.toContain("responsible-ai-panel");
+  homeQuery.current = { currentData: { layout: "classic", featured: [] }, isLoading: false };
+  html = renderToStaticMarkup(<HomePage />);
+  expect(html).toContain("rework.home.tabs.trending");
+  expect(html).toContain("responsible-ai-panel");
 });

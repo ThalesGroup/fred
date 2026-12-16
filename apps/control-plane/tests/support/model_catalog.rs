@@ -1310,8 +1310,62 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
             }
         }
     }
+    // A selected prompt is already copied into the draft. Removing its source
+    // must not turn cosmetic accounting into another execution permission.
+    let (status, prompt) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "POST",
+        &format!("/spaces/{}/prompts", team.id),
+        json!({"logical_name":"copied","display_name":"Copied","text":"Copied text"}),
+    )
+    .await;
+    assert_eq!(status, 201, "{prompt}");
+    let source = Uuid::parse_str(prompt["prompt_id"].as_str().unwrap()).unwrap();
+    let prompt_session = Uuid::new_v4();
+    assert_eq!(request(&app,&identity,Some("alice"),"POST",&format!("/spaces/{}/sessions",team.id),
+        json!({"session_id":prompt_session,"agent_instance_id":instance,"agent_configuration_revision":1,"title":"Prompt use"})).await.0,201);
+    let prompt_path = format!(
+        "{runtime_path}?person=alice&run=prompt-run&agent={instance}&conversation={prompt_session}"
+    );
+    let usage = json!({"prompt_id":source,"occurrence_id":Uuid::new_v4()});
+    let admit_with_use = |usage: Value| {
+        app.clone().oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&prompt_path)
+                .header("authorization", format!("Bearer {workload}"))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"prompt_uses":[usage]}).to_string()))
+                .unwrap(),
+        )
+    };
+    assert_eq!(admit_with_use(usage.clone()).await.unwrap().status(), 200);
+    assert_eq!(admit_with_use(usage).await.unwrap().status(), 200);
+    sqlx::query("delete from prompt where prompt_id=$1")
+        .bind(source)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let deleted_source_use = json!({"prompt_id":source,"occurrence_id":Uuid::new_v4()});
+    assert_eq!(
+        admit_with_use(deleted_source_use.clone())
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("select usage_count from prompt_usage where prompt_id=$1")
+            .bind(source)
+            .fetch_one(&e.pool)
+            .await
+            .unwrap(),
+        1
+    );
     let execute = json!({"agent_instance_id":instance,"input":"fixture question",
-        "session_id":session,"steering_turn_id":Uuid::new_v4(),
+        "prompt_uses":[deleted_source_use],"session_id":session,"steering_turn_id":Uuid::new_v4(),
         "runtime_context":{"space_id":team.id,"reasoning":true,"language":"fr"}});
     let send = |app: Router, body: Value| {
         app.oneshot(

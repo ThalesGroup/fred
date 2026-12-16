@@ -54,6 +54,7 @@ from __future__ import annotations
 
 from enum import Enum
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -214,6 +215,14 @@ def _advertise_runtime_execution_modes(schema: dict[str, Any]) -> None:
     ]
 
 
+class PromptUse(BaseModel):
+    """One insertion occurrence, counted only on its first submitted turn."""
+
+    model_config = ConfigDict(extra="forbid")
+    prompt_id: UUID
+    occurrence_id: UUID
+
+
 class RuntimeExecuteRequest(BaseModel):
     """
     Frontend-facing execution request for fred-runtime endpoints.
@@ -262,6 +271,12 @@ class RuntimeExecuteRequest(BaseModel):
     attachment_ids: list[str] = Field(
         default_factory=list,
         description="Ready conversation document IDs submitted with this turn; empty means no new files.",
+    )
+
+    prompt_uses: list[PromptUse] = Field(
+        default_factory=list,
+        max_length=20,
+        description="Prompt insertion occurrences submitted with this ordinary turn; stable across retries.",
     )
 
     # Turn input
@@ -397,6 +412,15 @@ class RuntimeExecuteRequest(BaseModel):
         ):
             raise ValueError(
                 "runtime_context.space_id is required for managed agent execution."
+            )
+        if self.prompt_uses and (
+            not has_instance
+            or not self.effective_session_id()
+            or self.resume_payload is not None
+            or self.interrupted_action not in (None, "restart")
+        ):
+            raise ValueError(
+                "prompt_uses requires an new managed conversation input, including restart."
             )
         continuing = self.interrupted_action == "continue"
         if continuing and (

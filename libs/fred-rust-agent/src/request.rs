@@ -14,6 +14,9 @@ use crate::AGENT_ID;
 // Subset of fred-sdk/contracts/execution.py::RuntimeExecuteRequest accepted by Ralph.
 #[derive(Deserialize, utoipa::ToSchema)]
 pub struct ExecuteRequest {
+    #[serde(default)]
+    #[schema(max_items = 20)]
+    pub prompt_uses: Vec<fred_rust_sdk::PromptUse>,
     agent_id: Option<String>,
     agent_instance_id: Option<String>,
     #[serde(default)]
@@ -46,6 +49,13 @@ pub enum ExecuteError {
 
 impl ExecuteRequest {
     pub fn validate(&self) -> Result<RequestedTarget<'_>, ExecuteError> {
+        if self.prompt_uses.len() > 20
+            || (!self.prompt_uses.is_empty() && self.agent_instance_id.is_none())
+        {
+            return Err(ExecuteError::Invalid(
+                "At most 20 prompt insertions on a managed turn.",
+            ));
+        }
         if self.agent_id.is_some() == self.agent_instance_id.is_some() {
             return Err(ExecuteError::Invalid(
                 "Provide exactly one of agent_id or agent_instance_id.",

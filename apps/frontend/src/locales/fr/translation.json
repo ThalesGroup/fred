@@ -1465,10 +1465,10 @@
       "inputAria": "Nouveau nom de la conversation"
     },
     "startConversationHint": "Envoyez un message pour démarrer la conversation.",
-    "startConversationVariantAnalyze": "Quel est le programme aujourd'hui, {{username}} ?",
-    "startConversationVariantDraft": "Qu'avez-vous en tête aujourd'hui ?",
-    "startConversationVariantExplore": "Sur quoi travaillons-nous aujourd'hui ?",
-    "startConversationVariantSearch": "Dans quoi veut-on plonger aujourd'hui, {{username}} ?",
+    "startConversationVariantAnalyze": "Une tâche à terminer{{address}} ?",
+    "startConversationVariantDraft": "Qu'aimeriez-vous faire ?",
+    "startConversationVariantExplore": "Par quoi souhaitez-vous commencer ?",
+    "startConversationVariantSearch": "Une priorité en tête{{address}} ?",
     "stopRecording": "Arrêter l'enregistrement",
     "stopResponse": "Arrêter la réponse",
     "transcribingAudio": "Transcription de l'audio",
@@ -1573,6 +1573,23 @@
     "starterPrompts": {
       "ariaLabel": "Prompts de démarrage",
       "label": "Prompt de démarrage"
+    },
+    "welcome": {
+      "question": "{{prompt}} {{moment}}{{address}} ?",
+      "address": ", {{username}}",
+      "prompts": {
+        "start": "Sur quoi pouvons-nous avancer",
+        "explore": "Un sujet à traiter",
+        "prepare": "Une idée à concrétiser"
+      },
+      "moments": {
+        "weekday": "ce {{date, datetime(weekday: long)}}",
+        "morning": "ce matin",
+        "lunch": "ce midi",
+        "afternoon": "cet après-midi",
+        "evening": "ce soir",
+        "night": "cette nuit"
+      }
     }
   },
   "mermaid": {
@@ -4465,8 +4482,8 @@
       },
       "pageTitle": "Accueil",
       "pageSubtitle": "Sélectionnez un espace dans le panneau de gauche pour commencer.",
-      "greeting": "Bonjour, que faisons-nous aujourd'hui ?",
-      "greetingNamed": "Bonjour {{name}}, que faisons-nous aujourd'hui ?",
+      "greeting": "{{salutation}} !",
+      "greetingNamed": "{{salutation}}, {{name}} !",
       "subtitle": "Accédez à n'importe quel agent, équipe ou prompt à partir d'ici.",
       "tabs": {
         "aria": "Sections de l'accueil",
@@ -4498,11 +4515,16 @@
           "title": "Nettoyer les conversations inactives",
           "subtitle": "Ces conversations n'ont plus d'activité depuis plus de 5 jours. Tout est sélectionné — décochez ce que vous souhaitez conserver.",
           "empty": "Aucune conversation inactive à nettoyer."
-        }
+        },
+        "untitled": "Conversation sans titre",
+        "inactiveCount": "{{count}} conversations inactives sur cette page",
+        "nextPage": "Page suivante",
+        "firstPage": "Première page",
+        "cleanupResult": "{{deleted}} supprimées, {{failed}} en échec."
       },
       "topPrompts": {
         "title": "Marketplace · Top 8 des prompts les plus utilisés",
-        "uses": "usages",
+        "uses": "{{count}} utilisations",
         "weekDelta": "▲ {{count}} · 7 j",
         "empty": "Aucun prompt n'a encore été publié dans la marketplace.",
         "periodDelta": "▲ {{count}} · {{days}} j"
@@ -4521,7 +4543,8 @@
           "agents": "Agents",
           "teams": "Équipes",
           "prompts": "Prompts"
-        }
+        },
+        "placeholderSmall": "Rechercher..."
       },
       "recentAgents": {
         "title": "Derniers agents consultés",
@@ -4565,9 +4588,13 @@
         "deletedAgent": "Agent supprimé ou sans nom",
         "unavailableSpace": "Espace indisponible",
         "truncated": "Les 5 premières entrées sont affichées. Les compteurs portent sur toutes les données enregistrées.",
-        "observed": "Conversations créées dans la période et encore conservées. Messages et classements : exécutions observées, erreurs et reprises comprises, titres exclus. L'historique peut être incomplet ; les anciens événements sans organisation identifiable sont exclus, y compris de la comparaison."
+        "observed": "Conversations créées dans la période et encore conservées. Messages et classements : exécutions observées, erreurs et reprises comprises, titres exclus. L'historique peut être incomplet ; les anciens événements sans organisation identifiable sont exclus, y compris de la comparaison.",
+        "tokens": "Jetons",
+        "tokensDefinition": "Jetons consignés pour vos échanges sur la période."
       },
       "advanced": {
+        "welcome": "Bienvenue sur {{siteDisplayName}}",
+        "welcomeNamed": "{{name}}, bienvenue sur {{siteDisplayName}}",
         "featuredTitle": "À la une",
         "pause": "Mettre en pause le défilement",
         "play": "Reprendre le défilement",
@@ -4580,10 +4607,20 @@
         "chatWith": "Discuter avec {{name}}",
         "highlightsTitle": "Ce qu'il fait pour vous",
         "allAgents": "Tous les agents",
-        "askTitle": "Une question ? Demandez à l'agent : {{name}}",
-        "askPlaceholder": "Posez votre question à {{name}}…",
+        "askTitle": "Commencez avec {{name}}",
+        "askPlaceholder": "Posez votre question...",
         "askLabel": "Votre question à {{name}}",
         "askHint": "Votre question ouvre une nouvelle conversation avec {{name}}, qui y répond directement."
+      },
+      "salutations": {
+        "weekday": "Bon {{date, datetime(weekday: long)}}",
+        "morning": "Bonjour",
+        "afternoon": "Bon après-midi",
+        "evening": "Bonsoir",
+        "welcome": "Bienvenue",
+        "weekStart": "Bon début de semaine",
+        "weekEnd": "Bonne fin de semaine",
+        "weekend": "Bon week-end"
       }
     },
     "mainNav": {
@@ -6083,7 +6120,9 @@
         "loadFailed": "Impossible de charger les réglages de la page d'accueil. Rechargez la page.",
         "subtitle": "Choisissez l’accueil et les agents mis en avant dans cette organisation. Les droits d’accès aux agents restent inchangés.",
         "unavailableHint": "Indisponible : agent désactivé, retiré, en préparation ou devenu inaccessible.",
-        "unsaved": "Modifications non enregistrées"
+        "unsaved": "Modifications non enregistrées",
+        "showTrends": "Afficher les tendances",
+        "showResponsibleAi": "Afficher l’IA responsable"
       },
       "tutorial": {
         "title": "Proposer automatiquement la prise en main",

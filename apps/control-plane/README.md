@@ -1646,6 +1646,19 @@ revision, 50-entry history and proposal pages and base-revision conflicts. Text
 limits remain 100,000 characters per page and 4,000 for rules.
 
 
+## Organization home
+
+`/spaces/{organization}/home` returns six usable recent agents and the organization's
+presentation. Home settings use ordinary organization Manage permission; optional
+`show_trends` and `show_responsible_ai` default to true and omitted writes retain
+saved values. Activity reuses the native analytics API.
+
+`GET /spaces/{organization}/inactive-sessions` lists only the caller's readable,
+live root conversations inactive for at least five days. Pages contain at most
+100 rows; pass both `before_updated_at` and `before_session_id` from `next_cursor`.
+The ordinary session DELETE and lifecycle receipt retain ownership, retention and
+purge behavior; the list is a cleanup suggestion, not a deletion authorization.
+
 ## Local marketplace API
 
 The organization catalogue holds frozen prompt, skill and reusable agent packages.
@@ -1675,6 +1688,34 @@ return the retained frozen package. Proposal `can_decide`/`can_cancel` and entry
 use the corresponding item subpaths. POST submissions and entry installations
 require a UUID `Idempotency-Key`; a different request with an accepted key returns
 `idempotency_conflict`. The typed OpenAPI contract is the integration reference.
+
+Prompt entries expose `usage_count`. `sort=usage` orders the entire authorized
+catalogue by descending count, then UUID, before applying `limit` (1..100). Subsequent
+pages require both `after=next_cursor` and `after_usage_count=next_usage_count`.
+Each page observes current counts; ongoing uses may change positions between pages.
+The current proposal keeps verified source-prompt provenance. Source use and public
+copies share its total, including after source deletion; replacements from another
+source show that source's total. Independent installed prompts start with no uses.
+
+An ordinary managed execution accepts at most 20 distinct `prompt_uses`, each with
+`prompt_id` and a stable `occurrence_id`. A new insertion after removal or submission
+creates a new occurrence; an already pending prompt is deduplicated. Admission
+validates the caller's conversation and current/personal prompt scope, then records
+only the first submitted occurrence. Normal admission keeps the copied text sendable
+when its source disappears or analytical accounting fails; no unauthorized count is
+written. Retries reuse the occurrence; GET resolution, slash commands,
+HITL resumes and abandoned drafts do not count. After accepting an in-thread update,
+the runtime reports the same occurrences to the session `POST /prompt-uses` command
+with the person's bearer, without re-admitting the active turn. This bounded best-effort
+report never turns a successful update into an error. Receipts belong to the conversation
+and are purged with it; organization totals contain neither user identity nor text.
+
+After a successful clipboard write, the catalogue UI calls
+`POST /spaces/{catalogue}/marketplace/entries/{entry}/use` with `proposal_id`.
+This ordinary analytical mutation validates current publication and audience, and
+counts each declared copy; it does not attest external execution or provide billing
+accuracy. It has no additional retry journal. Neither gesture changes prompt text,
+permissions, publication moderation or installation ownership.
 
 Installation uses ordinary resource validators and creation services. Its receipt
 at `/spaces/{space}/marketplace-installations/{id}` retains provenance without

@@ -16,7 +16,9 @@ const h = vi.hoisted(() => ({
   },
   query: vi.fn(),
 }));
-vi.mock("@core/hooks/useWorkingOrganization", () => ({ useWorkingOrganization: () => h.context }));
+vi.mock("@core/hooks/useWorkingOrganization", () => ({
+  useWorkingOrganization: () => ({ ...h.context, memberships: { currentData: [] } }),
+}));
 vi.mock("../../../../../security/KeycloakService", () => ({ KeyCloakService: { GetSessionIdentity: () => "alice" } }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useQueryAnalyticsQuery: (args: unknown) => {
@@ -24,10 +26,10 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
     return h.result;
   },
 }));
-vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements", () => ({
-  useMyInactiveSessionsQuery: () => ({ data: { sessions: [] } }),
-  useBulkDeleteMySessionsMutation: () => [vi.fn()],
+vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useInactiveSessionsQuery: () => ({ currentData: { items: [] } }),
 }));
+vi.mock("@core/hooks/useDeleteConversation", () => ({ useDeleteConversations: () => vi.fn() }));
 vi.mock("../../../../../hooks/useFrontendBootstrap", () => ({ useFrontendBootstrap: () => ({ availableTeams: [] }) }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showSuccess: vi.fn() }) }));
 vi.mock("@shared/molecules/Dialog/Dialog.tsx", () => ({ Dialog: () => null }));
@@ -40,7 +42,7 @@ function response(tokens: string): AnalyticsResponse {
     calculation: "mixed",
     collection_completeness: "unknown",
     results: {
-      usage: {
+      impact: {
         since: "2026-01-01T00:00:00Z",
         until: "2026-01-02T00:00:00Z",
         timezone: "UTC",
@@ -66,7 +68,7 @@ beforeEach(() => {
   h.result = { currentData: undefined, data: undefined, isFetching: false, isError: false };
   h.query.mockClear();
 });
-it("scopes home consumption to the shared organization after switching and preserves exact tokens", () => {
+it("scopes footprint to the shared organization and preserves unavailable estimates", () => {
   for (const organizationId of ["Acme", "Globex"]) {
     h.context.organizationId = organizationId;
     h.result.currentData = response("9007199254740993");
@@ -78,7 +80,6 @@ it("scopes home consumption to the shared organization after switching and prese
         },
       }),
     );
-    expect(html).toContain("9,007,199,254,740,993 tokens");
     expect(html).toContain("rework.tokenUsageImpact.unavailable");
     expect(html).toContain("rework.tokenUsageImpact.partial");
     expect(html).toContain("rework.tokenUsageImpact.fallback");
@@ -101,5 +102,5 @@ it("does not display the preceding organization's response while the new one is 
   h.result.isFetching = true;
   const html = renderToStaticMarkup(<ResponsibleAiSection period={30} />);
   expect(html).not.toContain("12,345 tokens");
-  expect(html).toContain("…");
+  expect(html).toContain("common.loading");
 });

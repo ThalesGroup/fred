@@ -563,3 +563,34 @@ def test_session_validation_message_does_not_echo_input() -> None:
             agent_id="my-agent", input="hello", session_id="private:session"
         )
     assert "private:session" not in exc.value.errors()[0]["msg"]
+
+
+def test_prompt_insertions_are_only_ordinary_managed_turns() -> None:
+    from uuid import uuid4
+
+    from fred_sdk.contracts.execution import PromptUse
+
+    occurrence = PromptUse(prompt_id=uuid4(), occurrence_id=uuid4())
+    fields = dict(
+        agent_instance_id="agent",
+        session_id="session",
+        input="Inserted text",
+        runtime_context=RuntimeContext(space_id="space"),
+        prompt_uses=[occurrence],
+    )
+    request = RuntimeExecuteRequest.model_validate(fields)
+    assert request.model_dump(mode="json")["prompt_uses"][0]["occurrence_id"] == str(
+        occurrence.occurrence_id
+    )
+    restarted = RuntimeExecuteRequest.model_validate(
+        fields | {"interrupted_action": "restart"}
+    )
+    assert restarted.prompt_uses == request.prompt_uses
+    for invalid in [
+        dict(interrupted_action="continue", interruption_id="interrupt", input=""),
+        dict(resume_payload={"answer": "ok"}),
+        dict(session_id=None),
+        dict(prompt_uses=[occurrence] * 21),
+    ]:
+        with pytest.raises(ValidationError):
+            RuntimeExecuteRequest.model_validate(fields | invalid)

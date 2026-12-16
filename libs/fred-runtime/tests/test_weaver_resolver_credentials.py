@@ -473,3 +473,33 @@ async def test_the_agent_space_is_bound_from_control_plane_only(admission):
         await admission.resolve(client)
     assert admission.request.context["agent_space_id"] == team
     assert admission.request.context["space_id"] == str(admission.binding.space.id)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+async def test_resolver_forwards_prompt_occurrences_to_native_admission(
+    admission: _Admission,
+    restart: bool,
+) -> None:
+    import json
+    from uuid import uuid4
+
+    from fred_sdk.contracts.execution import PromptUse
+
+    occurrence = PromptUse(prompt_id=uuid4(), occurrence_id=uuid4())
+    admission.request.prompt_uses = [occurrence]
+    if restart:
+        admission.request.interrupted_action = "restart"
+    sent: list[httpx.Request] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent.append(request)
+        return httpx.Response(200, json=admission.binding.model_dump(mode="json"))
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        await admission.resolve(client)
+    assert len(sent) == 1
+    assert sent[0].method == "POST"
+    assert sent[0].url.params["resume"] == "false"
+    assert json.loads(sent[0].content) == {
+        "prompt_uses": [occurrence.model_dump(mode="json")]
+    }

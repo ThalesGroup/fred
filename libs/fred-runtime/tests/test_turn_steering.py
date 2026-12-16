@@ -1162,3 +1162,106 @@ async def test_compiled_agent_applies_two_steers_without_interim_reply(
         turn_steering.turn_messages.configure(None)
         await first_engine.dispose()
         await second_engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["accepted", "refused", "unavailable", "cancelled"])
+async def test_prompt_usage_follows_accepted_steering_only(monkeypatch, outcome):
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    import httpx
+    from fastapi import Request
+    from fastapi.routing import APIRoute
+    from fred_core.security.structure import KeycloakUser
+    from fred_sdk.contracts.context import RuntimeContext
+    from fred_sdk.contracts.execution import PromptUse, RuntimeExecuteRequest
+
+    session = str(uuid4())
+    occurrence = PromptUse(prompt_id=uuid4(), occurrence_id=uuid4())
+    request = RuntimeExecuteRequest(
+        agent_instance_id=INSTANCE_ID,
+        session_id=session,
+        input="Inserted instructions",
+        runtime_context=RuntimeContext(space_id=SPACE_ID),
+        prompt_uses=[occurrence],
+    )
+    accepted = object()
+    history = SimpleNamespace(
+        session_agent_instance_id=AsyncMock(return_value=INSTANCE_ID),
+        submit_steered_message=AsyncMock(return_value=accepted),
+    )
+    if outcome == "refused":
+        history.submit_steered_message.side_effect = ValueError("different_content")
+    sent = []
+
+    def reply(call):
+        history.submit_steered_message.assert_awaited()
+        sent.append(call)
+        if outcome == "cancelled":
+            raise asyncio.CancelledError()
+        return httpx.Response(503 if outcome == "unavailable" else 204)
+
+    monkeypatch.setattr(turn_steering.turn_messages, "require_history", lambda: history)
+    router = agent_app_module._build_agent_router({}, False, 5000)
+    endpoint = next(
+        route.endpoint
+        for route in router.routes
+        if isinstance(route, APIRoute) and route.path.endswith("/steer")
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+        monkeypatch.setattr(
+            agent_app_module,
+            "get_runtime_context",
+            lambda: SimpleNamespace(
+                config=SimpleNamespace(
+                    history_store=None,
+                    control_plane_url="https://cp.invalid/v1",
+                    control_plane_http_client=client,
+                )
+            ),
+        )
+
+        async def call():
+            return await endpoint(
+                session_id=session,
+                request=request,
+                http_request=Request(
+                    {
+                        "type": "http",
+                        "headers": [(b"authorization", b"Bearer person-token")],
+                    }
+                ),
+                message_id="message",
+                authenticated_user=KeycloakUser(
+                    uid="alice", username="alice", roles=[]
+                ),
+                container=None,
+            )
+
+        if outcome == "refused":
+            with pytest.raises(HTTPException) as error:
+                await call()
+            assert error.value.status_code == 409
+            assert not sent
+        elif outcome == "cancelled":
+            with pytest.raises(asyncio.CancelledError):
+                await call()
+        else:
+            assert await call() is accepted
+            assert await call() is accepted
+            assert len(sent) == 2
+            assert (
+                sent[0].url.path
+                == f"/v1/spaces/{SPACE_ID}/sessions/{session}/prompt-uses"
+            )
+            assert sent[0].headers["Authorization"] == "Bearer person-token"
+            assert (
+                json.loads(sent[0].content)
+                == json.loads(sent[1].content)
+                == {
+                    "prompt_uses": [occurrence.model_dump(mode="json")],
+                }
+            )

@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useDeleteConversation } from "./useDeleteConversation";
+import { useDeleteConversation, useDeleteConversations } from "./useDeleteConversation";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const mocks = vi.hoisted(() => ({
@@ -33,11 +33,13 @@ vi.mock("./useApiErrorToast", () => ({ useApiErrorToast: () => ({ notifyApiError
 vi.mock("./backgroundTurns", () => ({ abortTurn: mocks.abort }));
 vi.mock("@core/utils/toolApprovalGrants", () => ({ clearToolApprovalGrants: mocks.clear }));
 let remove: ReturnType<typeof useDeleteConversation>;
+let removeBatch: ReturnType<typeof useDeleteConversations>;
 let root: Root;
 let spaceId = "space-1";
 const onDeleted = vi.fn();
 function Host() {
   remove = useDeleteConversation(spaceId);
+  removeBatch = useDeleteConversations();
   return null;
 }
 const render = () => act(() => root.render(<Host />));
@@ -147,3 +149,58 @@ it.each(["identity", "space", "agent", "session", "return", "unmount"])(
     expect(onDeleted).not.toHaveBeenCalled();
   },
 );
+
+it("bounds cleanup concurrency and retains failures without clearing their approvals", async () => {
+  const pending: (() => void)[] = [];
+  let concurrent = 0;
+  let maximum = 0;
+  mocks.remove.mockImplementation(
+    ({ sessionId }) =>
+      new Promise<void>((resolve, reject) => {
+        concurrent++;
+        maximum = Math.max(maximum, concurrent);
+        pending.push(() => {
+          concurrent--;
+          if (sessionId === "2") reject({ status: 503 });
+          else resolve();
+        });
+      }),
+  );
+  let result!: ReturnType<typeof removeBatch>;
+  act(() => {
+    result = removeBatch(
+      Array.from({ length: 7 }, (_, i) => ({ spaceId: "space-1", sessionId: String(i), agentInstanceId: "agent-1" })),
+    );
+  });
+  expect(mocks.remove).toHaveBeenCalledTimes(4);
+  await act(async () => {
+    pending.splice(0).forEach((finish) => finish());
+    await Promise.resolve();
+  });
+  expect(mocks.remove).toHaveBeenCalledTimes(7);
+  await act(async () => {
+    pending.splice(0).forEach((finish) => finish());
+    await result;
+  });
+  expect(maximum).toBe(4);
+  expect((await result).deleted).toHaveLength(6);
+  expect((await result).failed).toEqual([{ sessionId: "2", error: { status: 503 } }]);
+  expect(mocks.clear).toHaveBeenCalledTimes(6);
+  expect(mocks.clear.mock.calls.some(([scope]) => scope.sessionId === "2")).toBe(false);
+});
+
+it("stops scheduling cleanup after the organization changes", async () => {
+  let current = true;
+  const pending: (() => void)[] = [];
+  mocks.remove.mockImplementation(() => new Promise<void>((resolve) => pending.push(resolve)));
+  const result = removeBatch(
+    Array.from({ length: 7 }, (_, i) => ({ spaceId: "space-1", sessionId: String(i), agentInstanceId: "agent-1" })),
+    () => current,
+  );
+  current = false;
+  await act(async () => {
+    pending.forEach((finish) => finish());
+    await result;
+  });
+  expect(mocks.remove).toHaveBeenCalledTimes(4);
+});

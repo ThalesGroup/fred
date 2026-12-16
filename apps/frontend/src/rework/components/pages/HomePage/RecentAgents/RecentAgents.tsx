@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useTranslation } from "react-i18next";
+import HomeSearch from "../HomeSearch/HomeSearch";
 import Icon from "@shared/atoms/Icon/Icon";
 import AgentCard from "@shared/organisms/AgentCard/AgentCard";
 import type { HomeAgent } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
@@ -20,18 +21,25 @@ export default function RecentAgents({
   variant?: "compact" | "detailed";
 }) {
   const { t } = useTranslation();
-  if (!agents.length) return null;
+  if (!agents.length && variant === "compact") return null;
   const title = t("rework.home.recentAgents.suggestedTitle");
   return (
     <section className={styles.section} data-variant={variant} aria-label={title}>
       <div className={styles.head}>
-        {variant === "detailed" ? <SectionMarker /> : <Icon category="outlined" type="history" />}
-        <h2 className={styles.title}>{title}</h2>
+        <div className={styles.heading}>
+          {variant === "detailed" ? <SectionMarker /> : <Icon category="outlined" type="history" />}
+          <h2 className={styles.title}>{title}</h2>
+        </div>
+        {variant === "detailed" && (
+          <div className={styles.search}>
+            <HomeSearch compact />
+          </div>
+        )}
       </div>
       <div className={variant === "detailed" ? styles.grid : styles.row} data-count={agents.length}>
-        {agents.map((agent) => {
+        {agents.slice(0, 6).map((agent) => {
           // Presentation adapter for the existing card. The server only returns enabled, ready agents.
-          const instance = { ...agent, team_id: agent.space_id, status: "enabled" as const };
+          const instance = { ...agent, status: "enabled" as const };
           return variant === "detailed" ? (
             <AgentCard
               key={agent.agent_instance_id}

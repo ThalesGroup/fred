@@ -11,6 +11,8 @@ import fr from "../../../../locales/fr/translation.json";
 import type { AgentPackage, MarketplacePackage } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import MarketplacePackageView from "./MarketplacePackageView";
 
+const clipboard = vi.hoisted(() => vi.fn());
+vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard: clipboard }));
 const downloads = vi.hoisted(() => ({ run: vi.fn(), error: vi.fn() }));
 vi.mock("@rework/features/imports/managerDocuments", () => ({ downloadManagerDocument: downloads.run }));
 vi.mock("./marketplace", () => ({ useMarketplaceSession: () => () => true }));
@@ -60,7 +62,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
-async function render(value: MarketplacePackage, language = "en", canDownload = true) {
+async function render(value: MarketplacePackage, language = "en", canDownload = true, onPromptCopied?: () => void) {
   const i18n = createInstance();
   await i18n.init({
     lng: language,
@@ -70,7 +72,7 @@ async function render(value: MarketplacePackage, language = "en", canDownload = 
   await act(async () =>
     root.render(
       <I18nextProvider i18n={i18n}>
-        <MarketplacePackageView value={value} canDownload={canDownload} />
+        <MarketplacePackageView value={value} canDownload={canDownload} onPromptCopied={onPromptCopied} />
       </I18nextProvider>,
     ),
   );
@@ -191,4 +193,30 @@ it("keeps the shared download button busy until the authenticated transfer finis
   await act(async () => complete());
   expect(button().disabled).toBe(false);
   expect(button().getAttribute("aria-busy")).toBe("false");
+});
+
+it.each([false, true])("reports a public prompt copy only after clipboard success (%s)", async (succeeded) => {
+  let finish!: (ok: boolean) => void;
+  clipboard.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const copied = vi.fn();
+  await render(
+    {
+      kind: "prompt",
+      content: { display_name: "Prompt", logical_name: "sample", tags: [], text: "Published snapshot" },
+    },
+    "en",
+    true,
+    copied,
+  );
+  act(() =>
+    host.querySelector<HTMLButtonElement>(`button[aria-label="${en.rework.teams.prompts.view.copyAria}"]`)!.click(),
+  );
+  expect(copied).not.toHaveBeenCalled();
+  await act(async () => finish(succeeded));
+  expect(copied).toHaveBeenCalledTimes(succeeded ? 1 : 0);
 });

@@ -1373,3 +1373,125 @@ async fn put_skill_cannot_replace_a_recreated_package_with_the_same_revision() {
     .await;
     assert_eq!(saved["files"], files("Original"));
 }
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn home_marketplace_popularity_ranks_before_limit_and_preserves_source_total() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, org.id, Role::Editor, "alice").await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let identity = IdentityServer::start().await;
+    let app = app(&e, &identity).await;
+    let root = format!("/spaces/{}/marketplace", org.id);
+    let mut entries = Vec::new();
+    let mut sources = Vec::new();
+    for name in ["first", "second"] {
+        let (status, prompt) = request(
+            &app,
+            &identity,
+            Some("alice"),
+            "POST",
+            &format!("/spaces/{}/prompts", team.id),
+            json!({"logical_name":name,"display_name":name,"text":"Text"}),
+        )
+        .await;
+        assert_eq!(status, 201, "{prompt}");
+        let (status,proposal)=post(&app,&identity,"alice",&format!("{root}/proposals"),Uuid::new_v4(),json!({"source_space_id":team.id,"source_resource_id":prompt["prompt_id"],"kind":"prompt","expected_revision":prompt["updated_at"]})).await;
+        assert_eq!(status, 200, "{proposal}");
+        entries.push((
+            proposal["entry_id"].as_str().unwrap().to_owned(),
+            proposal["proposal_id"].clone(),
+        ));
+        sources.push(prompt["prompt_id"].as_str().unwrap().to_owned());
+    }
+    // Deliberately popularize the larger UUID, which the former first-page ordering missed.
+    let popular = usize::from(entries[1].0 > entries[0].0);
+    let copy = format!("{root}/entries/{}/use", entries[popular].0);
+    for _ in 0..2 {
+        assert_eq!(
+            request(
+                &app,
+                &identity,
+                Some("alice"),
+                "POST",
+                &copy,
+                json!({"proposal_id":entries[popular].1})
+            )
+            .await
+            .0,
+            204
+        );
+    }
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("outsider"),
+            "POST",
+            &copy,
+            json!({"proposal_id":entries[popular].1})
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "POST",
+            &copy,
+            json!({"proposal_id":Uuid::new_v4()})
+        )
+        .await
+        .0,
+        404
+    );
+    let ranked = format!("{root}/entries?kind=prompt&sort=usage&limit=1");
+    let (status, page) = request(&app, &identity, Some("alice"), "GET", &ranked, Value::Null).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["items"][0]["entry_id"], entries[popular].0);
+    assert_eq!(page["items"][0]["usage_count"], 2);
+    let next = format!(
+        "{ranked}&after={}&after_usage_count={}",
+        page["next_cursor"].as_str().unwrap(),
+        page["next_usage_count"]
+    );
+    let (_, page) = request(&app, &identity, Some("alice"), "GET", &next, Value::Null).await;
+    assert_eq!(page["items"][0]["entry_id"], entries[1 - popular].0);
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "GET",
+            &format!("{ranked}&after={}", entries[popular].0),
+            Value::Null
+        )
+        .await
+        .0,
+        422
+    );
+    sqlx::query("delete from prompt where prompt_id=$1")
+        .bind(Uuid::parse_str(&sources[popular]).unwrap())
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "POST",
+            &copy,
+            json!({"proposal_id":entries[popular].1})
+        )
+        .await
+        .0,
+        204
+    );
+    let (_, page) = request(&app, &identity, Some("alice"), "GET", &ranked, Value::Null).await;
+    assert_eq!(page["items"][0]["usage_count"], 3);
+}

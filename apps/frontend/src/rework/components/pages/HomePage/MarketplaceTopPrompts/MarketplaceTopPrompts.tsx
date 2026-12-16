@@ -12,14 +12,12 @@ import { useMarketplaceEntriesQuery } from "../../../../../slices/controlPlane/c
 import { sessionQueryArgs } from "../../../../../slices/controlPlane/controlPlaneApi";
 import MarketplaceDetailDialog from "../../marketplace/MarketplaceDetailDialog";
 import MarketplaceScope from "../../marketplace/MarketplaceScope";
-import type { HomePeriod } from "../HomePage";
 import styles from "./MarketplaceTopPrompts.module.scss";
 
 const TOP_N = 8;
 
-/** Keep Home's card layout. The period, ranking and usage chart await the
- * usage contract; only the actual published definitions are read here. */
-export default function MarketplaceTopPrompts(_props: { period: HomePeriod }) {
+/** Current publications ranked by recorded uses on the server before limiting. */
+export default function MarketplaceTopPrompts() {
   const { t } = useTranslation();
   return (
     <section className={styles.section} aria-label={t("rework.home.topPrompts.title")}>
@@ -27,7 +25,6 @@ export default function MarketplaceTopPrompts(_props: { period: HomePeriod }) {
         <Icon category="outlined" type="storefront" />
         <h2 className={styles.title}>{t("rework.home.topPrompts.title")}</h2>
       </div>
-      <ServiceNotice icon="info" title={t("rework.promptPublication.metricsUnavailable")} />
       <MarketplaceScope>
         {(marketplaceSpaceId) => <PublishedCards key={marketplaceSpaceId} marketplaceSpaceId={marketplaceSpaceId} />}
       </MarketplaceScope>
@@ -37,15 +34,18 @@ export default function MarketplaceTopPrompts(_props: { period: HomePeriod }) {
 
 function PublishedCards({ marketplaceSpaceId }: { marketplaceSpaceId: string }) {
   const { t } = useTranslation();
-  const query = useMarketplaceEntriesQuery(sessionQueryArgs({ marketplaceSpaceId, kind: "prompt" }), {
-    ...crossSessionRefreshOptions(false),
-    refetchOnMountOrArgChange: true,
-  });
+  const query = useMarketplaceEntriesQuery(
+    sessionQueryArgs({ marketplaceSpaceId, kind: "prompt", sort: "usage", limit: TOP_N }),
+    {
+      ...crossSessionRefreshOptions(false),
+      refetchOnMountOrArgChange: true,
+    },
+  );
   useRefetchOnWindowFocus(query.refetch, false);
   const [viewingId, setViewingId] = useState<string>();
   if (query.isError) return <ServiceNotice icon="lock" title={t("rework.manager.unavailable")} />;
   if (!query.currentData) return <Spinner size={20} />;
-  const prompts = query.currentData.items.slice(0, TOP_N);
+  const prompts = query.currentData.items;
   return (
     <>
       {prompts.length === 0 ? (
@@ -78,7 +78,9 @@ function PublishedCards({ marketplaceSpaceId }: { marketplaceSpaceId: string }) 
               </Tooltip>
               <div className={styles.foot}>
                 <div className={styles.uses}>
-                  <span className={styles.usesLbl}>{t("rework.promptPublication.usageUnavailable")}</span>
+                  <span className={styles.usesLbl}>
+                    {t("rework.home.topPrompts.uses", { count: prompt.usage_count })}
+                  </span>
                 </div>
               </div>
             </div>

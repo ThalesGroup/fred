@@ -329,6 +329,13 @@
     "when": "AFTER INSERT / ROW"
   },
   {
+    "comment": "assertion: immutability - verified prompt source survives independent publication lifecycle",
+    "function": "protect_marketplace_prompt_source",
+    "table": "marketplace_proposal",
+    "trigger": "marketplace_prompt_source",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "assertion: consistency - marketplace file descriptors refer to a verified immutable copy in the catalogue organization",
     "function": "protect_marketplace_document",
     "table": "marketplace_proposal",
@@ -522,6 +529,27 @@
     "function": "protect_resource_discovery",
     "table": "prompt",
     "trigger": "prompt_discovery",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - source prompt identity and organization of its total",
+    "function": "protect_prompt_usage_identity",
+    "table": "prompt_usage",
+    "trigger": "prompt_usage_identity",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - prompt totals belong to an organization",
+    "function": "require_organization_space",
+    "table": "prompt_usage",
+    "trigger": "prompt_usage_organization",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - immutable insertion receipt in the conversation organization",
+    "function": "protect_prompt_use_receipt",
+    "table": "prompt_use_receipt",
+    "trigger": "prompt_use_receipt_scope",
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {

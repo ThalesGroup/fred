@@ -22,6 +22,9 @@ import type { FeaturedHomeAgent, HomeAgent } from "../../../../../slices/control
 import FeaturedCarousel from "../FeaturedCarousel/FeaturedCarousel.tsx";
 import HomeAskBox from "../HomeAskBox/HomeAskBox.tsx";
 import RecentAgents from "../RecentAgents/RecentAgents.tsx";
+import Button from "@shared/atoms/Button/Button";
+import ResponsibleAiSection from "../ResponsibleAiSection/ResponsibleAiSection";
+import type { HomePeriod } from "../HomePage";
 import styles from "./AdvancedQuickAccess.module.scss";
 
 interface AdvancedQuickAccessProps {
@@ -30,7 +33,11 @@ interface AdvancedQuickAccessProps {
   /** Agent chosen by the admin for the question field; none hides it. */
   askAgent?: HomeAgent | null;
   askMaxChars?: number | null;
-  firstName?: string;
+  greeting: string;
+  period: HomePeriod;
+  showResponsibleAi: boolean;
+  onShowActivity: () => void;
+  onShowTrends?: () => void;
 }
 
 /** "Accès rapide" tab of the advanced home: greeting, featured banner, the user's agents. */
@@ -38,7 +45,11 @@ export default function AdvancedQuickAccess({
   featured,
   askAgent,
   askMaxChars,
-  firstName,
+  greeting,
+  period,
+  showResponsibleAi,
+  onShowActivity,
+  onShowTrends,
   agents,
 }: AdvancedQuickAccessProps) {
   const { t } = useTranslation();
@@ -52,6 +63,29 @@ export default function AdvancedQuickAccess({
 
   return (
     <div className={styles.content}>
+      <div className={styles.navigation}>
+        {onShowTrends && (
+          <Button
+            color="on-surface-retreat"
+            variant="text"
+            size="small"
+            icon={{ category: "outlined", type: "show_chart" }}
+            onClick={onShowTrends}
+          >
+            {t("rework.home.tabs.trending")}
+          </Button>
+        )}
+        <Button
+          className={styles.activityButton}
+          color="on-surface-retreat"
+          variant="text"
+          size="small"
+          icon={{ category: "outlined", type: "bar_chart" }}
+          onClick={onShowActivity}
+        >
+          {t("rework.home.tabs.activity")}
+        </Button>
+      </div>
       <div className={styles.greeting}>
         <img
           className={styles.logo}
@@ -59,14 +93,13 @@ export default function AdvancedQuickAccess({
           alt={siteDisplayName}
         />
         <div className={styles.greetingText}>
-          <h1 className={styles.title}>
-            {firstName ? t("rework.home.greetingNamed", { name: firstName }) : t("rework.home.greeting")}
-          </h1>
+          <h1 className={styles.title}>{greeting}</h1>
         </div>
       </div>
-      {featured.length > 0 && <FeaturedCarousel featured={featured} teamName={teamName} />}
       {askAgent && <HomeAskBox agent={askAgent} maxChars={askMaxChars ?? undefined} />}
+      {featured.length > 0 && <FeaturedCarousel featured={featured} teamName={teamName} />}
       <RecentAgents agents={agents} variant="detailed" />
+      {showResponsibleAi && <ResponsibleAiSection period={period} />}
     </div>
   );
 }

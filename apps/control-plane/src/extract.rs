@@ -7,7 +7,10 @@
 
 use axum::{
     Json,
-    extract::{FromRequest, FromRequestParts, Path, Query, Request, rejection::JsonRejection},
+    extract::{
+        FromRequest, FromRequestParts, OptionalFromRequest, Path, Query, Request,
+        rejection::JsonRejection,
+    },
     http::{HeaderMap, StatusCode, request::Parts},
 };
 use serde::{Deserialize, Deserializer, de::DeserializeOwned};
@@ -86,20 +89,36 @@ where
         Json::<T>::from_request(req, state)
             .await
             .map(|Json(value)| Self(value))
-            .map_err(|rejection| match rejection {
-                JsonRejection::JsonDataError(_) => invalid_fields(),
-                rejection if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-                    AppError::problem(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "request_too_large",
-                        "The request body exceeds the limit",
-                    )
-                }
-                _ => AppError::problem(
-                    StatusCode::BAD_REQUEST,
-                    "invalid_json",
-                    "Expected a valid JSON request",
-                ),
-            })
+            .map_err(json_rejection)
+    }
+}
+
+impl<T, S> OptionalFromRequest<S> for ApiJson<T>
+where
+    Json<T>: OptionalFromRequest<S, Rejection = JsonRejection>,
+    S: Send + Sync,
+{
+    type Rejection = AppError;
+    async fn from_request(req: Request, state: &S) -> Result<Option<Self>, AppError> {
+        <Json<T> as OptionalFromRequest<S>>::from_request(req, state)
+            .await
+            .map(|body| body.map(|Json(value)| Self(value)))
+            .map_err(json_rejection)
+    }
+}
+
+fn json_rejection(rejection: JsonRejection) -> AppError {
+    match rejection {
+        JsonRejection::JsonDataError(_) => invalid_fields(),
+        rejection if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE => AppError::problem(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "request_too_large",
+            "The request body exceeds the limit",
+        ),
+        _ => AppError::problem(
+            StatusCode::BAD_REQUEST,
+            "invalid_json",
+            "Expected a valid JSON request",
+        ),
     }
 }

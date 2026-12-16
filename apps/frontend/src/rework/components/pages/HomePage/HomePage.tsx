@@ -12,9 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
+import {
+  canUseWelcomeName,
+  localWelcomeTime,
+  rememberWelcomeName,
+  setHomeGreetingUsedTime,
+} from "@rework/utils/welcomeContext";
+import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
@@ -34,22 +42,19 @@ import ResponsibleAiSection from "./ResponsibleAiSection/ResponsibleAiSection.ts
 import TopAgents from "./TopAgents/TopAgents.tsx";
 import TopTeams from "./TopTeams/TopTeams.tsx";
 import MarketplaceTopPrompts from "./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx";
+import TimeSeriesLineChart from "@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart";
+import BarChart from "@shared/molecules/BarChart/BarChart";
+import TokenUsageImpact from "@shared/molecules/TokenUsageImpact/TokenUsageImpact";
+import { chartRows } from "../TeamUsagePage/personalUsage";
 import styles from "./HomePage.module.scss";
 
 /** Days a home-page statistic is scoped to, chosen by the header selector. */
 export type HomePeriod = 7 | 30 | 90;
 const PERIODS: HomePeriod[] = [7, 30, 90];
 
-/**
- * The organization's landing page (`/home`). First pass of
- * the user dashboard: a "responsible AI" nudge panel and the top community
- * prompts. A period selector in the header scopes every statistic on screen.
- */
+/** Organization-scoped launchers, personal activity and community publications. */
 export default function HomePage() {
   const { t } = useTranslation();
-  // Same source as the chat welcome: the `given_name` claim. The bootstrap
-  // payload has no first name and its `username` is an opaque identifier on
-  // real realms, so no name here means the unnamed greeting, never an id.
   const context = useWorkingOrganization();
   const home = useOrganizationHomeQuery(
     context.loading || context.error || !context.organizationId
@@ -58,92 +63,127 @@ export default function HomePage() {
     { refetchOnMountOrArgChange: true, refetchOnFocus: true },
   );
   const showcase = home.isError ? undefined : home.currentData;
-  const firstName = KeyCloakService.GetUserGivenName() || undefined;
-
-  // Default to 30 days (index 1 in PERIODS) — a fuller picture than 7 on landing.
+  const { siteDisplayName } = useFrontendProperties();
+  const firstName = canUseWelcomeName("home") ? KeyCloakService.GetUserGivenName()?.trim() : undefined;
+  const [{ date, timeZone, moment, salutationKey }] = useState(() => {
+    const time = localWelcomeTime();
+    const draw = Math.random();
+    const salutationKey =
+      draw < 2 / 3
+        ? "weekday"
+        : draw >= 5 / 6 && time.moment !== "lunch" && time.moment !== "night"
+          ? time.moment
+          : time.weekday === 1 && time.moment === "morning"
+            ? "weekStart"
+            : time.weekday === 5 && time.moment === "afternoon"
+              ? "weekEnd"
+              : time.weekday === 0 || time.weekday === 6
+                ? "weekend"
+                : "welcome";
+    return { ...time, salutationKey };
+  });
+  const salutation = t(`rework.home.salutations.${salutationKey}`, { date, formatParams: { date: { timeZone } } });
+  const greetingKey = firstName ? "rework.home.greetingNamed" : "rework.home.greeting";
+  const greeting = t(greetingKey, { name: firstName, salutation });
+  const advancedGreetingKey = firstName ? "rework.home.advanced.welcomeNamed" : "rework.home.advanced.welcome";
+  const advancedGreeting = t(advancedGreetingKey, { name: firstName, siteDisplayName });
+  const greetingUsesName = Boolean(firstName) && greeting !== t(greetingKey, { name: "", salutation });
+  const advancedUsesName =
+    Boolean(firstName) && advancedGreeting !== t(advancedGreetingKey, { name: "", siteDisplayName });
+  const greetingUsesTime = salutationKey === moment && greeting !== t(greetingKey, { name: firstName, salutation: "" });
   const [periodIndex, setPeriodIndex] = useState(1);
   const period = PERIODS[periodIndex];
-
-  // Tabs split the dashboard so the landing view stays light (#2298). Default to
-  // "Accès rapide" (search + recent agents); the period-scoped stats live under
-  // the other two tabs, so the period selector is hidden on this first one.
-  const [tabIndex, setTabIndex] = useState(0);
-  const showPeriod = tabIndex !== 0;
-
+  const [selectedTab, setSelectedTab] = useState("quickAccess");
+  const advanced = showcase?.layout === "advanced";
+  const showTrends = showcase?.show_trends ?? true;
+  const showResponsibleAi = showcase?.show_responsible_ai ?? true;
+  const tabs = ["quickAccess", "activity", ...(showTrends ? ["trending"] : [])];
+  const tab = tabs.includes(selectedTab) ? selectedTab : "quickAccess";
+  useEffect(() => {
+    if (tab !== "quickAccess" || home.isLoading) return;
+    setHomeGreetingUsedTime(!advanced && greetingUsesTime);
+    if (advanced ? advancedUsesName : greetingUsesName) rememberWelcomeName("home");
+  }, [tab, home.isLoading, advanced, greetingUsesTime, advancedUsesName, greetingUsesName]);
+  const periodControl = (
+    <ButtonGroup
+      size="small"
+      color="secondary"
+      variant="radio"
+      aria-label={t("rework.home.period.label")}
+      selectedIndex={periodIndex}
+      onSelectedIndexChange={setPeriodIndex}
+      items={PERIODS.map((days) => ({
+        label: t("rework.home.period.days", { count: days }),
+        title: t(`rework.home.period.d${days}`),
+      }))}
+    />
+  );
   return (
-    <div className={styles.scroller} data-shell-inset="none">
-      <div className={styles.page} data-layout={showcase?.layout ?? "classic"}>
-        <header className={styles.header}>
-          <ButtonGroup
-            size={showcase?.layout === "advanced" ? "medium" : "2xs"}
-            color="secondary"
-            variant="radio"
-            aria-label={t("rework.home.tabs.aria")}
-            selectedIndex={tabIndex}
-            onSelectedIndexChange={setTabIndex}
-            items={[
-              { label: t("rework.home.tabs.quickAccess") },
-              { label: t("rework.home.tabs.activity") },
-              { label: t("rework.home.tabs.trending") },
-            ]}
-          />
-          {!showPeriod && showcase?.layout === "advanced" && (
-            <div className={styles.periodSlot}>
-              <HomeSearch compact />
-            </div>
-          )}
-          {showPeriod && (
-            <div className={styles.periodSlot}>
-              <ButtonGroup
-                size="small"
-                color="secondary"
-                variant="radio"
-                aria-label={t("rework.home.period.label")}
-                selectedIndex={periodIndex}
-                onSelectedIndexChange={setPeriodIndex}
-                items={PERIODS.map((days) => ({
-                  label: t("rework.home.period.days", { count: days }),
-                  title: t(`rework.home.period.d${days}`),
-                }))}
-              />
-            </div>
-          )}
-        </header>
-
-        {/* Only the active tab mounts, so a tab's queries fire when it's opened. */}
-        {tabIndex === 0 &&
+    <div className={styles.scroller} data-shell-inset="none" data-shell-scroll="none">
+      <div className={styles.page} data-layout={advanced ? "advanced" : "classic"}>
+        {!advanced && (
+          <header className={styles.header}>
+            <ButtonGroup
+              size="2xs"
+              color="secondary"
+              variant="radio"
+              aria-label={t("rework.home.tabs.aria")}
+              selectedIndex={tabs.indexOf(tab)}
+              onSelectedIndexChange={(index) => setSelectedTab(tabs[index] ?? "quickAccess")}
+              items={tabs.map((key) => ({ label: t(`rework.home.tabs.${key}`) }))}
+            />
+            {tab === "activity" && <div className={styles.periodSlot}>{periodControl}</div>}
+          </header>
+        )}
+        {advanced && tab !== "quickAccess" && (
+          <header className={styles.header}>
+            <Button
+              size="small"
+              color="on-surface-retreat"
+              variant="text"
+              icon={{ category: "outlined", type: "arrow_back" }}
+              onClick={() => setSelectedTab("quickAccess")}
+            >
+              {t("rework.mainNav.home")}
+            </Button>
+            {tab === "activity" && periodControl}
+          </header>
+        )}
+        {home.isError && <p role="alert">{t("rework.uiSettings.home.loadFailed")}</p>}
+        {tab === "quickAccess" &&
           !home.isLoading &&
-          (showcase?.layout === "advanced" ? (
+          (advanced ? (
             <AdvancedQuickAccess
               key={context.organizationId}
-              firstName={firstName}
-              featured={showcase.featured}
-              agents={showcase.recent_agents}
-              askAgent={showcase.ask_agent}
+              greeting={advancedGreeting}
+              featured={showcase?.featured ?? []}
+              agents={showcase?.recent_agents}
+              askAgent={showcase?.ask_agent}
+              period={period}
+              showResponsibleAi={showResponsibleAi}
+              onShowActivity={() => setSelectedTab("activity")}
+              onShowTrends={showTrends ? () => setSelectedTab("trending") : undefined}
             />
           ) : (
             <div className={styles.quickAccessTab}>
               <div className={styles.headerText}>
-                <h1 className={styles.title}>
-                  {firstName ? t("rework.home.greetingNamed", { name: firstName }) : t("rework.home.greeting")}
-                </h1>
+                <h1 className={styles.title}>{greeting}</h1>
                 <p className={styles.subtitle}>{t("rework.home.subtitle")}</p>
               </div>
               <HomeSearch />
               <RecentAgents agents={showcase?.recent_agents} />
+              {showResponsibleAi && <ResponsibleAiSection key={context.organizationId} period={period} />}
             </div>
           ))}
-
-        {tabIndex === 1 && <ActivityTab period={period} />}
-
-        {tabIndex === 2 && <MarketplaceTopPrompts period={period} />}
+        {tab === "activity" && <ActivityTab period={period} showResponsibleAi={showResponsibleAi} />}
+        {tab === "trending" && <MarketplaceTopPrompts />}
       </div>
     </div>
   );
 }
 
 /** One mounted activity tab shares current/previous reads and server-ranked lists. */
-export function ActivityTab({ period }: { period: HomePeriod }) {
+export function ActivityTab({ period, showResponsibleAi = true }: { period: HomePeriod; showResponsibleAi?: boolean }) {
   const { t } = useTranslation();
   const context = useWorkingOrganization();
   const organizationId = context.loading || context.error ? undefined : context.organizationId;
@@ -155,8 +195,9 @@ export function ActivityTab({ period }: { period: HomePeriod }) {
   const args = useMemo<{
     sessions: QueryAnalyticsApiArg | typeof skipToken;
     turns: QueryAnalyticsApiArg | typeof skipToken;
+    usage: QueryAnalyticsApiArg | typeof skipToken;
   }>(() => {
-    if (!organizationId) return { sessions: skipToken, turns: skipToken };
+    if (!organizationId) return { sessions: skipToken, turns: skipToken, usage: skipToken };
     const previous = {
       since: new Date(2 * Date.parse(range.since) - Date.parse(range.until)).toISOString(),
       until: range.since,
@@ -170,6 +211,24 @@ export function ActivityTab({ period }: { period: HomePeriod }) {
         membershipKey,
       });
     return {
+      usage: request([
+        { name: "current", scope, time: currentTime, measures: ["usage.total_tokens"] },
+        { name: "previous", scope, time: previousTime, measures: ["usage.total_tokens"] },
+        {
+          name: "series",
+          scope,
+          time: { ...currentTime, bucket: "day" },
+          measures: ["usage.total_tokens"],
+          group_by: ["time"],
+        },
+        { name: "agents", scope, time: currentTime, measures: ["usage.total_tokens"], group_by: ["agent"], limit: 5 },
+        {
+          name: "impact",
+          scope,
+          time: currentTime,
+          measures: ["usage.co2e_grams", "usage.energy_kwh", "usage.cost_eur"],
+        },
+      ]),
       sessions: request([
         { name: "current", scope, time: currentTime, measures: ["activity.retained_conversations"] },
         { name: "previous", scope, time: previousTime, measures: ["activity.retained_conversations"] },
@@ -196,6 +255,7 @@ export function ActivityTab({ period }: { period: HomePeriod }) {
       ]),
     };
   }, [organizationId, identity, membershipKey, range]);
+  const usage = useQueryAnalyticsQuery(args.usage, { refetchOnMountOrArgChange: 300 });
   const sessions = useQueryAnalyticsQuery(args.sessions, { refetchOnMountOrArgChange: 300 });
   const turns = useQueryAnalyticsQuery(args.turns, { refetchOnMountOrArgChange: 300 });
   const status = (query: typeof sessions) => {
@@ -208,6 +268,8 @@ export function ActivityTab({ period }: { period: HomePeriod }) {
     if (!query.currentData.results.current || !query.currentData.results.previous) return "unavailable";
     return undefined;
   };
+  const usageStatus = status(usage);
+  const usageData = usageStatus ? undefined : usage.currentData?.results;
   const sessionStatus = status(sessions);
   const turnStatus = status(turns);
   const sessionData = sessionStatus ? undefined : sessions.currentData?.results;
@@ -216,12 +278,14 @@ export function ActivityTab({ period }: { period: HomePeriod }) {
     <>
       <ActivityKpis
         period={period}
+        usage={usageData}
+        usageStatus={usageStatus}
         sessions={sessionData}
         turns={turnData}
         sessionStatus={sessionStatus}
         turnStatus={turnStatus}
       />
-      <ResponsibleAiSection period={period} />
+      {showResponsibleAi && <ResponsibleAiSection key={organizationId} period={period} />}
       <div className={styles.cols}>
         <TopTeams
           result={turnData?.teams}
@@ -234,6 +298,56 @@ export function ActivityTab({ period }: { period: HomePeriod }) {
           status={turnStatus ?? (turnData?.agents ? undefined : "unavailable")}
         />
       </div>
+      <div className={styles.cols}>
+        {(["series", "agents"] as const).map((key) => {
+          const result = usageData?.[key];
+          const data = chartRows(result);
+          const title = t(`rework.teamUsage.${key === "series" ? "tokensOverTime" : "byAgent"}.title`);
+          return (
+            <section key={key} aria-label={title}>
+              {usageStatus ? (
+                <>
+                  <h2>{title}</h2>
+                  <p role="status">{t(`rework.home.activity.${usageStatus}`)}</p>
+                </>
+              ) : data.overflow ? (
+                <>
+                  <h2>{title}</h2>
+                  <p role="status">{t("rework.personalAnalytics.chartOverflow")}</p>
+                  <ul>
+                    {data.rows.map((row) => (
+                      <li key={row.id}>
+                        {row.label}: {BigInt(row.exact).toLocaleString()}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : key === "series" ? (
+                <TimeSeriesLineChart
+                  isLoading={false}
+                  isFetching={false}
+                  isError={false}
+                  title={title}
+                  rows={data.rows.map((row) => ({ date: row.label, value: row.value! }))}
+                  interval={result?.bucket}
+                />
+              ) : (
+                <BarChart
+                  isLoading={false}
+                  isError={false}
+                  title={title}
+                  rows={data.rows.map((row) => ({ ...row, value: row.value! }))}
+                />
+              )}
+            </section>
+          );
+        })}
+      </div>
+      <TokenUsageImpact
+        estimates={usageData?.impact?.rows[0]?.estimates ?? {}}
+        isLoading={usageStatus === "loading"}
+        isError={usageStatus === "error"}
+      />
       <p>{t("rework.home.activity.observed")}</p>
     </>
   );

@@ -22,13 +22,58 @@ import { clearToolApprovalGrants } from "@core/utils/toolApprovalGrants";
 import { abortTurn } from "./backgroundTurns";
 import { useApiErrorToast } from "./useApiErrorToast";
 
+export interface ConversationToDelete {
+  spaceId: string;
+  sessionId: string;
+  agentInstanceId: string;
+}
+
+/** Confirmed deletion shares cancellation, approval cleanup and RTK invalidation across surfaces. */
+export function useDeleteConversations() {
+  const [deleteSession] = useDeleteSessionMutation();
+  const identity = KeyCloakService.GetSessionIdentity();
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return async (sessions: ConversationToDelete[], current: () => boolean = () => true) => {
+    const userId = KeyCloakService.GetUserId();
+    const deleted: string[] = [];
+    const failed: { sessionId: string; error: unknown }[] = [];
+    let next = 0;
+    const worker = async () => {
+      while (
+        next < sessions.length &&
+        mounted.current &&
+        current() &&
+        identity === KeyCloakService.GetSessionIdentity()
+      ) {
+        const session = sessions[next++];
+        abortTurn(session.sessionId);
+        try {
+          await deleteSession({ spaceId: session.spaceId, sessionId: session.sessionId }).unwrap();
+          clearToolApprovalGrants({ userId, agentInstanceId: session.agentInstanceId, sessionId: session.sessionId });
+          deleted.push(session.sessionId);
+        } catch (error) {
+          failed.push({ sessionId: session.sessionId, error });
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, sessions.length) }, worker));
+    return { deleted, failed };
+  };
+}
+
 /** The sidebar and /clear share one confirmed, ordinary session deletion. */
 export function useDeleteConversation(spaceId: string | undefined) {
   const location = useLocation();
   const { t } = useTranslation();
   const { showConfirmationDialog } = useConfirmationDialog();
   const { notifyApiError } = useApiErrorToast();
-  const [deleteSession] = useDeleteSessionMutation();
+  const deleteConfirmed = useDeleteConversations();
   const identity = KeyCloakService.GetSessionIdentity();
   const scope = JSON.stringify([spaceId, identity, location.key, location.pathname, location.search]);
   const visit = useRef({ scope });
@@ -40,11 +85,9 @@ export function useDeleteConversation(spaceId: string | undefined) {
       mounted.current = false;
     };
   }, []);
-
   return (sessionId: string, agentInstanceId: string, name: string, onDeleted: () => void) => {
     if (!spaceId) return;
     const origin = visit.current;
-    const userId = KeyCloakService.GetUserId();
     const current = () =>
       mounted.current && visit.current === origin && identity === KeyCloakService.GetSessionIdentity();
     let started = false;
@@ -57,19 +100,14 @@ export function useDeleteConversation(spaceId: string | undefined) {
       onConfirm: async () => {
         if (started || !current()) return;
         started = true;
-        abortTurn(sessionId);
-        try {
-          await deleteSession({ spaceId, sessionId }).unwrap();
-        } catch (error) {
-          if (current())
-            notifyApiError(error, {
-              summary: t("rework.sidebar.chatList.deleteDialog.title"),
-              fallbackDetail: t("rework.sidebar.chatList.deleteDialog.error"),
-            });
-          return;
-        }
-        clearToolApprovalGrants({ userId, agentInstanceId, sessionId });
-        if (current()) onDeleted();
+        const result = await deleteConfirmed([{ spaceId, sessionId, agentInstanceId }], current);
+        if (!current()) return;
+        if (result.failed.length)
+          notifyApiError(result.failed[0].error, {
+            summary: t("rework.sidebar.chatList.deleteDialog.title"),
+            fallbackDetail: t("rework.sidebar.chatList.deleteDialog.error"),
+          });
+        else if (result.deleted.includes(sessionId)) onDeleted();
       },
     });
   };

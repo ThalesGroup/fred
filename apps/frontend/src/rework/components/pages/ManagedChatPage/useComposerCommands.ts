@@ -78,7 +78,7 @@ function matchByName<T extends { command: string }>(entries: readonly T[], query
 /** The span one edit replaced, guessed from the two texts. Only for a change
  *  the editor did not report (recall, voice, a programmatic insert): where the
  *  removed text repeats, the guess can name the wrong occurrence. */
-function editBetween(old: string, value: string): DraftEdit[] {
+export function editBetween(old: string, value: string): DraftEdit[] {
   let from = 0;
   while (from < old.length && from < value.length && old[from] === value[from]) from++;
   let tail = 0;

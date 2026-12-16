@@ -25,7 +25,7 @@ const EMPTY: SearchSources = { agents: [], teams: [], prompts: [] };
  * Four spaces at a time, one minute and 10,000 resources overall; a failed traversal is never shown
  * as a complete index. A denied scope contributes no resource data. */
 export function useHomeSearchIndex(active: boolean) {
-  const { memberships: context, organizationId } = useWorkingOrganization();
+  const { memberships: context, organizationId, marketplaces } = useWorkingOrganization();
   const dispatch = useDispatch<typeof store.dispatch>();
   const [refresh, setRefresh] = useState(0);
   const spaces = useMemo(
@@ -33,12 +33,26 @@ export function useHomeSearchIndex(active: boolean) {
       organizationId ? context.currentData?.filter((space) => space.organization_id === organizationId) : undefined,
     [context.currentData, organizationId],
   );
+  const marketplaceSpaceId =
+    !marketplaces?.isError && marketplaces?.currentData?.items.some((item) => item.space_id === organizationId)
+      ? organizationId
+      : undefined;
   // Structural sharing keeps `spaces` through a refresh that changes nothing: no reindex.
-  const scope = useMemo(() => ({ spaces, active, refresh }), [spaces, active, refresh]);
+  const scope = useMemo(
+    () => ({ spaces, marketplaceSpaceId, active, refresh }),
+    [spaces, marketplaceSpaceId, active, refresh],
+  );
   const [snapshot, setSnapshot] = useState<{ scope: typeof scope; sources: SearchSources; failed: boolean }>();
 
   useEffect(() => {
-    if (!active || !spaces || context.isError) return;
+    if (
+      !active ||
+      !spaces ||
+      context.isError ||
+      marketplaces?.isError ||
+      (marketplaces?.isLoading && !marketplaces.currentData)
+    )
+      return;
     let cancelled = false;
     let nextSpace = 0;
     let failed = false;
@@ -64,7 +78,7 @@ export function useHomeSearchIndex(active: boolean) {
         const space = spaces[nextSpace++];
         // Prompt catalogs support all spaces; agent routes retain their own scope.
         const agents =
-          space.kind === "team" || space.kind === "personal"
+          space.kind === "team" || space.kind === "personal" || space.kind === "project"
             ? dispatch(api.endpoints.listAgentInstances.initiate({ spaceId: space.id }, { forceRefetch: true }))
             : undefined;
         if (agents) sources.teams.push({ id: space.id, name: space.name });
@@ -101,8 +115,38 @@ export function useHomeSearchIndex(active: boolean) {
         pending.delete(prompts);
       }
     };
-    void Promise.all(Array.from({ length: Math.min(4, spaces.length) }, worker)).then(() => {
+    const readMarketplace = async () => {
+      if (!marketplaceSpaceId) return;
+      const request = dispatch(
+        api.endpoints.marketplaceEntries.initiate({ marketplaceSpaceId, kind: "prompt" }, { forceRefetch: true }),
+      );
+      pending.add(request);
+      try {
+        const result = await request;
+        if (result.error && !("status" in result.error && (result.error.status === 403 || result.error.status === 404)))
+          failed = true;
+        if (!cancelled && result.isSuccess)
+          sources.prompts.push(
+            ...(result.data?.items ?? []).map((entry) => ({
+              kind: "prompt" as const,
+              id: entry.entry_id,
+              name: entry.display_name,
+              description: entry.description ?? "",
+              logicalName: "",
+              tags: [],
+              spaceId: marketplaceSpaceId,
+              spaceName: entry.origin_name,
+              marketplaceSpaceId,
+            })),
+          );
+      } finally {
+        request.unsubscribe();
+        pending.delete(request);
+      }
+    };
+    void Promise.all([...Array.from({ length: Math.min(4, spaces.length) }, worker), readMarketplace()]).then(() => {
       clearTimeout(timeout);
+      if (sources.agents.length + sources.prompts.length > 10_000) failed = true;
       if (!cancelled) setSnapshot({ scope, sources: failed ? EMPTY : sources, failed });
     });
     return () => {
@@ -110,18 +154,32 @@ export function useHomeSearchIndex(active: boolean) {
       clearTimeout(timeout);
       stop();
     };
-  }, [active, context.isError, dispatch, scope, spaces]);
+  }, [
+    active,
+    context.isError,
+    dispatch,
+    scope,
+    spaces,
+    marketplaceSpaceId,
+    marketplaces?.isError,
+    marketplaces?.isLoading,
+    marketplaces?.currentData,
+  ]);
 
-  const current = snapshot?.scope === scope && !context.isError ? snapshot : undefined;
+  const current =
+    snapshot?.scope === scope && !context.isError && !marketplaces?.isError && !marketplaces?.isLoading
+      ? snapshot
+      : undefined;
   const retry = useCallback(() => {
     if (context.isError) void context.refetch();
+    else if (marketplaces?.isError) void marketplaces.refetch();
     else setRefresh((value) => value + 1);
-  }, [context.isError, context.refetch]);
+  }, [context.isError, context.refetch, marketplaces?.isError, marketplaces?.refetch]);
   return {
     ...(current?.sources ?? EMPTY),
     scope,
-    isLoading: active && !!organizationId && !context.isError && !current,
-    isError: context.isError || Boolean(current?.failed),
+    isLoading: active && !!organizationId && !context.isError && !marketplaces?.isError && !current,
+    isError: context.isError || Boolean(marketplaces?.isError) || Boolean(current?.failed),
     retry,
   };
 }

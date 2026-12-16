@@ -250,12 +250,14 @@ pub(crate) async fn submit(
                 document=document.or(Some(id));
             }
         }
+        let source_prompt = (request.kind == MarketplaceKind::Prompt).then_some(request.source_resource_id);
+        if let Some(prompt) = source_prompt { prompts::usage::ensure_counter(&mut tx, catalogue, prompt).await?; }
         let id = Uuid::new_v4();
         let inserted = sqlx::query("insert into marketplace_proposal(proposal_id,entry_id,marketplace_space_id,kind,proposing_space_id,
-        origin_name,submitted_by,request_key,request_hash,package,package_hash,display_name,description,document_id)
-        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) on conflict (submitted_by,request_key) do nothing")
+        origin_name,submitted_by,request_key,request_hash,package,package_hash,display_name,description,document_id,source_prompt_id)
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) on conflict (submitted_by,request_key) do nothing")
         .bind(id).bind(entry).bind(catalogue).bind(request.kind.as_str()).bind(source.id).bind(source.name)
-        .bind(actor).bind(key).bind(&request_hash).bind(Json(&package)).bind(package_hash).bind(title).bind(description).bind(document)
+        .bind(actor).bind(key).bind(&request_hash).bind(Json(&package)).bind(package_hash).bind(title).bind(description).bind(document).bind(source_prompt)
         .execute(&mut *tx).await?;
         if inserted.rows_affected() == 0 {
             tx.rollback().await?;

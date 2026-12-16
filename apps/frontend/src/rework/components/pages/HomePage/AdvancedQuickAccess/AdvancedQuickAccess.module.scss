@@ -19,7 +19,7 @@
   flex-direction: column;
   gap: var(--spacing-2xl);
   margin: 0 auto;
-  padding-top: var(--spacing-2xl);
+
   width: 100%;
   max-width: 828px;
 }
@@ -34,7 +34,7 @@
 
 .logo {
   flex: none;
-  width: 80px;
+  width: 120px;
   height: auto;
 }
 
@@ -66,4 +66,13 @@
     border-left: 0;
     padding-left: 0;
   }
+}
+
+.navigation {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-xs);
+}
+.activityButton {
+  margin-left: auto;
 }

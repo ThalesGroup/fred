@@ -837,6 +837,14 @@
       "table": "prompt_favorite"
     },
     {
+      "comment": "data: Aggregated prompt uses; no user identity or content.",
+      "table": "prompt_usage"
+    },
+    {
+      "comment": "personal: First submitted occurrence of a prompt insertion; owned by its conversation.",
+      "table": "prompt_use_receipt"
+    },
+    {
       "comment": "platform",
       "table": "runtime_catalog"
     },

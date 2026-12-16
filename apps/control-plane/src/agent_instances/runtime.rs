@@ -23,7 +23,7 @@ use crate::{
     authorization::{self, RuntimeCaller},
     domain::{Permission, SpaceKind},
     error::{AppError, AppResult},
-    extract::{ApiPath, ApiQuery},
+    extract::{ApiJson, ApiPath, ApiQuery},
     model_catalog::instance::{self as models, RequestedReasoningEffort, RuntimeModels},
     onboarding,
 };
@@ -428,6 +428,8 @@ async fn resolve_runtime(
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(binding)))
 }
 
+use crate::prompts::usage::PromptUsesRequest;
+
 /// A trusted runtime admits an actual execution; read-only resolution never claims a title.
 #[utoipa::path(post, path = "/spaces/{space_id}/agent-instances/{agent_instance_id}/runtime",
     params(("space_id" = Uuid, Path), ("agent_instance_id" = Uuid, Path),
@@ -436,6 +438,7 @@ async fn resolve_runtime(
         ("model_upstream_id" = Option<String>, Query), ("reasoning" = Option<bool>, Query),
         ("reasoning_effort" = Option<RequestedReasoningEffort>, Query, description = "Explicit effort supported by the admitted offer, or none to disable reasoning. Exclusive with reasoning; unsupported effort returns 409."),
         ("resume" = Option<bool>, Query)),
+    request_body=Option<PromptUsesRequest>,
     responses((status = 200, body = RuntimeBinding),
         (status = 400, body = crate::error::ErrorBody), (status = 401, body = crate::error::ErrorBody),
         (status = 403, body = crate::error::ErrorBody), (status = 404, body = crate::error::ErrorBody),
@@ -446,9 +449,19 @@ async fn admit_runtime(
     RuntimeCaller(caller): RuntimeCaller,
     ApiPath((space_id, instance_id)): ApiPath<(Uuid, Uuid)>,
     ApiQuery(query): ApiQuery<RuntimeQuery>,
+    body: Option<ApiJson<Option<PromptUsesRequest>>>,
 ) -> AppResult<impl IntoResponse> {
     if query.person.is_none() || !state.auth.accepts_runtime_delegation(&caller) {
         return Err(AppError::Forbidden);
+    }
+    let uses = body
+        .and_then(|ApiJson(body)| body)
+        .unwrap_or_default()
+        .prompt_uses;
+    if query.resume && !uses.is_empty() {
+        return Err(AppError::Unprocessable(
+            "A resumed turn cannot consume prompt insertions.".into(),
+        ));
     }
     let binding = resolve_runtime_binding(
         &state,
@@ -460,6 +473,20 @@ async fn admit_runtime(
         Some(!query.resume),
     )
     .await?;
+    if let Some(session) = query
+        .conversation
+        .as_deref()
+        .and_then(|id| Uuid::parse_str(id).ok())
+    {
+        crate::prompts::usage::record_admitted_insertions(
+            &state.pool,
+            &binding.subject_id,
+            space_id,
+            session,
+            &uses,
+        )
+        .await;
+    }
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(binding)))
 }
 

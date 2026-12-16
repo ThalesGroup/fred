@@ -1211,6 +1211,7 @@ export function useChatSse(
       interrupted?: InterruptedRunChoice,
       pendingMessageId?: string,
       attachments: readonly ChatAttachment[] = [],
+      promptUses?: RuntimeExecuteRequest["prompt_uses"],
     ): Promise<boolean> => {
       const sendId = Math.random().toString(36).slice(2, 8);
       const stopped = stoppedSessionsRef.current.has(sessionId ?? "draft");
@@ -1488,6 +1489,13 @@ export function useChatSse(
             session_id: sessionId,
             ...(pendingMessageId ? { pending_message_id: pendingMessageId } : {}),
             runtime_context: effectiveContext,
+            ...(!continuing &&
+            !pendingMessageId &&
+            !runtimeContext?.command &&
+            !runtimeContext?.skills?.length &&
+            promptUses?.length
+              ? { prompt_uses: promptUses }
+              : {}),
             attachment_ids:
               continuing || pendingMessageId ? [] : attachments.flatMap((a) => (a.documentUid ? [a.documentUid] : [])),
             ...(turnOptions ? { turn_options: turnOptions } : {}),
@@ -1969,7 +1977,12 @@ export function useChatSse(
   );
 
   const steerActiveTurn = useCallback(
-    async (sessionId: string, messageId: string, input: string): Promise<"accepted" | "rejected" | "uncertain"> => {
+    async (
+      sessionId: string,
+      messageId: string,
+      input: string,
+      insertions?: RuntimeExecuteRequest["prompt_uses"],
+    ): Promise<"accepted" | "rejected" | "uncertain"> => {
       let requestStarted = false;
       const actor = KeyCloakService.GetSessionIdentity();
       const isCurrent = () =>
@@ -1995,6 +2008,7 @@ export function useChatSse(
         );
       if (unresolvedEarlier()) return "rejected";
       const current = read().find((message) => message.metadata?.extras?.steered_message_id === messageId);
+      const promptUses: RuntimeExecuteRequest["prompt_uses"] = insertions ?? current?.metadata?.extras?.prompt_uses;
       const provisionalRank =
         Math.min(
           0,
@@ -2016,6 +2030,7 @@ export function useChatSse(
             steered_message_id: messageId,
             steering_state: "pending",
             steering_submission: "submitting",
+            ...(promptUses?.length ? { prompt_uses: promptUses } : {}),
           },
         },
       };
@@ -2049,6 +2064,7 @@ export function useChatSse(
           input,
           runtime_context: { space_id: spaceId },
           attachment_ids: [],
+          ...(promptUses?.length ? { prompt_uses: promptUses } : {}),
         };
         const response = await fetch(`${path}?message_id=${encodeURIComponent(messageId)}`, {
           method: "POST",

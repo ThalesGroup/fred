@@ -20,11 +20,25 @@ async fn proposal(pool: &PgPool, org: Uuid, source: Uuid, entry: Uuid, kind: &st
     let id = Uuid::new_v4();
     sqlx::query("insert into marketplace_entry(entry_id,marketplace_space_id,kind) values($1,$2,$3) on conflict do nothing")
         .bind(entry).bind(org).bind(kind).execute(pool).await.unwrap();
+    let prompt = if kind == "prompt" {
+        let prompt = Uuid::new_v4();
+        sqlx::query("insert into prompt(prompt_id,space_id,logical_name,display_name,text,created_by,updated_by) values($1,$2,$3,'Source','Frozen','alice','alice')")
+            .bind(prompt).bind(source).bind(prompt.simple().to_string()).execute(pool).await.unwrap();
+        sqlx::query("insert into prompt_usage(prompt_id,organization_id) values($1,$2)")
+            .bind(prompt)
+            .bind(org)
+            .execute(pool)
+            .await
+            .unwrap();
+        Some(prompt)
+    } else {
+        None
+    };
     sqlx::query("insert into marketplace_proposal(proposal_id,entry_id,marketplace_space_id,kind,proposing_space_id,origin_name,
-        submitted_by,request_key,request_hash,package,package_hash,display_name,description)
-        values($1,$2,$3,$4,$5,'Source','alice',$1,$6,$7,$6,'Same name','Frozen')")
+        submitted_by,request_key,request_hash,package,package_hash,display_name,description,source_prompt_id)
+        values($1,$2,$3,$4,$5,'Source','alice',$1,$6,$7,$6,'Same name','Frozen',$8)")
         .bind(id).bind(entry).bind(org).bind(kind).bind(source).bind("a".repeat(64))
-        .bind(Json(json!({"kind":kind,"content":{"text":"Frozen"}}))).execute(pool).await.unwrap();
+        .bind(Json(json!({"kind":kind,"content":{"text":"Frozen"}}))).bind(prompt).execute(pool).await.unwrap();
     id
 }
 
@@ -58,6 +72,7 @@ async fn marketplace_snapshot_constraints_and_source_deletion_apply_to_all_kinds
         for statement in [
             "update marketplace_proposal set package=package || '{\"changed\":true}' where proposal_id=$1",
             "update marketplace_proposal set package_hash=repeat('b',64) where proposal_id=$1",
+            "update marketplace_proposal set source_prompt_id=gen_random_uuid() where proposal_id=$1",
             "update marketplace_proposal set submitted_by='editor' where proposal_id=$1",
             "update marketplace_proposal set proposing_space_id=null where proposal_id=$1",
             "update marketplace_proposal set state='approved' where proposal_id=$1",

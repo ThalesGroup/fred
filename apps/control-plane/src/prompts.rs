@@ -17,6 +17,7 @@ use uuid::Uuid;
 pub(super) mod categories;
 mod favorites;
 pub mod http;
+pub(crate) mod usage;
 
 pub(super) const PAGE_SIZE: usize = 100;
 
