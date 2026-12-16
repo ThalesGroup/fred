@@ -14,3 +14,17 @@ servers:
         issuer: http://localhost:8445/
         client_id: fred-mock-mcp-oauth
         scopes: [read]
+  - id: oauth-ping-keycloak
+    name: OAuth Ping (Keycloak)
+    description: Verify a personal OAuth connection issued by the Keycloak mcp-dev realm.
+    enabled: true
+    team_scope: default_on
+    transport: streamable_http
+    url: http://localhost:8446/mcp
+    auth_mode: oauth
+    settings:
+      oauth:
+        flow: authorization_code
+        issuer: http://localhost:8080/realms/mcp-dev
+        client_id: fred-mcp-dev
+        scopes: [read]
