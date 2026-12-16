@@ -26,7 +26,7 @@ import type { CapabilityConfigWidgetProps } from "../types";
 import { WordTemplateLibraryEditor, type LibraryItem } from "./WordTemplateLibraryEditor";
 import {
   addTemplateFiles,
-  blockedTemplate,
+  blockedTemplates,
   platformTemplateLabels,
   readTemplateLibrary,
   removeTemplateEntry,
@@ -72,27 +72,23 @@ export function WordTemplateLibraryForm({
     { skip: !teamId || !agentInstanceId || !entries.length, pollingInterval: 3000, refetchOnMountOrArgChange: true },
   );
   const status = query.currentData?.items.find((item) => item.capability_id === "word_template");
-  const blocked = blockedTemplate(status);
-  // Anchor the worker's ordered originals to the saved keys before the user edits the list.
+  const blocked = blockedTemplates(status);
+  // Match saved originals once by identity, even after a sibling is removed or renamed.
   const [savedEntries] = useState(entries);
-  const matches = blocked ? savedEntries.filter((entry) => entry.sha256 === blocked.asset.sha256) : [];
-  // Older libraries could retain the other filename after removing a duplicate.
-  const original =
-    blocked &&
-    (matches.length === 1
-      ? matches[0]
-      : matches.filter((entry) => entry.filename === blocked.asset.filename)[blocked.occurrence]);
-  const blockedIndex = original?.template_key
-    ? entries.findIndex((entry) => entry.template_key === original.template_key)
-    : -1;
-  const policyError =
-    blocked && blockedIndex >= 0
-      ? t("capability.word_template.preparation.removeBlocked", {
-          reason: t(`capability.word_template.preparation.blocked.${blocked.message}`, {
-            filename: original?.filename ?? blocked.asset.filename,
-          }),
-        })
-      : null;
+  const reasons = new Map<string, string>();
+  for (const { asset, message, occurrence } of blocked) {
+    const matches = savedEntries.filter((entry) => entry.sha256 === asset.sha256);
+    // Older libraries could retain the other filename after removing a duplicate.
+    const original =
+      matches.length === 1 ? matches[0] : matches.filter((entry) => entry.filename === asset.filename)[occurrence];
+    if (original?.template_key) {
+      reasons.set(original.template_key, t("capability.word_template.preparation.blocked." + message));
+    }
+  }
+  const remaining = entries.filter((entry) => entry.template_key && reasons.has(entry.template_key));
+  const policyError = remaining.length
+    ? t("capability.word_template.preparation.removeBlocked", { count: remaining.length })
+    : null;
 
   const itemsFor = (library: TemplateLibraryState, problems: (string | null)[] = []): LibraryItem[] =>
     library.entries.map((entry, index) => {
@@ -104,11 +100,8 @@ export function WordTemplateLibraryForm({
         name: entry.label,
         detail: stagedFile?.name ?? entry.filename ?? undefined,
         error:
-          index === blockedIndex
-            ? t("capability.word_template.preparation.blockedFile")
-            : problems[index]
-              ? t(`capability.word_template.form.row.${problems[index]}`)
-              : undefined,
+          (entry.template_key && reasons.get(entry.template_key)) ??
+          (problems[index] ? t("capability.word_template.form.row." + problems[index]) : undefined),
       };
     });
   const commit = (next: TemplateLibraryState) => {
@@ -196,7 +189,7 @@ export function WordTemplateLibraryForm({
           <WordTemplatePreparationStatus
             teamId={teamId}
             agentInstanceId={agentInstanceId}
-            staged={!policyError && (files.length > 0 || Boolean(blocked))}
+            staged={!policyError && (files.length > 0 || blocked.length > 0)}
             status={status}
             refetch={query.refetch}
           />

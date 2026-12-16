@@ -21,7 +21,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityPlatformPanelProps } from "../types";
 import { WordTemplateLibraryEditor } from "./WordTemplateLibraryEditor";
-import { blockedTemplate, platformTemplateLabels, stagedTemplateFileKey } from "./templateLibrary";
+import { blockedTemplates, policyBlocks, platformTemplateLabels, stagedTemplateFileKey } from "./templateLibrary";
 import styles from "./WordTemplateLibraryForm.module.css";
 
 const SLOT = "word_template_library";
@@ -99,8 +99,12 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
   const [retry, retryState] = useRetry();
   const [reset, resetState] = useReset();
   const active = selection.data?.active;
-  const candidate = !canManage && selection.data?.candidate?.blocked_asset ? undefined : selection.data?.candidate;
-  const blocked = blockedTemplate(candidate);
+  const candidate =
+    !canManage && policyBlocks(selection.data?.candidate).length ? undefined : selection.data?.candidate;
+  const blocked = blockedTemplates(candidate);
+  const reasons = new Map(
+    blocked.map(({ asset, message }) => [asset.asset_id, t("capability.word_template.preparation.blocked." + message)]),
+  );
   const candidateLabels = platformTemplateLabels(candidate?.assets ?? [], candidate?.public_config);
   const busy = uploading || retryState.isLoading || resetState.isLoading;
   const original: LibraryDraft = {
@@ -112,7 +116,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
   const current = draft ?? original;
   const { retained, added } = current;
   const names = [...retained.map((asset) => asset.filename), ...added.map((file) => file.name)];
-  const retainsBlockedFile = retained.some((asset) => asset.asset_id === blocked?.asset.asset_id);
+  const retainsBlockedFile = retained.some((asset) => reasons.has(asset.asset_id));
   const invalidType = names.some((name) => !/\.docx$/i.test(name));
   const missingName = current.labels.some((name) => !name.trim());
   const duplicateName = new Set(current.labels.map(normalizedLabel)).size !== current.labels.length;
@@ -193,10 +197,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
             key: asset.asset_id,
             name: current.labels[index],
             detail: asset.filename,
-            error:
-              asset.asset_id === blocked?.asset.asset_id
-                ? t("capability.word_template.preparation.blockedFile")
-                : undefined,
+            error: reasons.get(asset.asset_id),
           })),
           ...added.map((file, index) => ({
             key: stagedTemplateFileKey(file),
@@ -276,13 +277,18 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
                 role={candidate.state === "failed" ? "alert" : "status"}
               >
                 {candidate.state === "pending" || candidate.state === "running" ? <Spinner size={16} /> : null}
-                {blocked
-                  ? t(`${K}.candidate.blocked`, {
-                      reason: t(`capability.word_template.preparation.blocked.${blocked.message}`, {
-                        filename: blocked.asset.filename,
-                      }),
-                    })
-                  : t(`${K}.candidate.${candidate.state}`)}
+                {blocked.length ? (
+                  <>
+                    {blocked.map(({ asset }) => (
+                      <span className={styles.blockedReason} key={asset.asset_id}>
+                        <strong>{asset.filename}</strong> - {reasons.get(asset.asset_id)}
+                      </span>
+                    ))}
+                    {t(K + ".candidate.blocked")}
+                  </>
+                ) : (
+                  t(K + ".candidate." + candidate.state)
+                )}
               </p>
             </div>
           )
@@ -314,7 +320,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
       />
       {canManage && (candidate?.state === "failed" || active) && (
         <div className={styles.uploadRow}>
-          {candidate?.state === "failed" && !candidate.blocked_asset && (
+          {candidate?.state === "failed" && !policyBlocks(candidate).length && (
             <Button
               color="on-surface"
               variant="outlined"

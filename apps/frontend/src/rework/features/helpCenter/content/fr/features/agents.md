@@ -102,10 +102,11 @@ restent actives.
 
 Une règle de sécurité peut bloquer l'analyse d'un modèle Word. L'agent reste
 indisponible même si les autres modèles sont valides. Dans **Capacités**, ouvrez
-**Modèles Word**, retirez le fichier marqué **Analyse bloquée** et enregistrez
+**Modèles Word**. Le motif du blocage apparaît sous chaque fichier concerné.
+Retirez tous les fichiers bloqués et enregistrez
 les modifications. Conservez les autres fichiers. L'agent redevient disponible
 une fois les vérifications terminées avec succès. Vous pourrez ensuite ajouter
-une version révisée du fichier pour une nouvelle analyse.
+des versions révisées pour une nouvelle analyse.
 
 ### N'activez que ce dont l'agent a besoin
 

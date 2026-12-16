@@ -509,7 +509,7 @@
           "cancel": "Cancel"
         },
         "candidate": {
-          "blocked": "{{reason}} Submit a new library without this file. The current library is unchanged.",
+          "blocked": "Submit a new library without the blocked files. The current library is unchanged.",
           "pending": "Analysis pending. The library changes only if it succeeds.",
           "running": "Analysis in progress. The library changes only if it succeeds.",
           "succeeded": "New templates available.",
@@ -517,14 +517,14 @@
         }
       },
       "preparation": {
-        "blockedFile": "Analysis blocked",
-        "removeBlocked": "{{reason}} Remove this file and save your changes. You can upload a revised copy later.",
+        "removeBlocked_one": "Remove the blocked file and save your changes. You can upload a revised copy later.",
+        "removeBlocked_other": "Remove all {{count}} blocked files and save your changes. You can upload revised copies later.",
         "blocked": {
-          "dataProtection": "A data protection check blocked analysis of \"{{filename}}\".",
-          "prompt_blocked": "A content policy blocked the request to analyze \"{{filename}}\".",
-          "output_filtered": "A content policy blocked the analysis result for \"{{filename}}\".",
-          "model_refusal": "The model declined to analyze \"{{filename}}\".",
-          "content_blocked": "A content policy blocked analysis of \"{{filename}}\"."
+          "dataProtection": "Analysis blocked by a data protection check.",
+          "prompt_blocked": "Analysis blocked by the request content filter.",
+          "output_filtered": "The content filter blocked the analysis result.",
+          "model_refusal": "The language model declined to analyze this file.",
+          "content_blocked": "Analysis blocked by a content policy."
         },
         "staged": "The templates will be analyzed after saving your {{agentsNicknameSingular}}.",
         "pending": "Word template analysis is pending. Your {{agentsNicknameSingular}} will be available when it completes.",
@@ -2926,7 +2926,7 @@
       "suspendedToggleLocked": "Suspended",
       "preparing": "Preparing — the agent will be available again automatically in a few minutes. Nothing to do on your side.",
       "preparingDetail": "Preparing — {{detail}} The agent will be available again automatically in a few minutes.",
-      "wordTemplateBlocked": "Unavailable. A policy check blocked a Word template. An editor must remove it from Word templates and save.",
+      "wordTemplateBlocked": "Unavailable. An editor must remove all blocked files from Word templates and save.",
       "preparationFailed": "Unavailable — a capability this agent uses could not prepare its configuration: {{detail}} Edit the agent to fix it.",
       "pendingToggleLocked": "Preparing",
       "duplicate": "Duplicate",

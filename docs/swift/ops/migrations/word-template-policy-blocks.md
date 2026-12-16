@@ -4,7 +4,7 @@ title: "Identify Word templates blocked during analysis"
 impact: none
 configuration: none
 configuration_reason: "Text completion and preparation use the existing provider, worker and permissions."
-no_action_reason: "The optional status field uses existing preparation storage. No schema change or reprocessing is required."
+no_action_reason: "The optional status fields use existing preparation storage. No schema change or reprocessing is required."
 ---
 
 ## Applicability
@@ -26,9 +26,9 @@ generic failures during rollout.
 
 ## Validation
 
-With a test provider, block one of two templates. Check that the editor names
-the blocked file and offers removal without a retry. Remove it, save and verify
-that the remaining library can become ready.
+With a test provider, accept one template and reject two for distinct reasons.
+Check that the editor shows both reasons on the correct rows without a retry.
+Remove both blocked files, save once and verify the remaining library can become ready.
 
 ## Rollback
 

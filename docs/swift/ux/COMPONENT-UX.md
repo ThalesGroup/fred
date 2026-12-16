@@ -2672,8 +2672,9 @@ no hint that it is the sort control.
 ### `AgentCard`
 
 A policy-blocked Word template keeps chat unavailable. The card and form banner
-direct editors to Word templates. Only the editor view identifies the affected
-file and explains how to remove it. Retry remains available for transient failures.
+direct editors to Word templates. The editor expands the list, shows the
+reason under each blocked filename and asks for all flagged files to be
+removed in one save. Retry remains available for transient failures.
 
 **Location:** `src/rework/components/shared/organisms/AgentCard/AgentCard.tsx`
 **Status:** `Functional`

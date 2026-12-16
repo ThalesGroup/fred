@@ -18,7 +18,7 @@ const h = vi.hoisted(() => ({
         };
         candidate?: {
           state: string;
-          blocked_asset?: BlockedAsset;
+          blocked_assets?: BlockedAsset[];
           assets: { asset_id?: string; filename: string }[];
           public_config?: { template_labels: string[] };
         };
@@ -300,16 +300,21 @@ describe("WordTemplatePlatformPanel", () => {
     h.selection = {
       candidate: {
         state: "failed",
-        assets: [{ asset_id: "b", filename: "B.docx" }],
-        blocked_asset: { asset_id: "b", notice: { kind: "output_filtered" } },
+        assets: [
+          { asset_id: "b", filename: "B.docx" },
+          { asset_id: "c", filename: "C.docx" },
+        ],
+        blocked_assets: [
+          { asset_id: "b", notice: { kind: "output_filtered" } },
+          { asset_id: "c", notice: { kind: "prompt_blocked" } },
+        ],
       },
     };
     render(false);
     expect(container.textContent).not.toContain("B.docx");
     render();
-    expect(h.translate).toHaveBeenCalledWith("capability.word_template.preparation.blocked.output_filtered", {
-      filename: "B.docx",
-    });
+    expect(container.textContent).toContain("B.docx - capability.word_template.preparation.blocked.output_filtered");
+    expect(container.textContent).toContain("C.docx - capability.word_template.preparation.blocked.prompt_blocked");
     expect(container.textContent).not.toContain("capability.word_template.platform.retry");
   });
 

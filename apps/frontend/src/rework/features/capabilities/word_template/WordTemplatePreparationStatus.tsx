@@ -11,6 +11,7 @@ import {
   type PreparationStatus,
   usePostTeamAgentPreparationRetryControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsCapabilityIdRetryPostMutation as useRetry,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import { policyBlocks } from "./templateLibrary";
 import styles from "./WordTemplateLibraryForm.module.css";
 
 interface Props {
@@ -43,7 +44,7 @@ export function WordTemplatePreparationStatus({ teamId, agentInstanceId, staged,
         {t("capability.word_template.preparation.staged", { agentsNicknameSingular })}
       </p>
     );
-  if (!status || status.blocked_asset) return null;
+  if (!status || policyBlocks(status).length) return null;
   const busy = status.state === "pending" || status.state === "running";
   return (
     <div role={status.state === "failed" ? "alert" : "status"}>

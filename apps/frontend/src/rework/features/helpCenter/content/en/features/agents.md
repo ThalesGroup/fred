@@ -96,7 +96,8 @@ you had already selected manually stay active.
 
 A content policy can stop the analysis of a Word template. The agent stays
 unavailable even if its other templates passed. In **Capabilities**, open
-**Word templates**, remove the file marked **Analysis blocked** and save.
+**Word templates**. Each blocked file shows the reason under its name.
+Remove all blocked files and save once.
 Keep the other files. The agent becomes available when the remaining checks
 pass. You can upload a revised copy later for a new analysis.
 

@@ -79,16 +79,21 @@ export function labelFromFilename(filename: string): string {
     .trim();
 }
 
-export function blockedTemplate(status?: PreparationStatus | null) {
-  const block = status?.blocked_asset;
-  if (!block) return undefined;
-  const asset = status.assets?.find((item) => item.asset_id === block.asset_id);
-  if (!asset) return undefined;
-  const message = block.reason === "thales_data_protection" ? "dataProtection" : block.notice.kind;
-  const occurrence =
-    status.assets?.filter((item) => item.sha256 === asset.sha256 && item.filename === asset.filename).indexOf(asset) ??
-    0;
-  return { asset, message, occurrence };
+export function policyBlocks(status?: PreparationStatus | null) {
+  return status?.blocked_assets?.length ? status.blocked_assets : status?.blocked_asset ? [status.blocked_asset] : [];
+}
+
+export function blockedTemplates(status?: PreparationStatus | null) {
+  const assets = status?.assets ?? [];
+  return policyBlocks(status).flatMap((block) => {
+    const asset = assets.find((item) => item.asset_id === block.asset_id);
+    if (!asset) return [];
+    const message = block.reason === "thales_data_protection" ? "dataProtection" : block.notice.kind;
+    const occurrence = assets
+      .filter((item) => item.sha256 === asset.sha256 && item.filename === asset.filename)
+      .indexOf(asset);
+    return [{ asset, message, occurrence }];
+  });
 }
 
 export function platformTemplateLabels(
