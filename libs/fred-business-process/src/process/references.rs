@@ -79,6 +79,11 @@ fn by_key<'e, 'a>(elements: &'e [Element<'a>]) -> HashMap<&'a str, &'e Element<'
     map
 }
 
+/// The document read as a process; none when it does not read as one.
+pub(super) fn definition_of(doc: &Document) -> Option<ProcessDefinition> {
+    definition(&doc.to_string())
+}
+
 fn definition(text: &str) -> Option<ProcessDefinition> {
     oneyaml::from_str_with(text, &settings()).ok()
 }
@@ -87,7 +92,8 @@ fn definition(text: &str) -> Option<ProcessDefinition> {
 /// batch is done, by the names and numbers of the edited draft.
 pub(super) struct Repointed {
     pub(super) holder: String,
-    pub(super) from: String,
+    /// What `to` replaced in its `needs`; none when it was added to them.
+    pub(super) from: Option<String>,
     pub(super) to: String,
 }
 
@@ -188,13 +194,16 @@ pub(super) fn fix(
         let label = new_keys
             .get(holder.as_str())
             .map_or_else(|| format!("«{holder}»"), |e| e.label.clone());
+        let to = name(&to);
         said.push(ReferenceChange {
             kind: "needs_repointed".into(),
-            summary: format!(
-                "{label} now comes after «{}» instead of «{}».",
-                name(&to),
-                name(&from)
-            ),
+            summary: match from {
+                Some(from) => format!(
+                    "{label} now comes after «{to}» instead of «{}».",
+                    name(&from)
+                ),
+                None => format!("{label} now also comes after «{to}»."),
+            },
         });
     }
     Ok(said)

@@ -163,10 +163,11 @@ to another parent, what came after it there comes after what it came after, and 
 keeps only the `needs` beside it.
 Whatever the operations, an edit fixes the references they leave dangling, once for \
 the whole batch, and lists them in `changes.references`.
-- {op: add_checkpoint, after, value}: adds a checkpoint right after the phase or \
-activity at `after` (a checkpoint between X and Y: after X), at its level: it \
-needs X, and the work beside X that came after X comes after the checkpoint instead. \
-`value` holds its fields (name, by, criteria, requires...); its key is made when absent.
+- {op: add_checkpoint, after, before?, value}: adds a checkpoint right after the \
+phase or activity at `after`, at its level: it needs that work. `before` lists the \
+keys of the work beside it that comes after the checkpoint (a checkpoint between X \
+and Y: after X, before [Y]); without it, the work that came after X does. `value` \
+holds its fields (name, by, criteria, requires...); its key is made when absent.
 ";
 
 /// One change to a process draft. A path is a key path from the root: list items
@@ -203,11 +204,14 @@ pub enum ProcessOperation {
         before: Option<String>,
     },
     /// Adds a checkpoint right after the phase or activity at `after`, beside it: it
-    /// needs that work, and the work beside it that needed it needs the checkpoint
-    /// instead. `value` holds its fields; its `needs` is set, its key made from the
-    /// work's when absent.
+    /// needs that work. Without `before`, the work beside it that needed it needs the
+    /// checkpoint instead; with `before`, the work it names beside it (by key) comes
+    /// after the checkpoint, in place of that work when it named it. `value` holds
+    /// its fields; its `needs` is set, its key made from the work's when absent.
     AddCheckpoint {
         after: String,
+        #[serde(default)]
+        before: Option<Vec<String>>,
         #[schema(value_type = Object)]
         value: serde_json::Value,
     },
@@ -421,10 +425,53 @@ fn taken_keys(node: NodeRef<'_>, out: &mut std::collections::HashSet<String>) {
     }
 }
 
+/// The positions in `beside` of the work `named` for an added checkpoint's
+/// `before`: work beside the one at `after`, never work it comes after.
+fn named_followers(
+    doc: &Document,
+    beside: &[String],
+    work_key: &str,
+    named: &[String],
+    after: &str,
+) -> Result<Vec<usize>, EditRefusal> {
+    let def = references::definition_of(doc);
+    let upstream = def.as_ref().map(|def| {
+        def.tree()
+            .upstream(work_key)
+            .iter()
+            .map(|k| (*k).to_owned())
+            .collect::<std::collections::HashSet<_>>()
+    });
+    named
+        .iter()
+        .map(|key| {
+            let Some(index) = beside.iter().position(|b| b == key && b != work_key) else {
+                let mut error = refusal(
+                    "invalid_operation",
+                    after,
+                    format!("`{key}` is not beside `{work_key}`: `before` names the work at its level that comes after the checkpoint."),
+                );
+                error.suggestions =
+                    closest(key, beside.iter().map(String::as_str).filter(|b| *b != work_key));
+                return Err(error);
+            };
+            if upstream.as_ref().is_some_and(|up| up.contains(key)) {
+                return Err(refusal(
+                    "invalid_operation",
+                    after,
+                    format!("`{work_key}` comes after `{key}`: `{key}` cannot come after a checkpoint on `{work_key}`."),
+                ));
+            }
+            Ok(index)
+        })
+        .collect()
+}
+
 /// The editor's "add a checkpoint after": see [`ProcessOperation::AddCheckpoint`].
 fn add_checkpoint(
     doc: &mut Document,
     after: &str,
+    before: Option<&[String]>,
     value: &serde_json::Value,
     repointed: &mut Vec<Repointed>,
 ) -> Result<(), EditRefusal> {
@@ -476,28 +523,40 @@ fn add_checkpoint(
                 format!("Unreadable checkpoint: {e}."),
             )
         })?;
-    // The work beside it that came after that work comes after the checkpoint.
-    let siblings = doc
-        .get_path(&list)
-        .and_then(NodeRef::as_sequence)
-        .map_or(0, |s| s.len());
-    for index in 0..siblings {
+    // The work that comes after the checkpoint: what is named in `before`, else the
+    // work beside it that came after that work.
+    let beside = doc.get_path(&list).map(names).unwrap_or_default();
+    let followers: Vec<usize> = match before {
+        None => (0..beside.len()).collect(),
+        Some(named) => named_followers(doc, &beside, &work_key, named, after)?,
+    };
+    for index in followers {
         let mut needs = list.clone();
         needs.push_index(index);
-        let sibling = doc.get_path(&needs).and_then(item_name);
         needs.push_key("needs");
         let entries = doc.get_path(&needs).map(names).unwrap_or_default();
-        let changed = references::rewrite(doc, &needs.to_string(), &entries, false, |need| {
-            (need == work_key).then(|| vec![key.clone()])
-        })
-        .map_err(|e| edit_error(e, after))?;
-        if let (false, Some(sibling)) = (changed.is_empty(), sibling) {
-            repointed.push(Repointed {
-                holder: sibling,
-                from: work_key.clone(),
-                to: key.clone(),
-            });
+        let named = before.is_some();
+        let from = entries.contains(&work_key).then(|| work_key.clone());
+        if from.is_some() {
+            references::rewrite(doc, &needs.to_string(), &entries, false, |need| {
+                (need == work_key).then(|| vec![key.clone()])
+            })
+            .map_err(|e| edit_error(e, after))?;
+        } else if !named || entries.contains(&key) {
+            continue;
+        } else if entries.is_empty() {
+            doc.set_path(&needs, vec![&key])
+                .map_err(|e| edit_error(e, after))?;
+        } else {
+            doc.get_path_mut(&needs)
+                .and_then(|mut node| node.push(&key).map(|_| ()))
+                .map_err(|e| edit_error(e, after))?;
         }
+        repointed.push(Repointed {
+            holder: beside[index].clone(),
+            from,
+            to: key.clone(),
+        });
     }
     let mut checkpoints = holder;
     checkpoints.push_key("checkpoints");
@@ -615,8 +674,12 @@ fn apply_one(
                 .insert_removed_at(index, removed)
                 .map_err(|e| edit_error(e.into_parts().0, path))?;
         }
-        ProcessOperation::AddCheckpoint { after, value } => {
-            add_checkpoint(doc, after, value, repointed)?;
+        ProcessOperation::AddCheckpoint {
+            after,
+            before,
+            value,
+        } => {
+            add_checkpoint(doc, after, before.as_deref(), value, repointed)?;
         }
     }
     Ok(())

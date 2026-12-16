@@ -668,3 +668,83 @@ fn a_checkpoint_between_parallel_activities_is_said_to_hold_nothing_back() {
         warning.message
     );
 }
+
+#[test]
+fn a_checkpoint_between_phases_holds_only_the_work_named_before() {
+    let (out, def) = edited(json!([{
+        "op": "add_checkpoint", "after": "phases.planning", "before": ["memo"],
+        "value": {"name": "Revue d'organisation"}
+    }]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    // The phase named comes after it in place; the other one still runs after planning.
+    assert_eq!(def.phase("memo").unwrap().needs, ["planning_review"]);
+    assert_eq!(def.phase("pricing").unwrap().needs, ["planning"]);
+    assert!(
+        out.yaml
+            .contains("    needs: [planning_review]\n    activities:\n      - key: write")
+    );
+    assert_eq!(
+        fixed(&out),
+        ["phase 3 «Mémoire» now comes after «Revue d'organisation» instead of «Organisation»."]
+    );
+}
+
+#[test]
+fn a_checkpoint_between_parallel_activities_holds_the_one_named_before() {
+    // Live scenario: the deposit never came after the review; the checkpoint added
+    // between them makes it wait.
+    let yaml = DRAFT.replace(
+        "        deliverables: [{ key: synthese, name: Synthèse }]\n",
+        "        deliverables: [{ key: synthese, name: Synthèse }]\n      - { key: brief, name: Brief }\n",
+    );
+    let out = apply_operations(
+        &yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(json!([{
+            "op": "add_checkpoint", "after": "phases.qualification.activities.analyse",
+            "before": ["brief"], "value": {"name": "Revue"}
+        }]))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    let def = out.report.definition.clone().unwrap();
+    let qualification = def.phase("qualification").unwrap();
+    assert_eq!(qualification.activities[1].needs, ["analyse_review"]);
+    assert_eq!(qualification.checkpoints[0].needs, ["analyse"]);
+    assert!(
+        out.report
+            .diagnostics
+            .iter()
+            .all(|d| d.rule != "checkpoint_locks_nothing")
+    );
+    assert_eq!(
+        fixed(&out),
+        ["activity 1.2 «Brief» now also comes after «Revue»."]
+    );
+}
+
+#[test]
+fn before_names_work_beside_and_after_only() {
+    for (after, before, says) in [
+        ("phases.planning", "write", "is not beside"),
+        ("phases.planning", "planning", "is not beside"),
+        (
+            "phases.memo",
+            "qualification",
+            "comes after `qualification`",
+        ),
+        (
+            "phases.memo.activities.reread",
+            "write",
+            "comes after `write`",
+        ),
+    ] {
+        let refused = apply(json!([{
+            "op": "add_checkpoint", "after": after, "before": [before], "value": {"name": "X"}
+        }]))
+        .unwrap_err();
+        assert_eq!(refused.rule, "invalid_operation", "{after} {before}");
+        assert!(refused.message.contains(says), "{}", refused.message);
+    }
+}
