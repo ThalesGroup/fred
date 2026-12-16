@@ -3185,3 +3185,400 @@ async fn organization_home_keeps_selection_and_viewer_permissions_separate() {
     assert_eq!(response["featured"], json!([]));
     assert!(response["ask_agent"].is_null());
 }
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    grant(&e, org.id, Role::Editor, "alice").await;
+    authorization::write_role(
+        &mut e.pool.acquire().await.unwrap(),
+        None,
+        "bob",
+        Role::OrganizationAdmin,
+        org.id,
+        true,
+    )
+    .await
+    .unwrap();
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    catalog.state.lock().await.templates[0]["available_capabilities"][0]["supports_default_activation"] =
+        json!(true);
+    catalog.state.lock().await.templates[0]["available_capabilities"][0]["version"] = json!("1");
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    enable_capability(&e, org.id, "tool").await;
+    sqlx::query("update capability_offer set descriptor=$1 where source_id='fixture' and capability_id='tool'")
+        .bind(json!({"id":"tool","name":"Tool","description":"Native tool","icon":"build","version":"1","supports_default_activation":true}))
+        .execute(&e.pool).await.unwrap();
+    sqlx::query("insert into runtime_template_capability(runtime_id,source_agent_id,capability_id,default_selected) values('fixture','custom','tool',false)")
+        .execute(&e.pool).await.unwrap();
+    let instance = create(
+        &app,
+        &identity,
+        team.id,
+        creation(template, "Before policy"),
+    )
+    .await;
+    let before = saved(&e, team.id, &instance).await;
+    let path = item(team.id, &instance);
+    let governance = format!(
+        "/organizations/{}/capabilities/fixture/tool/default-on",
+        org.id
+    );
+    let policy = json!({"default_on":true,"auto_add":true});
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("bob"),
+            "PUT",
+            &governance,
+            policy.clone()
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        request(&app, &identity, Some("alice"), "PUT", &governance, policy)
+            .await
+            .0,
+        204
+    );
+    let templates = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("/spaces/{}/agent-templates", team.id),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(templates.0, 200, "{templates:?}");
+    assert_eq!(templates.1[0]["required_capability_ids"], json!(["tool"]));
+    let admitted = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("{path}/runtime"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(admitted.0, 200, "{admitted:?}");
+    assert_eq!(
+        admitted.1["agent"]["configuration"]["selected_capability_ids"],
+        json!(["tool"])
+    );
+    let stored = saved(&e, team.id, &instance).await;
+    assert_eq!(stored.tuning.0, before.tuning.0);
+    assert_eq!(stored.configuration_revision, before.configuration_revision);
+    let prepared = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "POST",
+        &format!("{path}/prepare-execution"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(prepared.0, 200, "{prepared:?}");
+    assert_eq!(
+        catalog
+            .state
+            .lock()
+            .await
+            .control_requests
+            .last()
+            .unwrap()
+            .1["items"][0]["capability_id"],
+        "tool"
+    );
+    // A redeployed owner's fresh aptitude and a fixed template narrow the snapshot.
+    for key in ["supports_default_activation", "supports_capabilities"] {
+        if key == "supports_default_activation" {
+            catalog.state.lock().await.templates[0]["available_capabilities"][0][key] =
+                json!(false);
+        } else {
+            catalog.state.lock().await.templates[0][key] = json!(false);
+        }
+        let current = request(
+            &app,
+            &identity,
+            Some("alice"),
+            "GET",
+            &format!("{path}/runtime"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(current.0, 200, "{current:?}");
+        assert_eq!(
+            current.1["agent"]["configuration"]["selected_capability_ids"],
+            json!([])
+        );
+        let templates = request(
+            &app,
+            &identity,
+            Some("alice"),
+            "GET",
+            &format!("/spaces/{}/agent-templates", team.id),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(templates.1[0]["required_capability_ids"], json!([]));
+        if key == "supports_default_activation" {
+            catalog.state.lock().await.templates[0]["available_capabilities"][0][key] = json!(true);
+        } else {
+            catalog.state.lock().await.templates[0][key] = json!(true);
+        }
+    }
+    let edited = request(&app,&identity,Some("alice"),"PATCH",&path,
+        json!({"capability_ids":[],"capability_config_values":{"tool":{"endpoint":"https://example.test/required"}}})).await;
+    assert_eq!(edited.0, 200, "{edited:?}");
+    assert_eq!(edited.1["selected_capability_ids"], json!([]));
+    assert_eq!(
+        edited.1["capability_config"]["tool"]["config"]["endpoint"],
+        "https://example.test/required"
+    );
+    let newer = create(&app, &identity, team.id, creation(template, "After policy")).await;
+    assert_eq!(newer["selected_capability_ids"], json!([]));
+    // Export has the exact existing manual-only contract, even while required.
+    let record = saved(&e, team.id, &instance).await;
+    let exported = support::request_with_headers(&app,&identity,Some("alice"),"POST",
+        &format!("/spaces/{}/marketplace/proposals",org.id),
+        json!({"source_space_id":team.id,"source_resource_id":record.agent_instance_id,"kind":"agent","expected_revision":record.configuration_revision.to_string()}),
+        &[("Idempotency-Key",Uuid::new_v4().to_string())]).await;
+    assert_eq!(exported.0, 200, "{exported:?}");
+    assert_eq!(exported.1["package"]["content"]["capabilities"], json!({}));
+    // The executing project narrows its inherited team agent; the team stays unchanged.
+    let project = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Project,
+        team.id,
+        "Restricted".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    grant(&e, project.id, Role::Editor, "alice").await;
+    sqlx::query("insert into space_capability_policy(space_id,source_id,revision,restricted,updated_by) values($1,'fixture',1,true,'alice')")
+        .bind(project.id).execute(&e.pool).await.unwrap();
+    let inherited_path = format!(
+        "/spaces/{}/agent-instances/{}/runtime",
+        project.id, record.agent_instance_id
+    );
+    let inherited = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &inherited_path,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(inherited.0, 200, "{inherited:?}");
+    assert_eq!(
+        inherited.1["agent"]["configuration"]["selected_capability_ids"],
+        json!([])
+    );
+    // Turning off automatic activation retains manual choices and saved settings.
+    let retained = saved(&e, team.id, &instance).await.tuning.0;
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":true,"auto_add":false})
+        )
+        .await
+        .0,
+        204
+    );
+    let off = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("{path}/runtime"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        off.1["agent"]["configuration"]["selected_capability_ids"],
+        json!([])
+    );
+    assert_eq!(saved(&e, team.id, &instance).await.tuning.0, retained);
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PATCH",
+            &path,
+            json!({"capability_ids":["tool"]})
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":true,"auto_add":true})
+        )
+        .await
+        .0,
+        204
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":true})
+        )
+        .await
+        .0,
+        204
+    );
+    assert!(
+        control_plane::agents::enablement::Policy::load(&e.pool, org.id)
+            .await
+            .unwrap()
+            .auto_add("fixture", "tool")
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":false})
+        )
+        .await
+        .0,
+        204
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "GET",
+            &format!("{path}/runtime"),
+            Value::Null
+        )
+        .await
+        .0,
+        422
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":true})
+        )
+        .await
+        .0,
+        204
+    );
+    assert!(
+        !control_plane::agents::enablement::Policy::load(&e.pool, org.id)
+            .await
+            .unwrap()
+            .auto_add("fixture", "tool")
+    );
+    let manual = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("{path}/runtime"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        manual.1["agent"]["configuration"]["selected_capability_ids"],
+        json!(["tool"])
+    );
+    // A previous admitted value is a snapshot, never re-evaluated in place.
+    assert_eq!(
+        admitted.1["agent"]["configuration"]["selected_capability_ids"],
+        json!(["tool"])
+    );
+    sqlx::query("update capability_offer set advertised=false where source_id='fixture' and capability_id='tool'")
+        .execute(&e.pool).await.unwrap();
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":true,"auto_add":false})
+        )
+        .await
+        .0,
+        204
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":false})
+        )
+        .await
+        .0,
+        204
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":true})
+        )
+        .await
+        .0,
+        409
+    );
+    sqlx::query("update capability_offer set advertised=true where source_id='fixture' and capability_id='tool'")
+        .execute(&e.pool).await.unwrap();
+    sqlx::query("update capability_offer set descriptor='{}' where source_id='fixture' and capability_id='tool'")
+        .execute(&e.pool).await.unwrap();
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &governance,
+            json!({"default_on":true,"auto_add":true})
+        )
+        .await
+        .0,
+        422
+    );
+}

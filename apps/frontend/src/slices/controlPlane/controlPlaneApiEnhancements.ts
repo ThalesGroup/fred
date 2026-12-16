@@ -1033,13 +1033,15 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     refreshOrganizationCapabilities: {
       extraOptions: { retryUnauthorized: false },
       // A failed refresh also records the pod as unavailable; pods are shared by organizations.
-      invalidatesTags: ["OrganizationCapabilities"],
+      invalidatesTags: ["OrganizationCapabilities", "AgentTemplates", "AgentInstances"],
     },
     setOrganizationCapabilityDefault: {
       invalidatesTags: (_result, _error, arg) => [
         { type: "OrganizationCapabilities", id: arg.organizationId },
         "Applications",
         "SpaceCapabilityPolicies",
+        "AgentTemplates",
+        "AgentInstances",
       ],
       extraOptions: { retryUnauthorized: false },
     },

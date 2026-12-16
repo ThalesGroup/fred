@@ -144,6 +144,7 @@ export function buildAgentFormSubmitPayload(
   form: FormState,
   selectedTemplate: AgentTemplateSummary | undefined,
 ): AgentFormPayload {
+  const activeIds = new Set([...form.selectedCapabilityIds, ...(selectedTemplate?.required_capability_ids ?? [])]);
   return {
     templateId: form.templateId,
     displayName: form.displayName.trim(),
@@ -159,7 +160,7 @@ export function buildAgentFormSubmitPayload(
     capabilityConfigValues: form.capabilityConfigValues,
     capabilityAssetFiles: Object.fromEntries(
       Object.entries(form.capabilityAssetFiles)
-        .filter(([id]) => form.selectedCapabilityIds.includes(id))
+        .filter(([id]) => activeIds.has(id))
         .map(([id, slots]) => [
           id,
           Object.fromEntries(
@@ -347,7 +348,17 @@ export default function AgentFormModal({
 
   const handleCapabilityConfigChange = (capabilityId: string, key: string, value: unknown) => {
     if (capabilityId === CAP_DOCUMENT_ACCESS) {
-      setForm((prev) => ({ ...prev, ...applyDocumentAccessConfigChange(prev, key, value) }));
+      setForm((previous) => {
+        const next = applyDocumentAccessConfigChange(previous, key, value);
+        return {
+          ...previous,
+          ...next,
+          selectedCapabilityIds: [
+            ...previous.selectedCapabilityIds.filter((id) => requiredIds.has(id)),
+            ...next.selectedCapabilityIds.filter((id) => !requiredIds.has(id)),
+          ],
+        };
+      });
       return;
     }
     setForm((prev) => ({
@@ -381,13 +392,25 @@ export default function AgentFormModal({
   };
 
   const selectedTemplate = templates.find((tpl) => tpl.template_id === form.templateId);
+  const requiredIds = new Set(selectedTemplate?.required_capability_ids ?? []);
+  const activeCapabilityIds = [...new Set([...form.selectedCapabilityIds, ...requiredIds])];
+  // Policy is displayed, never written back as an author selection. Existing manual choices survive.
+  const replaceCapabilitySelection = (next: Pick<FormState, "selectedCapabilityIds" | "capabilityConfigValues">) =>
+    setForm((previous) => ({
+      ...previous,
+      ...next,
+      selectedCapabilityIds: [
+        ...previous.selectedCapabilityIds.filter((id) => requiredIds.has(id)),
+        ...next.selectedCapabilityIds.filter((id) => !requiredIds.has(id)),
+      ],
+    }));
   const validateTuning =
     mode === "create" || hasTuningChanges(form.tuningValues, editInstance?.tuning_field_values ?? {});
   const missingRequiredTeamDocuments =
     isRagCreation &&
     !isDocumentSourceSelected(
       {
-        selectedCapabilityIds: form.selectedCapabilityIds,
+        selectedCapabilityIds: activeCapabilityIds,
         capabilityConfigValues: form.capabilityConfigValues,
       },
       DOC_ACCESS_TEAM_DOCUMENTS,
@@ -487,25 +510,29 @@ export default function AgentFormModal({
   const assistantAvailable = !!teamId && !!promptKey && selectedTemplate?.status !== "dependency_unavailable";
   const applyDraft = (draft: AppliedDraft) => {
     if (!assistantAvailable || isSubmitting || revisionChanged) return;
-    setForm((previous) => ({
-      ...previous,
-      ...(draft.name !== undefined ? { displayName: draft.name } : {}),
-      ...(draft.role !== undefined ? { role: draft.role } : {}),
-      ...(draft.description !== undefined ? { description: draft.description } : {}),
-      ...(draft.systemPrompt !== undefined && promptKey
-        ? { tuningValues: { ...previous.tuningValues, [promptKey]: draft.systemPrompt } }
-        : {}),
-      ...(draft.capabilityIds
+    setForm((previous) => {
+      const selection = draft.capabilityIds
         ? applyRecommendedCapabilities(
             draft.capabilityIds,
-            {
-              selectedCapabilityIds: previous.selectedCapabilityIds,
-              capabilityConfigValues: previous.capabilityConfigValues,
-            },
+            previous,
             new Set(selectedTemplate?.available_capabilities.map((capability) => capability.id)),
           )
-        : {}),
-    }));
+        : previous;
+      return {
+        ...previous,
+        ...(draft.name !== undefined ? { displayName: draft.name } : {}),
+        ...(draft.role !== undefined ? { role: draft.role } : {}),
+        ...(draft.description !== undefined ? { description: draft.description } : {}),
+        ...(draft.systemPrompt !== undefined && promptKey
+          ? { tuningValues: { ...previous.tuningValues, [promptKey]: draft.systemPrompt } }
+          : {}),
+        capabilityConfigValues: selection.capabilityConfigValues,
+        selectedCapabilityIds: [
+          ...previous.selectedCapabilityIds.filter((id) => requiredIds.has(id)),
+          ...selection.selectedCapabilityIds.filter((id) => !requiredIds.has(id)),
+        ],
+      };
+    });
     setDisplayNameChecked(false);
     setAppliedDrafts((revision) => revision + 1);
     setAssistantOpen(false);
@@ -619,7 +646,7 @@ export default function AgentFormModal({
             recommendedModel={form.recommendedModel}
             onRecommendedModelChange={(value) => setForm((prev) => ({ ...prev, recommendedModel: value }))}
             tuningFieldValues={form.tuningValues}
-            selectedCapabilityIds={form.selectedCapabilityIds}
+            selectedCapabilityIds={activeCapabilityIds}
             capabilityConfigValues={form.capabilityConfigValues}
             capabilityAssetFiles={form.capabilityAssetFiles}
             isSubmitting={isSubmitting}
@@ -639,14 +666,13 @@ export default function AgentFormModal({
             onDescriptionChange={(v) => setForm((prev) => ({ ...prev, description: v }))}
             onUsageStatementChange={(v) => setForm((prev) => ({ ...prev, usageStatement: v }))}
             onTuningChange={handleTuningChange}
-            onCapabilitySelectionChange={(ids) => setForm((prev) => ({ ...prev, selectedCapabilityIds: ids }))}
-            onCapabilitySelectionReplace={(next) =>
-              setForm((prev) => ({
-                ...prev,
-                selectedCapabilityIds: next.selectedCapabilityIds,
-                capabilityConfigValues: next.capabilityConfigValues,
-              }))
+            onCapabilitySelectionChange={(ids) =>
+              replaceCapabilitySelection({
+                selectedCapabilityIds: ids,
+                capabilityConfigValues: form.capabilityConfigValues,
+              })
             }
+            onCapabilitySelectionReplace={replaceCapabilitySelection}
             onCapabilityConfigChange={handleCapabilityConfigChange}
             onCapabilityAssetFileChange={handleCapabilityAssetFileChange}
             onCapabilityBlockingErrorChange={handleCapabilityBlockingErrorChange}

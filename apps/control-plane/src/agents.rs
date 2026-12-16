@@ -317,6 +317,8 @@ pub struct AgentTemplateSummary {
     /// Native and compatible managed offers, including configuration descriptors.
     pub available_capabilities: Vec<BTreeMap<String, serde_json::Value>>,
     pub supports_capabilities: bool,
+    /// Organization-required native tools for this template in the current space.
+    pub required_capability_ids: Vec<String>,
     pub supports_managed_mcp: bool,
     /// Owning pod advertises durable, single-use human-interrupt resume support.
     pub supports_hitl: bool,
@@ -428,6 +430,7 @@ fn template_summary(
         max_chat_input_chars: metadata.max_chat_input_chars.filter(|limit| *limit > 0),
         available_capabilities: metadata.available_capabilities,
         supports_capabilities: metadata.supports_capabilities,
+        required_capability_ids: Vec::new(),
         supports_managed_mcp: metadata.supports_managed_mcp
             && matches!(template.kind.as_str(), "react" | "deep" | "graph"),
         supports_hitl: metadata.supports_hitl,
@@ -582,6 +585,8 @@ async fn space_agent_templates(
     let authorization_pool = &s.pool;
     let space = &space;
     let usable = &usable;
+    let policy = enablement::Policy::load_for_space(&s.pool, space).await?;
+    let policy = &policy;
     let items: Vec<Option<AgentTemplateSummary>> =
         futures::stream::iter(catalogs.into_iter().flat_map(|catalog| {
             let runtime = catalog.runtime_id;
@@ -616,6 +621,7 @@ async fn space_agent_templates(
             summary
                 .default_capability_ids
                 .retain(|id| allowed(id) || !summary.supports_capabilities);
+            policy.apply_required(space, &mut summary);
             Ok::<_, anyhow::Error>(Some(summary))
         })
         .buffered(READ_CONCURRENCY)

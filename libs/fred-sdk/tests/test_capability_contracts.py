@@ -652,3 +652,18 @@ def test_model_capability_id_distinguishes_provider_and_name() -> None:
     assert model_capability_id("ollama", "mistral") != model_capability_id(
         "ollama", "mixtral"
     )
+
+
+@pytest.mark.parametrize("supported", [False, True])
+def test_catalog_preserves_default_activation_aptitude(supported: bool) -> None:
+    manifest = _manifest(supports_default_activation=supported)
+    assert (
+        CapabilityCatalogEntry.from_manifest(manifest).supports_default_activation
+        is supported
+    )
+    assert _manifest().supports_default_activation is False
+
+
+def test_default_activation_rejects_unknown_service() -> None:
+    with pytest.raises(ValidationError, match="default_activation_services"):
+        _manifest(default_activation_services=("retired_service",))

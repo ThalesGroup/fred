@@ -917,7 +917,7 @@ it.each(["organization", "space"] as const)(
             organizationId: "org",
             sourceId: "$applications",
             capabilityId: "application:uuid",
-            setDefaultOnRequest: { default_on: false },
+            setCapabilityPolicyRequest: { default_on: false },
           }),
         )
         .unwrap();
@@ -937,3 +937,49 @@ it.each(["organization", "space"] as const)(
     store.dispatch(api.util.resetApiState());
   },
 );
+
+it.each(["policy", "refresh", "failed refresh"])("refreshes agent choices and readiness after %s", async (change) => {
+  const { store, fetch } = setup([]);
+  fetch.mockImplementation(
+    async (request: Request) =>
+      new Response(
+        JSON.stringify(
+          request.url.endsWith("/agent-templates")
+            ? []
+            : request.url.endsWith("/agent-instances/agent")
+              ? INSTANCE
+              : { items: [], next_cursor: null },
+        ),
+        {
+          status: request.method === "POST" && change === "failed refresh" ? 503 : 200,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+  );
+  await Promise.all([
+    store.dispatch(api.endpoints.spaceAgentTemplates.initiate({ spaceId: "team" })).unwrap(),
+    store.dispatch(api.endpoints.getAgentInstance.initiate({ spaceId: "team", agentInstanceId: "agent" })).unwrap(),
+    store.dispatch(api.endpoints.listAgentInstances.initiate({ spaceId: "team" })).unwrap(),
+    store.dispatch(api.endpoints.organizationHome.initiate({ organizationId: "org" })).unwrap(),
+  ]);
+  const readUrls = fetch.mock.calls.map(([request]) => request.url);
+  if (change === "policy") {
+    await store
+      .dispatch(
+        api.endpoints.setOrganizationCapabilityDefault.initiate({
+          organizationId: "org",
+          sourceId: "pod",
+          capabilityId: "documents",
+          setCapabilityPolicyRequest: { default_on: true, auto_add: true },
+        }),
+      )
+      .unwrap();
+  } else {
+    await store.dispatch(
+      api.endpoints.refreshOrganizationCapabilities.initiate({ organizationId: "org", sourceId: "pod" }),
+    );
+  }
+  await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+  for (const url of readUrls) expect(fetch.mock.calls.filter(([request]) => request.url === url)).toHaveLength(2);
+  store.dispatch(api.util.resetApiState());
+});

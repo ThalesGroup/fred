@@ -881,3 +881,48 @@ def test_managed_execution_with_unknown_capability_fails_loudly(
         assert "ghost" in json.dumps(payload)
     finally:
         client.__exit__(None, None, None)
+
+
+@pytest.mark.parametrize("service_available", [False, True])
+def test_inventory_and_templates_gate_default_activation_on_services(
+    tmp_path, monkeypatch, service_available
+) -> None:
+    class DefaultCapability(TracerEchoCapability):
+        manifest = TracerEchoCapability.manifest.model_copy(
+            update={
+                "id": "default_tool",
+                "supports_default_activation": True,
+                "default_activation_services": ("web_research",),
+            }
+        )
+
+    client = _app_with_capabilities(tmp_path, monkeypatch, DefaultCapability())
+    try:
+        from dataclasses import replace
+        from unittest.mock import Mock
+
+        runtime = agent_app_module.get_runtime_context()
+        monkeypatch.setattr(
+            runtime,
+            "_config",
+            replace(
+                runtime.config,
+                web_research_factory=Mock() if service_available else None,
+            ),
+        )
+        inventory = client.get("/pod/v1/agents/capabilities")
+        assert inventory.status_code == 200
+        templates = client.get("/pod/v1/agents/templates")
+        assert templates.status_code == 200
+        for entries in [
+            inventory.json()["capabilities"],
+            templates.json()[0]["available_capabilities"],
+        ]:
+            by_id = {entry["id"]: entry for entry in entries}
+            assert (
+                by_id["default_tool"]["supports_default_activation"]
+                is service_available
+            )
+            assert by_id["tracer_echo"]["supports_default_activation"] is False
+    finally:
+        client.__exit__(None, None, None)

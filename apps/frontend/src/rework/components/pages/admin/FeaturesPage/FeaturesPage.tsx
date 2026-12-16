@@ -153,17 +153,17 @@ export default function FeaturesPage({ organizationId }: { organizationId: strin
   // Organization pages are read-only except for agent and offer default-on.
   const canToggleDefault = (row: DefaultOnRow) => discoveringAgents || isOffer(row);
 
-  const writeDefaultOn = (row: DefaultOnRow, default_on: boolean) =>
+  const writeDefaultOn = (row: DefaultOnRow, default_on: boolean, auto_add?: boolean) =>
     isOffer(row)
       ? setOfferDefault({
           organizationId,
           sourceId: row.source_id,
           capabilityId: row.capability_id,
-          setDefaultOnRequest: { default_on },
+          setCapabilityPolicyRequest: { default_on, ...(auto_add !== undefined ? { auto_add } : {}) },
         }).unwrap()
       : setOrganizationDefault({ organizationId, agentId: row.id, setDefaultOnRequest: { default_on } }).unwrap();
 
-  const applyDefaultOn = async (capability: DefaultOnRow, nextValue: boolean) => {
+  const applyDefaultOn = async (capability: DefaultOnRow, nextValue: boolean, autoAdd?: boolean) => {
     if (!canToggleDefault(capability)) return;
     const key = defaultOnKey(capability);
     if (inFlightDefaultOnIdRef.current === key) {
@@ -172,12 +172,14 @@ export default function FeaturesPage({ organizationId }: { organizationId: strin
     inFlightDefaultOnIdRef.current = key;
     setTogglingCapabilityId(key);
     try {
-      await writeDefaultOn(capability, nextValue);
+      await writeDefaultOn(capability, nextValue, autoAdd);
       showSuccess({
         summary: t(
-          nextValue
-            ? "rework.admin.capabilities.organizationDefaultOnToast"
-            : "rework.admin.capabilities.organizationDefaultOffToast",
+          autoAdd !== undefined
+            ? "rework.admin.capabilities.autoAdd.updated"
+            : nextValue
+              ? "rework.admin.capabilities.organizationDefaultOnToast"
+              : "rework.admin.capabilities.organizationDefaultOffToast",
         ),
       });
     } catch (error) {
@@ -396,7 +398,28 @@ export default function FeaturesPage({ organizationId }: { organizationId: strin
         <div className={styles.centered} />
       ),
   }));
-  if (activeKindFilter === "tool")
+  if (activeKindFilter === "tool") {
+    offerColumns.splice(2, 0, {
+      label: t("rework.admin.capabilities.autoAdd.label"),
+      size: "1fr",
+      cellRenderer: (offer) => (
+        <div className={styles.centered}>
+          <Tooltip text={t("rework.admin.capabilities.autoAdd.hint")}>
+            <Switch
+              size="small"
+              checked={offer.auto_add}
+              disabled={
+                (!offer.auto_add &&
+                  (!offer.default_on || !offer.advertised || !offer.descriptor.supports_default_activation)) ||
+                (isTogglingDefault && togglingCapabilityId !== defaultOnKey(offer))
+              }
+              onChange={() => void applyDefaultOn(offer, offer.default_on, !offer.auto_add)}
+              aria-label={t("rework.admin.capabilities.autoAdd.label")}
+            />
+          </Tooltip>
+        </div>
+      ),
+    });
     offerColumns.push({
       label: t("rework.admin.capabilities.col.settings"),
       size: "5rem",
@@ -417,6 +440,7 @@ export default function FeaturesPage({ organizationId }: { organizationId: strin
         </div>
       ),
     });
+  }
   const rowCount = agents.length;
   const suspendedDrawer = suspendedOffer
     ? {

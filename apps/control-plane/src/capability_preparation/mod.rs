@@ -229,3 +229,59 @@ pub(crate) async fn bind_result(
     }
     Ok(())
 }
+
+/// Batched execution readiness uses the same policy as admission. Publishing keeps
+/// its manual-only SQL projection; retained preparations are never rewritten.
+pub(crate) async fn effective_readiness(
+    conn: &mut sqlx::PgConnection,
+    policy: &crate::agents::enablement::Policy,
+    execution_space: Option<&crate::domain::Space>,
+    ids: &[uuid::Uuid],
+) -> crate::error::AppResult<std::collections::BTreeMap<uuid::Uuid, (String, Option<String>)>> {
+    #[derive(sqlx::FromRow)]
+    struct Candidate {
+        agent_instance_id: uuid::Uuid,
+        configuration_revision: i64,
+        source_runtime_id: String,
+        source_agent_id: String,
+        tuning: sqlx::types::Json<Value>,
+        #[sqlx(flatten)]
+        space: crate::domain::SpaceRow,
+    }
+    let candidates: Vec<Candidate> = sqlx::query_as(
+        "select a.agent_instance_id, a.configuration_revision, a.source_runtime_id,
+            a.source_agent_id, a.tuning, s.* from agent_instance a join space s on s.id=a.space_id
+         where a.agent_instance_id=any($1) and exists(select 1 from capability_preparation p
+            where p.agent_instance_id=a.agent_instance_id and p.configuration_revision=a.configuration_revision
+                and p.state in ('pending','failed'))")
+        .bind(ids).fetch_all(&mut *conn).await?;
+    if candidates.is_empty() {
+        return Ok(Default::default());
+    }
+    let selections = candidates
+        .into_iter()
+        .map(|candidate| {
+            let own_space = candidate.space.into();
+            let selected = policy.effective_selection(
+                execution_space.unwrap_or(&own_space),
+                &candidate.source_runtime_id,
+                &candidate.source_agent_id,
+                &crate::agent_instances::tuning::saved_selection(&candidate.tuning.0)?,
+            );
+            Ok(serde_json::json!({"id":candidate.agent_instance_id,
+            "revision":candidate.configuration_revision, "selected":selected}))
+        })
+        .collect::<crate::error::AppResult<Vec<_>>>()?;
+    let rows: Vec<(uuid::Uuid, String, Option<String>)> = sqlx::query_as(
+        "select a.id, r.preparation_state, r.preparation_error
+         from jsonb_to_recordset($1) as a(id uuid, revision bigint, selected jsonb),
+            agent_readiness(a.id, a.revision, a.selected) r",
+    )
+    .bind(sqlx::types::Json(selections))
+    .fetch_all(conn)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, state, error)| (id, (state, error)))
+        .collect())
+}

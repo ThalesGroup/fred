@@ -3203,7 +3203,11 @@ async fn writable_fixture(
             public_base_url: None,
             enabled: true,
         });
-    d._pod = PreparationPod { base, task };
+    d._pod = PreparationPod {
+        base,
+        task,
+        default_activation: Default::default(),
+    };
     d.app = api::router(
         api::AppState {
             history: None,

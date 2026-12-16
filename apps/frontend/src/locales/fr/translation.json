@@ -3324,6 +3324,11 @@
         "platformSettings": "Réglages de l'organisation",
         "platformDrawer": {
           "title": "{{name}} : réglages de l'organisation"
+        },
+        "autoAdd": {
+          "label": "Imposé aux agents",
+          "hint": "Inclure cet outil automatiquement dans les agents compatibles et autorisés. Les auteurs peuvent le configurer mais ne peuvent pas le retirer.",
+          "updated": "Outils imposés mis à jour."
         }
       },
       "platformModelBindings": {
@@ -5638,7 +5643,8 @@
             "memory": {
               "description": "Permet à l'agent de retenir vos choix et préférences d'une conversation à l'autre, pour tout l'espace."
             }
-          }
+          },
+          "required": "Imposé par l'organisation"
         },
         "createdBy": "Créé par {{user}}",
         "updatedBy": "Modifié par {{user}}",

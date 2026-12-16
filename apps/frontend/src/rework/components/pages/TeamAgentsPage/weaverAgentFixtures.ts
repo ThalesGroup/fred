@@ -19,6 +19,7 @@ export const TEMPLATE: AgentTemplateSummary = {
   tags: [],
   capabilities: [],
   default_capability_ids: [],
+  required_capability_ids: [],
   available_capabilities: [],
   supports_capabilities: true,
   supports_managed_mcp: true,

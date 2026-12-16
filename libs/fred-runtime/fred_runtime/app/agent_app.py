@@ -144,6 +144,7 @@ from fred_sdk.contracts.capability import (
     CapabilityConfigExportRequest,
     CapabilityConfigExportResult,
     CapabilityIdentity,
+    CapabilityManifest,
     ChatControlsRequest,
     ChatControlsResponse,
     SaveContext,
@@ -1711,6 +1712,19 @@ def _apply_runtime_tuning(
         ):
             update["system_prompt_template"] = system_prompt
     return definition.model_copy(update=update)
+
+
+def _capability_catalog_entry(
+    manifest: CapabilityManifest, *, route_base_url: str | None = None
+) -> CapabilityCatalogEntry:
+    entry = CapabilityCatalogEntry.from_manifest(
+        manifest, route_base_url=route_base_url
+    )
+    services = {"web_research": get_runtime_context().config.web_research_factory}
+    entry.supports_default_activation = manifest.supports_default_activation and all(
+        services[name] is not None for name in manifest.default_activation_services
+    )
+    return entry
 
 
 def _template_capability_entries(
@@ -6452,9 +6466,7 @@ def _build_agent_router(
                 status_code=503, detail="capability_registry_unavailable"
             )
         entries = [
-            CapabilityCatalogEntry.from_manifest(
-                capabilities.capability(cap_id).manifest
-            )
+            _capability_catalog_entry(capabilities.capability(cap_id).manifest)
             for cap_id in capabilities.ids()
             if capabilities.capability(cap_id).manifest.kind == "tool"
         ]
@@ -6508,7 +6520,7 @@ def _build_agent_router(
         capability_registry = _capability_registry_of(http_request)
         all_capability_entries = (
             [
-                CapabilityCatalogEntry.from_manifest(
+                _capability_catalog_entry(
                     capability_registry.capability(cap_id).manifest,
                     route_base_url=_capability_route_base_url(base_url, cap_id),
                 )

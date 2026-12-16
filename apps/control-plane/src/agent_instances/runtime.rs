@@ -249,7 +249,7 @@ pub(crate) async fn callable_profiles(
     connectors: bool,
 ) -> AppResult<Vec<AgentProfile>> {
     let readable = authorization::readable_path(&mut *conn, subject, &space.path, None).await?;
-    let rows: Vec<AgentProfileRow> = sqlx::query_as(
+    let mut rows: Vec<AgentProfileRow> = sqlx::query_as(
         "select a.agent_instance_id, a.display_name, a.description,
             coalesce(a.tuning ->> 'role', a.display_name) as role,
             a.source_runtime_id as runtime_id, s.id as space_id, s.name as space_name,
@@ -270,6 +270,23 @@ pub(crate) async fn callable_profiles(
     .bind(CALLABLE_LIMIT)
     .fetch_all(&mut *conn)
     .await?;
+    let policy = enablement::Policy::load_for_space(&mut *conn, space).await?;
+    let candidate_ids = rows
+        .iter()
+        .map(|row| row.agent_instance_id)
+        .collect::<Vec<_>>();
+    let readiness = crate::capability_preparation::effective_readiness(
+        conn,
+        &policy,
+        Some(space),
+        &candidate_ids,
+    )
+    .await?;
+    rows.retain(|row| {
+        readiness
+            .get(&row.agent_instance_id)
+            .is_none_or(|(state, _)| state == "ready")
+    });
     let offers = if connectors {
         agents::catalog::capabilities(
             &mut *conn,
@@ -565,16 +582,38 @@ async fn resolve_runtime_binding(
     } else {
         Vec::new()
     };
-    require_executable(state, &space, &record)?;
     // Organization revocation is observed here, at the next turn, never during one.
-    let policy = enablement::Policy::load_for_space(&mut *tx, &space).await?;
+    let mut policy = enablement::Policy::load_for_space(&mut *tx, &space).await?;
+    if let Some(template) = &template {
+        policy.observe_template(template);
+    }
     enablement::require_usable(
         &policy,
         &space,
         &record.source_runtime_id,
         &super::tuning::saved_selection(&record.tuning.0)?,
     )?;
-    let selected = super::tuning::saved_selection(&record.tuning.0)?;
+    let selected = policy.effective_selection(
+        &space,
+        &record.source_runtime_id,
+        &record.source_agent_id,
+        &super::tuning::saved_selection(&record.tuning.0)?,
+    );
+    if let Some(template) = &template {
+        super::tuning::require_inventory(template, &selected)?;
+    }
+    let mut readiness = crate::capability_preparation::effective_readiness(
+        &mut tx,
+        &policy,
+        Some(&space),
+        &[record.agent_instance_id],
+    )
+    .await?;
+    (record.preparation_state, record.preparation_error) = readiness
+        .remove(&record.agent_instance_id)
+        .unwrap_or_else(|| ("ready".into(), None));
+    require_executable(state, &space, &record)?;
+    record.tuning.0["selected_capability_ids"] = serde_json::json!(selected);
     // Readers can use the capability; only admitted editors can contribute drafts.
     // Retain this right for the turn, without tool-time membership refreshes.
     let can_update_workspace = if private && selected.iter().any(|id| id == "business_process") {
@@ -591,11 +630,10 @@ async fn resolve_runtime_binding(
     if selected.iter().any(|id| {
         id.starts_with("managed-mcp:") || id == crate::mcp_connections::TABULAR_CAPABILITY_ID
     }) {
-        let template = template
+        template
             .as_ref()
             .filter(|t| t.supports_managed_mcp)
             .ok_or_else(|| enablement::not_enabled("managed_mcp"))?;
-        super::tuning::require_inventory(template, &selected)?;
     }
     let mcp_bindings = crate::mcp_connections::bindings(
         &mut tx,
@@ -624,6 +662,36 @@ async fn resolve_runtime_binding(
         .and_then(Value::as_object_mut)
     {
         config.retain(|id, _| selected.contains(id));
+    }
+    if let Some(template) = &template {
+        let config = record
+            .tuning
+            .0
+            .as_object_mut()
+            .context("invalid saved agent tuning")?
+            .entry("capability_config")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .context("invalid saved capability configuration")?;
+        for entry in &template.available_capabilities {
+            if let Some(id) = entry.get("id").and_then(Value::as_str)
+                && selected.iter().any(|selected| selected == id)
+                && !config.contains_key(id)
+                && entry
+                    .get("supports_default_activation")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+            {
+                let version = entry
+                    .get("version")
+                    .and_then(Value::as_str)
+                    .context("required capability has no owner schema version")?;
+                config.insert(
+                    id.to_owned(),
+                    serde_json::json!({"schema_version":version,"config":{}}),
+                );
+            }
+        }
     }
     crate::capability_preparation::bind_result(&mut tx, &mut record, space.organization).await?;
     let models = models::resolve_for_space(&mut tx, &space, &record.tuning.0).await?;

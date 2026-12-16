@@ -40,12 +40,14 @@ from fred_runtime.capabilities import (
 )
 from fred_sdk.contracts.capability import (
     AgentCapability,
+    AssetSlot,
     CapabilityContext,
     CapabilityManifest,
     EmptyModel,
     TeamScopePolicy,
 )
-from pydantic import BaseModel
+from fred_sdk.contracts.models import FieldSpec
+from pydantic import BaseModel, model_validator
 
 # ---------------------------------------------------------------------------
 # Capability factory
@@ -371,3 +373,64 @@ async def test_checkpointer_extends_allowlist_and_keeps_legacy_entry() -> None:
         ) in legacy
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize("model_name", ["ConfigModel", "StoredConfigModel"])
+def test_default_activation_rejects_models_that_require_setup(model_name: str) -> None:
+    class RequiresSetup(BaseModel):
+        enabled: bool = False
+
+        @model_validator(mode="after")
+        def require_setup(self):
+            if not self.enabled:
+                raise ValueError("Setup is required")
+            return self
+
+    capability = _capability("needs_setup", supports_default_activation=True)
+    setattr(type(capability), model_name, RequiresSetup)
+    with pytest.raises(
+        CapabilityRegistrationError, match="empty agent and stored config"
+    ):
+        CapabilityRegistry().register(capability)
+
+
+@pytest.mark.parametrize(
+    "requirements",
+    [
+        {
+            "config_fields": [
+                FieldSpec(key="key", type="string", title="Key", required=True)
+            ]
+        },
+        {"assets": [AssetSlot(key="template", accepted_types=[".docx"], min_count=1)]},
+    ],
+)
+def test_default_activation_rejects_required_inputs(requirements) -> None:
+    with pytest.raises(
+        CapabilityRegistrationError, match="requires configuration or assets"
+    ):
+        CapabilityRegistry().register(
+            _capability("needs_input", supports_default_activation=True, **requirements)
+        )
+
+
+def test_default_activation_accepts_optional_inputs() -> None:
+    registry = CapabilityRegistry()
+    registry.register(
+        _capability(
+            "optional_input",
+            supports_default_activation=True,
+            assets=[AssetSlot(key="template", accepted_types=[".pptx"])],
+        )
+    )
+    registry.validate(env={})
+
+
+def test_mcp_cannot_claim_default_activation() -> None:
+    from fred_sdk.contracts.capability.mcp import McpCapability
+
+    class Mcp(McpCapability):
+        manifest = _capability("external", supports_default_activation=True).manifest
+
+    with pytest.raises(CapabilityRegistrationError, match="native tools only"):
+        CapabilityRegistry().register(Mcp())

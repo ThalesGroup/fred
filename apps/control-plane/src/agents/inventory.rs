@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use sqlx::{Postgres, Transaction};
 
-use super::{RuntimeCatalogSource, SetDefaultOnRequest, catalog, enablement};
+use super::{RuntimeCatalogSource, catalog, enablement};
 use crate::{
     agent_instances::{self, SelectingInstance},
     api::AppState,
@@ -108,6 +108,8 @@ pub struct PodCapabilityDescriptor {
     pub team_settings_fields: Vec<CapabilityFieldDescription>,
     #[serde(default = "default_execution_models")]
     pub execution_models: Vec<CapabilityExecutionModel>,
+    #[serde(default)]
+    pub supports_default_activation: bool,
 }
 
 #[derive(Deserialize, Serialize, ToSchema)]
@@ -207,6 +209,7 @@ pub struct CapabilityInventoryOffer {
     pub advertised: bool,
     /// Enabled for every space of this organization.
     pub default_on: bool,
+    pub auto_add: bool,
     /// Instances that select this offer and may no longer use it.
     pub unusable_instances: Vec<AffectedAgentInstance>,
     pub descriptor: PodCapabilityDescriptor,
@@ -359,6 +362,7 @@ pub(super) async fn read_inventory(
                                 )
                             }),
                         default_on: policy.default_on(&offer.source_id, &offer.capability_id),
+                        auto_add: policy.auto_add(&offer.source_id, &offer.capability_id),
                         unusable_instances: instances
                             .iter()
                             .filter(|instance| {
@@ -422,6 +426,7 @@ pub(super) async fn read_inventory(
                 runtime_id: None,
                 route_base_url: None,
                 default_on: policy.default_on(&offer.source_id, &offer.capability_id),
+                auto_add: policy.auto_add(&offer.source_id, &offer.capability_id),
                 unusable_instances: instances
                     .iter()
                     .filter(|instance| {
@@ -619,6 +624,14 @@ async fn refresh_organization_capabilities(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SetCapabilityPolicyRequest {
+    pub default_on: bool,
+    /// Omitted preserves the decision; revocation resets it to false.
+    pub auto_add: Option<bool>,
+}
+
 #[utoipa::path(
     put, path = "/organizations/{organization_id}/capabilities/{source_id}/{capability_id}/default-on",
     params(
@@ -626,13 +639,14 @@ async fn refresh_organization_capabilities(
         ("source_id" = String, Path),
         ("capability_id" = String, Path)
     ),
-    request_body = SetDefaultOnRequest,
+    request_body = SetCapabilityPolicyRequest,
     responses(
         (status = 204, description = "Organization decision stored"),
         (status = 401, body = crate::error::ErrorBody),
         (status = 403, body = crate::error::ErrorBody),
         (status = 404, description = "Unknown organization, pod source or offer", body = crate::error::ErrorBody),
         (status = 409, description = "Enabling an offer the pod no longer advertises", body = crate::error::ErrorBody),
+        (status = 422, description = "Automatic activation requires an authorized eligible native tool", body = crate::error::ErrorBody),
         (status = 500, body = crate::error::ErrorBody),
         (status = 503, body = crate::error::ErrorBody)
     )
@@ -641,7 +655,7 @@ async fn set_organization_capability_default(
     State(s): State<AppState>,
     AdmittedUser(user): AdmittedUser,
     ApiPath((organization_id, runtime_id, capability_id)): ApiPath<(Uuid, String, String)>,
-    ApiJson(body): ApiJson<SetDefaultOnRequest>,
+    ApiJson(body): ApiJson<SetCapabilityPolicyRequest>,
 ) -> AppResult<StatusCode> {
     let (mut tx, _) = spaces::governance_mutation(
         &s.pool,
@@ -651,7 +665,12 @@ async fn set_organization_capability_default(
     )
     .await?;
     require_source(&s, &mut tx, &runtime_id, organization_id).await?;
-    let changed = enablement::set_default_on(
+    if body.auto_add == Some(true) && !body.default_on {
+        return Err(AppError::Unprocessable(
+            "An unauthorized offer cannot be required.".into(),
+        ));
+    }
+    let mut changed = enablement::set_default_on(
         &mut tx,
         organization_id,
         &runtime_id,
@@ -660,11 +679,21 @@ async fn set_organization_capability_default(
         &user.uid,
     )
     .await?;
+    if let Some(auto_add) = body.auto_add.filter(|_| body.default_on) {
+        changed |= enablement::set_auto_add(
+            &mut tx,
+            organization_id,
+            &runtime_id,
+            &capability_id,
+            auto_add,
+        )
+        .await?;
+    }
     tx.commit().await?;
     if changed {
         tracing::info!(target: "fred.security.audit", audit_event="capability.default_changed",
             actor_uid=%user.uid, organization_id=%organization_id, runtime_id=%runtime_id,
-            capability_id=%capability_id, default_on=body.default_on,
+            capability_id=%capability_id, default_on=body.default_on, auto_add=?body.auto_add,
             "Organization capability default changed");
     }
     Ok(StatusCode::NO_CONTENT)

@@ -288,13 +288,30 @@ async fn prepare_execution(
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let (_, current) = super::usable_instance(&mut tx, &user.uid, &space, instance_id).await?;
+    let (_, mut current) = super::usable_instance(&mut tx, &user.uid, &space, instance_id).await?;
     if let Some(session_id) = &query.session_id {
         sessions::require_association(&mut tx, &user.uid, session_id, space_id, &current).await?;
     }
+    let mut policy = enablement::Policy::load_for_space(&mut *tx, &space).await?;
+    policy.observe_template(&template);
+    let selected = policy.effective_selection(
+        &space,
+        &current.source_runtime_id,
+        &current.source_agent_id,
+        &require_available_capabilities(&current.tuning.0, &template)?,
+    );
+    super::tuning::require_inventory(&template, &selected)?;
+    let mut readiness = crate::capability_preparation::effective_readiness(
+        &mut tx,
+        &policy,
+        Some(&space),
+        &[current.agent_instance_id],
+    )
+    .await?;
+    (current.preparation_state, current.preparation_error) = readiness
+        .remove(&current.agent_instance_id)
+        .unwrap_or_else(|| ("ready".into(), None));
     super::require_executable(&s, &space, &current)?;
-    let selected = require_available_capabilities(&current.tuning.0, &template)?;
-    let policy = enablement::Policy::load_for_space(&mut *tx, &space).await?;
     enablement::require_usable(&policy, &space, &current.source_runtime_id, &selected)?;
     let supports_skills = super::supports_skills(&template);
     let skills = if supports_skills {
@@ -419,6 +436,7 @@ mod tests {
                 entry("search", None),
             ],
             supports_capabilities: true,
+            required_capability_ids: Vec::new(),
             supports_managed_mcp: false,
             supports_hitl: false,
             supports_conversation_fork: false,
@@ -458,6 +476,7 @@ mod tests {
                 json!("search"),
             )])],
             supports_capabilities: true,
+            required_capability_ids: Vec::new(),
             supports_managed_mcp: false,
             supports_hitl: false,
             supports_conversation_fork: false,

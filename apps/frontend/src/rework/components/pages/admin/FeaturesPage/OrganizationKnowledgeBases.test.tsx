@@ -138,7 +138,7 @@ it("waits for publication and changes the existing organization policy", async (
     organizationId: "acme",
     sourceId: "acme-webdav",
     capabilityId: "knowledge-base:registered-id",
-    setDefaultOnRequest: { default_on: true },
+    setCapabilityPolicyRequest: { default_on: true },
   });
   probe.inventory[0] = {
     ...probe.inventory[0],

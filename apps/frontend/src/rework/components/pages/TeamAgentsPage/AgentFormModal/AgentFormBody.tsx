@@ -223,6 +223,7 @@ export function AgentFormBody({
   // False: `capabilities` are included with the agent, always on, only configured.
   const availableCapabilityIds = new Set(capabilities.map((item) => item.id));
   const supportsCapabilities = selectedTemplate?.supports_capabilities ?? true;
+  const requiredIds = new Set(selectedTemplate?.required_capability_ids ?? []);
   const unavailableCapabilities = selectedCapabilityIds.filter((id) => !availableCapabilityIds.has(id));
 
   // Config widgets may call their capability's own pod routes before any
@@ -266,7 +267,8 @@ export function AgentFormBody({
     // Saved and still selected: notes are written live, so not before the agent has Memory.
     mode === "edit" &&
     teamId &&
-    editInstance?.selected_capability_ids?.includes(CAP_MEMORY) &&
+    editInstance &&
+    (editInstance.selected_capability_ids?.includes(CAP_MEMORY) || requiredIds.has(CAP_MEMORY)) &&
     selectedCapabilityIds.includes(CAP_MEMORY)
       ? { spaceId: teamId, agentInstanceId: editInstance.agent_instance_id }
       : undefined;
@@ -665,9 +667,12 @@ export function AgentFormBody({
                   <SimpleCapabilitiesView
                     availableIds={availableCapabilityIds}
                     supportsCapabilities={supportsCapabilities}
+                    requiredIds={requiredIds}
                     includedCapabilities={capabilities}
                     managedCapabilities={capabilities.filter((c) => c.id.startsWith("managed-mcp:"))}
-                    renderIncludedOptions={renderIncludedOptions}
+                    renderIncludedOptions={(capability) =>
+                      requiredIds.has(capability.id) ? renderConfigForm(capability) : renderIncludedOptions(capability)
+                    }
                     selection={{ selectedCapabilityIds, capabilityConfigValues }}
                     disabled={isSubmitting}
                     onSelectionChange={onCapabilitySelectionReplace}
@@ -705,7 +710,8 @@ export function AgentFormBody({
                           name={name}
                           description={description}
                           checked={checked}
-                          disabled={isSubmitting}
+                          disabled={isSubmitting || requiredIds.has(capability.id)}
+                          required={requiredIds.has(capability.id)}
                           onToggle={toggle}
                           badge={
                             managed ? (

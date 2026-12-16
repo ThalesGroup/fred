@@ -330,6 +330,10 @@ class CapabilityManifest(BaseModel):
     # `("react",)` explicitly — selecting it on a Graph agent then fails
     # loudly at assembly instead of silently contributing no tools.
     execution_models: tuple[Literal["react", "graph"], ...] = ("react", "graph")
+    # Owner guarantee: {} is usable without uploads, save-time enrichment or
+    # preparation. This is aptitude, never permission or automatic selection.
+    supports_default_activation: bool = False
+    default_activation_services: tuple[Literal["web_research"], ...] = ()
     # Whether this capability may be exposed to delegated subagents.
     available_to_subagents: bool = True
 
@@ -416,6 +420,7 @@ class CapabilityCatalogEntry(BaseModel):
     # future catalog/UI filter can hide a ReAct-only capability from a Graph
     # template's picker instead of only failing loud at selection time.
     execution_models: tuple[Literal["react", "graph"], ...] = ("react", "graph")
+    supports_default_activation: bool = False
     # Ingress-relative base URL of this capability's auto-mounted router
     # (`{pod_base_url}/capabilities/{id}`), or None when the capability ships
     # no `router` (#1979, RFC §9.1). The template-bound (pre-save) surface
@@ -518,5 +523,6 @@ class CapabilityCatalogEntry(BaseModel):
             team_scope=manifest.team_scope,
             kind=manifest.kind,
             execution_models=manifest.execution_models,
+            supports_default_activation=manifest.supports_default_activation,
             route_base_url=route_base_url if manifest.router is not None else None,
         )

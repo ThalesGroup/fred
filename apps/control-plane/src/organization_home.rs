@@ -115,15 +115,15 @@ pub(crate) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(organization_home_candidates))
         .routes(utoipa_axum::routes!(organization_home))
 }
-async fn available<'e>(
-    ex: impl sqlx::PgExecutor<'e>,
+async fn available(
+    conn: &mut sqlx::PgConnection,
     s: &AppState,
     subject: &str,
     organization: Uuid,
     ids: Option<&[Uuid]>,
     after: Option<Uuid>,
     recent: bool,
-) -> AppResult<Vec<HomeAgent>> {
+) -> AppResult<HomeAgentPage> {
     let mut runtimes: Vec<&str> = s
         .agent_catalog
         .runtime_catalog_sources
@@ -132,7 +132,7 @@ async fn available<'e>(
         .map(|r| r.runtime_id.as_str())
         .collect();
     runtimes.push(fred_rust_agent::DEFINITION.provider);
-    Ok(sqlx::query_as(concat!(subject_spaces!(), "select a.template_id,a.agent_instance_id,a.space_id,s.name as space_name,a.display_name,a.description,
+    let mut items: Vec<HomeAgent> = sqlx::query_as(concat!(subject_spaces!(), "select a.template_id,a.agent_instance_id,a.space_id,s.name as space_name,a.display_name,a.description,
         coalesce(a.tuning->>'role','') as role
         from agent_instance a join subject_spaces s on s.id=a.space_id
         join agent_template_policy policy on policy.template_id=a.template_id and policy.organization_id=s.organization_id
@@ -142,7 +142,28 @@ async fn available<'e>(
         order by case when $8 then (select max(sm.updated_at) from session_metadata sm where sm.space_id in (select id from subject_spaces) and sm.agent_space_id=a.space_id and sm.user_id=$1 and sm.agent_instance_id=a.agent_instance_id and sm.deletion_id is null and sm.parent_session_id is null) end desc nulls last,a.agent_instance_id limit case when $8 then 5 else 101 end"))
         .bind(subject).bind(authorization::roles_granting(SpacePermission::CreatePersonalSpace)).bind(organization)
         .bind(authorization::roles_granting(SpacePermission::Read)).bind(runtimes).bind(ids).bind(after.unwrap_or(Uuid::nil())).bind(recent)
-        .fetch_all(ex).await?)
+        .fetch_all(&mut *conn).await?;
+    // Cursor follows the raw bounded page even when effective readiness hides rows.
+    let next_cursor = if items.len() > 100 {
+        items.truncate(100);
+        items.last().map(|row| row.agent_instance_id)
+    } else {
+        None
+    };
+    let policy = crate::agents::enablement::Policy::load(&mut *conn, organization).await?;
+    let candidates = items
+        .iter()
+        .map(|row| row.agent_instance_id)
+        .collect::<Vec<_>>();
+    let readiness =
+        crate::capability_preparation::effective_readiness(conn, &policy, None, &candidates)
+            .await?;
+    items.retain(|row| {
+        readiness
+            .get(&row.agent_instance_id)
+            .is_none_or(|(state, _)| state == "ready")
+    });
+    Ok(HomeAgentPage { items, next_cursor })
 }
 async fn settings<'e>(
     ex: impl sqlx::PgExecutor<'e>,
@@ -187,7 +208,9 @@ async fn organization_home_settings(
     let (layout, updated_by, updated_at) = settings(&mut *tx, id).await?;
     let saved = entries(&mut *tx, id).await?;
     let ids: Vec<_> = saved.iter().map(|e| e.agent_instance_id).collect();
-    let visible = available(&mut *tx, &s, &user.uid, id, Some(&ids), None, false).await?;
+    let visible = available(&mut tx, &s, &user.uid, id, Some(&ids), None, false)
+        .await?
+        .items;
     let mut featured = vec![];
     let mut ask_agent = None;
     for e in saved {
@@ -222,11 +245,14 @@ async fn organization_home_candidates(
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<PageQuery>,
 ) -> AppResult<Json<HomeAgentPage>> {
-    owner(&s.pool, &user.uid, id).await?;
-    let mut items = available(&s.pool, &s, &user.uid, id, None, query.after, false).await?;
-    let next_cursor = (items.len() > 100).then(|| items[99].agent_instance_id);
-    items.truncate(100);
-    Ok(Json(HomeAgentPage { items, next_cursor }))
+    let mut tx = s.pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read, read only")
+        .execute(&mut *tx)
+        .await?;
+    owner(&mut *tx, &user.uid, id).await?;
+    let page = available(&mut tx, &s, &user.uid, id, None, query.after, false).await?;
+    tx.commit().await?;
+    Ok(Json(page))
 }
 #[utoipa::path(get,path="/spaces/{organization_id}/home",params(("organization_id"=Uuid,Path)),responses((status=200,body=HomeShowcase),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody)))]
 async fn organization_home(
@@ -246,7 +272,9 @@ async fn organization_home(
     let (layout, _, _) = settings(&mut *tx, id).await?;
     let saved = entries(&mut *tx, id).await?;
     let ids: Vec<_> = saved.iter().map(|e| e.agent_instance_id).collect();
-    let visible = available(&mut *tx, &s, &user.uid, id, Some(&ids), None, false).await?;
+    let visible = available(&mut tx, &s, &user.uid, id, Some(&ids), None, false)
+        .await?
+        .items;
     let mut featured = vec![];
     let mut ask_agent = None;
     if matches!(layout, HomeLayout::Advanced) {
@@ -268,7 +296,9 @@ async fn organization_home(
             }
         }
     }
-    let recent_agents = available(&mut *tx, &s, &user.uid, id, None, None, true).await?;
+    let recent_agents = available(&mut tx, &s, &user.uid, id, None, None, true)
+        .await?
+        .items;
     tx.commit().await?;
     Ok(Json(HomeShowcase {
         recent_agents,
@@ -312,7 +342,9 @@ async fn set_organization_home(
     }
     ids.extend(body.ask_agent_instance_id);
     let ids: Vec<_> = ids.into_iter().collect();
-    let visible = available(&mut *tx, &s, &user.uid, id, Some(&ids), None, false).await?;
+    let visible = available(&mut tx, &s, &user.uid, id, Some(&ids), None, false)
+        .await?
+        .items;
     let previous = entries(&mut *tx, id).await?;
     // Previously saved unavailable entries can be retained/reordered without exposing their content.
     if ids.iter().any(|id| {

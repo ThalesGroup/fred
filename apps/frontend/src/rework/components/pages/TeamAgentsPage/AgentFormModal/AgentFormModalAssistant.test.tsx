@@ -174,6 +174,29 @@ describe("Weaver creation assistant", () => {
       usageStatement: "",
     });
   });
+  it.each([{ manual: [] }, { manual: ["team_wiki"] }])(
+    "keeps required tools separate from the draft recommendation ($manual)",
+    ({ manual }) => {
+      const saved = { ...INSTANCE, selected_capability_ids: manual };
+      render("edit", { ...TEMPLATE, required_capability_ids: ["team_wiki"] }, saved);
+      const props = h.dialog.mock.lastCall?.[0] as unknown as { onApply: (draft: object) => void };
+      act(() => props.onApply({ capabilityIds: ["team_wiki", "html_artifact"] }));
+      render("edit", { ...TEMPLATE, required_capability_ids: [] }, saved);
+      expect(lastBodyProps().selectedCapabilityIds).toEqual([...manual, "html_artifact"]);
+    },
+  );
+  it("keeps all document picker changes batched in one event on a required tool", () => {
+    render("edit", { ...TEMPLATE, required_capability_ids: ["document_access"] });
+    const change = lastBodyProps().onCapabilityConfigChange as (id: string, key: string, value: unknown) => void;
+    act(() => {
+      change("document_access", "bind_libraries", true);
+      change("document_access", "library_tag_ids", ["folder"]);
+      change("document_access", "document_uids", ["document"]);
+    });
+    expect(lastBodyProps().capabilityConfigValues).toMatchObject({
+      document_access: { bind_libraries: true, library_tag_ids: ["folder"], document_uids: ["document"] },
+    });
+  });
   it("unmounts the assistant when writing becomes unavailable or the saved revision changes", () => {
     render("edit");
     act(() => assistantButton().click());

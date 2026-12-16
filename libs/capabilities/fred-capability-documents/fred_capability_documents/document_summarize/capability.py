@@ -198,6 +198,7 @@ class DocumentSummarizeCapability(
     """
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id="document_summarize",
         version="0.1.3",
         name="capability.document_summarize.name",

@@ -205,7 +205,7 @@ it("grants organization usage independently of technical activation", async () =
     organizationId: "org-a",
     sourceId: "$mcp",
     capabilityId: "managed-mcp:one",
-    setDefaultOnRequest: { default_on: true },
+    setCapabilityPolicyRequest: { default_on: true },
   });
   expect(h.update).not.toHaveBeenCalled();
   expect(h.publish).not.toHaveBeenCalled();
@@ -217,7 +217,9 @@ it("confirms revocation while keeping technical configuration unchanged", async 
   await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
   expect(h.setPermission).not.toHaveBeenCalled();
   await confirm();
-  expect(h.setPermission).toHaveBeenCalledWith(expect.objectContaining({ setDefaultOnRequest: { default_on: false } }));
+  expect(h.setPermission).toHaveBeenCalledWith(
+    expect.objectContaining({ setCapabilityPolicyRequest: { default_on: false } }),
+  );
   expect(h.update).not.toHaveBeenCalled();
 });
 it("does not invent a denied permission when governance cannot load", () => {

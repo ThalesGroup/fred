@@ -534,6 +534,7 @@ pub(crate) async fn install(
                         user,
                         &destination,
                         &prepared.instance,
+                        &prepared.template,
                         prepared.powerpoint.as_ref(),
                         prepared.word_template.as_ref(),
                     )

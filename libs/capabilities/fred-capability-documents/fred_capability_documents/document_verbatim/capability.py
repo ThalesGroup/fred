@@ -59,6 +59,7 @@ class DocumentVerbatimCapability(
     options, no HITL (read-only)."""
 
     manifest = CapabilityManifest(
+        supports_default_activation=True,
         id="document_verbatim",
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
         version="0.1.4",

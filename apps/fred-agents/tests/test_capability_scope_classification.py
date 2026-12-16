@@ -176,3 +176,53 @@ async def test_document_access_snapshot_uses_its_typed_scope_classification(
     assert result.config["default_top_k"] == 12
     assert result.config["attachments"] is (not team_documents)
     assert source.config["bind_libraries"] is True
+
+
+def test_native_default_activation_inventory() -> None:
+    from fred_runtime.capabilities import CapabilityRegistry
+
+    expected = {
+        "document_access",
+        "document_extract",
+        "document_similarity",
+        "document_summarize",
+        "document_verbatim",
+        "html_artifact",
+        "ppt_builder",
+        "spreadsheet",
+        "team_wiki",
+        "web_research",
+        "writable_document",
+    }
+    capabilities = {
+        cls.manifest.id: cls()
+        for cls in _capability_classes()
+        if cls.manifest.supports_default_activation
+    }
+    assert capabilities.keys() == expected
+    registry = CapabilityRegistry()
+    for capability in capabilities.values():
+        registry.register(capability)
+
+
+@pytest.mark.asyncio
+async def test_default_ppt_builder_needs_no_upload_or_preparation() -> None:
+    from fred_capability_ppt_filler.builder.capability import (
+        PptBuilderCapability,
+        PptBuilderConfig,
+    )
+    from fred_sdk.contracts.capability import CapabilityIdentity, SaveContext
+    from fred_sdk.contracts.runtime import RuntimeServices
+
+    capability = PptBuilderCapability()
+    config = PptBuilderConfig.model_validate({})
+    stored = await capability.validate_config(
+        config,
+        {},
+        SaveContext(
+            identity=CapabilityIdentity(user_id="editor"), services=RuntimeServices()
+        ),
+    )
+    assert stored.template_sha256 is None
+    assert stored.analysis_id is None
+    assert stored == capability.StoredConfigModel.model_validate({})

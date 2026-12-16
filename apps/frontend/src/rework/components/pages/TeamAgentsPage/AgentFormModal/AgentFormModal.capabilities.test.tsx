@@ -270,3 +270,40 @@ it("explains a withdrawn native Tabular selection and lets the editor remove it"
   click(container.querySelector<HTMLInputElement>('[aria-label="mcp.servers.tabular.name"]')!);
   expect(container.textContent).not.toContain("mcp.servers.tabular.name");
 });
+
+it("keeps required tools active across optional edits without storing them as manual choices", async () => {
+  createForm({
+    ...template,
+    required_capability_ids: ["document_access"],
+    available_capabilities: [
+      ...template.available_capabilities,
+      {
+        id: "team_wiki",
+        name: "capability.team_wiki.name",
+        description: "Wiki",
+      },
+    ],
+  });
+  expect(container.textContent).toContain("rework.teams.formAgent.capabilities.required");
+  advanced();
+  expect(capability("document_access").checked).toBe(true);
+  expect(capability("document_access").disabled).toBe(true);
+  click(capability("team_wiki"));
+  expect(await submit()).toMatchObject({ capability_ids: ["team_wiki"] });
+});
+
+it.each([{ manual: [] }, { manual: ["document_access"] }])(
+  "keeps the original manual selection $manual after policy removal",
+  async ({ manual }) => {
+    const saved = { ...INSTANCE, selected_capability_ids: manual };
+    render({ ...template, required_capability_ids: ["document_access"] }, saved);
+    section("tools");
+    advanced();
+    expect(capability("document_access").checked).toBe(true);
+    render({ ...template, required_capability_ids: [] }, saved);
+    expect(capability("document_access").checked).toBe(manual.length > 0);
+    expect(capability("document_access").disabled).toBe(false);
+    await act(async () => button("rework.save").click());
+    expect(submitted.mock.calls[0][0].selectedCapabilityIds).toEqual(manual);
+  },
+);
