@@ -15,6 +15,20 @@ reçoit directement le texte du prompt, sans passer par la bibliothèque.
 C'est utile pour les demandes que vous refaites souvent : une relecture, un
 résumé, une recherche cadrée.
 
+## Actions sur la conversation
+
+Lorsque le champ contient seulement une commande slash, le groupe **Commandes** propose :
+
+- `/new` : démarrer une conversation vierge avec le même agent. La précédente reste dans l'historique.
+- `/clear` : après confirmation, supprimer la conversation courante et en démarrer une nouvelle avec le même agent. La suppression suit la politique existante de conservation et de consentement ; elle ne garantit pas un effacement physique immédiat.
+
+Sélectionner une action avec Entrée, Tab ou un clic l'exécute directement. Vous pouvez
+aussi envoyer son nom exact seul. Du texte ajouté ou une commande au milieu d'un
+message ne déclenche pas d'action. `$new` et `$clear` restent des noms de prompts
+ou de compétences. Utilisez `$` pour invoquer seul un prompt ou une compétence
+portant l'un de ces noms. Annuler la suppression conserve la conversation ;
+si elle échoue, une erreur s'affiche et la conversation reste ouverte.
+
 ## Donner une commande à un prompt
 
 À la création, chaque prompt reçoit un **nom de commande** obligatoire,
@@ -45,7 +59,7 @@ Continuez à taper pour chercher. La liste garde les commandes dont le nom
 contient ce que vous tapez, en majuscules comme en minuscules, et place en
 premier celles dont le nom commence ainsi.
 
-La liste est rangée en trois parties, chacune sous son titre :
+Les prompts et compétences sont regroupés sous leurs titres :
 
 1. **Équipe « nom de l'espace »** : les commandes de l'espace de la
    conversation ;

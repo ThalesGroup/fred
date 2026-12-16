@@ -1081,8 +1081,13 @@
       }
     },
     "commandMenu": {
+      "actions": {
+        "new": "Démarrer une nouvelle conversation avec cet agent",
+        "clear": "Supprimer cette conversation et en démarrer une nouvelle"
+      },
       "ariaLabel": "Commandes disponibles",
       "sections": {
+        "actions": "Commandes",
         "team": "Équipe « {{name}} »",
         "teamFallback": "Équipe",
         "personal": "Espace personnel",
@@ -4903,6 +4908,7 @@
         "answering": "Réponse en cours",
         "awaitingInput": "Réponse attendue",
         "deleteDialog": {
+          "error": "Impossible de supprimer cette conversation.",
           "title": "Supprimer cette conversation ?",
           "message": "« {{name}} » et ses diagnostics seront définitivement supprimés. Cette action est irréversible.",
           "confirm": "Supprimer",

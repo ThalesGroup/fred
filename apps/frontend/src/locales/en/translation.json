@@ -1081,8 +1081,13 @@
       }
     },
     "commandMenu": {
+      "actions": {
+        "new": "Start a new conversation with this agent",
+        "clear": "Delete this conversation and start a new one"
+      },
       "ariaLabel": "Available commands",
       "sections": {
+        "actions": "Commands",
         "team": "Team \"{{name}}\"",
         "teamFallback": "Team",
         "personal": "Personal space",
@@ -4903,6 +4908,7 @@
         "answering": "Answer in progress",
         "awaitingInput": "Awaiting reply",
         "deleteDialog": {
+          "error": "Unable to delete this conversation.",
           "title": "Delete this conversation?",
           "message": "\"{{name}}\" and its diagnostics will be permanently deleted. This action is irreversible.",
           "confirm": "Delete",

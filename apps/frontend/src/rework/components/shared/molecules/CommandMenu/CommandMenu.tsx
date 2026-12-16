@@ -22,7 +22,10 @@ import styles from "./CommandMenu.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
 
-/** A library prompt command, a platform skill, or an agent to mention. */
+export const CHAT_ACTIONS = ["new", "clear"] as const;
+export type ChatAction = (typeof CHAT_ACTIONS)[number];
+
+/** A conversation action, a library prompt command, a platform skill, or an agent to mention. */
 export type CommandMenuEntry = {
   /** Where the entry comes from, which is also the section it is listed under. */
   source: CommandMenuSource;
@@ -39,9 +42,10 @@ export type CommandMenuEntry = {
   | { kind: "skill"; skillId: string; spaceId: string }
   | { kind: "prompt"; promptTeamId: string }
   | { kind: "agent"; agentInstanceId: string }
+  | { kind: "action"; command: ChatAction }
 );
 
-type CommandMenuSource = "team" | "personal" | "platform" | "agents";
+type CommandMenuSource = "team" | "personal" | "platform" | "agents" | "actions";
 
 /** Why the menu has no row: still loading, a catalog that could not be read,
  *  nothing exists, or nothing matches. */
@@ -49,7 +53,7 @@ export type CommandMenuEmptyReason = "loading" | "error" | "none" | "noMatch";
 
 // Display order of the sections. `entries` arrives in this same order, so each
 // section is a contiguous slice and the flat index stays the visual order.
-const SECTION_ORDER: readonly CommandMenuSource[] = ["team", "personal", "platform", "agents"];
+const SECTION_ORDER: readonly CommandMenuSource[] = ["team", "personal", "platform", "agents", "actions"];
 
 interface CommandMenuProps {
   prefix?: string;
@@ -66,7 +70,7 @@ interface CommandMenuProps {
   ariaLabel?: string;
   /** Builds the id the composer's active-descendant names. */
   optionId: (index: number) => string;
-  /** Pointer activation, which behaves as `Tab` and `Enter`: completes, never sends. */
+  /** Pointer activation: runs actions; completes prompts and skills without sending. */
   onActivate: (index: number) => void;
   /** Hovering an entry focuses it, so pointer and keyboard share one highlight. */
   onFocusEntry: (index: number) => void;
@@ -128,6 +132,7 @@ export const CommandMenu = memo(function CommandMenu({
     personal: t("chatbot.commandMenu.sections.personal"),
     platform: t("chatbot.commandMenu.sections.platform"),
     agents: t("chatbot.mentions.section"),
+    actions: t("chatbot.commandMenu.sections.actions"),
   };
   // Rows keep their index in `entries`: option ids and the focus are global.
   const indexed = entries.map((entry, index) => ({ entry, index }));
@@ -193,6 +198,8 @@ export const CommandMenu = memo(function CommandMenu({
                 <span className={styles.rowIcon} aria-hidden>
                   {entry.kind === "skill" ? (
                     <Icon category="outlined" type="customPlatformSkill" />
+                  ) : entry.kind === "action" ? (
+                    <Icon category="outlined" type={entry.command === "new" ? "add" : "delete"} />
                   ) : entry.kind === "agent" ? (
                     <Icon category="outlined" type={entry.icon ?? "support_agent"} />
                   ) : (

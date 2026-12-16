@@ -15,6 +15,19 @@ text directly, without going through the library.
 It pays off on the requests you make over and over: a review, a summary, a
 framed search.
 
+## Conversation actions
+
+When the input contains only a slash command, the **Commands** group offers:
+
+- `/new`: start a fresh conversation with the same agent. The previous conversation stays in history.
+- `/clear`: after confirmation, delete the current conversation and start a fresh one with the same agent. Deletion follows the existing retention and consent policy; it does not promise immediate physical erasure.
+
+Selecting an action with Enter, Tab or a click runs it directly. You can also send
+its exact name alone. Added text or an inline command does not run an action.
+`$new` and `$clear` remain prompt or skill names. Use `$` to invoke a prompt or
+skill with one of these names on its own. Cancelling deletion keeps the conversation;
+if deletion fails, an error is shown and the conversation stays open.
+
 ## Give a prompt a command
 
 At creation, each prompt receives a required **command name**, unique within
@@ -44,7 +57,7 @@ Keep typing to search. The list keeps the commands whose name contains what
 you type, in upper or lower case, and puts first the ones whose name starts
 with it.
 
-The list comes in three parts, each under its own title:
+Prompts and skills are grouped under their own titles:
 
 1. **Team "space name"**: the commands of the conversation's space;
 2. **Personal space**: your commands in the same organization, when that space

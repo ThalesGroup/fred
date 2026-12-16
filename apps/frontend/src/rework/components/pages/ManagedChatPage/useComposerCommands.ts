@@ -15,7 +15,12 @@
 import { shiftMentions } from "@rework/utils/agentMentions";
 import type { ThreadMessage } from "@rework/types/thread";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import type { CommandMenuEmptyReason, CommandMenuEntry } from "@shared/molecules/CommandMenu/CommandMenu";
+import {
+  CHAT_ACTIONS,
+  type ChatAction,
+  type CommandMenuEmptyReason,
+  type CommandMenuEntry,
+} from "@shared/molecules/CommandMenu/CommandMenu";
 import {
   commandQueryOf,
   type CommandChoice,
@@ -47,13 +52,9 @@ import type {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { Mention, SkillInvocation, TurnCommand } from "../../../../slices/runtime/runtimeOpenApi";
 
-/**
- * The composer's command trigger: the menu `/` or `$` opens, and the resolution of a
- * command on submit.
- *
- * The menu only ever inserts a command: `Tab`, `Enter` and a click all complete
- * the row and send nothing. Resolution happens on submit, with the menu closed.
- */
+// Conversation actions run on selection; prompts and skills resolve on submit.
+const actionOf = (line: string) => CHAT_ACTIONS.find((name) => line === `/${name}`);
+const actionQuery = /^\/[a-z]*$/i;
 
 /** A composer line that starts with a command, split from its trailing text. */
 export function parseCommandLine(value: string): { command: string; appended: string } | null {
@@ -199,6 +200,7 @@ export function useComposerCommands(params: {
   agentInstanceId?: string;
   /** The caller's personal space, whose prompt commands join the team's. */
   personalTeamId?: string;
+  onChatAction?: (action: ChatAction) => void;
   getMentions?: () => Mention[];
   onRunSkill?: (run: { text: string; skills: SkillInvocation[]; mentions?: Mention[] }) => void;
   onSkillError?: (reason: "usage" | "unavailable" | "ambiguous") => void;
@@ -352,9 +354,11 @@ export function useComposerCommands(params: {
   );
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
+  const actionLine = Boolean(params.onChatAction) && actionQuery.test(params.input.trim());
+  const standaloneAction = actionLine && actionOf(params.input.trim());
   const matchedChoices = choices.filter((choice) => isCommandTokenAt(params.input, choice.from, choice.name));
   const promptChoices = matchedChoices.flatMap((choice) => (choice.kind === "prompt" ? [{ ...choice, choice }] : []));
-  const allSkillRanges = findSkillInvocations(params.input, skillNames);
+  const allSkillRanges = standaloneAction ? [] : findSkillInvocations(params.input, skillNames);
   // A name picked as a prompt is never also a skill, wherever it sits.
   const selectedSkills = allSkillRanges
     .filter(
@@ -406,6 +410,7 @@ export function useComposerCommands(params: {
               (!choice.promptTeamId || candidate.promptTeamId === choice.promptTeamId))),
       );
       const shown =
+        !standaloneAction &&
         entry &&
         (range.to < params.input.length ||
           choice ||
@@ -513,14 +518,26 @@ export function useComposerCommands(params: {
           : [
               ...(["team", "personal"] as const).flatMap((source) =>
                 matchByName(
-                  commands.filter((entry) => entry.source === source),
+                  commands.filter((entry) => entry.source === source && !(actionLine && actionOf(`/${entry.command}`))),
                   query,
                 ),
               ),
-              ...matchByName(skillEntries, query),
+              ...matchByName(
+                actionLine ? skillEntries.filter((entry) => !actionOf(`/${entry.command}`)) : skillEntries,
+                query,
+              ),
+              ...(actionLine
+                ? CHAT_ACTIONS.filter((command) => command.startsWith(query.toLowerCase())).map((command) => ({
+                    kind: "action" as const,
+                    source: "actions" as const,
+                    promptId: `action:${command}`,
+                    command,
+                    name: t(`chatbot.commandMenu.actions.${command}`),
+                  }))
+                : []),
             ]
       ).filter((entry) => isCommandTokenAt(prefix + entry.command, 0, entry.command)),
-    [commands, skillEntries, query, prefix],
+    [commands, skillEntries, query, prefix, actionLine, t],
   );
   const safeIndex = entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
   // Two distinct states. The panel is shown whenever the trigger is live — with
@@ -528,6 +545,7 @@ export function useComposerCommands(params: {
   // just invited the user to type `/`. It only *claims keys* when it has
   // entries, so `/nosuchcommand` + Enter still reaches the ordinary send.
   const panelOpen =
+    !standaloneAction &&
     focused &&
     query !== null &&
     // The query lags the input by one commit; equality would unmount the menu per keystroke.
@@ -624,9 +642,14 @@ export function useComposerCommands(params: {
       const activeRange = commandRangeRef.current;
       if (!activeRange || entry.kind === "agent") return;
       const input = paramsRef.current.input;
+      if (entry.kind === "action") {
+        if (actionQuery.test(input.trim())) paramsRef.current.onChatAction?.(entry.command);
+        return;
+      }
       const range = completionRange(input, activeRange);
       const name = entry.command;
-      const token = input[range.start] + name;
+      const prefix = paramsRef.current.onChatAction && actionOf(`/${name}`) ? "$" : input[range.start];
+      const token = prefix + name;
       const trailing = input.slice(range.end);
       const separator = /^\s/.test(trailing) ? "" : " ";
       const value = input.slice(0, range.start) + token + separator + trailing;
@@ -875,6 +898,11 @@ export function useComposerCommands(params: {
       return;
     }
     const draft = paramsRef.current.input;
+    const action = actionOf(draft.trim());
+    if (action && paramsRef.current.onChatAction) {
+      paramsRef.current.onChatAction(action);
+      return;
+    }
     const choices = choicesRef.current;
     const sources = catalogSourcesRef.current;
     const typed = findCommandWords(draft).find(
@@ -925,6 +953,16 @@ export function useComposerCommands(params: {
 
   const onKeyDown = useCallback(
     (event: CommandKeyEvent): boolean => {
+      const focusedEntry = entriesRef.current[safeIndexRef.current];
+      if (
+        event.key === "Enter" &&
+        (event.ctrlKey || event.altKey || event.metaKey) &&
+        paramsRef.current.onChatAction &&
+        (actionOf(paramsRef.current.input.trim()) || (panelOpenRef.current && focusedEntry?.kind === "action"))
+      ) {
+        event.preventDefault();
+        return true;
+      }
       if (!panelOpenRef.current) return false;
       // Esc closes the panel whether or not it holds anything — an empty one
       // the user cannot dismiss would be worse than no panel at all.
@@ -937,7 +975,6 @@ export function useComposerCommands(params: {
       }
       const count = entriesRef.current.length;
       if (count === 0) return false;
-      const focusedEntry = entriesRef.current[safeIndexRef.current];
       switch (event.key) {
         case "ArrowDown":
           event.preventDefault();
@@ -950,10 +987,10 @@ export function useComposerCommands(params: {
           return true;
         case "Tab":
         case "Enter":
-          if (event.key === "Enter" && (event.shiftKey || event.nativeEvent.isComposing)) return false;
+          if (event.shiftKey || event.nativeEvent.isComposing) return false;
+          if (focusedEntry.kind === "action" && (event.ctrlKey || event.altKey || event.metaKey)) return false;
           event.preventDefault();
-          // Enter picks the row like Tab and sends nothing: the next Enter,
-          // with the menu closed, goes through the ordinary submit.
+          // Actions run now; prompts and skills complete before a later submit.
           complete(focusedEntry);
           return true;
         default:
