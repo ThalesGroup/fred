@@ -574,7 +574,9 @@ reuses its pure workbook, formula and revision engine. Its
 [`source.py`](../../libs/capabilities/fred-capability-spreadsheet/fred_capability_spreadsheet/source.py)
 embeds a bounded revision specification in the XLSX; decoding checks format,
 size and consistency with the rendered workbook. This is data validation, not
-an authorization signature.
+an authorization signature. When creation repairs a merge that would hide data,
+the embedded specification records the retained geometry before publication;
+later revisions and copied workbooks therefore use the geometry actually written.
 
 [`capability.py`](../../libs/capabilities/fred-capability-spreadsheet/fred_capability_spreadsheet/capability.py)
 requires the exact source document and content identities for changes. Each

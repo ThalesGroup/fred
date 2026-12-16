@@ -94,13 +94,43 @@ _active_builds = 0
 _TOOL_DESCRIPTION = (
     "Create an Excel file (.xlsx) the user can download. Call this tool whenever "
     "the user asks, in any wording or language, for an Excel file, a spreadsheet, "
-    "an .xlsx, or a table to download; never paste a Markdown table instead.\n"
+    "an .xlsx, or a table to download; never paste a Markdown table instead. "
+    "Preserve the full cell grid and use native merge ranges for visual layouts.\n\n"
+    "Choose the structure that fits each sheet. In a standard table, the columns "
+    "field defines the header and filter, and data rows start at row 2. Use one "
+    "position per column and null for empty cells. For placement anywhere on the sheet, omit "
+    "columns for a free-form grid and start rows at A1. "
+    "Add layout for formatting, dimensions or merges. Use [] for a blank row. "
+    "Include titles and headers only where the requested layout calls for them.\n"
+    "Build a merged layout in this order. First, reserve non-overlapping "
+    "rectangles of at least two cells in layout.merges, including empty merged "
+    "fields. Second, fill rows from left to right. In each merge, put its value "
+    "or formula in the top-left cell and null in every other covered cell. If a "
+    "range would cover another value, move that value to its own cell or adjust "
+    "the range. Omit layout.merges for an unmerged grid. Finally, apply "
+    "layout.formats and set dimensions. For a merged cell, apply its style to "
+    "the top-left cell.\n"
+    'With {"name":"Sheet1","rows":[[],[null,"Note",null,42],'
+    '[null,null,null,43]],"layout":{"merges":["B2:C3"]}}, B2 holds the note, '
+    "B3, C2 and C3 are empty, and D2 and D3 hold separate values. When filtering "
+    "data on a free-form sheet, set layout.autofilter to the header and data "
+    "range. Keep merges and totals outside it.\n"
+    "For an image, count base columns from the finest visible grid (often a "
+    "spacer row), include each column in layout.column_widths, and keep blank "
+    "rows. Use the horizontal and vertical dividers to place each merge. If a "
+    "new visual reference corrects a previous file, rebuild the grid and send "
+    "complete sheets with the original file name. Say which boundaries you had "
+    "to estimate.\n"
     "Charts are not supported yet: if the user asks for a chart, still create the "
     "workbook with its data, and tell the user plainly that charts are not "
     "available yet (they can insert one in Excel from the data).\n"
-    "Each sheet has typed columns (text, number, integer, percent, currency, date) "
-    "and rows holding exactly one value per column (null for an empty cell).\n"
-    "Never compute derived columns yourself: when a column is derived from other "
+    "Choose a clear layout even if the user gives no visual reference. Use "
+    "layout.formats for fills, text, alignment, borders and number formats; "
+    "layout.column_widths and row_heights set dimensions. Use readable foreground "
+    "and fill colors. Copy readable values and apply visible highlights as static "
+    "fills. Standard tables have typed columns (text, number, integer, percent, "
+    "currency, date).\n"
+    "Never compute derived columns yourself. In tables, when a column is derived from other "
     "columns (difference, ratio, rate, share of total, VAT...), set formula on the "
     "column so the file keeps a live formula: the formula of row 2, filled down "
     '(null for it in rows; $ on a cell every row reads). Use IFERROR(...,"") when a '
@@ -110,8 +140,10 @@ _TOOL_DESCRIPTION = (
     "[50, null, null]].\n"
     "Lookups, conditions, text, statistics, finance (PMT, IRR...), dates or a "
     "summary sheet reading other sheets work the same way, or as a cell "
-    "{formula: '=...'}. Excel syntax, English names, "
-    "commas; another sheet is 'Sheet name'!B2:B20 (row 1 is the header). Never "
+    "{formula: '=...'}. Use English Excel function names such as SUMIF and IF, "
+    "with commas between arguments in every language. Reference the actual rows "
+    "of the referenced sheet, such as 'Rates'!B2:B3 for two data rows. On a free-form sheet use "
+    "cell formulas with the actual worksheet coordinates, including in totals. Never "
     "send a formula as a plain string. Not available: RAND, INDIRECT, OFFSET, "
     "HYPERLINK, LAMBDA, links to other files.\n"
     "Send numbers and amounts as JSON "
@@ -119,11 +151,11 @@ _TOOL_DESCRIPTION = (
     "symbols. Percents go in a percent column as fractions (0.15) or '15%'. "
     "Dates are 'YYYY-MM-DD'. A currency column may set currency (EUR, USD, GBP, "
     "CHF, JPY, CNY, CAD, AUD).\n"
-    "When the user asks for a total, average, min or max of a column, set total "
+    "In a standard table, when the user asks for a total, average, min or max of a column, set total "
     "(sum, average, min, max, count) on that column; never add a column or a row "
     "for it: Excel adds the totals row. A total no column aggregate gives (e.g. "
-    "the overall evolution %) is a {formula: '=...'} cell. Set language to the "
-    "conversation's language ('fr' or 'en') for the totals label.\n"
+    "the overall evolution %) is a {formula: '=...'} cell. Set language ('fr' or "
+    "'en') next to file_name and sheets in the call for the totals label.\n"
     "Limits: 10 sheets, 50 columns, 5000 rows per sheet, 50000 cells. If the data "
     "exceeds a limit, tell the user plainly what the limit is and suggest "
     "splitting the data; never drop rows silently. If the tool returns an error, "
@@ -132,10 +164,12 @@ _TOOL_DESCRIPTION = (
     "again for the same file unless its result notes something to fix: answer "
     "the user. For a change the user asks to a "
     "file you created (add a column or rows, edit values, split a sheet...), send "
-    "only changes with document_id and expected_content_id from that file's result: "
-    "everything else stays as delivered. Never choose a source silently: if its "
-    "references are missing, call with changes to obtain bounded candidates. "
-    "Choose the file the user means, asking them if ambiguous.\n"
+    "only changes with document_id and expected_content_id from that file's result. "
+    "Never choose a source silently: if its references are missing, call with changes "
+    "to obtain bounded candidates. Choose the file the user means, asking them if ambiguous. "
+    "For cell edits on a free-form sheet, use edit_cell with the "
+    "actual address. For structural or formatting changes on a sheet with a layout, "
+    "send the complete sheets and reuse the original file name.\n"
     "If you are a sub-agent working for another agent, do not call this tool: "
     "return the data (as a compact table or JSON) to the agent that delegated to "
     "you; that agent creates one workbook for the user.\n"
@@ -173,6 +207,7 @@ class _Outputs:
     notes: list[str]
     summary: str
     computed_at: str | None = None
+    merge_summary: str = ""
 
 
 def _build_finished(
@@ -186,10 +221,13 @@ def _build_finished(
 
 
 def _build_outputs(
-    request: CreateSpreadsheetInput, source: WorkbookSource, author: str
+    request: CreateSpreadsheetInput,
+    source: WorkbookSource,
+    author: str,
+    *,
+    repair_merges: bool,
 ) -> _Outputs:
-    prepared = prepare(request)
-    content = embed_source(build_workbook(prepared, author=author), source)
+    prepared = prepare(request, repair_merges=repair_merges)
     summary = describe(
         [
             (s.name, s.headers, len(s.rows), s.totals is not None)
@@ -216,7 +254,50 @@ def _build_outputs(
     computed_at = (
         prepared.computed_at.date().isoformat() if prepared.computed_at else None
     )
-    return _Outputs(content, preview, hints, totals, notes, summary, computed_at)
+    merges = []
+    repaired_spec = None
+    for index, sheet in enumerate(prepared.sheets):
+        if sheet.layout is None:
+            continue
+        ranges = sheet.layout.merges
+        merge_notes = sheet.layout.merge_notes
+        if merge_notes:
+            if repaired_spec is None:
+                repaired_spec = request_spec(request)
+            layout = repaired_spec["sheets"][index]["layout"]
+            if ranges:
+                layout["merges"] = [rect.a1() for rect in ranges]
+            else:
+                layout.pop("merges", None)
+            details = " ".join(merge_notes[:8])
+            if len(merge_notes) > 8:
+                details += f" {len(merge_notes) - 8} more merges were skipped."
+            notes.append(f"Sheet '{sheet.name}': {details}")
+        sample = ", ".join(rect.a1() for rect in ranges[:8])
+        if len(ranges) > 8:
+            sample += ", ..."
+        detail = f" ({sample})" if sample else ""
+        row_count = (
+            len(sheet.rows) + int(bool(sheet.headers)) + int(sheet.totals is not None)
+        )
+        merges.append(
+            f"Sheet '{sheet.name}' is {row_count} rows by {len(sheet.columns)} "
+            f"columns and has {len(ranges)} merged ranges{detail}."
+        )
+    if repaired_spec is not None:
+        notes.append(
+            "If you keep this version, tell the user which cells were left separate."
+        )
+    # Persist only the geometry actually written. Later revisions (including a
+    # copied conversation file) must never resurrect a discarded merge.
+    if repaired_spec is not None:
+        source.spec = CreateSpreadsheetInput.model_validate(
+            normalize_spec(repaired_spec)
+        )
+    content = embed_source(build_workbook(prepared, author=author), source)
+    return _Outputs(
+        content, preview, hints, totals, notes, summary, computed_at, " ".join(merges)
+    )
 
 
 async def _preview_part(
@@ -279,6 +360,8 @@ def _created_text(
     summary: str = "",
     computed_at: str | None = None,
     notes: Sequence[str] = (),
+    merge_summary: str = "",
+    base_file_name: str | None = None,
 ) -> str:
     note = (
         " Note: these columns hold values you computed, so the file has no formula "
@@ -313,6 +396,19 @@ def _created_text(
         if note
         else " Do not create it again; reply now."
     )
+    if merge_summary:
+        later += f" {merge_summary}"
+        name = (
+            f"file_name {json.dumps(base_file_name, ensure_ascii=False)}"
+            if base_file_name is not None
+            else "the original file name"
+        )
+        ending = (
+            " Check the grid size and merge ranges against any visual reference or "
+            "requested layout. If its geometry differs, resend the complete sheets "
+            f"with corrected layout and {name}. Otherwise apply any relevant "
+            "correction above or reply now."
+        )
     return (
         f"The Excel file '{output_file_name}' has a download button in the chat; "
         f"do not write a download link.{note}{later} File created and shown to the "
@@ -511,6 +607,8 @@ def _build_tool(ctx: CapabilityContext[EmptyModel, EmptyModel]) -> BaseTool:
             outputs.summary,
             outputs.computed_at,
             [*outputs.notes, *row_report],
+            merge_summary=outputs.merge_summary,
+            base_file_name=base_name,
         )
         text = (
             f"Source references: document_id={published.document_uid or published.key}; "
@@ -574,7 +672,8 @@ def _build_revision(
         file_name=sanitize_file_name(request.file_name or ""),
         spec=CreateSpreadsheetInput.model_validate_json(spec_json),
     )
-    return _build_outputs(request, source, author), source, row_report, request_key
+    outputs = _build_outputs(request, source, author, repair_merges=not changes)
+    return outputs, source, row_report, request_key
 
 
 def _resolve_request(

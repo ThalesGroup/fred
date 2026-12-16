@@ -16,7 +16,7 @@
 // number formats the backend wrote (fixed decimals, currency symbol, percent).
 // Intl formatters are costly to build: one set per column, one pass per sheet.
 
-import type { SpreadsheetCell, SpreadsheetColumn, SpreadsheetSheet } from "./types";
+import type { SpreadsheetCell, SpreadsheetColumn, SpreadsheetNumberFormat, SpreadsheetSheet } from "./types";
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -41,7 +41,7 @@ export interface ColumnFormatter {
   total: (value: SpreadsheetCell) => string;
 }
 
-export function columnFormatter(column: SpreadsheetColumn, locale: string): ColumnFormatter {
+export function columnFormatter(column: SpreadsheetColumn, locale: string, formatIsoDates = true): ColumnFormatter {
   const main = numberFormat(column, locale, column.decimals ?? 0);
   const dates =
     column.type === "date"
@@ -56,9 +56,14 @@ export function columnFormatter(column: SpreadsheetColumn, locale: string): Colu
 
   const cell = (value: SpreadsheetCell): string => {
     if (value === null || value === undefined) return "";
-    if (dates && typeof value === "string") {
+    if (dates && formatIsoDates && typeof value === "string") {
       const match = ISO_DATE.exec(value);
       return match ? dates.format(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))) : value;
+    }
+    if (dates && typeof value === "number" && value > 0 && value <= 2958465) {
+      // Excel counts a fictitious leap day in 1900.
+      const epoch = Date.UTC(1899, 11, value < 60 ? 31 : 30);
+      return dates.format(epoch + Math.floor(value) * 86400000);
     }
     return typeof value === "number" ? main.format(value) : String(value);
   };
@@ -94,17 +99,64 @@ export interface FormattedSheet {
   layouts: ColumnLayout[];
 }
 
-/** Formats every cell once and sizes columns like the workbook writer (longest value + 2, capped). */
+function formatColumn(style: SpreadsheetNumberFormat, decimals?: number): SpreadsheetColumn {
+  switch (style) {
+    case "integer":
+    case "date":
+      return { header: "", type: style, decimals: 0 };
+    case "number":
+      return { header: "", type: style, decimals: 2 };
+    case "percent":
+      return { header: "", type: style, decimals: decimals ?? 2 };
+    default:
+      return { header: "", type: "currency", currency: style, decimals: style === "JPY" ? 0 : 2 };
+  }
+}
+
+/** Formats every cell once and uses the workbook's widths when it carries a layout. */
 export function formatSheet(sheet: SpreadsheetSheet, locale: string): FormattedSheet {
   const formatters = sheet.columns.map((column) => columnFormatter(column, locale));
-  const rows = sheet.rows.map((row) => formatters.map((format, index) => format.cell(row[index] ?? null)));
-  const totals = sheet.totals ? formatters.map((format, index) => format.total(sheet.totals?.[index] ?? null)) : null;
+  const overrides = new Map<string, ColumnFormatter>();
+  const text = (value: SpreadsheetCell) => (value === null ? "" : String(value));
+  const literal = { cell: text, total: text };
+  const custom = (row: number, column: number) => {
+    const style = sheet.layout?.styles[`${row}:${column}`];
+    if (style?.text_format) return literal;
+    const numberFormat = style?.number_format;
+    if (!numberFormat) return undefined;
+    const precision = style.number_decimals;
+    const decimals =
+      numberFormat === "percent" &&
+      typeof precision === "number" &&
+      Number.isInteger(precision) &&
+      precision >= 0 &&
+      precision <= 15
+        ? precision
+        : undefined;
+    const key = decimals === undefined ? numberFormat : `${numberFormat}:${decimals}`;
+    let format = overrides.get(key);
+    if (!format) {
+      format = columnFormatter(formatColumn(numberFormat, decimals), locale, false);
+      overrides.set(key, format);
+    }
+    return format;
+  };
+  const first = sheet.has_header === false ? 1 : 2;
+  const rows = sheet.rows.map((row, r) =>
+    formatters.map((format, c) => (custom(r + first, c) ?? format).cell(row[c] ?? null)),
+  );
+  const totals = sheet.totals
+    ? formatters.map((format, c) => {
+        const value = sheet.totals?.[c] ?? null;
+        return custom(sheet.row_count + first, c)?.cell(value) ?? format.total(value);
+      })
+    : null;
   const layouts = sheet.columns.map((column, index) => {
     let longest = column.header.length;
     for (const row of rows) longest = Math.max(longest, row[index].length);
     if (totals) longest = Math.max(longest, totals[index].length);
-    const width = Math.min(Math.max(longest + 2, MIN_WIDTH), MAX_WIDTH);
-    return { width, wrap: column.type === "text" && longest + 2 > MAX_WIDTH };
+    const width = sheet.layout?.column_widths[index] ?? Math.min(Math.max(longest + 2, MIN_WIDTH), MAX_WIDTH);
+    return { width, wrap: !sheet.layout && column.type === "text" && longest + 2 > MAX_WIDTH };
   });
   return { rows, totals, layouts };
 }
@@ -122,7 +174,7 @@ const ROW_PLACEHOLDER = /\{row\}/g;
 /** The formula of a computed, own-formula or totals cell, else null. */
 export function cellFormula(sheet: SpreadsheetSheet, row: number, column: number): string | null {
   const spec = sheet.columns[column];
-  if (!spec || row === 1) return null;
+  if (!spec || (row === 1 && sheet.has_header !== false)) return null;
   if (row === sheet.row_count + 2 && sheet.totals) return spec.total_formula ?? null;
   const own = sheet.cell_formulas?.[`${columnLetter(column)}${row}`];
   if (own) return own;
@@ -142,14 +194,18 @@ export function formulaBarText(
 ): string {
   const spec = sheet.columns[column];
   if (!spec) return "";
-  if (row === 1) return spec.header;
+  const first = sheet.has_header === false ? 1 : 2;
+  if (row < first) return spec.header;
   const formula = cellFormula(sheet, row, column);
   if (formula) return formula;
   if (row === sheet.row_count + 2 && formatted.totals) return formatted.totals[column] ?? "";
-  const value = sheet.rows[row - 2]?.[column] ?? null;
-  if (typeof value !== "number") return formatted.rows[row - 2]?.[column] ?? "";
+  const value = sheet.rows[row - first]?.[column] ?? null;
+  if (typeof value !== "number") return formatted.rows[row - first]?.[column] ?? "";
   const raw = new Intl.NumberFormat(locale, { useGrouping: false, maximumSignificantDigits: 15 });
-  return spec.type === "percent" ? `${raw.format(value * 100)}%` : raw.format(value);
+  const style = sheet.layout?.styles[`${row}:${column}`];
+  const numberType = style?.text_format ? "text" : (style?.number_format ?? spec.type);
+  if (numberType === "date") return formatted.rows[row - first]?.[column] ?? "";
+  return numberType === "percent" ? `${raw.format(value * 100)}%` : raw.format(value);
 }
 
 /** An A1 reference found in a formula: its text span and the cells it covers. */

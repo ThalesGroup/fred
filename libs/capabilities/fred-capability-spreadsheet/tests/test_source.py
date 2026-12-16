@@ -208,3 +208,96 @@ async def test_preview_is_json_of_its_exact_xlsx():
         "Total",
         1550.5,
     ]
+
+
+@pytest.mark.asyncio
+async def test_copied_styled_source_is_revisable_after_source_conversation_erasure():
+    origin = FakeWorkspace()
+    text, first = await _tool(origin)(
+        file_name="Invoice",
+        sheets=[
+            {
+                "name": "Grid",
+                "rows": [
+                    ["Title", "Keep", None, "Merged"],
+                    [],
+                    ["Total", {"formula": "=2+3"}],
+                ],
+                "layout": {
+                    "merges": ["A1:B1", "A3:B3", "D1:E1", "A5"],
+                    "column_widths": {"A": 24, "E": 12},
+                    "row_heights": {1: 30},
+                    "formats": [
+                        {
+                            "range": "D1",
+                            "style": {
+                                "fill": "#123456",
+                                "font_color": "#FFFFFF",
+                                "bold": True,
+                            },
+                        }
+                    ],
+                },
+            }
+        ],
+    )
+    assert not first.is_error, text
+    assert "Skipped merge 'A1:B1'" in text and "Skipped merge 'A3:B3'" in text
+    old_part = first.ui_parts[0]
+    content = origin.files[old_part.document_id][1]
+    embedded = read_source(content)
+    assert embedded.spec.sheets[0].layout is not None
+    assert embedded.spec.sheets[0].layout.merges == ["D1:E1"]
+
+    # The native fork transfers immutable bytes and assigns target-local identity.
+    # Model that boundary with the workspace port, never a spreadsheet spec store.
+    target = FakeWorkspace()
+    copied = await target.write(
+        "outputs/target/Invoice.xlsx",
+        content,
+        expected_content_id=None,
+        content_type=capability.XLSX_CONTENT_TYPE,
+        title="Invoice.xlsx",
+    )
+    await target.write(
+        "outputs/target/Invoice.xlsx",
+        origin.previews[old_part.document_id],
+        expected_content_id=copied.content_id,
+        source_content_id=copied.content_id,
+        content_type=capability.PREVIEW_CONTENT_TYPE,
+        title="Invoice.preview.json",
+    )
+    origin.files.clear()
+    origin.previews.clear()
+    assert copied.document_uid is not None
+    assert copied.document_uid != old_part.document_id
+    assert copied.content_id != old_part.content_id
+    assert target.files[copied.document_uid][1] == content
+
+    text, revised = await _tool(target, session_id="target")(
+        changes=[{"op": "edit_cell", "sheet": "Grid", "cell": "B1", "value": None}],
+        **target.references(),
+    )
+    assert not revised.is_error, text
+    part = revised.ui_parts[0]
+    assert part.workbook_id == old_part.workbook_id and part.version == 2
+    new_content = target.files[part.document_id][1]
+    new_source = read_source(new_content)
+    assert new_source.spec.sheets[0].layout == embedded.spec.sheets[0].layout
+    book = load_workbook(io.BytesIO(new_content), data_only=True)
+    assert set(map(str, book["Grid"].merged_cells.ranges)) == {"D1:E1"}
+    assert book["Grid"]["B1"].value is None
+    assert book["Grid"]["B3"].value == 5
+    assert book["Grid"]["D1"].fill.fgColor.rgb == "FF123456"
+    preview = json.loads(target.previews[part.document_id])["sheets"][0]
+    assert preview["layout"]["merges"] == [[1, 3, 1, 4]]
+    assert part.content_id == target.files[part.document_id][0].content_id
+    assert preview["rows"][2][1] == 5
+
+    count = len(target.files)
+    text, rejected = await _tool(target, session_id="target")(
+        changes=[{"op": "edit_cell", "sheet": "Grid", "cell": "E1", "value": "Hidden"}],
+        **target.references(),
+    )
+    assert rejected.is_error and "would discard this value or formula" in text
+    assert len(target.files) == count
