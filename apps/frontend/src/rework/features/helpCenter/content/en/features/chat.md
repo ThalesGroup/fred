@@ -145,5 +145,11 @@ Some agents produce a file — a written document, a deck, a web page. It appear
 in the conversation, where you download it. A document written during a
 conversation comes as Word or Markdown.
 
+When a generated file opens in the right-hand panel, select **Expand panel**
+(the four-corner icon next to the close button) to fill the conversation area.
+The left sidebar stays visible if it was open. Select **Restore split view**
+to return to the panel's previous width. In narrow windows the panel already
+fills the screen.
+
 If something goes wrong, see
 [Common problems](/help/en/troubleshooting/common-problems).

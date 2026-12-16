@@ -59,7 +59,7 @@ function WritableDocumentEditor(props: MDXEditorProps) {
   return <MDXEditor {...props} markdown={markdown} />;
 }
 
-export function WritableDocumentPane({ onClose }: CapabilitySidePanelProps) {
+export function WritableDocumentPane({ onClose, headerActions }: CapabilitySidePanelProps) {
   const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const sessionId = searchParams.get("session") ?? "";
@@ -94,6 +94,7 @@ export function WritableDocumentPane({ onClose }: CapabilitySidePanelProps) {
             title={selected.title}
           />
         )}
+        {headerActions}
         <IconButton
           variant="icon"
           size="small"

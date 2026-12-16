@@ -16,6 +16,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CapabilitySidePanelHost } from "../CapabilitySidePanelHost";
 import type { SpreadsheetPreview, SpreadsheetPreviewPartData } from "./types";
 import type { SpreadsheetPreviewLoad } from "./useSpreadsheetPreview";
 
@@ -40,7 +41,20 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+vi.mock("react-redux", () => ({ useDispatch: () => () => undefined }));
+vi.mock("../useOpenSessionId", () => ({ useOpenSessionId: () => "s-1" }));
+vi.mock("../index", () => ({ capabilityUiPlugins: [] }));
+vi.mock("@core/hooks/useChatNavPanel", () => ({
+  useChatNavRoom: () => ({ makeRoom: () => 0, releaseRoom: () => undefined }),
+}));
+vi.mock("../sidePanelRegistry", async (importActual) => ({
+  ...(await importActual<typeof import("../sidePanelRegistry")>()),
+  sidePanelsForCapabilities: () => [panelEntry],
+}));
+
 const { SpreadsheetPane } = await import("./SpreadsheetPane");
+
+const panelEntry = { capabilityId: "spreadsheet", widget: "sheet", Component: SpreadsheetPane, ownsHeader: true };
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement;
@@ -121,6 +135,28 @@ function fakeOverflow(clientWidth: number, scrollWidth: number) {
 }
 
 describe("SpreadsheetPane", () => {
+  it("keeps the active worksheet and cell when its host expands and restores", async () => {
+    await act(async () =>
+      root.render(
+        <CapabilitySidePanelHost
+          capabilityIds={["spreadsheet"]}
+          activeKey="spreadsheet:sheet"
+          onActiveKeyChange={() => undefined}
+        />,
+      ),
+    );
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click());
+    await act(async () => container.querySelector<HTMLElement>('[data-cell="2:0"]')!.click());
+    const table = container.querySelector("table");
+    for (const action of ["expandPanelWidth", "restorePanelWidth"]) {
+      await act(async () => container.querySelector<HTMLButtonElement>(`[aria-label="capability.${action}"]`)!.click());
+      expect(container.querySelector("table")).toBe(table);
+      expect(container.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Detail");
+      expect(cells("output")).toEqual(["A2"]);
+      expect(barText()).toBe("3");
+    }
+  });
+
   it("shows the file name, the download button and the sheet tabs below the grid", async () => {
     await render();
     expect(container.textContent).toContain("Q3 budget.xlsx");

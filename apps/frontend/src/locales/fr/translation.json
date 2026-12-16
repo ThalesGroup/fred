@@ -132,6 +132,8 @@
     }
   },
   "capability": {
+    "expandPanelWidth": "Agrandir le panneau",
+    "restorePanelWidth": "Rétablir la vue côte à côte",
     "panelLoadFailed": "Ce panneau n'a pas pu se charger. Rechargez la page.",
     "web_research": {
       "name": "Rechercher sur le Web",
@@ -7612,7 +7614,7 @@
         },
         "panels": {
           "title": "Panneaux de la conversation",
-          "body": "Cette colonne ouvre ce qui accompagne l'échange : les pièces jointes, les documents produits par l'agent et le détail de son raisonnement. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher."
+          "body": "Cette colonne ouvre ce qui accompagne l'échange : les pièces jointes, les documents produits par l'agent et le détail de son raisonnement. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher. Dans une fenêtre large, utilisez Agrandir le panneau, à côté de la croix, pour afficher un fichier généré sur toute la largeur de la conversation."
         },
         "newConversation": {
           "title": "Nouvelle conversation",

@@ -134,3 +134,56 @@ it("moves focus into a push panel on open and gives it back to its trigger on cl
   act(() => root.unmount());
   parent.remove();
 });
+
+it("expands without resizing or remounting and restores the dragged width", () => {
+  localStorage.clear();
+  window.innerWidth = 2000;
+  const parent = document.createElement("div");
+  Object.defineProperty(parent, "clientWidth", { value: 1000 });
+  document.body.appendChild(parent);
+  const root = createRoot(parent);
+  const onOpening = vi.fn(() => 0);
+  const render = (fullWidth: boolean, open = true) =>
+    act(() =>
+      root.render(
+        <InlineDrawer
+          open={open}
+          fullWidth={fullWidth}
+          title="Document"
+          onClose={() => {}}
+          layout="push"
+          resizable={{ persistKey: "expanded", openFraction: 0.5, maxViewportFraction: 1, onOpening }}
+        >
+          <input aria-label="Draft" defaultValue="Unsaved text" />
+        </InlineDrawer>,
+      ),
+    );
+  render(false);
+  const aside = parent.querySelector("aside")!;
+  const input = parent.querySelector("input")!;
+  const handle = parent.querySelector<HTMLElement>('[role="separator"]')!;
+  vi.spyOn(aside, "getBoundingClientRect").mockReturnValue({ right: 1000 } as DOMRect);
+  handle.setPointerCapture = vi.fn();
+  handle.hasPointerCapture = () => true;
+  act(() => {
+    handle.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1 }));
+    handle.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: 380 }));
+    handle.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1 }));
+  });
+  const savedWidth = localStorage.getItem("inline-drawer:expanded:width");
+  expect(aside.style.getPropertyValue("--drawer-width")).toContain("620px");
+  render(true);
+  expect(aside.dataset.fullWidth).toBe("true");
+  expect(parent.querySelector('[role="separator"]')).toBeNull();
+  expect(parent.querySelector("input")).toBe(input);
+  render(false);
+  expect(aside.dataset.fullWidth).toBeUndefined();
+  expect(aside.style.getPropertyValue("--drawer-width")).toContain("620px");
+  expect(localStorage.getItem("inline-drawer:expanded:width")).toBe(savedWidth);
+  expect(onOpening).toHaveBeenCalledOnce();
+  expect(parent.querySelector("input")).toBe(input);
+  render(true, false);
+  expect(aside.dataset.fullWidth).toBeUndefined();
+  act(() => root.unmount());
+  parent.remove();
+});
