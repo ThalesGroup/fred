@@ -21,10 +21,10 @@ between its members.
 Documents go into **libraries**, like folders. Create a library first, then
 upload your documents into it.
 
-The **Corpus** panel shows the whole tree: open it from its button, left of the
-list. Click a folder to
-show it in the list, double-click to expand or collapse it, and double-click a
-file to open it. You can fold the panel away and widen it by dragging its edge.
+The **Corpus** panel shows the folder tree: open it from its button, left of the
+list. Click a folder to show it in the list, with its files, and double-click to
+expand or collapse it. You can fold the panel away and widen it by dragging its
+edge.
 
 > **A document uploaded outside a library will never be used by an agent.** It
 > is the first point to check when a document seems ignored.

@@ -72,7 +72,12 @@ const probe = vi.hoisted(() => ({
 }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useSetRetrievableMutation: () => [(args: unknown) => ({ unwrap: () => probe.inclusion(args) })],
-  useLazyEntriesQuery: () => [(args: unknown) => ({ unwrap: () => probe.findEntries(args) })],
+  // Listings name the folders holding folders; none do unless a test says so.
+  useLazyEntriesQuery: () => [
+    (args: unknown) => ({
+      unwrap: async () => ({ with_subfolders: [], ...(await probe.findEntries(args)) }),
+    }),
+  ],
   useEntriesQuery: (query: Record<string, unknown>, options: Record<string, unknown>) => {
     probe.queryOptions = options;
     probe.query = query;

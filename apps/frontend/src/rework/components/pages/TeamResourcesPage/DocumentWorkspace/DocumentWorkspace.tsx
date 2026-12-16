@@ -187,8 +187,6 @@ const isUserAssetsTag = (name: string, path?: string | null) => name === "User A
 
 type Row = { kind: "folder"; node: TagNode } | { kind: "document"; doc: ResourceDocument };
 
-type DocumentPatch = { retrievable?: boolean; labels?: string[] };
-
 /** Work in flight carries a drive document's content or placement: it cannot move yet. */
 const managerBusy = (doc: ResourceDocument) =>
   doc.managerProcessing?.status === "pending" ||
@@ -382,23 +380,9 @@ function DocumentWorkspace({
     };
   }, []);
 
-  const [treeRevision, setTreeRevision] = useState(0);
-  const [treeDocumentPatches, setTreeDocumentPatches] = useState<Record<string, DocumentPatch>>({});
   const refetchTags = useCallback(() => {
     onDocumentsChanged?.();
-    const request = refetchTagsQuery();
-    void Promise.resolve(request).then(
-      () => {
-        if (mounted.current) {
-          setTreeDocumentPatches({});
-          setTreeRevision((value) => value + 1);
-        }
-      },
-      () => {
-        if (mounted.current) setTreeRevision((value) => value + 1);
-      },
-    );
-    return request;
+    return refetchTagsQuery();
   }, [refetchTagsQuery, onDocumentsChanged]);
 
   // Has the library we were rooted at been found? Not yet loaded and deleted
@@ -608,15 +592,6 @@ function DocumentWorkspace({
   // sorted folder. Same lifetime as rowsPerPage — one setting for the view.
 
   const [browseDocumentsByTag] = useBrowseDocumentsByTagKnowledgeFlowV1DocumentsMetadataBrowsePostMutation();
-  const browseTreeDocuments = useCallback(
-    async (tagId: string, offset: number, limit: number) => {
-      const result = await browseDocumentsByTag({
-        browseDocumentsByTagRequest: { tag_id: tagId, offset, limit, sort_by: "name", sort_order: "asc" },
-      }).unwrap();
-      return { documents: result.documents, total: result.total };
-    },
-    [browseDocumentsByTag],
-  );
   const latestPageRequest = useRef(new Map<string, symbol>());
   const [fetchTagSizes] = useTagSizesKnowledgeFlowV1DocumentsMetadataTagSizesPostMutation();
   const [processDocuments] = useProcessDocumentsKnowledgeFlowV1ProcessDocumentsPostMutation();
@@ -1551,10 +1526,6 @@ function DocumentWorkspace({
       }
       return next;
     });
-    setTreeDocumentPatches((previous) => ({
-      ...previous,
-      [documentUid]: { ...previous[documentUid], retrievable },
-    }));
   };
 
   const toggleSearchable = async (doc: DocumentMetadata) => {
@@ -1576,10 +1547,6 @@ function DocumentWorkspace({
       }
       return next;
     });
-    setTreeDocumentPatches((previous) => ({
-      ...previous,
-      [documentUid]: { ...previous[documentUid], labels },
-    }));
   };
 
   const bulkToggleSearchable = async () => {
@@ -2485,24 +2452,15 @@ function DocumentWorkspace({
                 }
               : undefined
           }
-          refreshVersion={treeRevision}
-          sharedPages={perTag}
-          documentPatches={treeDocumentPatches}
-          reuseSharedPages={ordering.by === "name" && ordering.order === "asc"}
-          currentTagId={currentTagId}
           currentFull={currentFull}
           onNavigate={navigateTo}
-          onPreview={commands.preview}
           folderOptions={moreOptionsForFolder}
-          fileOptions={moreOptionsForDoc}
           // A Control Plane drop needs the folder itself: the tree root of a Knowledge
           // Base view is only an id, and dropping there would upload to the space root.
           getFolderDropProps={(node) =>
             node.full && (!managerSpaceId || node.managerFolder) ? folderDropProps(node, canCreateFolder, "tree") : {}
           }
           onFolderAction={handleFolderAction}
-          onFileAction={handleDocumentAction}
-          browseDocuments={browseTreeDocuments}
         />
         <ResourceExplorer<Row>
           resizableColumns
