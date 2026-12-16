@@ -41,6 +41,8 @@ struct Element<'a> {
     checkpoint: bool,
     /// How a sentence designates it: `phase 2 «Name»`, `checkpoint «Name»`.
     label: String,
+    /// Added by the batch: what refers to it is fixed without a word.
+    added: bool,
 }
 
 fn elements<'a>(tree: &WorkTree<'a>) -> Vec<Element<'a>> {
@@ -52,6 +54,7 @@ fn elements<'a>(tree: &WorkTree<'a>) -> Vec<Element<'a>> {
         level: level(item.parent()),
         path: item.path(),
         checkpoint: false,
+        added: false,
         label: format!(
             "{} {} «{}»",
             if item.is_phase() { "phase" } else { "activity" },
@@ -67,6 +70,7 @@ fn elements<'a>(tree: &WorkTree<'a>) -> Vec<Element<'a>> {
         path: c.path.clone(),
         checkpoint: true,
         label: format!("checkpoint «{}»", c.checkpoint.name),
+        added: false,
     });
     work.chain(checkpoints).collect()
 }
@@ -84,7 +88,8 @@ pub(super) fn definition_of(doc: &Document) -> Option<ProcessDefinition> {
     definition(&doc.to_string())
 }
 
-fn definition(text: &str) -> Option<ProcessDefinition> {
+/// The text read as a process; none when it does not read as one.
+pub(super) fn definition(text: &str) -> Option<ProcessDefinition> {
     oneyaml::from_str_with(text, &settings()).ok()
 }
 
@@ -97,15 +102,54 @@ pub(super) struct Repointed {
     pub(super) to: String,
 }
 
-/// Fixes the references the batch turning `before` into `doc` left dangling, and
-/// says them with those the batch's operations `repointed`. Nothing to compare with
-/// when `before` does not read as a process.
+/// A checkpoint an operation added, as it was added: the batch may remove or move it
+/// again, and what came to need it then needs what it replaced.
+pub(super) struct Added {
+    pub(super) key: String,
+    pub(super) name: String,
+    /// The work it was added after.
+    pub(super) needs: Vec<String>,
+    /// The work holding it; none between phases.
+    pub(super) parent: Option<String>,
+}
+
+/// What a batch's operations did that comparing the drafts before and after it
+/// does not show.
+#[derive(Default)]
+pub(super) struct Batch {
+    pub(super) repointed: Vec<Repointed>,
+    pub(super) added: Vec<Added>,
+    /// Keys of phases, activities or checkpoints set to another key, in order: the
+    /// operation already pointed the `needs` beside them at the new key.
+    pub(super) renamed: Vec<(String, String)>,
+}
+
+impl Batch {
+    /// Every key renamed, to the key it ends with.
+    fn renames(&self) -> HashMap<String, String> {
+        let mut renames: HashMap<String, String> = HashMap::new();
+        for (from, to) in &self.renamed {
+            for now in renames.values_mut() {
+                if now == from {
+                    now.clone_from(to);
+                }
+            }
+            renames.entry(from.clone()).or_insert_with(|| to.clone());
+        }
+        renames.retain(|from, to| from != to);
+        renames
+    }
+}
+
+/// Fixes the references the batch turning `start` into `doc` left dangling, and
+/// says them with those the batch's operations repointed. Nothing to compare with
+/// when the draft before the batch did not read as a process.
 pub(super) fn fix(
     doc: &mut Document,
-    before: &str,
-    repointed: Vec<Repointed>,
+    start: Option<&ProcessDefinition>,
+    batch: Batch,
 ) -> Result<Vec<ReferenceChange>, EditError> {
-    let Some(old_def) = definition(before) else {
+    let Some(old_def) = start else {
         return Ok(Vec::new());
     };
     let Some(new_def) = definition(&doc.to_string()) else {
@@ -114,22 +158,60 @@ pub(super) fn fix(
             summary: "The edited draft does not read as a process: references to removed or moved elements were not checked.".into(),
         }]);
     };
+    let renames = batch.renames();
+    let now = |key: &str| renames.get(key).map_or(key, String::as_str).to_owned();
     let (old_tree, new_tree) = (old_def.tree(), new_def.tree());
-    let (old, new) = (elements(&old_tree), elements(&new_tree));
+    let mut old = elements(&old_tree);
+    // A checkpoint added by the batch can leave it again: it starts as it was added.
+    old.extend(batch.added.iter().map(|a| Element {
+        key: &a.key,
+        name: &a.name,
+        needs: &a.needs,
+        level: a.parent.as_deref().map_or(Level::Phases, Level::Inside),
+        path: String::new(),
+        checkpoint: true,
+        label: format!("checkpoint «{}»", a.name),
+        added: true,
+    }));
+    // Levels are compared by the keys of the end.
+    for element in &mut old {
+        if let Level::Inside(parent) = element.level
+            && let Some(to) = renames.get(parent)
+        {
+            element.level = Level::Inside(to);
+        }
+    }
+    let new = elements(&new_tree);
     let (old_keys, new_keys) = (by_key(&old), by_key(&new));
-    // Elements that left a level: removed, or now at another one.
+    // Elements that left a level: removed, or now at another one. A renamed element
+    // is still there under its new key.
     let departed: BTreeMap<&str, &Element<'_>> = old_keys
         .iter()
         .filter(|(key, element)| {
             new_keys
-                .get(*key)
+                .get(renames.get(**key).map_or(**key, String::as_str))
                 .is_none_or(|now| now.level != element.level)
         })
         .map(|(key, element)| (*key, *element))
         .collect();
+    // The key an element had before the batch, from the one it has now.
+    let start_key = |key: &str| {
+        old_keys
+            .keys()
+            .find(|from| now(from) == key)
+            .map_or(key, |from| *from)
+            .to_owned()
+    };
+    // What an operation appended to a holder's needs, by the keys of the end.
+    let appended: HashSet<(String, String)> = batch
+        .repointed
+        .iter()
+        .filter(|r| r.from.is_none())
+        .map(|r| (now(&r.holder), now(&r.to)))
+        .collect();
     let mut said = Vec::new();
     for holder in &new {
-        let moved = departed.contains_key(holder.key);
+        let moved = departed.contains_key(start_key(holder.key).as_str());
         // What left the holder's level, with what it came after there.
         let gone = |need: &str| departed.get(need).filter(|d| d.level == holder.level);
         let replacement = |need: &str| -> Option<Vec<String>> {
@@ -146,21 +228,24 @@ pub(super) fn fix(
                     .needs
                     .iter()
                     .any(|n| gone(n).is_none() && new_tree.item(n).is_some());
-            if keeps_work {
+            if keeps_work || appended.contains(&(holder.key.to_owned(), need.to_owned())) {
                 return Some(Vec::new());
             }
             Some(
                 expand(&departed, holder.level, need)
                     .into_iter()
-                    .filter(|key| *key != holder.key)
+                    .map(now)
+                    .filter(|key| key.as_str() != holder.key)
                     .filter(|key| !holder.checkpoint || new_tree.item(key).is_some())
-                    .map(str::to_owned)
                     .collect(),
             )
         };
         let path = format!("{}.needs", holder.path);
         let changed = rewrite(doc, &path, holder.needs, holder.checkpoint, replacement)?;
         for need in changed {
+            if old_keys.get(need.as_str()).is_some_and(|e| e.added) {
+                continue;
+            }
             let reference = old_keys
                 .get(need.as_str())
                 .map_or(need.as_str(), |e| e.name);
@@ -190,17 +275,27 @@ pub(super) fn fix(
     }
     drop_deliverables(doc, &old_tree, &new_def, &new_keys, &mut said)?;
     let name = |key: &str| new_keys.get(key).map_or(key, |e| e.name).to_owned();
-    for Repointed { holder, from, to } in repointed {
-        let label = new_keys
-            .get(holder.as_str())
-            .map_or_else(|| format!("«{holder}»"), |e| e.label.clone());
+    for Repointed { holder, from, to } in batch.repointed {
+        let (holder, to) = (now(&holder), now(&to));
+        // Only what is still true is said: the holder is there, in its place, and
+        // still needs what the operation pointed it at.
+        let Some(element) = new_keys.get(holder.as_str()) else {
+            continue;
+        };
+        let stays = !departed.contains_key(start_key(&holder).as_str())
+            && !departed.contains_key(start_key(&to).as_str())
+            && element.needs.contains(&to);
+        if !stays {
+            continue;
+        }
+        let label = element.label.clone();
         let to = name(&to);
         said.push(ReferenceChange {
             kind: "needs_repointed".into(),
             summary: match from {
                 Some(from) => format!(
                     "{label} now comes after «{to}» instead of «{}».",
-                    name(&from)
+                    name(&now(&from))
                 ),
                 None => format!("{label} now also comes after «{to}»."),
             },
@@ -344,7 +439,7 @@ fn drop_deliverables(
 /// that take an entry's place (none drops it), or keeps it. Entries keep their
 /// position and comment; nothing is listed twice; an emptied list is removed unless
 /// `required` (a checkpoint's `needs`): it then stays, empty, and its diagnostic
-/// says so. Returns the entries replaced or dropped.
+/// says so. Returns the entries replaced or dropped, each once.
 pub(super) fn rewrite(
     doc: &mut Document,
     path: &str,
@@ -373,7 +468,9 @@ pub(super) fn rewrite(
                 at += 1;
                 continue;
             };
-            changed.push(entry.clone());
+            if !changed.contains(entry) {
+                changed.push(entry.clone());
+            }
             let replacement: Vec<String> = replacement
                 .into_iter()
                 .filter(|key| !kept.contains(key.as_str()) && listed.insert(key.clone()))

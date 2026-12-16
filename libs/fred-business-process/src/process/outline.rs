@@ -67,23 +67,25 @@ pub fn outline(def: &ProcessDefinition) -> Vec<OutlineEntry> {
     for checkpoint in tree.checkpoints() {
         // The work it stands between, found by identity: a key used twice must not
         // lead through the other element.
-        let holder = checkpoint.parent().and_then(|parent| {
-            tree.work()
-                .iter()
-                .find(|item| std::ptr::eq(item.work, parent))
-        });
-        let (mut path, list, beside, prefix) = match (checkpoint.parent(), holder) {
-            (Some(parent), Some(item)) => (
-                work_path(def, item),
-                &parent.checkpoints,
-                parent
-                    .activities
+        let (mut path, list, beside, prefix) = match checkpoint.parent() {
+            Some(parent) => {
+                let item = tree
+                    .work()
                     .iter()
-                    .map(|a| &a.work)
-                    .collect::<Vec<_>>(),
-                format!("{}.", item.number()),
-            ),
-            _ => (
+                    .find(|item| std::ptr::eq(item.work, parent))
+                    .expect("a checkpoint's parent is work of the tree");
+                (
+                    work_path(def, item),
+                    &parent.checkpoints,
+                    parent
+                        .activities
+                        .iter()
+                        .map(|a| &a.work)
+                        .collect::<Vec<_>>(),
+                    format!("{}.", item.number()),
+                )
+            }
+            None => (
                 Path::new(),
                 &def.checkpoints,
                 def.phases.iter().map(|p| &p.work).collect(),
@@ -93,7 +95,7 @@ pub fn outline(def: &ProcessDefinition) -> Vec<OutlineEntry> {
         let index = list
             .iter()
             .position(|c| std::ptr::eq(c, checkpoint.checkpoint))
-            .unwrap_or_default();
+            .expect("a checkpoint is in its parent's list");
         push_item(
             &mut path,
             "checkpoints",

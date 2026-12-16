@@ -624,10 +624,12 @@ fn a_checkpoint_comes_after_work_only() {
         assert_eq!(refused.rule, "invalid_operation", "{after}");
     }
     let refused = apply(json!([{
-        "op": "add_checkpoint", "after": "phases.memo", "value": {"name": "X", "gate": 1}
+        "op": "add_checkpoint", "after": "phases.memo", "value": {"name": "X", "critera": ["a"]}
     }]))
     .unwrap_err();
-    assert!(refused.message.contains("gate"), "{}", refused.message);
+    assert_eq!(refused.rule, "unknown_key");
+    assert!(refused.message.contains("critera"), "{}", refused.message);
+    assert_eq!(refused.suggestions[0], "criteria");
 }
 
 #[test]
@@ -747,4 +749,132 @@ fn before_names_work_beside_and_after_only() {
         assert_eq!(refused.rule, "invalid_operation", "{after} {before}");
         assert!(refused.message.contains(says), "{}", refused.message);
     }
+}
+
+#[test]
+fn a_checkpoint_added_then_removed_leaves_the_order_as_it_was() {
+    let (out, def) = edited(json!([
+        {"op": "add_checkpoint", "after": "phases.planning", "value": {"name": "Revue"}},
+        {"op": "remove", "path": "checkpoints.planning_review"}
+    ]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    assert_eq!(def.phase("memo").unwrap().needs, ["planning"]);
+    assert_eq!(def.phase("pricing").unwrap().needs, ["planning"]);
+    assert!(fixed(&out).is_empty(), "{:?}", fixed(&out));
+    // Work that only came to need it needs nothing more than before.
+    let (out, def) = edited(json!([
+        {"op": "add_checkpoint", "after": "phases.memo.activities.write", "before": ["reread"],
+         "value": {"name": "Revue"}},
+        {"op": "move", "path": "phases.memo.checkpoints.write_review", "to": "checkpoints"}
+    ]));
+    let memo = def.phase("memo").unwrap();
+    assert_eq!(memo.activities[1].needs, ["write"]);
+    assert_eq!(memo.activities[2].needs, ["memo_review"]);
+    assert!(
+        fixed(&out).iter().all(|s| !s.contains("now")),
+        "{:?}",
+        fixed(&out)
+    );
+}
+
+#[test]
+fn setting_a_key_renames_the_element_where_it_is_needed() {
+    let (out, def) = edited(json!([
+        {"op": "set", "path": "phases.planning.key", "value": "organisation"},
+        {"op": "set", "path": "checkpoints.go.key", "value": "go_nogo"},
+        {"op": "set", "path": "phases.memo.activities.illustrate.key", "value": "figures"},
+        {"op": "set", "path": "phases.memo.key", "value": "technical_memo"}
+    ]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    assert_eq!(def.phase("organisation").unwrap().needs, ["go_nogo"]);
+    let memo = def.phase("technical_memo").unwrap();
+    assert_eq!(memo.needs, ["organisation"]);
+    assert_eq!(memo.activities[2].needs, ["memo_review"]);
+    assert_eq!(memo.checkpoints[0].needs, ["figures"]);
+    assert_eq!(def.phase("pricing").unwrap().needs, ["organisation"]);
+    assert_eq!(
+        def.checkpoint("committee").unwrap().needs,
+        ["technical_memo", "pricing"]
+    );
+    assert!(fixed(&out).is_empty(), "{:?}", fixed(&out));
+}
+
+#[test]
+fn an_entry_listed_twice_is_said_once() {
+    let yaml = DRAFT.replace(
+        "    name: Chiffrage\n    needs: [planning]",
+        "    name: Chiffrage\n    needs: [planning, planning]",
+    );
+    let out = apply_operations(
+        &yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(json!([
+            {"op": "remove", "path": "phases.planning"}
+        ]))
+        .unwrap(),
+    )
+    .unwrap();
+    let def = out.report.definition.clone().unwrap();
+    assert_eq!(def.phase("pricing").unwrap().needs, ["go"]);
+    let pricing: Vec<&str> = fixed(&out)
+        .into_iter()
+        .filter(|s| s.contains("Chiffrage"))
+        .collect();
+    assert_eq!(
+        pricing,
+        ["phase 3 «Chiffrage» now comes after «Go» instead of «Organisation»."]
+    );
+}
+
+#[test]
+fn a_made_key_stays_within_the_key_length() {
+    let long = "p".repeat(60);
+    let yaml = DRAFT.replace("pricing", &long);
+    let out = apply_operations(
+        &yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(json!([
+            {"op": "add_checkpoint", "after": format!("phases.{long}"), "value": {"name": "Un"}},
+            {"op": "add_checkpoint", "after": format!("phases.{long}"), "value": {"name": "Deux"}}
+        ]))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    let def = out.report.definition.clone().unwrap();
+    let made: Vec<&str> = def.checkpoints[2..]
+        .iter()
+        .map(|c| c.key.as_str())
+        .collect();
+    assert_eq!(made.len(), 2);
+    assert!(made.iter().all(|k| k.len() <= 64), "{made:?}");
+    assert_ne!(made[0], made[1]);
+}
+
+#[test]
+fn a_new_list_of_checkpoints_comes_right_after_the_work() {
+    let yaml = DRAFT.replace(
+        "      - { key: price, name: Chiffrer, deliverables: [{ key: prix, name: Offre financière }] }\n",
+        "      - { key: price, name: Chiffrer, deliverables: [{ key: prix, name: Offre financière }] }\n    guidance: Chiffrer vite.\n",
+    );
+    let out = apply_operations(
+        &yaml,
+        ProcessScope::Team,
+        &serde_json::from_value::<Vec<ProcessOperation>>(json!([{
+            "op": "add_checkpoint", "after": "phases.pricing.activities.price",
+            "value": {"name": "Validation du prix"}
+        }]))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        out.yaml
+            .contains("Offre financière }] }\n    checkpoints:\n      - key: price_review\n"),
+        "{}",
+        out.yaml
+    );
+    assert!(
+        out.yaml
+            .contains("    guidance: Chiffrer vite.\n  - key: submission")
+    );
 }

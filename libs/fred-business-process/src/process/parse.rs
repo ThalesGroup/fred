@@ -1262,7 +1262,7 @@ impl Checker<'_> {
                 )
             } else if !parallel.is_empty() {
                 format!(
-                    "Nothing comes after checkpoint `{key}`: {} do not wait for its decision. Have the work that waits for it need `{key}`.",
+                    "Nothing comes after checkpoint `{key}`: {} do not wait for its decision. If some of them wait for it, have them need `{key}`.",
                     parallel.join(", "),
                 )
             } else {

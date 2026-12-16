@@ -7,11 +7,11 @@ use oneyaml::{Document, NodeKind, NodeRef, Path, PathSegment};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use super::model::Checkpoint;
+use super::model::{Checkpoint, ProcessDefinition};
 use super::parse::{
     MAX_TOTAL_CHARS, ProcessReport, ProcessScope, closest, parse_process, settings,
 };
-use super::references::{self, ReferenceChange, Repointed};
+use super::references::{self, Added, Batch, ReferenceChange, Repointed};
 use super::summary::{DraftChanges, describe};
 
 /// At most this many operations per call.
@@ -151,7 +151,8 @@ Operations (edit_process): a path is a key path from the root. List items are na
 by their key (phases.qualification.activities.analyse_tender.name), by their text in a \
 list of references (phases.chiffrage.needs.qualification), or by position from 0 \
 (phases[0].activities[1]): write a position only as a diagnostic gives it.
-- {op: set, path, value}: sets a field, creating it when missing.
+- {op: set, path, value}: sets a field, creating it when missing. Setting the key \
+of a phase, activity or checkpoint renames it: the `needs` beside it follow.
 - {op: add, path, value, before?}: adds an item to a list (created when missing), \
 before the item `before` names, or at the end.
 - {op: remove, path}: removes a field or a list item. What came after a removed \
@@ -161,13 +162,13 @@ deliverables are dropped.
 `to` (default: its own list), before the item `before` names, or at the end. Moved \
 to another parent, what came after it there comes after what it came after, and it \
 keeps only the `needs` beside it.
-Whatever the operations, an edit fixes the references they leave dangling, once for \
-the whole batch, and lists them in `changes.references`.
 - {op: add_checkpoint, after, before?, value}: adds a checkpoint right after the \
 phase or activity at `after`, at its level: it needs that work. `before` lists the \
 keys of the work beside it that comes after the checkpoint (a checkpoint between X \
 and Y: after X, before [Y]); without it, the work that came after X does. `value` \
 holds its fields (name, by, criteria, requires...); its key is made when absent.
+Whatever the operations, an edit fixes the references they leave dangling, once for \
+the whole batch, and lists them in `changes.references`.
 ";
 
 /// One change to a process draft. A path is a key path from the root: list items
@@ -473,7 +474,7 @@ fn add_checkpoint(
     after: &str,
     before: Option<&[String]>,
     value: &serde_json::Value,
-    repointed: &mut Vec<Repointed>,
+    batch: &mut Batch,
 ) -> Result<(), EditRefusal> {
     let target = resolve(doc, after)?;
     let work = existing(doc, &target, after)?;
@@ -504,10 +505,13 @@ fn add_checkpoint(
             if let Some(root) = doc.get_path(Path::new()) {
                 taken_keys(root, &mut taken);
             }
-            let mut key = format!("{work_key}_review");
+            // Keys are at most 64 characters: room is kept for `_review_<n>`.
+            let base: String = work_key.chars().take(MAX_KEY_CHARS - 10).collect();
+            let base = base.trim_end_matches(['_', '-']);
+            let mut key = format!("{base}_review");
             let mut n = 2;
             while taken.contains(&key) {
-                key = format!("{work_key}_review_{n}");
+                key = format!("{base}_review_{n}");
                 n += 1;
             }
             key
@@ -517,11 +521,26 @@ fn add_checkpoint(
     fields.insert("needs".into(), serde_json::json!([work_key]));
     let checkpoint: Checkpoint = serde_json::from_value(serde_json::Value::Object(fields))
         .map_err(|e| {
-            refusal(
-                "invalid_operation",
-                after,
-                format!("Unreadable checkpoint: {e}."),
-            )
+            let message = e.to_string();
+            match message
+                .strip_prefix("unknown field `")
+                .and_then(|rest| rest.split('`').next())
+            {
+                Some(field) => {
+                    let mut error = refusal(
+                        "unknown_key",
+                        after,
+                        format!("A checkpoint has no field `{field}`."),
+                    );
+                    error.suggestions = closest(field, CHECKPOINT_FIELDS.iter().copied());
+                    error
+                }
+                None => refusal(
+                    "invalid_operation",
+                    after,
+                    format!("Unreadable checkpoint: {message}."),
+                ),
+            }
         })?;
     // The work that comes after the checkpoint: what is named in `before`, else the
     // work beside it that came after that work.
@@ -552,27 +571,135 @@ fn add_checkpoint(
                 .and_then(|mut node| node.push(&key).map(|_| ()))
                 .map_err(|e| edit_error(e, after))?;
         }
-        repointed.push(Repointed {
+        batch.repointed.push(Repointed {
             holder: beside[index].clone(),
             from,
             to: key.clone(),
         });
     }
-    let mut checkpoints = holder;
+    let parent = (!holder.is_empty())
+        .then(|| doc.get_path(&holder).and_then(item_name))
+        .flatten();
+    let mut checkpoints = holder.clone();
     checkpoints.push_key("checkpoints");
-    match doc.get_path(&checkpoints).map(NodeRef::kind) {
-        Some(NodeKind::Sequence) => doc
-            .get_path_mut(&checkpoints)
-            .and_then(|mut node| node.push(&checkpoint).map(|_| ())),
-        _ => doc.set_path(&checkpoints, vec![&checkpoint]).map(|_| ()),
+    if doc.get_path(&checkpoints).map(NodeRef::kind) == Some(NodeKind::Sequence) {
+        doc.get_path_mut(&checkpoints)
+            .and_then(|mut node| node.push(&checkpoint).map(|_| ()))
+            .map_err(|e| edit_error(e, after))?;
+    } else {
+        doc.set_path(&checkpoints, vec![&checkpoint])
+            .map_err(|e| edit_error(e, after))?;
+        // A new list of checkpoints comes right after the work it sits between.
+        place_after_work(doc, &holder).map_err(|e| edit_error(e, after))?;
     }
-    .map_err(|e| edit_error(e, after))
+    batch.added.push(Added {
+        key,
+        name: checkpoint.name,
+        needs: vec![work_key],
+        parent,
+    });
+    Ok(())
+}
+
+const MAX_KEY_CHARS: usize = 64;
+
+const CHECKPOINT_FIELDS: [&str; 9] = [
+    "key",
+    "name",
+    "description",
+    "guidance",
+    "needs",
+    "by",
+    "criteria",
+    "requires",
+    "deliverables",
+];
+
+/// Moves the `checkpoints` entry of the mapping at `holder` right after its
+/// `phases` or `activities`, as the editor writes it.
+fn place_after_work(doc: &mut Document, holder: &Path) -> Result<(), oneyaml::EditError> {
+    let Some(fields) = doc.get_path(holder).and_then(NodeRef::as_mapping) else {
+        return Ok(());
+    };
+    let keys: Vec<Option<String>> = fields
+        .iter()
+        .map(|(key, _)| key.as_str().map(|k| k.into_owned()))
+        .collect();
+    let at = |name: &str| keys.iter().position(|k| k.as_deref() == Some(name));
+    let (Some(from), Some(work)) = (at("checkpoints"), at("phases").or_else(|| at("activities")))
+    else {
+        return Ok(());
+    };
+    if from > work + 1 {
+        doc.get_path_mut(holder)?.move_entry(from, work + 1)?;
+    }
+    Ok(())
+}
+
+/// A `set` of the key of a phase, an activity or a checkpoint renames it: the
+/// `needs` beside it name the new key.
+fn rename(
+    doc: &mut Document,
+    target: &Path,
+    old: Option<String>,
+    batch: &mut Batch,
+) -> Result<(), oneyaml::EditError> {
+    let segments = target.segments();
+    let [
+        ..,
+        PathSegment::Key(list),
+        PathSegment::Index(_),
+        PathSegment::Key(field),
+    ] = segments
+    else {
+        return Ok(());
+    };
+    if field != "key" || !matches!(list.as_str(), "phases" | "activities" | "checkpoints") {
+        return Ok(());
+    }
+    let new = doc
+        .get_path(target)
+        .and_then(|n| n.as_str().map(|t| t.into_owned()));
+    let (Some(old), Some(new)) = (old, new) else {
+        return Ok(());
+    };
+    if old == new {
+        return Ok(());
+    }
+    let mut holder = target.clone();
+    for _ in 0..3 {
+        holder.pop();
+    }
+    let work = if holder.is_empty() {
+        "phases"
+    } else {
+        "activities"
+    };
+    for (list, required) in [(work, false), ("checkpoints", true)] {
+        let mut items = holder.clone();
+        items.push_key(list);
+        let count = doc
+            .get_path(&items)
+            .and_then(NodeRef::as_sequence)
+            .map_or(0, |s| s.len());
+        for index in 0..count {
+            let mut needs = items.clone();
+            needs.push_index(index);
+            needs.push_key("needs");
+            let entries = doc.get_path(&needs).map(names).unwrap_or_default();
+            references::rewrite(doc, &needs.to_string(), &entries, required, |need| {
+                (need == old).then(|| vec![new.clone()])
+            })?;
+        }
+    }
+    batch.renamed.push((old, new));
+    Ok(())
 }
 
 fn apply_one(
     doc: &mut Document,
     operation: &ProcessOperation,
-    repointed: &mut Vec<Repointed>,
+    batch: &mut Batch,
 ) -> Result<(), EditRefusal> {
     match operation {
         ProcessOperation::Set { path, value } => {
@@ -584,8 +711,12 @@ fn apply_one(
                     "Set a field, not the whole process.".into(),
                 ));
             }
+            let old = doc
+                .get_path(&target)
+                .and_then(|n| n.as_str().map(|t| t.into_owned()));
             doc.set_path(&target, value)
                 .map_err(|e| edit_error(e, path))?;
+            rename(doc, &target, old, batch).map_err(|e| edit_error(e, path))?;
         }
         ProcessOperation::Add {
             path,
@@ -679,14 +810,17 @@ fn apply_one(
             before,
             value,
         } => {
-            add_checkpoint(doc, after, before.as_deref(), value, repointed)?;
+            add_checkpoint(doc, after, before.as_deref(), value, batch)?;
         }
     }
     Ok(())
 }
 
+/// The edited draft, checked, with what changed since `previous`: the draft before
+/// the edit, read as a process (none when it did not read), or nothing when the
+/// draft was empty.
 fn finish(
-    before: &str,
+    previous: Option<Option<&ProcessDefinition>>,
     yaml: String,
     scope: ProcessScope,
     references: Vec<ReferenceChange>,
@@ -714,13 +848,10 @@ fn finish(
         return Err(error);
     }
     // An unreadable earlier draft has nothing to compare with: no change is listed.
-    let mut changes = if before.trim().is_empty() {
-        describe(None, report.definition.as_ref())
-    } else {
-        match parse_process(before, scope).definition {
-            Some(previous) => describe(Some(&previous), report.definition.as_ref()),
-            None => DraftChanges::default(),
-        }
+    let mut changes = match previous {
+        None => describe(None, report.definition.as_ref()),
+        Some(Some(previous)) => describe(Some(previous), report.definition.as_ref()),
+        Some(None) => DraftChanges::default(),
     };
     changes.references = references;
     Ok(EditOutcome {
@@ -757,18 +888,19 @@ pub fn apply_operations(
             format!("The current draft cannot be read ({error}); it must be corrected first."),
         )
     })?;
-    let mut repointed = Vec::new();
+    let start = references::definition(yaml);
+    let mut batch = Batch::default();
     for (index, operation) in operations.iter().enumerate() {
-        apply_one(&mut doc, operation, &mut repointed).map_err(|mut error| {
+        apply_one(&mut doc, operation, &mut batch).map_err(|mut error| {
             error.operation = Some(index);
             error
         })?;
     }
     // References are fixed once, from what the whole batch changed: an element
     // removed and added back, or a deliverable moved to another producer, is kept.
-    let references = references::fix(&mut doc, yaml, repointed)
+    let references = references::fix(&mut doc, start.as_ref(), batch)
         .map_err(|e| refusal("invalid_operation", ".", e.to_string()))?;
-    finish(yaml, doc.to_string(), scope, references)
+    finish(Some(start.as_ref()), doc.to_string(), scope, references)
 }
 
 /// Writes a whole process, only over an empty draft (creation, conversion).
@@ -784,5 +916,5 @@ pub fn write_whole(
             "The draft is not empty: change it with targeted operations.".into(),
         ));
     }
-    finish(current, yaml.to_owned(), scope, Vec::new())
+    finish(None, yaml.to_owned(), scope, Vec::new())
 }
