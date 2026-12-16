@@ -22,13 +22,22 @@ afterEach(() => {
 const show = (text: string, status?: "loading" | "error") =>
   act(() =>
     root.render(
-      <CommandPromptPanel open onClose={() => {}} text={text} command="summary" promptName="Summary" status={status} />,
+      <CommandPromptPanel
+        open
+        onClose={() => {}}
+        text={text}
+        command="$summary"
+        promptName="Summary"
+        status={status}
+      />,
     ),
   );
 
 it("shows the prompt's text", () => {
   show("Summarise the document.");
   expect(container.textContent).toContain("Summarise the document.");
+  expect(container.textContent).toContain("$summary");
+  expect(container.textContent).not.toContain("/$summary");
   expect(container.textContent).not.toContain("chatbot.commandTurn.previewEmpty");
 });
 

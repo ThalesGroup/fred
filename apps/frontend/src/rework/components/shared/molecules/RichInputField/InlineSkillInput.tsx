@@ -40,7 +40,10 @@ export interface InlinePromptToken {
 
 /** What an activated prompt token hands to its opener. No position: a widget
  *  outlives the edits made before it. */
-export type InlinePromptTarget = Pick<InlinePromptToken, "promptId" | "promptTeamId" | "name"> & { command: string };
+export type InlinePromptTarget = Pick<InlinePromptToken, "promptId" | "promptTeamId" | "name"> & {
+  command: string;
+  prefix: string;
+};
 
 /** An `@Name` of an agent the current agent may ask (#3799). */
 export interface InlineMentionToken {
@@ -131,6 +134,7 @@ class PromptWidget extends WidgetType {
   eq(other: PromptWidget) {
     return (
       this.target.command === other.target.command &&
+      this.target.prefix === other.target.prefix &&
       this.target.promptId === other.target.promptId &&
       this.target.promptTeamId === other.target.promptTeamId &&
       this.hint === other.hint &&
@@ -160,7 +164,7 @@ class PromptWidget extends WidgetType {
     icon.setAttribute("translate", "no");
     const name = document.createElement("span");
     name.className = badgeStyles.name;
-    name.textContent = `/${this.target.command}`;
+    name.textContent = this.target.prefix + this.target.command;
     token.append(icon, name);
     this.tooltips.add(token, this.hint);
     return token;
@@ -224,7 +228,7 @@ type TokenRange = { from: number; to: number };
 function deleteToken(view: EditorView, tokens: readonly TokenRange[], forward: boolean): boolean {
   const { main } = view.state.selection;
   const token = main.empty && tokens.find((range) => (forward ? range.from : range.to) === main.head);
-  if (!token || !["/", "@"].includes(view.state.sliceDoc(token.from, token.from + 1))) return false;
+  if (!token || !["/", "$", "@"].includes(view.state.sliceDoc(token.from, token.from + 1))) return false;
   const before = token.from === 0 ? "\n" : view.state.sliceDoc(token.from - 1, token.from);
   const spaceAfter = view.state.sliceDoc(token.to, token.to + 1) === " " && /\s/.test(before);
   view.dispatch({
@@ -449,10 +453,11 @@ export function InlineSkillInput(props: Props) {
     const decorations = Decoration.set(
       [
         ...promptTokens.map((token) => {
+          const prefix = props.value[token.from];
           const command = props.value.slice(token.from + 1, token.to);
           return Decoration.replace({
             widget: new PromptWidget(
-              { promptId: token.promptId, promptTeamId: token.promptTeamId, name: token.name, command },
+              { promptId: token.promptId, promptTeamId: token.promptTeamId, name: token.name, command, prefix },
               // The source reads like the heading of its section in the menu.
               [
                 token.name,
@@ -467,7 +472,7 @@ export function InlineSkillInput(props: Props) {
               ]
                 .filter(Boolean)
                 .join("\n"),
-              t("chatbot.commandTurn.open", { command }),
+              t("chatbot.commandTurn.open", { prefix, command }),
               tooltips,
               onOpenPrompt,
             ),
@@ -498,7 +503,9 @@ export function InlineSkillInput(props: Props) {
               tooltips,
             ),
           }).range(token.from, token.to),
-          ...(props.tokens.length === 1 && props.value.trim() === `/${token.name}` && props.placeholder
+          ...(props.tokens.length === 1 &&
+          props.value.trim() === props.value.slice(token.from, token.to) &&
+          props.placeholder
             ? [Decoration.widget({ widget: new HintWidget(props.placeholder), side: 1 }).range(props.value.length)]
             : []),
         ]),

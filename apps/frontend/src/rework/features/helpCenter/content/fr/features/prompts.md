@@ -29,7 +29,7 @@ Dans la bibliothèque, choisissez la création d'un prompt et renseignez :
 - **Le titre**, destiné à la lecture, que vous pourrez modifier.
 - **Le nom logique (commande)**, obligatoire et unique dans cet espace. Il contient
   de 1 à 64 lettres minuscules non accentuées, chiffres, tirets ou caractères
-  `_`, sans espace ni `/`. Par exemple, `resume` donne la commande `/resume`.
+  `_`, sans espace, `/` ni `$`. Par exemple, `resume` donne les commandes `/resume` ou `$resume`.
   Ce nom ne peut plus être modifié après création ; `skill` est réservé.
 - **Le contenu**, le texte complet à réutiliser. Il ne peut pas être vide.
 - Si besoin, une **description**, une **catégorie** et des **tags**.
@@ -73,16 +73,16 @@ supprime les favoris qui lui étaient associés.
 
 Les sélecteurs ne proposent pas tous la même bibliothèque :
 
-| Parcours                                                  | Prompts proposés et effet                                                                                                                                                        |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Page **Prompts**                                          | Bibliothèque de l'espace ouvert, parmi les quatre types d'espaces, selon vos droits.                                                                                             |
-| Recherche de l'accueil                                    | Prompts lisibles de vos espaces ; un résultat ouvre sa fiche dans son espace d'origine.                                                                                          |
-| Panneau des prompts et menu `/` d'une conversation        | Espace de la conversation et, s'il est disponible, votre espace personnel de la même organisation. Dans une conversation personnelle, cette bibliothèque n'apparaît qu'une fois. |
-| Champ d'instructions d'un agent proposant la bibliothèque | Prompts de l'espace de cet agent uniquement.                                                                                                                                     |
+| Parcours                                                     | Prompts proposés et effet                                                                                                                                                        |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Page **Prompts**                                             | Bibliothèque de l'espace ouvert, parmi les quatre types d'espaces, selon vos droits.                                                                                             |
+| Recherche de l'accueil                                       | Prompts lisibles de vos espaces ; un résultat ouvre sa fiche dans son espace d'origine.                                                                                          |
+| Panneau des prompts et menu des commandes d'une conversation | Espace de la conversation et, s'il est disponible, votre espace personnel de la même organisation. Dans une conversation personnelle, cette bibliothèque n'apparaît qu'une fois. |
+| Champ d'instructions d'un agent proposant la bibliothèque    | Prompts de l'espace de cet agent uniquement.                                                                                                                                     |
 
 Dans une **conversation**, choisir un prompt dans le panneau insère son texte
 dans le brouillon : vous pouvez l'adapter avant d'envoyer, sans modifier le
-prompt enregistré. Une **commande** `/nom` est résolue avec le texte courant
+prompt enregistré. Une **commande** `/nom` ou `$nom` est résolue avec le texte courant
 au moment de l'envoi. Voir [Les conversations](/help/fr/features/chat) et
 [Les commandes](/help/fr/features/commands).
 

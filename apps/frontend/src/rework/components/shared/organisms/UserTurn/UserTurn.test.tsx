@@ -134,13 +134,13 @@ it("anchors real user messages for the guided conversation", () => {
 });
 
 describe("UserTurn copy affordance (#2359)", () => {
-  it.each(["forward", "backward"])(
-    "copies a %s selection across user and assistant messages with native separators and canonical skills",
-    (direction) => {
+  it.each(["forward", "backward"].flatMap((direction) => ["/", "$"].map((prefix) => ({ direction, prefix }))))(
+    "copies a $direction selection with $prefix across user and assistant messages with native separators and canonical skills",
+    ({ direction, prefix }) => {
       render(
         <>
           <UserTurn
-            text="Before /meeting-minutes after"
+            text={`Before ${prefix}meeting-minutes after`}
             skillName="meeting-minutes"
             skillInvocations={[{ name: "meeting-minutes", skill_id: "meeting-minutes", space_id: "local" }]}
             builtinSkillIds={["meeting-minutes"]}
@@ -189,7 +189,7 @@ describe("UserTurn copy affordance (#2359)", () => {
         expect(copy.defaultPrevented).toBe(true);
         expect(setData).toHaveBeenCalledWith(
           "text/plain",
-          "Before /meeting-minutes after\n\nCompte rendu de réunion is a heading\n\n/meeting-minutes More",
+          `Before ${prefix}meeting-minutes after\n\nCompte rendu de réunion is a heading\n\n/meeting-minutes More`,
         );
         expect(selection.anchorNode).toBe(anchorNode);
         expect(selection.anchorOffset).toBe(anchorOffset);
@@ -314,10 +314,10 @@ describe("UserTurn copy affordance (#2359)", () => {
     expect(onEdit).toHaveBeenCalledWith("Before /meeting-minutes after\nAction");
   });
 
-  it.each(["review", "review_long--", "_"])(
-    "keeps the prompt %s in mixed history, copy, editing and preview",
-    async (command) => {
-      const draft = `Before /review middle /${command} after /mermaid Notes`;
+  it.each(["review", "review_long--", "_"].flatMap((command) => ["/", "$"].map((prefix) => ({ command, prefix }))))(
+    "keeps the prompt $prefix$command in mixed history, copy, editing and preview",
+    async ({ command, prefix }) => {
+      const draft = `Before $review middle ${prefix}${command} after /mermaid Notes`;
       const onEdit = vi.fn();
       const onOpenSkill = vi.fn();
       const onOpenCommand = vi.fn();
@@ -333,7 +333,7 @@ describe("UserTurn copy affordance (#2359)", () => {
         />,
       );
       const body = container.querySelector("[data-skill-message]")!;
-      expect(body.textContent).toBe(`Before review middle chat/${command} after mermaid Notes`);
+      expect(body.textContent).toBe(`Before review middle chat${prefix}${command} after mermaid Notes`);
       expect(body.querySelectorAll("[data-skill-name]")).toHaveLength(2);
       const prompt = body.querySelector("button[class*=command]") as HTMLButtonElement;
       await click(prompt);
@@ -342,10 +342,10 @@ describe("UserTurn copy affordance (#2359)", () => {
       expect(onOpenSkill).toHaveBeenCalledWith("review");
       const range = document.createRange();
       range.selectNodeContents(prompt);
-      expect(selectedSkillText(range, container)).toBe(`/${command}`);
+      expect(selectedSkillText(range, container)).toBe(`${prefix}${command}`);
       range.setStartBefore(prompt);
       range.setEnd(body, body.childNodes.length);
-      expect(selectedSkillText(range, container)).toBe(`/${command} after /mermaid Notes`);
+      expect(selectedSkillText(range, container)).toBe(`${prefix}${command} after /mermaid Notes`);
       range.selectNodeContents(body);
       expect(selectedSkillText(range, container)).toBe(draft);
       await click(copyButton());

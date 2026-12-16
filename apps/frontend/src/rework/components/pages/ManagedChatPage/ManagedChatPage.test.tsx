@@ -158,6 +158,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
                 promptTeamId: token.promptTeamId,
                 name: token.name,
                 command: (props.value ?? "").slice(token.from + 1, token.to),
+                prefix: (props.value ?? "")[token.from],
               })
             }
           >
@@ -1615,7 +1616,7 @@ describe("ManagedChatPage slash prompt sources", () => {
 });
 
 describe("ManagedChatPage prompt token preview", () => {
-  it("opens the prompt behind the composer token in the side panel and toggles it closed", () => {
+  it.each(["/", "$"])("opens the %s composer prompt in the side panel and toggles it closed", (prefix) => {
     teamCommands.current = [
       promptSummaryFixture({
         prompt_id: "p-summary",
@@ -1627,7 +1628,7 @@ describe("ManagedChatPage prompt token preview", () => {
     fetchedTeam.current = { id: "team-1", name: "Finance" };
     bootstrap.activeTeamId = "personal-1";
     chatValue = baseChatValue([]);
-    chatValue.input = "/summary keep this";
+    chatValue.input = `${prefix}summary keep this`;
     const setInput = vi.fn();
     const handleSend = vi.fn();
     chatValue.setInput = setInput;
@@ -1646,7 +1647,7 @@ describe("ManagedChatPage prompt token preview", () => {
       act(() => token.click());
       expect(promptPreviewFetch).toHaveBeenCalledWith({ spaceId: "team-1", promptId: "p-summary" }, false);
       expect(panel()?.textContent).toContain("Résumé");
-      expect(panel()?.textContent).toContain("/summary");
+      expect(panel()?.textContent).toContain(`${prefix}summary`);
       expect(panel()?.querySelector('[role="status"]')?.textContent).toBe("chatbot.commandTurn.previewLoading");
 
       promptPreviewResult.isFetching = false;
@@ -1654,7 +1655,7 @@ describe("ManagedChatPage prompt token preview", () => {
       act(() => root.render(<ManagedChatPage />));
       expect(panel()?.querySelector('[role="status"]')).toBeNull();
       // Name, then command, then the instructions.
-      expect(panel()?.textContent).toMatch(/Résumé\/summaryRésume le document en trois points\.$/);
+      expect(panel()?.textContent).toContain(`Résumé${prefix}summaryRésume le document en trois points.`);
 
       promptPreviewResult.isError = true;
       act(() => root.render(<ManagedChatPage />));
@@ -1793,7 +1794,7 @@ describe("ManagedChatPage with several prompt commands", () => {
 
     it("renders exact stored whitespace and Unicode from assembled prompt offsets", () => {
       mount("");
-      const draft = "Before /summary then /summary after";
+      const draft = "Before $summary then /summary after";
       const body = "  Résumé 👋\r\n\r\n";
       const stored = assemblePromptTurn(
         draft,
@@ -1809,6 +1810,7 @@ describe("ManagedChatPage with several prompt commands", () => {
       for (const promptIndex of [0, 1]) {
         act(() => threadProps.openCommandPrompt?.({ ...stored, promptIndex }));
         expect(panel()?.querySelector("p")?.textContent).toBe(body);
+        expect(panel()?.textContent).toContain(`${draft[stored.command.prompts![promptIndex].draft_offset]}summary`);
       }
       expect(promptPreviewFetch).not.toHaveBeenCalled();
     });

@@ -28,7 +28,7 @@ In the library, choose to create a prompt and fill in:
 - **The title**, intended for readers, which you can edit later.
 - **The logical name (command)**, required and unique within this space. Use 1 to 64
   lowercase unaccented letters, digits, hyphens or `_` characters, without
-  spaces or `/`. For example, `summary` gives the command `/summary`.
+  spaces, `/` or `$`. For example, `summary` gives the commands `/summary` or `$summary`.
   This name cannot be changed after creation; `skill` is reserved.
 - **The content**, the complete text to reuse. It cannot be empty.
 - An optional **description**, **category** and **tags**.
@@ -74,12 +74,12 @@ The pickers do not all offer the same library:
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Prompts** page                             | Library of the open space, in any of the four space kinds, according to your permissions.                                                               |
 | Home search                                  | Readable prompts from your spaces; a result opens its detail in its original space.                                                                     |
-| Conversation prompt panel and `/` menu       | The conversation's space and, when available, your personal space in the same organization. In a personal conversation, that library appears only once. |
+| Conversation prompt panel and command menu   | The conversation's space and, when available, your personal space in the same organization. In a personal conversation, that library appears only once. |
 | Agent instruction field offering the library | Prompts from that agent's space only.                                                                                                                   |
 
 In a **conversation**, selecting a prompt in the panel inserts its text into
 the draft: you can adapt it before sending without changing the saved prompt.
-A `/name` **command** resolves the current text when you send. See
+A `/name` or `$name` **command** resolves the current text when you send. See
 [Conversations](/help/en/features/chat) and [Commands](/help/en/features/commands).
 
 In an **agent's configuration**, selecting a prompt fills the field with a copy

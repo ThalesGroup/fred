@@ -1162,7 +1162,7 @@ describe("platform skills", () => {
     expect(names()).toEqual([]);
     expect(renders[renders.length - 1].menu).toBeNull();
   });
-  it("restores the personal prompt owner after invocation deletion and undo", async () => {
+  it.each(["/", "$"])("restores the personal prompt owner after %s invocation deletion and undo", async (prefix) => {
     activateSkills(true);
     personalResult = {
       data: [
@@ -1178,7 +1178,7 @@ describe("platform skills", () => {
       unwrap: async () => ({ text: spaceId === "personal-1" ? "Personal instructions" : "Team instructions" }),
     }));
     act(() => root.render(<Host skillsEnabled inlineEditor personalTeamId="personal-1" />));
-    cmType("/su");
+    cmType(`${prefix}su`);
     cmPress("ArrowDown");
     cmPress("Tab");
     act(() => cm().dispatch({ selection: { anchor: 8 } }));
@@ -1189,6 +1189,7 @@ describe("platform skills", () => {
       undo(cm());
     });
     await act(async () => renders[renders.length - 1]!.submit());
+    expect(cm().state.doc.toString()).toBe(`${prefix}summary `);
     expect(onRunCommand.mock.calls[0][0].command.prompt_id).toBe("personal-summary");
     expect(fetchPrompt).toHaveBeenLastCalledWith({ spaceId: "personal-1", promptId: "personal-summary" }, false);
   });
@@ -1793,26 +1794,28 @@ describe("personal and team prompt commands", () => {
     press("ArrowUp");
     expect(options()[2].getAttribute("aria-selected")).toBe("true");
   });
-  it.each(["Tab", "pointer", "Enter"])(
-    "runs the selected personal homonym through %s using its owning library",
-    async (selection) => {
+  it.each(["Tab", "pointer", "Enter"].flatMap((selection) => ["/", "$"].map((prefix) => ({ selection, prefix }))))(
+    "runs the selected personal homonym through $selection with $prefix using its owning library",
+    async ({ selection, prefix }) => {
       fetchPrompt.mockImplementation(({ spaceId }: { spaceId: string }) => ({
         unwrap: async () => ({ text: spaceId === "personal-1" ? "Personal instructions" : "Team instructions" }),
       }));
       mountReact();
-      type("/su");
+      type(`${prefix}su`);
       press("ArrowDown");
       expect(fetchPrompt).not.toHaveBeenCalled();
       if (selection === "pointer")
         act(() => options()[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })));
       else await pressAsync(selection);
       expect(onRunCommand).not.toHaveBeenCalled();
-      type("/summary additional notes");
+      expect(textarea().value).toBe(`${prefix}summary `);
+      type(`${prefix}summary additional notes`);
       await pressAsync("Enter");
       expect(onRunCommand).toHaveBeenCalledWith({
         text: "Personal instructions\n\nadditional notes",
         command: expect.objectContaining({
           command: "summary",
+          draft_text: `${prefix}summary additional notes`,
           prompt_id: "personal-summary",
           prompt_name: "Personal summary",
           appended_text: "additional notes",
@@ -2191,12 +2194,14 @@ describe("sending while a catalog has not answered", () => {
 describe("restoring recalled invocations", () => {
   it.each(
     ["skill", "personal", "missing", "loading"].flatMap((variant) => [
-      { variant, padding: "" },
-      { variant, padding: "  " },
+      ...["/", "$"].flatMap((prefix) => [
+        { variant, padding: "", prefix },
+        { variant, padding: "  ", prefix },
+      ]),
     ]),
   )(
-    "preserves the selected prompt identity with $variant homonym/catalog and padding '$padding'",
-    async ({ variant, padding }) => {
+    "preserves the selected prompt identity with $variant homonym/catalog with $prefix and padding '$padding'",
+    async ({ variant, padding, prefix }) => {
       const selectedId = variant === "personal" ? "private-review" : "p-review";
       listResult = { data: [{ ...PROMPTS[0], logical_name: "review", prompt_id: "p-review" }] };
       personalResult = { data: [{ ...PROMPTS[0], logical_name: "review", prompt_id: "private-review" }] };
@@ -2206,7 +2211,7 @@ describe("restoring recalled invocations", () => {
       const command = {
         command: "review",
         prompt_id: selectedId,
-        draft_text: `${padding}Before /review Notes${padding}`,
+        draft_text: `${padding}Before ${prefix}review Notes${padding}`,
         draft_command_offset: 7 + padding.length,
       };
       const message = {
@@ -3053,7 +3058,7 @@ describe("skills with the same name in directly readable spaces", () => {
     expect(labels()[0]).toContain("Organization");
     expect(labels()[1]).toContain("Team");
     act(() => options()[0].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })));
-    type(textarea().value + "/gra");
+    type(textarea().value + "$gra");
     act(() => options()[1].dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true })));
     expect(renders[renders.length - 1]?.selectedSkills.map((s) => [s.skillId, s.spaceId])).toEqual([
       [org.skill_id, org.space_id],
@@ -3061,12 +3066,12 @@ describe("skills with the same name in directly readable spaces", () => {
     ]);
     press("Enter");
     expect(onRunSkill).toHaveBeenLastCalledWith({
-      text: "/graph /graph ",
+      text: "/graph $graph ",
       skills: [
-        { ...org, draft_offset: "/graph /graph ".indexOf("/" + org.name, 0) },
+        { ...org, draft_offset: 0 },
         {
           ...team,
-          draft_offset: "/graph /graph ".indexOf("/" + team.name, "/graph /graph ".indexOf("/" + org.name, 0) + 1),
+          draft_offset: 7,
         },
       ],
     });
@@ -3087,7 +3092,7 @@ describe("skills with the same name in directly readable spaces", () => {
   });
   it("recalls the exact owner even when its homonym comes first in the current catalog", () => {
     mountHomonyms();
-    const line = "/graph notes";
+    const line = "$graph notes";
     type(line);
     const message: ThreadMessage = {
       id: "past",
@@ -3104,7 +3109,7 @@ describe("skills with the same name in directly readable spaces", () => {
     press("Enter");
     expect(onRunSkill).toHaveBeenLastCalledWith({
       text: line,
-      skills: [{ ...team, draft_offset: line.indexOf("/" + team.name, 0) }],
+      skills: [{ ...team, draft_offset: 0 }],
     });
   });
   it("preserves every occurrence when repeated homonyms belong to different spaces", () => {
@@ -3157,3 +3162,54 @@ it.each([false, true])(
     ]);
   },
 );
+
+describe("dollar prices", () => {
+  it.each(["$10", "$10.50", "$1,200", "$-10", "$-10.50", "Cost $10", "Cost $10.50", "Cost $-10"])(
+    "sends %s as text even when the catalogs failed",
+    async (price) => {
+      listResult = { currentData: undefined };
+      commandsFailed = true;
+      skillsPending = true;
+      skillsFailed = true;
+      act(() => root.render(<Host skillsEnabled />));
+      act(() => textarea().focus());
+      type(price);
+      expect(panel()).toBeNull();
+      await pressAsync("Enter");
+      expect(onSend).toHaveBeenCalledOnce();
+      expect(refetchCommands).not.toHaveBeenCalled();
+      expect(refetchSkills).not.toHaveBeenCalled();
+      expect(fetchPrompt).not.toHaveBeenCalled();
+      expect(onRunCommand).not.toHaveBeenCalled();
+      expect(onRunSkill).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["10", "-10"])("does not run numeric prompt %s for a price", async (name) => {
+    listResult = { data: [promptSummaryFixture({ prompt_id: "p-ten", logical_name: name })] };
+    act(() => root.render(<Host skillsEnabled />));
+    type(`$${name}`);
+    await pressAsync("Enter");
+    expect(onSend).toHaveBeenCalledOnce();
+    expect(fetchPrompt).not.toHaveBeenCalled();
+  });
+});
+
+it.each(["10", "-10"])("offers numeric prompt %s only through the slash menu", async (name) => {
+  listResult = { data: [PROMPTS[1], promptSummaryFixture({ prompt_id: "p-ten", logical_name: name })] };
+  fetchPrompt.mockImplementation(() => ({ unwrap: async () => ({ text: "Numeric prompt" }) }));
+  act(() => root.render(<Host skillsEnabled />));
+  type("$");
+  expect(labels()).toEqual(["$summary"]);
+  type(`/`);
+  expect(labels()).toEqual(["/summary", `/${name}`]);
+  press("ArrowDown");
+  press("Tab");
+  expect(textarea().value).toBe(`/${name} `);
+  await pressAsync("Enter");
+  expect(onRunCommand).toHaveBeenCalledWith(
+    expect.objectContaining({
+      text: "Numeric prompt",
+      command: expect.objectContaining({ command: name, prompt_id: "p-ten" }),
+    }),
+  );
+});
