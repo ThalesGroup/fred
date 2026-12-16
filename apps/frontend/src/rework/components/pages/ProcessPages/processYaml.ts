@@ -546,15 +546,25 @@ const referenceItems = (map: YAMLMap, field: string) => {
   return isSeq(list) ? list.items.filter(isScalar) : [];
 };
 
-/** Points every `needs` entry of the given work naming `from` at `to` instead, without a repeat. */
+/** Points every `needs` entry of the given work naming `from` at `to` instead, in
+ *  place: the entry keeps its position and its comment, the rest of `to` follows it,
+ *  and nothing is listed twice. */
 function repoint(document: Document, works: YAMLMap[], from: string, to: string[]) {
+  const names = (entry: unknown, key: unknown) => isScalar(entry) && entry.value === key;
   for (const item of works) {
     const list = item.get("needs", true);
-    if (!isSeq(list) || !referenceItems(item, "needs").some((entry) => entry.value === from)) continue;
-    const kept = list.items.filter((entry) => !(isScalar(entry) && entry.value === from));
-    const present = new Set(kept.filter(isScalar).map((entry) => entry.value));
-    const added = to.filter((key) => !present.has(key)).map((key) => document.createNode(key));
-    (list as YAMLSeq).items = [...kept, ...added];
+    if (!isSeq(list)) continue;
+    const at = list.items.findIndex((entry) => names(entry, from));
+    if (at < 0) continue;
+    const others = list.items.filter((entry) => !names(entry, from));
+    const present = new Set(others.filter(isScalar).map((entry) => entry.value));
+    const [first, ...rest] = to.filter((key, index) => !present.has(key) && to.indexOf(key) === index);
+    const entry = list.items[at];
+    if (first !== undefined && isScalar(entry)) entry.value = first;
+    const replacement = first === undefined ? [] : [entry, ...rest.map((key) => document.createNode(key))];
+    (list as YAMLSeq).items = list.items.flatMap((current, index) =>
+      index === at ? replacement : names(current, from) ? [] : [current],
+    );
     if (list.items.length === 0) item.delete("needs");
   }
 }

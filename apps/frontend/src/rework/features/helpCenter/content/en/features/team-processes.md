@@ -47,8 +47,8 @@ The editor shows the same process in two ways, chosen at the top:
   their own decision points between them. You can edit it directly: **Add a
   decision point** after a phase, or after an activity another activity beside
   it waits for, then pick its deciders; the work that waited for it then waits
-  for the decision point, and goes back to it if the decision point is
-  removed; its name, criteria, inputs and
+  for the decision point, and waits for the phase or activity again if the
+  decision point is removed; its name, criteria, inputs and
   deliverables of its own, such as minutes, are written in the YAML or with
   the assistant. Decision points are the only decisions the process records,
   and the only thing that holds the work back: until one is decided Go, the

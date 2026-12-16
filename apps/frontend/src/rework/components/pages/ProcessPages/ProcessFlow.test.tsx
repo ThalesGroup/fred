@@ -68,3 +68,8 @@ it("marks a trailing diamond as closing its flow, which draws no line after it",
     /\[data-flow-start\] > \.checkpointNode > \.checkpointMark::before,\s*\[data-flow-end\] > \.checkpointNode > \.checkpointMark::after \{\s*background-color: transparent;/,
   );
 });
+
+it("keeps the links beside checkpoint cards at full length where checkpoints are not diamonds", () => {
+  act(() => root.render(<ProcessFlow columns={[[item("a")], [item("review", true)]]} diamonds={false} />));
+  expect(slotOf("review").parentElement!.previousElementSibling?.className).not.toContain("short");
+});

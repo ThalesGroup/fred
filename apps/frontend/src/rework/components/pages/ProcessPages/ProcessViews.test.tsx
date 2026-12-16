@@ -532,9 +532,42 @@ it("draws and edits checkpoints between activities in the editor, as those betwe
     after: "read",
     name: "rework.processes.editor.checkpointDefaultName",
   });
+  expect(add.getAttribute("aria-label")).toBe("rework.processes.editor.addCheckpointAfter:Read the tender");
+  // The flows scroll and are reachable from the keyboard, named after their card.
+  expect(read.closest('[role="group"]')?.getAttribute("aria-label")).toBe(
+    "rework.processes.editor.activityFlow:Qualify",
+  );
+  expect(read.closest('[role="group"]')?.getAttribute("tabindex")).toBe("0");
   // Not after an activity nothing beside it waits for.
   const brief = container.querySelector<HTMLElement>('article[aria-label="1.3 Brief"]')!;
   expect(brief.textContent).not.toContain("rework.processes.editor.addCheckpoint");
+  const addAfterRead = () =>
+    container.querySelector(
+      'article[aria-label="1.1 Read the tender"] button[aria-label^="rework.processes.editor.addCheckpointAfter"]',
+    );
+  // Not where a checkpoint beside it already follows it.
+  const decided = ACTIVITY_CARDS_EXAMPLE_YAML.replace(
+    "      - { key: brief, name: Brief }\n",
+    "      - { key: brief, name: Brief }\n    checkpoints:\n      - { key: read_check, name: Read check, needs: [read] }\n",
+  );
+  act(() =>
+    root.render(<ProcessEditorView definition={parseProcessYaml(decided).definition!} agents={{}} onEdit={onEdit} />),
+  );
+  expect(container.querySelector('section[aria-label="Read check"]')).not.toBeNull();
+  expect(addAfterRead()).toBeNull();
+  // Nor for a reader.
+  act(() =>
+    root.render(
+      <ProcessEditorView
+        definition={parseProcessYaml(ACTIVITY_CARDS_EXAMPLE_YAML).definition!}
+        agents={{}}
+        readOnly
+        onEdit={onEdit}
+      />,
+    ),
+  );
+  expect(container.querySelector('article[aria-label="1.1 Read the tender"]')).not.toBeNull();
+  expect(addAfterRead()).toBeNull();
 });
 
 it("selects a checkpoint as a phase, shows its detail under the band and records a decision", () => {

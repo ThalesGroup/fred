@@ -21,8 +21,16 @@ export interface ProcessFlowItem {
   checkpoint?: boolean;
 }
 
-export function ProcessFlow({ columns }: { columns: ProcessFlowItem[][] }) {
-  const diamonds = (column?: ProcessFlowItem[]) => !!column?.length && column.every((item) => item.checkpoint);
+export interface ProcessFlowProps {
+  columns: ProcessFlowItem[][];
+  /** Checkpoints drawn as diamonds, whose card carries the link on: the links beside
+   *  them are short. Off where a checkpoint is a card like the others. */
+  diamonds?: boolean;
+}
+
+export function ProcessFlow({ columns, diamonds: drawsDiamonds = true }: ProcessFlowProps) {
+  const diamonds = (column?: ProcessFlowItem[]) =>
+    drawsDiamonds && !!column?.length && column.every((item) => item.checkpoint);
   const stub = <span className={`${styles.link} ${styles.stub}`} aria-hidden="true" />;
   return (
     <div className={styles.flow}>

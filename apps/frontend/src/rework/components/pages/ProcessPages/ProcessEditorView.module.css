@@ -257,6 +257,11 @@
   overflow-x: auto;
 }
 
+.children:focus-visible {
+  outline: 2px solid var(--primary);
+  border-radius: var(--radius-s);
+}
+
 /* In a flow, a card keeps a readable width rather than its content's. */
 .leaf,
 .children .checkpointStep {

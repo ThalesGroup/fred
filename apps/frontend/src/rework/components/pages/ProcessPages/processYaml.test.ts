@@ -189,6 +189,69 @@ describe("checkpoints between activities", () => {
     );
   });
 
+  it("repoints the work after a checkpoint in place, keeping order and comments, and back", () => {
+    const text = `schema: 2
+key: t
+name: T
+phases:
+  - key: p
+    name: P
+    activities:
+      - {key: a, name: A}
+      - {key: b, name: B, needs: [x, a, y]} # b waits for a
+      - key: c
+        name: C
+        needs:
+          - a # c waits for a too
+          - z
+`;
+    const added = addCheckpoint(text, "a", "Revue");
+    const needsOf = (yaml: string, key: string) =>
+      workItems(definitionOf(yaml)).find((item) => item.work.key === key)?.work.needs;
+    // Every activity that needed it now needs the checkpoint, at the same place.
+    expect(needsOf(added, "b")).toEqual(["x", "a_review", "y"]);
+    expect(needsOf(added, "c")).toEqual(["a_review", "z"]);
+    expect(added).toContain("- a_review # c waits for a too");
+    // Removed, everything is as written.
+    expect(removeCheckpoint(added, "a_review")).toBe(text);
+  });
+
+  it("repoints onto several needs without repeating one, after a parallel column", () => {
+    // QA needs the two parallel offers: removed, the review needs both, once each.
+    const twice = NESTED_CHECKPOINTS_EXAMPLE_YAML.replace("needs: [qa] }", "needs: [qa, pricing] }");
+    const removed = removeCheckpoint(twice, "qa");
+    expect(workItems(definitionOf(removed)).find((item) => item.work.key === "review")?.work.needs).toEqual([
+      "technical",
+      "pricing",
+    ]);
+  });
+
+  it("places, edits and removes a checkpoint under an activity two levels down", () => {
+    const text = `schema: 2
+key: t
+name: T
+phases:
+  - key: p
+    name: P
+    activities:
+      - key: a1
+        name: A1
+        activities:
+          - key: a2
+            name: A2
+            activities:
+              - {key: x, name: X}
+              - {key: y, name: Y, needs: [x]}
+`;
+    const holder = (yaml: string) => workItems(definitionOf(yaml)).find((item) => item.work.key === "a2")!.work;
+    const added = addCheckpoint(text, "x", "Contrôle");
+    expect(holder(added).checkpoints.map((item) => [item.key, item.needs])).toEqual([["x_review", ["x"]]]);
+    expect(holder(added).activities[1].needs).toEqual(["x_review"]);
+    expect(holder(setCheckpointBy(added, "x_review", ["lead"])).checkpoints[0].by).toEqual(["lead"]);
+    expect(setName(added, { kind: "checkpoint", key: "x_review" }, "Revue")).toContain("name: Revue");
+    expect(removeCheckpoint(added, "x_review")).toBe(text);
+  });
+
   it("lays a work's activities and checkpoints in columns, as the phases", () => {
     const [phase] = definitionOf(NESTED_CHECKPOINTS_EXAMPLE_YAML).phases;
     const keys = (columns: { key: string }[][]) => columns.map((column) => column.map((item) => item.key));

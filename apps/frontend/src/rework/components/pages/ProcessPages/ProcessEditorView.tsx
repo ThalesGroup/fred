@@ -165,9 +165,16 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     );
   };
   // A phase's or an activity's activities and checkpoints, left to right in their order.
+  // It scrolls sideways when wider than its card: reachable from the keyboard.
   const renderChildren = (work: ProcessWork) => (
-    <div className={styles.children}>
+    <div
+      className={styles.children}
+      tabIndex={0}
+      role="group"
+      aria-label={t("rework.processes.editor.activityFlow", { name: work.name })}
+    >
       <ProcessFlow
+        diamonds={false}
         columns={activityColumns(work).map((column) =>
           column.map((step) => {
             const item = step.kind === "activity" ? itemOf.get(step.key) : undefined;
@@ -185,12 +192,13 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
   const renderAddCheckpoint = (work: ProcessWork, besides: ProcessCheckpoint[]) =>
     readOnly || besides.some((checkpoint) => checkpoint.needs.includes(work.key)) ? null : (
       <div className={styles.checkpoint}>
-        <span className={styles.checkpointHint}>{t("rework.processes.editor.noCheckpoint")}</span>
+        <span className={styles.checkpointHint}>{t("rework.processes.editor.noCheckpoint", { name: work.name })}</span>
         <Button
           size="small"
           color="primary"
           variant="text"
           icon={{ category: "outlined", type: "add" }}
+          aria-label={t("rework.processes.editor.addCheckpointAfter", { name: work.name })}
           onClick={() =>
             onEdit({
               kind: "add_checkpoint",
