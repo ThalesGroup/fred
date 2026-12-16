@@ -5403,7 +5403,19 @@ Both first check that the agent belongs to the target team:
 | Route | Response or effect |
 | --- | --- |
 | `GET /teams/{team_id}/agent-instances/{agent_instance_id}/preparations?limit=32&offset=0` | Current status per capability, ordered by capability ID. `limit` is 1-100; `has_more` indicates another page. No binary, configuration or object key is returned. |
-| `POST /teams/{team_id}/agent-instances/{agent_instance_id}/preparations/{capability_id}/retry` | A failed current intention becomes historical and a new pending intention reuses its config and immutable assets. A non-failed intention returns 409. |
+| `POST /teams/{team_id}/agent-instances/{agent_instance_id}/preparations/{capability_id}/retry` | A failed current intention becomes historical and a new pending intention reuses its config and immutable assets. A non-failed or policy-blocked intention returns 409. |
+
+For a confirmed policy block the worker reports `content_policy_blocked`.
+Control Plane validates each distinct asset ID against the current preparation
+and stores the decisions in upload order in the existing bounded error detail.
+For an eight-file Word library, optional categories may be omitted to stay
+within 2,000 characters. Every ID, notice kind and reason is retained.
+Editor status exposes `blocked_assets` and the first decision in `blocked_asset`
+for earlier clients. Historical single-file failures remain readable.
+The agent summary carries only `word_template_policy_blocked` as its suspension
+detail. The failed library gates readiness until all blocked files are removed.
+A changed library retaining any blocked original is rejected. Revised uploads
+undergo normal preparation.
 
 Platform capability managers use the platform preparation selection routes. A
 Word library candidate `PUT /platform/capability-preparations/{runtime_id}/word_template/word_template_library/candidate`
@@ -5413,12 +5425,16 @@ optional `expected_active_preparation_id` form value fences stale edits (empty
 string means no active preparation); a mismatch returns 409. Count and byte
 limits apply to the combined library. The `DELETE` selection route accepts the
 same optional fence as a query parameter. Only assets of the current active
-preparation may be retained; the candidate reuses their immutable originals.
+preparation may be retained. Only platform capability managers can read a
+policy-blocked candidate. A replacement must exclude all blocked originals.
 
 The following internal routes require a verified workload whose client ID is
 configured as `preparation_client_id` for the preparation's runtime source.
-Wrong-runtime callers receive 404. Temporal history carries only the
-preparation ID, never asset bytes or configuration:
+Wrong-runtime callers receive 404. Temporal history records coordination
+identifiers and references. For policy failures it also records the blocked
+asset IDs and normalized decisions. Document bytes, model input and raw
+provider responses stay out of the failure payload.
+
 
 | Route | Response or effect |
 | --- | --- |

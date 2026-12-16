@@ -14,7 +14,7 @@ from control_plane_backend.capability_preparations.schemas import (
     PreparationStatusPage,
 )
 from fastapi import HTTPException
-from fred_core import TeamPermission
+from fred_core import OrganizationPermission, TeamPermission
 from fred_core.common import TeamId
 from pydantic import ValidationError
 
@@ -76,3 +76,28 @@ async def test_worker_work_is_scoped_to_configured_runtime_client(
 def test_status_page_refuses_unbounded_results() -> None:
     with pytest.raises(ValidationError):
         PreparationStatusPage.model_validate({"items": [{}] * 101})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manager", [True, False])
+async def test_platform_block_is_only_visible_to_managers(monkeypatch, manager):
+    permission = AsyncMock(return_value=manager)
+    deps = SimpleNamespace(
+        team_dependencies=SimpleNamespace(
+            rebac=SimpleNamespace(has_user_permission=permission)
+        )
+    )
+    candidate = SimpleNamespace(blocked_assets=[object()])
+    active = object()
+    view = SimpleNamespace(candidate=candidate, active=active)
+    monkeypatch.setattr(api, "_platform_view", AsyncMock(return_value=view))
+    monkeypatch.setattr(api, "expire_interrupted", AsyncMock())
+    user = object()
+    result = await api.get_platform_capability_preparation(
+        "runtime", "word_template", "slot", deps, user
+    )
+    permission.assert_awaited_once_with(
+        user, OrganizationPermission.CAN_MANAGE_CAPABILITIES, api.ORGANIZATION_ID
+    )
+    assert result.active is active
+    assert result.candidate is (candidate if manager else None)

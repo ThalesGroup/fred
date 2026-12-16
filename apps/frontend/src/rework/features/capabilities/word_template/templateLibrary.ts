@@ -22,7 +22,7 @@
 // `word_template_library` slot - the backend pairs them by position and
 // rejects any count mismatch (422).
 
-import type { PreparationAsset } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { PreparationAsset, PreparationStatus } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
 /** The manifest's multi-file library slot (`AssetSlot.key` on the backend). */
 export const TEMPLATE_LIBRARY_SLOT = "word_template_library";
@@ -77,6 +77,23 @@ export function labelFromFilename(filename: string): string {
     .replace(/_+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function policyBlocks(status?: PreparationStatus | null) {
+  return status?.blocked_assets?.length ? status.blocked_assets : status?.blocked_asset ? [status.blocked_asset] : [];
+}
+
+export function blockedTemplates(status?: PreparationStatus | null) {
+  const assets = status?.assets ?? [];
+  return policyBlocks(status).flatMap((block) => {
+    const asset = assets.find((item) => item.asset_id === block.asset_id);
+    if (!asset) return [];
+    const message = block.reason === "thales_data_protection" ? "dataProtection" : block.notice.kind;
+    const occurrence = assets
+      .filter((item) => item.sha256 === asset.sha256 && item.filename === asset.filename)
+      .indexOf(asset);
+    return [{ asset, message, occurrence }];
+  });
 }
 
 export function platformTemplateLabels(

@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   assetChange: vi.fn(),
   blockingChange: vi.fn(),
   platformQuery: vi.fn(),
+  preparations: vi.fn(),
   platformSelection: undefined as
     | undefined
     | {
@@ -22,12 +23,19 @@ const h = vi.hoisted(() => ({
       },
 }));
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string, values?: { filename?: string; reason?: string }) =>
+      key + (values?.filename ?? values?.reason ?? ""),
+  }),
+}));
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentsNicknameSingular: "Assistant" }),
 }));
 vi.mock("./WordTemplatePreparationStatus", () => ({ WordTemplatePreparationStatus: () => null }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+  useGetTeamAgentPreparationsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsGetQuery: () =>
+    h.preparations(),
   useGetPlatformCapabilityPreparationControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyGetQuery: (
     ...args: unknown[]
   ) => {
@@ -47,7 +55,7 @@ const existing = {
   filename: "Original_template.docx",
   parts_summary: { kept: true },
 };
-function render(library: unknown[] = [existing], assetFiles: Record<string, File[]> = {}) {
+function render(library: unknown[] = [existing], assetFiles: Record<string, File[]> = {}, savedLibrary?: unknown[]) {
   act(() =>
     root.render(
       <WordTemplateLibraryForm
@@ -55,6 +63,7 @@ function render(library: unknown[] = [existing], assetFiles: Record<string, File
         runtimeId="runtime"
         disabled={false}
         configValues={{ template_library: library }}
+        savedConfigValues={savedLibrary ? { template_library: savedLibrary } : undefined}
         assetFiles={assetFiles}
         onConfigChange={h.configChange}
         onAssetFileChange={h.assetChange}
@@ -72,6 +81,7 @@ beforeEach(() => {
   h.assetChange.mockClear();
   h.blockingChange.mockClear();
   h.platformQuery.mockClear();
+  h.preparations.mockReturnValue({});
   h.platformSelection = undefined;
 });
 
@@ -81,6 +91,94 @@ afterEach(() => {
 });
 
 describe("WordTemplateLibraryForm", () => {
+  it.each([
+    ["a", "B.docx"],
+    ["b", "B.docx"],
+    ["a", "legacy.docx"],
+  ])("marks the blocked entry with sibling hash %s and stored name %s", (hash, storedName) => {
+    const good = { ...existing, sha256: hash };
+    const bad = { ...existing, label: "Second", template_key: "key-b", filename: "B.docx", sha256: "b" };
+    h.preparations.mockReturnValue({
+      currentData: {
+        items: [
+          {
+            capability_id: "word_template",
+            state: "failed",
+            assets: [
+              { asset_id: "id-b", filename: storedName, sha256: "b" },
+              { asset_id: "id-a", filename: good.filename, sha256: hash },
+            ],
+            blocked_asset: { asset_id: "id-b", reason: "thales_data_protection", notice: { kind: "content_blocked" } },
+          },
+        ],
+      },
+    });
+    render([good, bad]);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("removeBlocked");
+    const rows = container.querySelectorAll("li");
+    expect(rows[0].textContent).not.toContain("dataProtection");
+    expect(rows[1].textContent).toContain("dataProtection");
+    expect(h.blockingChange).toHaveBeenLastCalledWith(expect.stringContaining("removeBlocked"));
+    render([good]);
+    expect(h.blockingChange).toHaveBeenLastCalledWith(null);
+    expect(container.textContent).not.toContain("dataProtection");
+  });
+
+  it("does not move the rejected file's reason to an identical sibling after a view switch", () => {
+    const good = { ...existing, sha256: "a" };
+    const bad = { ...good, template_key: "key-b", label: "Other" };
+    h.preparations.mockReturnValue({
+      currentData: {
+        items: [
+          {
+            capability_id: "word_template",
+            state: "failed",
+            assets: ["a", "b"].map((asset_id) => ({ asset_id, filename: good.filename, sha256: "a" })),
+            blocked_assets: [{ asset_id: "a", notice: { kind: "prompt_blocked" } }],
+          },
+        ],
+      },
+    });
+    // The rejected first row was removed before this widget mounted.
+    render([bad], {}, [good, bad]);
+    expect(container.textContent).not.toContain("blocked.prompt_blocked");
+    expect(h.blockingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps the right reason on each blocked row until every rejected original is removed", () => {
+    const b = { ...existing, template_key: "key-b", filename: "B.docx", label: "B", sha256: "b" };
+    const c = { ...existing, template_key: "key-c", filename: "C.docx", label: "C", sha256: "c" };
+    h.preparations.mockReturnValue({
+      currentData: {
+        items: [
+          {
+            capability_id: "word_template",
+            state: "failed",
+            assets: [
+              { asset_id: "b", filename: b.filename, sha256: "b" },
+              { asset_id: "c", filename: c.filename, sha256: "c" },
+            ],
+            blocked_assets: [
+              { asset_id: "c", notice: { kind: "prompt_blocked" } },
+              { asset_id: "b", reason: "thales_data_protection", notice: { kind: "content_blocked" } },
+            ],
+          },
+        ],
+      },
+    });
+    render([existing, b, c]);
+    const rows = container.querySelectorAll("li");
+    expect(rows[0].textContent).not.toContain("blocked.");
+    expect(rows[1].textContent).toContain("blocked.dataProtection");
+    expect(rows[2].textContent).toContain("blocked.prompt_blocked");
+    render([existing, c]);
+    expect(container.textContent).not.toContain("blocked.dataProtection");
+    expect(container.querySelectorAll("li")[1].textContent).toContain("blocked.prompt_blocked");
+    expect(h.blockingChange).toHaveBeenLastCalledWith(expect.stringContaining("removeBlocked"));
+    render([existing]);
+    expect(h.blockingChange).toHaveBeenLastCalledWith(null);
+  });
+
   it("shows a blocking library error without opening the editor", () => {
     render([existing, { template_key: "other-key", label: "Old template" }]);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(

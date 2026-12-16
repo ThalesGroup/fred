@@ -509,6 +509,7 @@
           "cancel": "Annuler"
         },
         "candidate": {
+          "blocked": "Envoyez une nouvelle bibliothèque sans les fichiers bloqués. La bibliothèque actuelle reste inchangée.",
           "pending": "Analyse en attente. La bibliothèque ne changera qu'en cas de réussite.",
           "running": "Analyse en cours. La bibliothèque ne changera qu'en cas de réussite.",
           "succeeded": "Nouveaux modèles disponibles.",
@@ -516,6 +517,15 @@
         }
       },
       "preparation": {
+        "removeBlocked_one": "Retirez le fichier bloqué et enregistrez vos modifications. Vous pourrez ensuite ajouter une version révisée.",
+        "removeBlocked_other": "Retirez les {{count}} fichiers bloqués et enregistrez vos modifications. Vous pourrez ensuite ajouter des versions révisées.",
+        "blocked": {
+          "dataProtection": "Analyse bloquée par un contrôle de protection des données.",
+          "prompt_blocked": "Analyse bloquée par le filtre de contenu de la requête.",
+          "output_filtered": "Le filtre de contenu a bloqué le résultat de l'analyse.",
+          "model_refusal": "Le modèle de langage a refusé d'analyser ce fichier.",
+          "content_blocked": "Analyse bloquée par une règle de sécurité."
+        },
         "staged": "Les modèles seront analysés après l'enregistrement de votre {{agentsNicknameSingular}}.",
         "pending": "Analyse des modèles Word en attente. Votre {{agentsNicknameSingular}} sera disponible une fois terminée.",
         "running": "Analyse des modèles Word en cours. Votre {{agentsNicknameSingular}} sera disponible une fois terminée.",
@@ -2929,6 +2939,7 @@
       "suspendedToggleLocked": "Suspendu",
       "preparing": "En préparation — l'agent redeviendra disponible automatiquement dans quelques minutes. Rien à faire de votre côté.",
       "preparingDetail": "En préparation — {{detail}} L'agent redeviendra disponible automatiquement dans quelques minutes.",
+      "wordTemplateBlocked": "Indisponible. Un éditeur doit retirer les fichiers bloqués dans Modèles Word et enregistrer les modifications.",
       "preparationFailed": "Indisponible — une capacité utilisée par cet agent n'a pas pu préparer sa configuration : {{detail}} Modifiez l'agent pour corriger le problème.",
       "pendingToggleLocked": "En préparation",
       "duplicate": "Dupliquer",

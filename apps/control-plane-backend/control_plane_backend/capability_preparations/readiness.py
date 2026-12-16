@@ -23,6 +23,11 @@ class PreparationStatus(NamedTuple):
     error_detail: str | None
     result_reference: str | None
     gates_readiness: bool
+    error_code: str | None = None
+
+
+def _policy_blocked(row: CapabilityPreparationRow | PreparationStatus) -> bool:
+    return row.state == "failed" and row.error_code == "content_policy_blocked"
 
 
 def _verdict(
@@ -36,7 +41,13 @@ def _verdict(
         return ReadinessVerdict(ready=True)
     failed = next((row for row in blocked if row.state == "failed"), None)
     detail = None
-    if failed is not None:
+    if any(
+        _policy_blocked(row) and row.capability_id == "word_template" for row in blocked
+    ):
+        detail = "word_template_policy_blocked"
+    elif failed is not None and _policy_blocked(failed):
+        detail = "content_policy_blocked"
+    elif failed is not None:
         detail = failed.error_detail or (
             f"Preparation failed for capability '{failed.capability_id}'."
         )
@@ -58,6 +69,7 @@ async def current_agent_preparations(
             CapabilityPreparationRow.error_detail,
             CapabilityPreparationRow.result_reference,
             CapabilityPreparationRow.gates_readiness,
+            CapabilityPreparationRow.error_code,
         ).where(
             CapabilityPreparationRow.owner_kind == "agent",
             CapabilityPreparationRow.team_id == team_id,
@@ -73,7 +85,11 @@ def preparation_snapshot(
 ) -> tuple[dict[str, str], ReadinessVerdict | None]:
     """Keep inactive tools' assets without using their results or readiness gates."""
     if active_ids is not None:
-        rows = [row for row in rows if row.capability_id in active_ids]
+        rows = [
+            row
+            for row in rows
+            if row.capability_id in active_ids or _policy_blocked(row)
+        ]
     results = {
         row.capability_id: row.result_reference
         for row in rows
@@ -125,6 +141,7 @@ async def agent_preparation_readiness(
             if (
                 active_ids_by_agent is None
                 or row.capability_id in active_ids_by_agent.get(row.owner_id, ())
+                or _policy_blocked(row)
             ):
                 by_agent[row.owner_id].append(row)
         result.update(

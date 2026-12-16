@@ -8,7 +8,6 @@ import asyncio
 import json
 import threading
 import time
-from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID, uuid4
@@ -16,6 +15,7 @@ from uuid import UUID, uuid4
 import httpx
 from fred_core.history.history_schema import TraceFailureCategory
 from fred_core.model.diagnostics import ModelHttpObservation
+from fred_core.model.diagnostics import exception_chain as exception_chain
 from google.api_core.exceptions import GoogleAPICallError
 from google.genai.errors import APIError as GenAIError
 from langchain_core.callbacks import BaseCallbackHandler
@@ -59,28 +59,6 @@ def change_active(model: str, role: str, delta: int) -> int:
         else:
             _active.pop(key, None)
         return count
-
-
-def exception_chain(exc: BaseException) -> tuple[list[BaseException], bool]:
-    pending = deque([exc])
-    seen: set[int] = set()
-    result: list[BaseException] = []
-    truncated = False
-    while pending and len(result) < 16:
-        current = pending.popleft()
-        if id(current) in seen:
-            continue
-        seen.add(id(current))
-        result.append(current)
-        cause = current.__cause__
-        if cause is None and not current.__suppress_context__:
-            cause = current.__context__
-        if cause is not None:
-            pending.append(cause)
-        if isinstance(current, BaseExceptionGroup):
-            pending.extend(current.exceptions[:8])
-            truncated |= len(current.exceptions) > 8
-    return result, truncated or bool(pending)
 
 
 def _provider_error_name(error: APIStatusError | httpx.HTTPStatusError) -> str | None:

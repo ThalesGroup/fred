@@ -59,7 +59,10 @@ def test_multiple_preparations_and_separate_suspension() -> None:
     rows = [
         SimpleNamespace(capability_id="alpha", state="running", error_detail=None),
         SimpleNamespace(
-            capability_id="beta", state="failed", error_detail="Template invalid"
+            capability_id="beta",
+            state="failed",
+            error_detail="Template invalid",
+            error_code=None,
         ),
         SimpleNamespace(capability_id="gamma", state="succeeded", error_detail=None),
     ]

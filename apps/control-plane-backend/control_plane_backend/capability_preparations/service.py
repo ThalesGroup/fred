@@ -9,6 +9,7 @@ from datetime import timedelta
 from typing import Literal, cast
 from uuid import UUID, uuid4
 
+from fred_core.model.policy_decision import blocked_asset_detail, parse_blocked_assets
 from fred_core.store.base_content_store import ContentStore
 from fred_sdk.contracts.capability.preparation import PreparationAsset, PreparationWork
 from pydantic import JsonValue
@@ -33,6 +34,7 @@ from control_plane_backend.models.capability_preparation_models import (
 def _status(
     row: CapabilityPreparationRow, assets: list[PreparationAsset] | None = None
 ) -> PreparationStatus:
+    blocked = row.blocked_assets
     return PreparationStatus(
         capability_id=row.capability_id,
         preparation_id=row.id,
@@ -45,7 +47,9 @@ def _status(
         completed_at=row.completed_at,
         summary=row.result_summary,
         error_code=row.error_code,
-        error_detail=row.error_detail,
+        error_detail=None if blocked else row.error_detail,
+        blocked_assets=blocked,
+        blocked_asset=blocked[0] if blocked else None,
         result_reference=row.result_reference,
         assets=assets or [],
         public_config=row.public_config_json,
@@ -143,6 +147,8 @@ async def retry_agent_preparation(
         return None
     if previous.state != "failed":
         raise ValueError("Only a failed preparation can be retried")
+    if previous.blocked_assets:
+        raise ValueError("Remove the blocked file before preparing again")
     linked = (
         (
             await session.execute(
@@ -408,6 +414,25 @@ async def publish_worker_result(
             raise ValueError("Result reference is outside the preparation attempt")
         row.result_reference = completion.result.reference
         row.result_summary = completion.result.summary
+    elif completion.error_code == "content_policy_blocked":
+        blocked = parse_blocked_assets(completion.error_detail or "")
+        by_id = {str(item.asset_id): item for item in blocked}
+        if len(by_id) != len(blocked):
+            raise ValueError("Duplicate blocked asset")
+        links = CapabilityPreparationAssetRow
+        linked = list(
+            await session.scalars(
+                select(links.asset_id)
+                .where(links.preparation_id == row.id, links.asset_id.in_(by_id.keys()))
+                .order_by(links.position)
+            )
+        )
+        if len(linked) != len(blocked):
+            raise ValueError("Blocked asset is outside the preparation")
+        row.error_code = completion.error_code
+        row.error_detail = blocked_asset_detail(
+            [by_id[asset_id] for asset_id in linked]
+        )
     else:
         row.error_code = completion.error_code
         row.error_detail = completion.error_detail

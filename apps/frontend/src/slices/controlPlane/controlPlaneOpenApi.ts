@@ -6736,6 +6736,33 @@ export type ExecutionPreparation = {
   /** kind="model" capability ids whose reasoning a platform admin has switched on (REASON-01, `MODEL-REASONING-ENABLEMENT-RFC.md` §5.5). Resolved once here at session prep and folded onto RuntimeContext by the frontend, exactly like chat_default_profile_id — the same three-hop channel, deliberately not a per-turn lookup. GLOBAL, not per team: an activation ('does this model run with reasoning'), not a permission — per-team model access is untouched (§5.1). **Empty means no model reasons** (§5.6, off by default); the runtime strips the reasoning settings for every model absent from this list at client construction (§5.6.2). */
   reasoning_enabled_model_ids?: string[];
 };
+export type ContentNotice = {
+  code?: "content_policy_blocked";
+  kind: "prompt_blocked" | "output_filtered" | "model_refusal" | "content_blocked";
+  categories?: (
+    | "hate"
+    | "harassment"
+    | "self_harm"
+    | "sexual"
+    | "violence"
+    | "dangerous"
+    | "protected_material_code"
+    | "protected_material_text"
+    | "privacy"
+    | "prompt_attack"
+    | "blocklist"
+    | "illicit"
+    | "health"
+    | "financial"
+    | "legal"
+  )[];
+  origin?: ("user_message" | "tool") | null;
+};
+export type BlockedAsset = {
+  notice: ContentNotice;
+  reason?: "thales_data_protection" | null;
+  asset_id: string;
+};
 export type PreparationAsset = {
   asset_id: string;
   slot_key: string;
@@ -6756,6 +6783,8 @@ export type PreparationStatus = {
   summary?: string | null;
   error_code?: string | null;
   error_detail?: string | null;
+  blocked_assets?: BlockedAsset[];
+  blocked_asset?: BlockedAsset | null;
   result_reference?: string | null;
   assets?: PreparationAsset[];
   public_config?: {
@@ -7771,28 +7800,6 @@ export type CommandDescriptor = {
   draft_command_offset?: number | null;
   prompts?: CommandPromptDescriptor[] | null;
   [key: string]: any;
-};
-export type ContentNotice = {
-  code?: "content_policy_blocked";
-  kind: "prompt_blocked" | "output_filtered" | "model_refusal" | "content_blocked";
-  categories?: (
-    | "hate"
-    | "harassment"
-    | "self_harm"
-    | "sexual"
-    | "violence"
-    | "dangerous"
-    | "protected_material_code"
-    | "protected_material_text"
-    | "privacy"
-    | "prompt_attack"
-    | "blocklist"
-    | "illicit"
-    | "health"
-    | "financial"
-    | "legal"
-  )[];
-  origin?: ("user_message" | "tool") | null;
 };
 export type ContentPolicyContext = {
   system_instructions_are_origin?: boolean;

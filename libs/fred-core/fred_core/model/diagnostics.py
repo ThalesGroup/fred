@@ -8,6 +8,7 @@ import logging
 import math
 import re
 import time
+from collections import deque
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -118,3 +119,25 @@ def _log_versions() -> None:
         except PackageNotFoundError:
             continue
     logger.info("event=llm_client_versions versions=%s", versions)
+
+
+def exception_chain(exc: BaseException) -> tuple[list[BaseException], bool]:
+    pending = deque([exc])
+    seen: set[int] = set()
+    result: list[BaseException] = []
+    truncated = False
+    while pending and len(result) < 16:
+        current = pending.popleft()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        result.append(current)
+        cause = current.__cause__
+        if cause is None and not current.__suppress_context__:
+            cause = current.__context__
+        if cause is not None:
+            pending.append(cause)
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions[:8])
+            truncated |= len(current.exceptions) > 8
+    return result, truncated or bool(pending)

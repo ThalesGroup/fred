@@ -21,7 +21,7 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityPlatformPanelProps } from "../types";
 import { WordTemplateLibraryEditor } from "./WordTemplateLibraryEditor";
-import { platformTemplateLabels, stagedTemplateFileKey } from "./templateLibrary";
+import { blockedTemplates, policyBlocks, platformTemplateLabels, stagedTemplateFileKey } from "./templateLibrary";
 import styles from "./WordTemplateLibraryForm.module.css";
 
 const SLOT = "word_template_library";
@@ -99,8 +99,17 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
   const [retry, retryState] = useRetry();
   const [reset, resetState] = useReset();
   const active = selection.data?.active;
-  const candidate = selection.data?.candidate;
+  const candidate =
+    !canManage && policyBlocks(selection.data?.candidate).length ? undefined : selection.data?.candidate;
+  const blocked = blockedTemplates(candidate);
+  const reasons = new Map(
+    blocked.map(({ asset, message }) => [asset.asset_id, t("capability.word_template.preparation.blocked." + message)]),
+  );
   const candidateLabels = platformTemplateLabels(candidate?.assets ?? [], candidate?.public_config);
+  const candidateName = (asset: PreparationAsset, index: number) =>
+    candidateLabels[index] === labelOf(asset.filename)
+      ? asset.filename
+      : `${candidateLabels[index]} (${asset.filename})`;
   const busy = uploading || retryState.isLoading || resetState.isLoading;
   const original: LibraryDraft = {
     retained: active?.assets ?? [],
@@ -111,6 +120,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
   const current = draft ?? original;
   const { retained, added } = current;
   const names = [...retained.map((asset) => asset.filename), ...added.map((file) => file.name)];
+  const retainsBlockedFile = retained.some((asset) => reasons.has(asset.asset_id));
   const invalidType = names.some((name) => !/\.docx$/i.test(name));
   const missingName = current.labels.some((name) => !name.trim());
   const duplicateName = new Set(current.labels.map(normalizedLabel)).size !== current.labels.length;
@@ -127,7 +137,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
       setConfirmReset(true);
       return;
     }
-    if (invalidType || missingName || duplicateName || overLimit || unchanged) return;
+    if (retainsBlockedFile || invalidType || missingName || duplicateName || overLimit || unchanged) return;
     setUploading(true);
     try {
       await uploadTemplates(capability.runtime_id, current.activeId, retained, added, current.labels);
@@ -191,6 +201,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
             key: asset.asset_id,
             name: current.labels[index],
             detail: asset.filename,
+            error: reasons.get(asset.asset_id),
           })),
           ...added.map((file, index) => ({
             key: stagedTemplateFileKey(file),
@@ -214,7 +225,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
         canEdit={canManage}
         disabled={busy}
         dirty={draft !== null}
-        saveDisabled={unchanged || invalidType || missingName || duplicateName || overLimit}
+        saveDisabled={retainsBlockedFile || unchanged || invalidType || missingName || duplicateName || overLimit}
         onSave={() => void save()}
         onCancel={() => {
           setDraft(null);
@@ -256,11 +267,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
                 {candidate.assets?.map((asset, index) => (
                   <Chip
                     key={`${asset.filename}-${index}`}
-                    label={
-                      candidateLabels[index] === labelOf(asset.filename)
-                        ? asset.filename
-                        : `${candidateLabels[index]} (${asset.filename})`
-                    }
+                    label={candidateName(asset, index)}
                     leading={<Icon category="outlined" type="description" />}
                   />
                 ))}
@@ -270,7 +277,21 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
                 role={candidate.state === "failed" ? "alert" : "status"}
               >
                 {candidate.state === "pending" || candidate.state === "running" ? <Spinner size={16} /> : null}
-                {t(`${K}.candidate.${candidate.state}`)}
+                {blocked.length ? (
+                  <>
+                    {candidate.assets?.map(
+                      (asset, index) =>
+                        reasons.has(asset.asset_id) && (
+                          <span className={styles.blockedReason} key={asset.asset_id}>
+                            <strong>{candidateName(asset, index)}</strong> - {reasons.get(asset.asset_id)}
+                          </span>
+                        ),
+                    )}
+                    {t(K + ".candidate.blocked")}
+                  </>
+                ) : (
+                  t(K + ".candidate." + candidate.state)
+                )}
               </p>
             </div>
           )
@@ -302,7 +323,7 @@ export function WordTemplatePlatformPanel({ capability, canManage }: CapabilityP
       />
       {canManage && (candidate?.state === "failed" || active) && (
         <div className={styles.uploadRow}>
-          {candidate?.state === "failed" && (
+          {candidate?.state === "failed" && !policyBlocks(candidate).length && (
             <Button
               color="on-surface"
               variant="outlined"

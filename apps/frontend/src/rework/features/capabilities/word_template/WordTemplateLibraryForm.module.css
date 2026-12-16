@@ -79,6 +79,15 @@
   list-style: none;
 }
 
+.libraryList:has(.libraryRowInvalid) {
+  max-height: none;
+}
+
+.blockedReason {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
 .libraryRow {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;

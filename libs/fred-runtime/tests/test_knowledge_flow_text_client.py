@@ -4,6 +4,7 @@ import httpx
 import pytest
 from fred_runtime.capabilities.text_client import (
     KnowledgeFlowTextClient,
+    TextPolicyBlocked,
     TextServiceUnavailable,
 )
 
@@ -59,3 +60,28 @@ async def test_text_client_uses_internal_endpoint_and_checks_answer() -> None:
     ) as http_client:
         with pytest.raises(TextServiceUnavailable):
             await KnowledgeFlowTextClient(http_client).complete("Role", "Map")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "text_input_invalid",
+        {"message": "content_filter"},
+        {"notice": {"kind": "prompt_blocked", "code": "content_policy_blocked"}},
+    ],
+)
+async def test_only_confirmed_decisions_stop_retries(detail):
+    def respond(request):
+        return httpx.Response(422, json={"detail": detail})
+
+    async with httpx.AsyncClient(
+        base_url="http://knowledge", transport=httpx.MockTransport(respond)
+    ) as client:
+        expected = (
+            TextPolicyBlocked
+            if isinstance(detail, dict) and "notice" in detail
+            else TextServiceUnavailable
+        )
+        with pytest.raises(expected):
+            await KnowledgeFlowTextClient(client).complete("role", "input")
