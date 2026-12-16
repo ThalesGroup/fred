@@ -1863,6 +1863,13 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.createSessionRequest,
       }),
     }),
+    searchSessions: build.mutation<SearchSessionsApiResponse, SearchSessionsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/search`,
+        method: "POST",
+        body: queryArg.conversationSearchRequest,
+      }),
+    }),
     getSession: build.query<GetSessionApiResponse, GetSessionApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/sessions/${queryArg.sessionId}` }),
     }),
@@ -3851,6 +3858,11 @@ export type CreateSessionApiResponse = /** status 200 undefined */
 export type CreateSessionApiArg = {
   spaceId: string;
   createSessionRequest: CreateSessionRequest;
+};
+export type SearchSessionsApiResponse = /** status 200 undefined */ ConversationSearchResponse;
+export type SearchSessionsApiArg = {
+  spaceId: string;
+  conversationSearchRequest: ConversationSearchRequest;
 };
 export type GetSessionApiResponse = /** status 200 undefined */ SessionDetails;
 export type GetSessionApiArg = {
@@ -7977,6 +7989,35 @@ export type CreateSessionRequest = {
   session_id: string;
   title?: string | null;
 };
+export type ConversationSearchCursor = {
+  created_at: string;
+  session_id: string;
+};
+export type ConversationSearchRole = "user" | "assistant";
+export type ConversationSearchMatch = {
+  excerpt: string;
+  matching_messages: number;
+  message_rank: number;
+  message_timestamp: string;
+  role: ConversationSearchRole;
+  session_id: string;
+};
+export type ConversationSearchResult = ConversationSearchMatch & {
+  agent_display_name: string;
+  agent_instance_id: string;
+  title: string | null;
+};
+export type ConversationSearchResponse = {
+  history_unavailable: boolean;
+  next_page: ConversationSearchCursor | null;
+  results: ConversationSearchResult[];
+  timed_out: boolean;
+};
+export type ConversationSearchRequest = {
+  before?: ConversationSearchCursor | null;
+  limit?: number | null;
+  query: string;
+};
 export type UpdateSessionRequest = {
   /** Omitted/null keeps the current title; an empty string explicitly clears it. */
   title?: string | null;
@@ -8760,6 +8801,7 @@ export const {
   useListSessionsQuery,
   useLazyListSessionsQuery,
   useCreateSessionMutation,
+  useSearchSessionsMutation,
   useGetSessionQuery,
   useLazyGetSessionQuery,
   useDeleteSessionMutation,

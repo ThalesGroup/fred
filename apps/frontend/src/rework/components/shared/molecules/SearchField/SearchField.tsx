@@ -14,7 +14,7 @@
 
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
-import { useRef } from "react";
+import { useRef, type KeyboardEventHandler } from "react";
 import styles from "./SearchField.module.scss";
 
 export interface SearchFieldProps {
@@ -23,6 +23,8 @@ export interface SearchFieldProps {
   placeholder?: string;
   clearAriaLabel?: string;
   autoFocus?: boolean;
+  ariaLabel?: string;
+  onKeyDown?: KeyboardEventHandler<HTMLInputElement>;
 }
 
 export default function SearchField({
@@ -31,6 +33,8 @@ export default function SearchField({
   placeholder,
   clearAriaLabel = "Clear",
   autoFocus = false,
+  ariaLabel,
+  onKeyDown,
 }: SearchFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -45,6 +49,8 @@ export default function SearchField({
         type="text"
         autoComplete="off"
         autoFocus={autoFocus}
+        aria-label={ariaLabel ?? placeholder}
+        onKeyDown={onKeyDown}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

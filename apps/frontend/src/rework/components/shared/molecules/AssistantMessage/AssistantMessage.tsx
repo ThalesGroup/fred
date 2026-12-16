@@ -22,6 +22,7 @@ import { ArtifactLinkChip, conversationArtifactForHref } from "../ArtifactLinks/
 
 interface AssistantMessageProps {
   text: string;
+  searchMatch?: boolean;
   isStreaming: boolean;
   onSourceClick?: (index: number) => void;
   uiParts?: readonly RawUiPart[];
@@ -32,7 +33,7 @@ interface AssistantMessageProps {
 // button) can read the rendered content directly instead of querying the DOM
 // for it. Stays null while only ThinkingDots is rendered — same as before.
 export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps>(function AssistantMessage(
-  { text, isStreaming, onSourceClick, uiParts, localLinksAsText = false },
+  { text, searchMatch, isStreaming, onSourceClick, uiParts, localLinksAsText = false },
   ref,
 ) {
   const linkRenderer = useMemo(() => {
@@ -54,7 +55,7 @@ export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps
   if (!text && !isStreaming) return null;
 
   return (
-    <MessageBubble role="assistant">
+    <MessageBubble role="assistant" searchMatch={searchMatch}>
       {text ? (
         <MarkdownRenderer
           ref={ref}

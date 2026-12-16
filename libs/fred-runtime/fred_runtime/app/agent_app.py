@@ -238,6 +238,7 @@ from fred_runtime.app.authorization import (
     require_permission,
 )
 from fred_runtime.app.content_policy_explanation import content_policy_guidance
+from fred_runtime.app.conversation_search import router as conversation_search_router
 from fred_runtime.app.conversation_trace import note_stream_failure
 from fred_runtime.app.history_access import (
     authorize_history_read,
@@ -8603,6 +8604,7 @@ def create_agent_app(
         )
     )
     api_router.include_router(conversation_trace_history_router)
+    api_router.include_router(conversation_search_router)
 
     # Capability routers (#1979, RFC §9.1): each capability that ships a
     # `manifest.router` is auto-mounted under `/capabilities/{id}` with the

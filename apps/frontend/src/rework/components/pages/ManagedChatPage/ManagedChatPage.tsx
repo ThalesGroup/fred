@@ -19,7 +19,7 @@ import {
   DOCUMENT_SELECTION_SUPPORTED,
 } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
 import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
 import { ThinkingDots } from "@shared/atoms/ThinkingDots/ThinkingDots";
@@ -226,6 +226,7 @@ function ManagedChatContent({
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
   const teamId = space.id;
+  const { key: navigationKey, search: locationSearch } = useLocation();
   const { showError } = useToast();
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -470,6 +471,33 @@ function ManagedChatContent({
     </div>
   );
 
+  const searchRank = useMemo(() => {
+    const raw = new URLSearchParams(locationSearch).get("message");
+    const rank = raw && /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+    return Number.isSafeInteger(rank) ? rank : undefined;
+  }, [locationSearch]);
+  const searchMatch = useMemo(
+    () =>
+      chat.isHistoryAuthorized &&
+      chat.isHistorySettled &&
+      !chat.sessionUnavailable &&
+      (!chat.fork || chat.fork.state === "ready") &&
+      searchRank !== undefined &&
+      chat.messages.some((message) => message.session_id === chat.sessionId && message.rank === searchRank)
+        ? { rank: searchRank, key: navigationKey }
+        : undefined,
+    [
+      chat.isHistoryAuthorized,
+      chat.isHistorySettled,
+      chat.sessionUnavailable,
+      chat.fork,
+      chat.messages,
+      chat.sessionId,
+      searchRank,
+      navigationKey,
+    ],
+  );
+
   const conversationNotice = (
     <>
       {forkNotice}
@@ -535,6 +563,7 @@ function ManagedChatContent({
     hasAnswerText: Boolean(lastTurn?.isStreaming && lastTurn.text),
     traceCount: lastTurn?.traceMessages.length ?? 0,
     isAwaitingHuman: chat.pendingHitl != null,
+    searchMatchKey: searchMatch?.key,
   });
   // ── Outline rail ────────────────────────────────────────────────────────
   // Frozen while a turn runs: the rail then takes no input, so it can never
@@ -1342,6 +1371,7 @@ function ManagedChatContent({
                         onRetryHitlAvailability={chat.retryHitlAvailability}
                         onRetryPendingMessage={chat.retryPendingMessage}
                         messages={chat.threadMessages}
+                        searchMatch={searchMatch}
                         onFork={chat.canFork ? chat.forkConversation : undefined}
                         forkBusy={chat.forkBusy}
                         sessionAttachments={chat.persistedAttachments}

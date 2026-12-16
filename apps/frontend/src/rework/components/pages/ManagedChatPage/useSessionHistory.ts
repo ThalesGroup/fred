@@ -24,6 +24,7 @@ interface UseSessionHistoryArgs {
   messagesUrl: string | null | undefined;
   historySupported?: boolean;
   revision?: number;
+  visitKey?: string;
   onLoaded: (messages: ChatMessage[]) => void;
   isTurnActive: () => boolean;
   getCurrentMessages?: () => ChatMessage[];
@@ -35,6 +36,7 @@ export function useSessionHistory({
   messagesUrl,
   historySupported = true,
   revision,
+  visitKey,
   onLoaded,
   isTurnActive,
   getCurrentMessages,
@@ -43,12 +45,13 @@ export function useSessionHistory({
   const reload = useCallback(() => setReloadVersion((version) => version + 1), []);
   const actor = KeyCloakService.GetSessionIdentity();
   const key = JSON.stringify([actor, spaceId, sessionId]);
+  const requestKey = JSON.stringify([key, visitKey]);
   const loadedKey = useRef<string | null>(null);
-  const activeKey = useRef(key);
-  activeKey.current = key;
+  const activeKey = useRef(requestKey);
+  activeKey.current = requestKey;
   const [result, setResult] = useState<{ key: string; status: "loading" | "ready" | "unavailable"; errorKey?: string }>(
     {
-      key,
+      key: requestKey,
       status: "loading",
     },
   );
@@ -59,13 +62,13 @@ export function useSessionHistory({
     const hasCurrentMessages = displayed.length > 0 && displayed.every((message) => message.session_id === sessionId);
     const controller = new AbortController();
     const current = () =>
-      !controller.signal.aborted && activeKey.current === key && KeyCloakService.GetSessionIdentity() === actor;
+      !controller.signal.aborted && activeKey.current === requestKey && KeyCloakService.GetSessionIdentity() === actor;
     const unavailable = (errorKey = "rework.weaverAgents.errors.server") => {
       loadedKey.current = null;
       deleteCachedSessionHistory(key);
       // An admitted turn may finish: only its end hides what it streamed.
       if (!isTurnActive()) onLoaded([]);
-      setResult({ key, status: "unavailable", errorKey });
+      setResult({ key: requestKey, status: "unavailable", errorKey });
     };
     // Local content is never evidence of current history access.
     if (messagesUrl === null) {
@@ -77,7 +80,7 @@ export function useSessionHistory({
           onLoaded([]);
         }
         loadedKey.current = null;
-        setResult({ key, status: "ready" });
+        setResult({ key: requestKey, status: "ready" });
         return;
       }
       unavailable();
@@ -87,12 +90,12 @@ export function useSessionHistory({
       // Metadata can arrive after the first SSE final. Loading is not a refusal
       // and must not erase the admitted exchange already received in this visit.
       if (!isTurnActive() && !hasCurrentMessages) onLoaded([]);
-      setResult({ key, status: "loading" });
+      setResult({ key: requestKey, status: "loading" });
       return;
     }
-    if (loadedKey.current !== key && !isTurnActive()) {
+    if (loadedKey.current !== requestKey && !isTurnActive()) {
       if (!hasCurrentMessages) onLoaded([]);
-      setResult({ key, status: "loading" });
+      setResult({ key: requestKey, status: "loading" });
     }
     const load = async () => {
       try {
@@ -108,7 +111,7 @@ export function useSessionHistory({
         if (!response.ok) {
           if (!current()) return;
           if ([401, 403, 404].includes(response.status)) unavailable("rework.weaverAgents.scopeUnavailable");
-          else if (loadedKey.current !== key) unavailable();
+          else if (loadedKey.current !== requestKey) unavailable();
           return;
         }
         const messages: ChatMessage[] = await response.json();
@@ -121,11 +124,11 @@ export function useSessionHistory({
           setCachedSessionHistory(key, messages);
           onLoaded(messages);
         }
-        loadedKey.current = key;
-        setResult({ key, status: "ready" });
+        loadedKey.current = requestKey;
+        setResult({ key: requestKey, status: "ready" });
       } catch {
         // A failed reload proves nothing about access: the loaded thread and its cache stay.
-        if (current() && loadedKey.current !== key) unavailable();
+        if (current() && loadedKey.current !== requestKey) unavailable();
       }
     };
     void load();
@@ -133,25 +136,27 @@ export function useSessionHistory({
   }, [
     actor,
     key,
+    requestKey,
     sessionId,
     messagesUrl,
     historySupported,
     revision,
+    visitKey,
     reloadVersion,
     onLoaded,
     isTurnActive,
     getCurrentMessages,
   ]);
 
-  const status = result.key === key ? result.status : "loading";
+  const status = result.key === requestKey ? result.status : "loading";
   return {
     reload,
     // Only a successful current history read authorizes restoring a detached transcript.
     // A runtime declaring no history can be ready without granting that access.
-    isAuthorized: result.key === key && status === "ready" && loadedKey.current === key,
+    isAuthorized: result.key === requestKey && status === "ready" && loadedKey.current === requestKey,
     isLoading: sessionId !== null && status === "loading",
     isSettled: sessionId === null || status !== "loading",
-    errorKey: result.key === key ? result.errorKey : undefined,
+    errorKey: result.key === requestKey ? result.errorKey : undefined,
     isUnavailable: sessionId !== null && status === "unavailable",
   };
 }

@@ -35,6 +35,7 @@ import styles from "./UserMessage.module.css";
 
 interface UserMessageProps {
   text: string;
+  searchMatch?: boolean;
   /** Present when the turn was launched by a prompt command. `text` is still
    *  the full assembled text — it just does not belong in the chat body. */
   command?: CommandDescriptor | null;
@@ -57,6 +58,7 @@ interface UserMessageProps {
 
 export function UserMessage({
   text,
+  searchMatch,
   command,
   mentions,
   mentionableAgents,
@@ -110,7 +112,7 @@ export function UserMessage({
     ...mentionTokens,
   ].sort((a, b) => a.from - b.from);
   return (
-    <MessageBubble role="user">
+    <MessageBubble role="user" searchMatch={searchMatch}>
       {attachments && attachments.length > 0 && (
         <ul className={styles.attachments} aria-label={t("chatbot.attachmentChip.ariaLabel")}>
           {attachments.map((attachment) => (

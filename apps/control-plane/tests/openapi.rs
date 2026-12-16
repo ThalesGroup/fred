@@ -363,6 +363,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "post /spaces/{space_id}/agent-instances/{agent_instance_id}/memory/proposals/{proposal_id}",
         "post /spaces/{space_id}/sessions",
         "get /spaces/{space_id}/sessions",
+        "post /spaces/{space_id}/sessions/search",
         "get /spaces/{space_id}/sessions/{session_id}",
         "patch /spaces/{space_id}/sessions/{session_id}",
         "delete /spaces/{space_id}/sessions/{session_id}",
@@ -1729,4 +1730,34 @@ fn fork_work_includes_required_readiness_without_a_nested_wire_object() {
         readiness["properties"]["file_warnings"]["items"]["type"],
         "string"
     );
+}
+
+#[test]
+fn conversation_search_requires_exact_message_location_and_count() {
+    let api = schema();
+    let operation = &api["paths"]["/control-plane/v1/spaces/{space_id}/sessions/search"]["post"];
+    assert_eq!(operation["operationId"], "search_sessions");
+    let matched = &api["components"]["schemas"]["ConversationSearchMatch"];
+    for (field, kind) in [
+        ("message_rank", "integer"),
+        ("message_timestamp", "string"),
+        ("matching_messages", "integer"),
+    ] {
+        assert!(
+            matched["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(field))
+        );
+        assert_eq!(matched["properties"][field]["type"], kind);
+    }
+    let response = &api["components"]["schemas"]["ConversationSearchResponse"];
+    for field in ["results", "next_page", "history_unavailable", "timed_out"] {
+        assert!(
+            response["required"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(field))
+        );
+    }
 }

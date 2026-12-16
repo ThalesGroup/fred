@@ -143,6 +143,8 @@ export interface ChatAutoScrollInput {
   traceCount: number;
   /** A HITL gate is open: the turn is paused, not finished. */
   isAwaitingHuman: boolean;
+  /** One explicit navigation to a matching history bubble, once it is rendered. */
+  searchMatchKey?: string;
 }
 
 /**
@@ -154,7 +156,7 @@ export interface ChatAutoScrollInput {
  */
 export function useChatAutoScroll(
   containerRef: RefObject<HTMLDivElement | null>,
-  { turnKey, isStreaming, hasAnswerText, traceCount, isAwaitingHuman }: ChatAutoScrollInput,
+  { turnKey, isStreaming, hasAnswerText, traceCount, isAwaitingHuman, searchMatchKey }: ChatAutoScrollInput,
 ): void {
   // Whether the view was at the bottom at the last scroll event. Read from
   // scroll events rather than sniffed from wheel/touch/key gestures: those miss
@@ -323,4 +325,30 @@ export function useChatAutoScroll(
     el.scrollTop = el.scrollHeight;
     previousTopRef.current = el.scrollTop;
   }, [containerRef, turnKey]);
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    const target = searchMatchKey === undefined ? null : el?.querySelector<HTMLElement>("[data-chat-search-match]");
+    if (!el || !target) return;
+
+    // This is a reader jump, even when the tail of the conversation is live.
+    if (frameRef.current !== null) {
+      cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+    }
+    const message = target.getBoundingClientRect();
+    const offset = Math.max(24, (el.clientHeight - message.height) / 2);
+    el.scrollTop += message.top - el.getBoundingClientRect().top - offset;
+    previousTopRef.current = el.scrollTop;
+    stuckToBottomRef.current = false;
+    target.focus({ preventScroll: true });
+
+    target.setAttribute("data-chat-search-highlight", "");
+    const clearHighlight = () => target.removeAttribute("data-chat-search-highlight");
+    const timeout = window.setTimeout(clearHighlight, 2400);
+    return () => {
+      window.clearTimeout(timeout);
+      clearHighlight();
+    };
+  }, [containerRef, searchMatchKey]);
 }

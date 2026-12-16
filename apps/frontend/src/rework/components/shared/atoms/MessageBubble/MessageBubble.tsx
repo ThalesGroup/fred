@@ -18,8 +18,17 @@ import styles from "./MessageBubble.module.css";
 interface MessageBubbleProps {
   role: "user" | "assistant";
   children: ReactNode;
+  searchMatch?: boolean;
 }
 
-export function MessageBubble({ role, children }: MessageBubbleProps) {
-  return <div className={`${styles.bubble} ${styles[role]}`}>{children}</div>;
+export function MessageBubble({ role, children, searchMatch }: MessageBubbleProps) {
+  return (
+    <div
+      className={`${styles.bubble} ${styles[role]}`}
+      data-chat-search-match={searchMatch ? "" : undefined}
+      tabIndex={searchMatch ? -1 : undefined}
+    >
+      {children}
+    </div>
+  );
 }

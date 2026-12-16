@@ -24,8 +24,15 @@ import { KeyCloakService } from "../../../security/KeycloakService";
 import type { AppState } from "../../../common/store";
 import { subscribeBackgroundSettled } from "./backgroundTurns";
 
-export function conversationHref(spaceId: string | undefined, agentInstanceId: string, sessionId: string): string {
-  return `/team/${spaceId}/managed-chat/${agentInstanceId}?session=${sessionId}`;
+export function conversationHref(
+  spaceId: string | undefined,
+  agentInstanceId: string,
+  sessionId: string,
+  messageRank?: number,
+): string {
+  const query = new URLSearchParams({ session: sessionId });
+  if (messageRank !== undefined) query.set("message", String(messageRank));
+  return `/team/${spaceId}/managed-chat/${agentInstanceId}?${query}`;
 }
 
 // Read the list already cached by the sidebar without delaying the toast on a network request.

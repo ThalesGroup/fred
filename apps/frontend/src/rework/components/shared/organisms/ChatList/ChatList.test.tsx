@@ -19,6 +19,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+let actor = "alice";
+vi.mock("../../../../../security/KeycloakService", () => ({ KeyCloakService: { GetSessionIdentity: () => actor } }));
+vi.mock("./ConversationSearchDialog", () => ({
+  ConversationSearchDialog: ({ spaceId }: { spaceId: string }) => <div data-search-space={spaceId} />,
+}));
 const defaultSession = {
   session_id: "saved",
   agent_instance_id: "agent-1",
@@ -67,6 +72,7 @@ vi.mock("./ChatListItem/ChatListItem.tsx", () => ({
 import ChatList from "./ChatList";
 
 beforeEach(() => {
+  actor = "alice";
   sessions = [{ ...defaultSession }];
   loading = false;
   error = undefined;
@@ -185,4 +191,29 @@ it.each(["saved", "other"])("navigates after deletion only for the selected sess
   act(() => deleteConversation.mock.calls[0][3]());
   expect(navigate).toHaveBeenCalledTimes(selected === "saved" ? 1 : 0);
   act(() => root.unmount());
+});
+
+it("places search after grouping and clears its dialog when space or person changes", () => {
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const open = () => host.querySelector<HTMLButtonElement>('[data-tour="conversation-search"]')!;
+  try {
+    act(() => root.render(<ChatList teamId="team-1" spaceId="space-1" />));
+    const buttons = [...host.querySelectorAll("button[aria-label]")];
+    expect(buttons.indexOf(open())).toBe(
+      buttons.findIndex((button) => button.getAttribute("aria-label") === "rework.sidebar.chatList.groupByAgent") + 1,
+    );
+    act(() => open().click());
+    expect(host.querySelector("[data-search-space]")?.getAttribute("data-search-space")).toBe("space-1");
+    act(() => root.render(<ChatList teamId="team-2" spaceId="space-2" />));
+    expect(host.querySelector("[data-search-space]")).toBeNull();
+    act(() => open().click());
+    actor = "bob";
+    act(() => root.render(<ChatList teamId="team-2" spaceId="space-2" />));
+    expect(host.querySelector("[data-search-space]")).toBeNull();
+    act(() => root.render(<ChatList teamId="unresolved" />));
+    expect(open()).toBeNull();
+  } finally {
+    act(() => root.unmount());
+  }
 });

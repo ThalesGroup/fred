@@ -52,6 +52,7 @@ const msg = (id: string): ChatMessage => ({ id }) as unknown as ChatMessage;
 
 // Per-test fetch behavior, keyed on the session id present in the URL.
 let historySupported = true;
+let visitKey: string | undefined;
 let currentMessages: ChatMessage[] = [];
 const getCurrentMessages = () => currentMessages;
 let routeOverride: string | null | undefined = "default";
@@ -81,6 +82,7 @@ function TestHost({
     sessionId,
     spaceId: "space-1",
     historySupported,
+    visitKey,
     getCurrentMessages,
     messagesUrl: routeOverride === "default" ? `/runtime/sessions/${sessionId}/messages` : routeOverride,
     onLoaded,
@@ -162,6 +164,7 @@ describe("useSessionHistory authorized reads", () => {
     onLoaded.mockClear();
     routeOverride = "default";
     historySupported = true;
+    visitKey = undefined;
     currentMessages = [];
     turnActive = false;
     fetchImpl = async () => okResponse([]);
@@ -177,6 +180,23 @@ describe("useSessionHistory authorized reads", () => {
     });
     container.remove();
     vi.unstubAllGlobals();
+  });
+
+  it("revalidates an exact-message navigation to the already displayed session", async () => {
+    fetchImpl = async () => okResponse([msg("saved")]);
+    visitKey = "first-visit";
+    mount("A");
+    await settle();
+    expect(latest.isAuthorized).toBe(true);
+    const pending = deferred<ReturnType<typeof okResponse>>();
+    fetchImpl = () => pending.promise;
+    visitKey = "search-navigation";
+    render("A");
+    expect(latest.isAuthorized).toBe(false);
+    expect(latest.isSettled).toBe(false);
+    await act(async () => pending.resolve(okResponse([msg("fresh")])));
+    expect(latest.isAuthorized).toBe(true);
+    expect(onLoaded).toHaveBeenLastCalledWith([msg("fresh")]);
   });
 
   it.each([null, "/runtime/sessions/session-a/messages"])(
@@ -232,6 +252,7 @@ describe("useSessionHistory authorized reads", () => {
     mount("session-a");
     await settle();
     historySupported = true;
+    visitKey = undefined;
     render("session-a");
     await settle();
     expect(latest.isUnavailable).toBe(true);

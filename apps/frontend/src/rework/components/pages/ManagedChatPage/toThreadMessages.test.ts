@@ -1070,3 +1070,27 @@ it("offers only a durable final answer while a later exchange is streaming", () 
     toThreadMessages([msg({ channel: "error", metadata: { forkable: true } })], false)[0]?.forkExchangeId,
   ).toBeUndefined();
 });
+
+it("retains exact native ranks across multiple Ralph replies, steering and free-text HITL", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ role: "user", rank: 0, parts: [{ type: "text", text: "Start" }] }),
+      msg({ rank: 1, parts: [{ type: "text", text: "First reply" }] }),
+      msg({ rank: 2, channel: "thought", parts: [{ type: "text", text: "Not searchable" }] }),
+      msg({ rank: 3, parts: [{ type: "text", text: "Second reply" }] }),
+      msg({ rank: 4, role: "user", parts: [{ type: "text", text: "Steer" }] }),
+      msg({
+        rank: 5,
+        role: "user",
+        channel: "hitl_response",
+        parts: [{ type: "hitl_response", text: "Friday", occurrence_id: "missing-request" }],
+      }),
+      msg({ rank: 6, parts: [{ type: "code", code: "print('done')", language: "python" }] }),
+    ],
+    false,
+  );
+  expect(rows.map((row) => row.historyRanks)).toEqual([[0], [1, 3], [4], [5], [6]]);
+  expect(rows[1].text).toBe("First replySecond reply");
+  expect(rows[3].text).toBe("Friday");
+  expect(rows[4].text).toContain("~~~python\nprint('done')\n~~~");
+});

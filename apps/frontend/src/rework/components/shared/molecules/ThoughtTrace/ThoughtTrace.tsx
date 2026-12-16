@@ -48,6 +48,7 @@ interface ThoughtTraceProps {
   partialHistory?: boolean;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
+  searchMatchCall?: { callId: string; key: string };
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
 }
 
@@ -87,6 +88,7 @@ export function ThoughtTrace({
   partialHistory = false,
   pendingToolCallIds,
   hitlAnswerSummariesByCallId,
+  searchMatchCall,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
@@ -107,7 +109,7 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const label = useSummaryLabel(summary);
-  const { expanded: userExpanded, toggle } = useTraceExpansion(done);
+  const { expanded: userExpanded, toggle } = useTraceExpansion(done, searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
   const hasFailures = entries.some((entry) => statusForEntry(entry) === "error" && !isCancelledByUser(entry));
   // Failed exchanges keep their calls/results visible, including successful
@@ -180,6 +182,7 @@ export function ThoughtTrace({
                 index={index}
                 selected={traceEntryKey(entry) === selectedEntryKey}
                 pendingToolCallIds={pendingToolCallIds}
+                searchMatch={entry.kind === "combo" && toolCallId(entry.call) === searchMatchCall?.callId}
                 hitlAnswerSummary={
                   entry.kind === "combo" ? hitlAnswerSummariesByCallId?.[toolCallId(entry.call)] : undefined
                 }
