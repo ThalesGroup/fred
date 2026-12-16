@@ -52,7 +52,7 @@ const failureOptions = (kind: AgentActionKind) => ({ folder: AGENT_ACTION_KINDS[
 /** Why Control Plane refused the decision itself; none when the proposal, read again, says it. */
 function refusalNotice(error: unknown, kind: AgentActionKind | undefined, t: TFunction): string | null {
   const { code } = normalizeApiError(error);
-  if (code && ["agent_action_expired", "agent_action_closed", "agent_action_in_progress"].includes(code)) return null;
+  if (code === "agent_action_in_progress") return null;
   if (code === "conversation_deleted") return t("rework.agentActions.status.conversationDeleted");
   return writeRefusal(error, t, kind && failureOptions(kind));
 }
@@ -93,9 +93,16 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
         return true;
       } catch (error) {
         const { code, status } = normalizeApiError(error);
-        // Carried out already, by another acceptance, or gone with its conversation: nothing
-        // is left to decide, and the card, read again, says it is done.
-        if (code === "agent_action_done" || (choiceId !== "proceed" && status === 404)) return true;
+        // Carried out already, closed or expired, or gone with its conversation: nothing is
+        // left to decide. The card, read again, says how it ended, and the resumed call reads
+        // the same outcome from Control Plane.
+        if (
+          code === "agent_action_done" ||
+          code === "agent_action_closed" ||
+          code === "agent_action_expired" ||
+          (choiceId !== "proceed" && status === 404)
+        )
+          return true;
         setNotice(refusalNotice(error, action?.kind, t));
         return false;
       }

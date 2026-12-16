@@ -230,11 +230,17 @@ it("closes a card accepting can no longer act on without refusing it", async () 
   expect(state.refuse).toHaveBeenCalledTimes(1);
 });
 
-it("takes a second acceptance of a done action as done", async () => {
-  await render(copy);
-  state.accept.mockReturnValueOnce(rejected(409, "agent_action_done"));
-  expect(await decide!("proceed")).toBe(true);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+it("answers the card when accepting finds the action done, closed or expired", async () => {
+  for (const code of ["agent_action_done", "agent_action_closed", "agent_action_expired"]) {
+    await render(copy);
+    state.accept.mockReturnValueOnce(rejected(409, code));
+    let accepted = false;
+    await act(async () => {
+      accepted = await decide!("proceed");
+    });
+    expect(accepted).toBe(true);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
+  }
 });
 
 it("tells a refusal from a proposal nobody answered", async () => {
@@ -248,13 +254,6 @@ it("cannot accept an unreadable proposal, and an expired one says so", async () 
   await render(undefined);
   expect(await decide!("proceed", true)).toBe(false);
   expect(await decide!("cancel", true)).toBe(true);
-  state.accept.mockReturnValueOnce(rejected(409, "agent_action_expired"));
-  await render(copy);
-  let accepted = true;
-  await act(async () => {
-    accepted = await decide!("proceed");
-  });
-  expect(accepted).toBe(false);
   await render({ ...copy, status: "expired" });
   expect(container.textContent).toContain("rework.agentActions.status.expired");
 });
