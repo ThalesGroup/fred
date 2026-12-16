@@ -12,7 +12,6 @@ from fred_core.kpi import BaseKPIWriter, build_kpi_writer
 from fred_core.model import http_clients
 from fred_knowledge.models import DocumentModels
 from fred_knowledge.text.base_text_splitter import BaseTextSplitter
-from fred_knowledge.text.semantic_splitter import SemanticSplitter
 from fred_knowledge.vector.base_vector_store import BaseVectorStore
 from fred_knowledge.vector.factory import build_vector_store
 from fred_sdk.contracts.weaver import InferenceAdmission
@@ -462,6 +461,8 @@ class ApplicationContext:
         Factory method to create a text splitter instance based on configuration.
         Returns the semantic Markdown splitter for the active processing profile.
         """
+        from fred_knowledge.text.semantic_splitter import SemanticSplitter
+
         profile = get_current_processing_profile()
         profile_cfg = self.configuration.processing.get_profile_config(profile)
         splitter_cfg = profile_cfg.text_splitter
