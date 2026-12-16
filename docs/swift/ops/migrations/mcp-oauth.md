@@ -97,8 +97,14 @@ downgrade removes stored connections.
 
 ## Limitations
 
-OAuth connections use Streamable HTTP over HTTPS. Enterprise SSO requires an
-operator-provided gateway and authorization servers that support the ID-JAG
+Deployed OAuth connections use Streamable HTTP over HTTPS. For local Swift
+development, the Vite frontend and the OAuth Ping mock can use HTTP on
+`localhost`. HTTP resources and issuers are restricted to loopback addresses
+and require a loopback HTTP callback. HTTP authorization and token endpoints
+must use the configured issuer's origin.
+
+Enterprise SSO requires an operator-provided gateway and authorization servers
+that support the ID-JAG
 grants. An issuer can require renewed consent when a personal grant has no
 refresh token. Enterprise connections also require renewed sign-in when the
 workforce assertion expires and the issuer supplies no refresh token.

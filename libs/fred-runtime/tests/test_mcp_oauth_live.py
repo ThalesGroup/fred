@@ -6,6 +6,7 @@ import json
 import socket
 import subprocess
 from collections.abc import AsyncIterator, Sequence
+from http.cookiejar import DefaultCookiePolicy
 from pathlib import Path
 from typing import Self
 from uuid import uuid4
@@ -48,43 +49,50 @@ from pydantic import AnyUrl
 FRED_URL = "https://fred.example"
 RUNTIME_PATH = "/pod/v1"
 CONNECTIONS = f"{RUNTIME_PATH}/agents/mcp-oauth/connections"
-CALLBACK = f"{FRED_URL}{RUNTIME_PATH}/agents/mcp-oauth/callback"
 CLIENT_ID = "fred-local-mcp"
 SERVER_ID = "oauth-ping"
 INSTANCE = {"team_id": "lab", "agent_instance_id": "ping-instance"}
 
 
-@pytest_asyncio.fixture
+@pytest_asyncio.fixture(params=["https", "http"])
 async def local_mcp(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> AsyncIterator[tuple[str, InMemoryOAuthProvider]]:
-    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
-    subprocess.run(
-        [
-            "openssl",
-            "req",
-            "-x509",
-            "-newkey",
-            "rsa:2048",
-            "-nodes",
-            "-days",
-            "1",
-            "-subj",
-            "/CN=127.0.0.1",
-            "-addext",
-            "subjectAltName=IP:127.0.0.1",
-            "-keyout",
-            str(key),
-            "-out",
-            str(cert),
-        ],
-        check=True,
-        capture_output=True,
-    )
-    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[tuple[str, str, InMemoryOAuthProvider]]:
+    scheme = str(request.param)
+    fred_url = FRED_URL if scheme == "https" else "http://localhost:5173"
+    cert = key = None
+    if scheme == "https":
+        cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+        subprocess.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=127.0.0.1",
+                "-addext",
+                "subjectAltName=IP:127.0.0.1",
+                "-keyout",
+                str(key),
+                "-out",
+                str(cert),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+    else:
+        # The local OAuth back channel and MCP tool request must bypass proxies.
+        monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+        monkeypatch.setenv("no_proxy", "")
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
-        issuer = f"https://127.0.0.1:{listener.getsockname()[1]}/"
+        issuer = f"{scheme}://127.0.0.1:{listener.getsockname()[1]}/"
         provider = InMemoryOAuthProvider(
             base_url=issuer,
             required_scopes=["read"],
@@ -95,7 +103,9 @@ async def local_mcp(
         await provider.register_client(
             OAuthClientInformationFull(
                 client_id=CLIENT_ID,
-                redirect_uris=[AnyUrl(CALLBACK)],
+                redirect_uris=[
+                    AnyUrl(f"{fred_url}{RUNTIME_PATH}/agents/mcp-oauth/callback")
+                ],
                 token_endpoint_auth_method="none",
                 grant_types=["authorization_code", "refresh_token"],
                 scope="read offline_access",
@@ -127,7 +137,7 @@ async def local_mcp(
                             "The local MCP server exited during startup."
                         )
                     await asyncio.sleep(0.01)
-            yield issuer, provider
+            yield fred_url, issuer, provider
         finally:
             server.should_exit = True
             await asyncio.wait_for(task, timeout=5)
@@ -204,12 +214,12 @@ class PingModel(BaseChatModel):
 @pytest.mark.integration
 @pytest.mark.asyncio
 async def test_personal_mcp_oauth_round_trip(
-    local_mcp: tuple[str, InMemoryOAuthProvider],
+    local_mcp: tuple[str, str, InMemoryOAuthProvider],
     minimal_config: AgentPodConfig,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    issuer, provider = local_mcp
+    fred_url, issuer, provider = local_mcp
     catalog = McpCatalog.model_validate(
         {
             "servers": [
@@ -240,7 +250,7 @@ async def test_personal_mcp_oauth_round_trip(
     config.platform.control_plane_url = "https://control-plane.example"
     config.set_mcp_configuration(catalog)
     config.mcp_oauth = MCPOAuthSettings(
-        public_runtime_url=f"{FRED_URL}{RUNTIME_PATH}",
+        public_runtime_url=f"{fred_url}{RUNTIME_PATH}",
         encryption_key_env="MCP_TEST_KEY",
     )
     migrate_test_config(config)
@@ -272,25 +282,29 @@ async def test_personal_mcp_oauth_round_trip(
         fred = agent_app.create_agent_app({agent.agent_id: agent}, config)
         fred.dependency_overrides[get_current_user] = _signed_in_person
         async with fred.router.lifespan_context(fred):
-            await _exercise_connection(fred, provider)
+            await _exercise_connection(fred, fred_url, provider)
     finally:
         set_runtime_context(previous_runtime)
         set_delegation_runtime(previous_delegation)
 
 
-async def _exercise_connection(fred: FastAPI, provider: InMemoryOAuthProvider) -> None:
+async def _exercise_connection(
+    fred: FastAPI, fred_url: str, provider: InMemoryOAuthProvider
+) -> None:
     alice = {"Authorization": "Bearer alice"}
     bob = {"Authorization": "Bearer bob"}
     tool_url = f"{CONNECTIONS}/{SERVER_ID}"
 
     async with (
         httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=fred), base_url=FRED_URL
+            transport=httpx2.ASGITransport(app=fred), base_url=fred_url
         ) as first,
         httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=fred), base_url=FRED_URL
+            transport=httpx2.ASGITransport(app=fred), base_url=fred_url
         ) as second,
-        httpx2.AsyncClient(timeout=5) as mcp_browser,
+        httpx2.AsyncClient(
+            timeout=5, trust_env=fred_url.startswith("https:")
+        ) as mcp_browser,
     ):
         initial = await first.get(CONNECTIONS, params=INSTANCE, headers=alice)
         assert initial.status_code == 200
@@ -310,6 +324,11 @@ async def _exercise_connection(fred: FastAPI, provider: InMemoryOAuthProvider) -
         assert start.status_code == 200
         assert "HttpOnly" in start.headers["set-cookie"]
         assert "Secure" in start.headers["set-cookie"]
+        if fred_url.startswith("http:"):
+            # Emulate browser handling of Secure cookies on http://localhost.
+            first.cookies.jar.set_policy(
+                DefaultCookiePolicy(secure_protocols=("http",))
+            )
         authorization_url = httpx2.URL(start.json()["authorization_url"])
         assert authorization_url.params["scope"].split() == ["read", "offline_access"]
         assert authorization_url.params["prompt"] == "consent"
@@ -319,7 +338,7 @@ async def _exercise_connection(fred: FastAPI, provider: InMemoryOAuthProvider) -
         assert (await second.get(callback)).status_code == 400
         completed = await first.get(callback)
         assert completed.status_code == 303
-        assert completed.headers["location"] == f"{FRED_URL}/chat"
+        assert completed.headers["location"] == f"{fred_url}/chat"
         assert (await first.get(callback)).status_code == 400
 
         assert (await second.get(CONNECTIONS, params=INSTANCE, headers=alice)).json()[

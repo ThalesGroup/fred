@@ -32,7 +32,7 @@ from .mcp_oauth_protocol import (
     OAuthUnavailable,
     TokenReply,
     authorization_url,
-    https_url,
+    oauth_url,
 )
 from .mcp_oauth_store import MCPOAuthStore, OAuthRecord
 
@@ -115,7 +115,6 @@ class MCPOAuthService:
     ) -> None:
         self.settings = settings
         self.store = store
-        self.protocol = MCPOAuthProtocol(client)
         self.uid_claim = uid_claim
         self.generic_oidc = generic_oidc
         self.servers = {
@@ -123,13 +122,20 @@ class MCPOAuthService:
             for entry in servers
             if entry.enabled and entry.auth_mode is ClientAuthMode.OAUTH
         }
-        public = https_url(settings.public_runtime_url)
+        public = oauth_url(settings.public_runtime_url, allow_loopback_http=True)
         if public.query:
             raise OAuthUnavailable("The public runtime URL must be an API base URL.")
+        allow_loopback_http = public.scheme == "http"
+        for server in self.servers.values():
+            assert server.url is not None
+            oauth_url(server.url, allow_loopback_http=allow_loopback_http)
+        self.protocol = MCPOAuthProtocol(
+            client, allow_loopback_http=allow_loopback_http
+        )
         self.callback_url = str(public).rstrip("/") + "/agents/mcp-oauth/callback"
         self.frontend_origin = str(public.copy_with(path="/", query=None)).rstrip("/")
         if settings.enterprise:
-            https_url(settings.enterprise.issuer)
+            oauth_url(settings.enterprise.issuer)
 
     def _enterprise(self) -> MCPOAuthEnterpriseClient:
         client = self.settings.enterprise

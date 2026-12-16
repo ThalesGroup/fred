@@ -227,10 +227,16 @@ class ClientAuthMode(str, Enum):
     OAUTH = "oauth"
 
 
+MCP_OAUTH_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
 def _validate_oauth_url(value: str) -> str:
     parts = urlsplit(value)
+    loopback_http = (
+        parts.scheme == "http" and parts.hostname in MCP_OAUTH_LOOPBACK_HOSTS
+    )
     if (
-        parts.scheme != "https"
+        (parts.scheme != "https" and not loopback_http)
         or not parts.hostname
         or parts.username is not None
         or "?" in value
@@ -238,7 +244,7 @@ def _validate_oauth_url(value: str) -> str:
         or "\\" in value
         or any(ord(char) <= 32 or ord(char) == 127 for char in value)
     ):
-        raise ValueError("An MCP OAuth URL must be an HTTPS resource or issuer URL")
+        raise ValueError("An MCP OAuth URL must use HTTPS or loopback HTTP")
     return value
 
 
@@ -263,8 +269,11 @@ class MCPOAuthConfiguration(BaseModel):
 
     @model_validator(mode="after")
     def require_id_jag_client_authentication(self) -> "MCPOAuthConfiguration":
-        if self.flow == "id_jag" and self.client_secret_env is None:
-            raise ValueError("An ID-JAG MCP client requires client_secret_env")
+        if self.flow == "id_jag":
+            if self.client_secret_env is None:
+                raise ValueError("An ID-JAG MCP client requires client_secret_env")
+            if urlsplit(self.issuer).scheme != "https":
+                raise ValueError("An ID-JAG MCP client requires an HTTPS issuer")
         return self
 
 
@@ -372,6 +381,10 @@ class MCPServerConfiguration(BaseModel):
                     "MCP OAuth requires oauth settings and a Streamable HTTP URL"
                 )
             _validate_oauth_url(self.url)
+            if urlsplit(self.url).scheme != urlsplit(self.settings.oauth.issuer).scheme:
+                raise ValueError(
+                    "MCP OAuth resource and issuer must use the same scheme"
+                )
         elif self.settings.oauth is not None:
             raise ValueError("MCP oauth settings require auth_mode: oauth")
         return self

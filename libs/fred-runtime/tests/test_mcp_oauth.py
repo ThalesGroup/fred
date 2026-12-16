@@ -25,8 +25,10 @@ from fred_runtime.common.mcp_oauth_protocol import (
     ID_JAG_TYPE,
     JWT_BEARER,
     TOKEN_EXCHANGE,
+    MCPOAuthProtocol,
     OAuthDenied,
     OAuthInvalidGrant,
+    OAuthUnavailable,
 )
 from fred_runtime.common.mcp_oauth_store import MCPOAuthStore, records
 from fred_runtime.common.outbound_credentials import static_person_provider
@@ -39,6 +41,28 @@ ISSUER = "https://auth.example"
 WORKFORCE = "https://enterprise.example"
 GATEWAY_SECRET_VAR = "TEST_GATEWAY_SECRET"  # pragma: allowlist secret
 WORKFORCE_SECRET_VAR = "TEST_ENTERPRISE_SECRET"  # pragma: allowlist secret
+
+
+@pytest.mark.parametrize(
+    ("issuer", "token_endpoint"),
+    [
+        (ISSUER, "http://localhost:8445/token"),
+        ("http://localhost:8445/", "http://localhost:8446/token"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_loopback_token_endpoint_requires_its_pinned_issuer(
+    issuer: str, token_endpoint: str
+) -> None:
+    def metadata(_: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
+            200, json={"issuer": issuer, "token_endpoint": token_endpoint}
+        )
+
+    async with _new_oauth_client(httpx2.MockTransport(metadata)) as client:
+        protocol = MCPOAuthProtocol(client, allow_loopback_http=True)
+        with pytest.raises(OAuthUnavailable):
+            await protocol.issuer(issuer)
 
 
 def _server(server_id: str, flow: str) -> MCPServerConfiguration:

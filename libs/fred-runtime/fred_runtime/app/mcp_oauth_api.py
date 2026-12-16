@@ -45,6 +45,8 @@ _NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 def _new_oauth_client(
     transport: httpx2.AsyncBaseTransport | None = None,
+    *,
+    allow_loopback_http: bool = False,
 ) -> httpx2.AsyncClient:
     # A pooled back-channel client serves multiple people and needs no cookies.
     return httpx2.AsyncClient(
@@ -53,6 +55,13 @@ def _new_oauth_client(
         cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
         follow_redirects=False,
         transport=transport,
+        mounts={
+            "http://localhost": None,
+            "http://127.0.0.1": None,
+            "http://[::1]": None,
+        }
+        if allow_loopback_http
+        else None,
     )
 
 
@@ -117,7 +126,9 @@ async def initialize_mcp_oauth(
     store = MCPOAuthStore(
         engine, Fernet(environment_secret(settings.encryption_key_env))
     )
-    client = _new_oauth_client()
+    client = _new_oauth_client(
+        allow_loopback_http=urlsplit(settings.public_runtime_url).scheme == "http"
+    )
     try:
         return MCPOAuthService(
             settings,

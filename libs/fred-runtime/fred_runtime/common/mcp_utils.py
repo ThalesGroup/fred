@@ -149,6 +149,8 @@ def _mcp_http_client_factory(
     timeout: httpx2.Timeout | None = None,
     auth: httpx2.Auth | None = None,
     follow_redirects: bool = False,
+    *,
+    trust_env: bool = True,
 ) -> httpx2.AsyncClient:
     # httpx2 counts one auth retry in redirect history even when redirects are off.
     # The MCP SDK also follows redirects itself, so reject them before it can.
@@ -156,6 +158,7 @@ def _mcp_http_client_factory(
         headers=headers,
         auth=auth,
         timeout=timeout,
+        trust_env=trust_env,
         follow_redirects=False,
         max_redirects=1,
         event_hooks={
@@ -283,7 +286,11 @@ async def get_connected_mcp_client_for_agent(
                 mcp_transport = StreamableHttpTransport(
                     url,
                     auth=auth,
-                    httpx_client_factory=_mcp_http_client_factory,
+                    httpx_client_factory=partial(
+                        _mcp_http_client_factory, trust_env=False
+                    )
+                    if oauth and httpx2.URL(url).scheme == "http"
+                    else _mcp_http_client_factory,
                 )
             else:
                 if not server.command:

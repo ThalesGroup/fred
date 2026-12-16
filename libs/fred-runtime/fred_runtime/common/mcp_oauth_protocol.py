@@ -11,7 +11,7 @@ from urllib.parse import quote_plus
 
 import httpx2
 import jwt
-from fred_sdk.contracts.models import MCPServerConfiguration
+from fred_sdk.contracts.models import MCP_OAUTH_LOOPBACK_HOSTS, MCPServerConfiguration
 from mcp.client.auth.utils import (
     build_oauth_authorization_server_metadata_discovery_urls,
     build_protected_resource_metadata_discovery_urls,
@@ -70,29 +70,47 @@ class TokenReply(BaseModel):
     issued_token_type: str | None = None
 
 
-def https_url(value: str) -> httpx2.URL:
+def oauth_url(value: str, *, allow_loopback_http: bool = False) -> httpx2.URL:
     """Keep OAuth URLs absolute and free of inline credentials or fragments."""
-    url = httpx2.URL(value)
+    try:
+        url = httpx2.URL(value)
+    except httpx2.InvalidURL:
+        raise OAuthUnavailable("The MCP OAuth endpoint URL is invalid.") from None
+    loopback_http = (
+        allow_loopback_http
+        and url.scheme == "http"
+        and url.host in MCP_OAUTH_LOOPBACK_HOSTS
+    )
     if (
-        url.scheme != "https"
+        (url.scheme != "https" and not loopback_http)
         or not url.host
         or url.userinfo
         or "#" in value
         or "\\" in value
         or any(ord(char) <= 32 or ord(char) == 127 for char in value)
     ):
-        raise OAuthUnavailable("The MCP OAuth endpoint must use HTTPS.")
+        raise OAuthUnavailable(
+            "The MCP OAuth endpoint must use HTTPS or permitted loopback HTTP."
+        )
     return url
 
 
-def origin(value: str) -> tuple[str, str, int]:
-    url = https_url(value)
-    return url.scheme, url.host, url.port or 443
+def _origin(url: httpx2.URL) -> tuple[str, str, int]:
+    port = url.port if url.port is not None else (443 if url.scheme == "https" else 80)
+    return url.scheme, url.host, port
 
 
-def _issuer_discovery_url(value: str) -> httpx2.URL:
+def _issuer_endpoint(issuer: httpx2.URL, value: str) -> httpx2.URL:
+    endpoint = oauth_url(value, allow_loopback_http=issuer.scheme == "http")
+    if issuer.scheme == "http" and _origin(endpoint) != _origin(issuer):
+        raise OAuthUnavailable(
+            "The local OAuth endpoint is outside the configured issuer origin."
+        )
+    return endpoint
+
+
+def _issuer_discovery_url(url: httpx2.URL) -> httpx2.URL:
     # Root issuer URLs can use an implicit slash in resource metadata.
-    url = https_url(value)
     return url.copy_with(path="/") if url.path == "/" else url
 
 
@@ -113,7 +131,8 @@ def authorization_url(
         or "S256" not in metadata.code_challenge_methods_supported
     ):
         raise OAuthUnavailable("The issuer does not advertise OAuth PKCE S256.")
-    endpoint = https_url(metadata.authorization_endpoint)
+    issuer = oauth_url(metadata.issuer, allow_loopback_http=True)
+    endpoint = _issuer_endpoint(issuer, metadata.authorization_endpoint)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
     params = {
         "response_type": "code",
@@ -137,13 +156,16 @@ def authorization_url(
 class MCPOAuthProtocol:
     """Use one pooled async client for the supported OAuth grants."""
 
-    def __init__(self, client: httpx2.AsyncClient) -> None:
+    def __init__(
+        self, client: httpx2.AsyncClient, *, allow_loopback_http: bool = False
+    ) -> None:
         self.client = client
+        self.allow_loopback_http = allow_loopback_http
 
     async def _json_request(
         self,
         method: str,
-        url: str,
+        url: httpx2.URL,
         *,
         params: dict[str, str] | None = None,
         auth: httpx2.BasicAuth | None = None,
@@ -151,7 +173,7 @@ class MCPOAuthProtocol:
         try:
             async with self.client.stream(
                 method,
-                https_url(url),
+                url,
                 data=params,
                 auth=auth,
                 follow_redirects=False,
@@ -182,10 +204,11 @@ class MCPOAuthProtocol:
 
     async def issuer(self, issuer: str) -> OAuthMetadata:
         """Discover OAuth or OIDC metadata and require the pinned issuer."""
+        issuer_url = oauth_url(issuer, allow_loopback_http=self.allow_loopback_http)
         for url in build_oauth_authorization_server_metadata_discovery_urls(
             issuer, issuer
         ):
-            payload = await self._json_request("GET", url)
+            payload = await self._json_request("GET", _issuer_endpoint(issuer_url, url))
             if payload is None:
                 continue
             try:
@@ -198,7 +221,7 @@ class MCPOAuthProtocol:
                 raise OAuthUnavailable(
                     "The OAuth metadata issuer differs from the catalog."
                 )
-            https_url(metadata.token_endpoint)
+            _issuer_endpoint(issuer_url, metadata.token_endpoint)
             return metadata
         raise OAuthUnavailable("OAuth issuer metadata is unavailable.")
 
@@ -208,7 +231,9 @@ class MCPOAuthProtocol:
         """Discover the resource's pinned issuer and scope for a catalog entry."""
         oauth = server.settings.oauth
         assert server.url is not None and oauth is not None
-        target = https_url(server.url)
+        target = oauth_url(server.url, allow_loopback_http=self.allow_loopback_http)
+        local = target.scheme == "http"
+        issuer_url = oauth_url(oauth.issuer, allow_loopback_http=local)
         try:
             async with self.client.stream(
                 "POST",
@@ -230,9 +255,11 @@ class MCPOAuthProtocol:
                 challenged_scope = extract_scope_from_www_auth(response)
         except httpx2.HTTPError:
             raise OAuthUnavailable("The MCP resource is unavailable.") from None
-        if challenge and origin(challenge) not in {
-            origin(server.url),
-            origin(oauth.issuer),
+        if challenge and _origin(
+            oauth_url(challenge, allow_loopback_http=local)
+        ) not in {
+            _origin(target),
+            _origin(issuer_url),
         }:
             raise OAuthUnavailable(
                 "The resource metadata URL is outside the configured origins."
@@ -240,17 +267,19 @@ class MCPOAuthProtocol:
         for url in build_protected_resource_metadata_discovery_urls(
             challenge, server.url
         ):
-            payload = await self._json_request("GET", url)
+            payload = await self._json_request(
+                "GET", oauth_url(url, allow_loopback_http=local)
+            )
             if payload is None:
                 continue
             resource = ResourceMetadata.model_validate(payload)
             advertised = {
-                _issuer_discovery_url(issuer)
+                _issuer_discovery_url(oauth_url(issuer, allow_loopback_http=local))
                 for issuer in resource.authorization_servers
             }
             if (
                 resource.resource != server.url
-                or _issuer_discovery_url(oauth.issuer) not in advertised
+                or _issuer_discovery_url(issuer_url) not in advertised
             ):
                 raise OAuthUnavailable(
                     "The MCP resource does not advertise the configured issuer."
@@ -282,9 +311,11 @@ class MCPOAuthProtocol:
             raise OAuthUnavailable(
                 "The issuer does not support a configured client secret."
             )
-        payload = await self._json_request(
-            "POST", metadata.token_endpoint, params=params, auth=auth
+        issuer = oauth_url(
+            metadata.issuer, allow_loopback_http=self.allow_loopback_http
         )
+        endpoint = _issuer_endpoint(issuer, metadata.token_endpoint)
+        payload = await self._json_request("POST", endpoint, params=params, auth=auth)
         try:
             return TokenReply.model_validate(payload)
         except ValidationError:
@@ -303,7 +334,7 @@ class MCPOAuthProtocol:
         """Verify the signature, issuer, authorized client and original browser nonce."""
         if metadata.jwks_uri is None:
             raise OAuthUnavailable("The SSO issuer did not advertise signing keys.")
-        payload = await self._json_request("GET", metadata.jwks_uri)
+        payload = await self._json_request("GET", oauth_url(metadata.jwks_uri))
         if payload is None:
             raise OAuthUnavailable("The SSO signing keys are unavailable.")
         try:

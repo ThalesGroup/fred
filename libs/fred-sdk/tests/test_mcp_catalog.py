@@ -20,19 +20,34 @@ class ServiceEndpoints:
         return self.base_url
 
 
-@pytest.mark.parametrize("flow", ["authorization_code", "id_jag"])
-def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
+@pytest.mark.parametrize(
+    ("flow", "resource", "issuer"),
+    [
+        (
+            "authorization_code",
+            "https://gateway.example/mcp/tickets",
+            "https://login.example",
+        ),
+        ("id_jag", "https://gateway.example/mcp/tickets", "https://login.example"),
+        ("authorization_code", "http://localhost:8445/mcp", "http://localhost:8445/"),
+        ("authorization_code", "http://127.0.0.1:8445/mcp", "http://127.0.0.1:8445/"),
+        ("authorization_code", "http://[::1]:8445/mcp", "http://[::1]:8445/"),
+    ],
+)
+def test_oauth_catalog_accepts_supported_urls(
+    tmp_path: Path, flow: str, resource: str, issuer: str
+) -> None:
     catalog_path = tmp_path / "mcp.yaml"
     secret_variable = "MCP_TEST_SECRET"  # pragma: allowlist secret
     _write_instructions_catalog(
         catalog_path,
-        url="https://gateway.example/mcp/tickets",
+        url=resource,
         transport="streamable_http",
         auth_mode="oauth",
         settings={
             "oauth": {
                 "flow": flow,
-                "issuer": "https://login.example",
+                "issuer": issuer,
                 "client_id": "fred",
                 **({"client_secret_env": secret_variable} if flow == "id_jag" else {}),
             }
@@ -42,6 +57,8 @@ def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
     server = load_mcp_catalog(catalog_path).servers[0]
     assert server.settings.oauth is not None
     assert server.settings.oauth.flow == flow
+    assert server.url == resource
+    assert server.settings.oauth.issuer == issuer
 
 
 @pytest.mark.parametrize(
@@ -51,6 +68,27 @@ def test_oauth_catalog_accepts_both_grants(tmp_path: Path, flow: str) -> None:
         {"auth_mode": "user_token"},
         {"settings": {}},
         {"url": "http://gateway.example/mcp/tickets"},
+        {"url": "http://localhost:8445/mcp"},
+        {
+            "url": "http://localhost:8445/mcp",
+            "settings": {
+                "oauth": {
+                    "issuer": "http://localhost.example:8445/",
+                    "client_id": "fred",
+                }
+            },
+        },
+        {
+            "url": "http://localhost:8445/mcp",
+            "settings": {
+                "oauth": {
+                    "flow": "id_jag",
+                    "issuer": "http://localhost:8445/",
+                    "client_id": "fred",
+                    "client_secret_env": "MCP_TEST_SECRET",  # pragma: allowlist secret
+                }
+            },
+        },
         {
             "settings": {
                 "oauth": {
