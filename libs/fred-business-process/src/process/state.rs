@@ -202,22 +202,11 @@ pub struct ProcessView {
     pub phases_done: u32,
     /// Phases owed: an optional phase nobody started is not.
     pub phases_total: u32,
-    pub phases: Vec<PhaseView>,
     /// Every phase and activity, depth first in process order.
     pub work: Vec<WorkView>,
     /// Every checkpoint: between phases first, then between activities in process order.
     pub checkpoints: Vec<CheckpointView>,
     pub deliverables: Vec<DeliverableView>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-pub struct PhaseView {
-    pub key: String,
-    /// Checkpoints it comes after, directly or through other phases, not decided Go
-    /// nor Go with conditions, in process order. While any is listed the phase is
-    /// locked with all its activities: none can be started, finished, skipped or
-    /// reopened, nor their deliverables linked.
-    pub locked_by: Vec<String>,
 }
 
 /// A phase or an activity as the person sees it now.
@@ -414,10 +403,12 @@ pub fn work_status(state: &ProcessState, work: &Work) -> WorkStatus {
     }
 }
 
-/// A checkpoint between activities as its parent counts it: done once decided.
+/// A checkpoint between activities as its parent counts it: owed until decided, then
+/// complete without being work done, as a skipped activity is. A parent is done only
+/// when one of its activities was.
 fn decided(state: &ProcessState, checkpoint: &Checkpoint) -> WorkStatus {
     if checkpoint_decision(state, &checkpoint.key).is_some() {
-        WorkStatus::Done
+        WorkStatus::Skipped
     } else {
         WorkStatus::Todo
     }
@@ -654,7 +645,7 @@ pub fn derive_view(
             if check_state(&tree, state, &request).is_err() {
                 continue;
             }
-            match check_actor(def, &request, actor) {
+            match check_actor(&tree, &request, actor) {
                 Ok(()) => actions.push(action),
                 Err(ActionRefusal {
                     denial: Some(denial),
@@ -666,25 +657,13 @@ pub fn derive_view(
         (actions, denied)
     };
     let (mut done, mut total) = (0u32, 0u32);
-    let mut phases = Vec::with_capacity(def.phases.len());
-    let locks = |item: &WorkItem<'_>| -> Vec<String> {
-        locked_by(&tree, state, item)
-            .into_iter()
-            .map(str::to_owned)
-            .collect()
-    };
-    for item in tree.work().iter().filter(|item| item.is_phase()) {
-        let phase = item.phase;
+    for phase in &def.phases {
         if work_status(state, phase).is_complete() {
             done += 1;
         }
         if !passed_over(state, phase) {
             total += 1;
         }
-        phases.push(PhaseView {
-            key: phase.key.clone(),
-            locked_by: locks(item),
-        });
     }
     let work: Vec<WorkView> = tree
         .work()
@@ -697,7 +676,10 @@ pub fn derive_view(
                 number: item.number(),
                 status: work_status(state, item.work),
                 after: item.after().into_iter().map(|(number, _)| number).collect(),
-                locked_by: locks(item),
+                locked_by: locked_by(&tree, state, item)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
                 required_done,
                 required_total,
                 actions: if leaf {
@@ -778,7 +760,6 @@ pub fn derive_view(
         current_phase,
         phases_done: done,
         phases_total: total,
-        phases,
         work,
         checkpoints,
         deliverables,
@@ -901,26 +882,28 @@ fn check_state(
             }
         }
         A::DecideGo | A::DecideGoWithConditions | A::DecideNoGo => {
-            let checkpoint = target_checkpoint(def, request)?;
+            let checkpoint = target_checkpoint(tree, request)?;
             if checkpoint_decision(state, &checkpoint.key).is_some() {
                 return conflict(
                     "The checkpoint is already decided: reopen it to record another decision.",
                 );
             }
-            Ok(())
+            checkpoint_unlocked(tree, state, checkpoint)
         }
         A::ReopenCheckpoint => {
-            let checkpoint = target_checkpoint(def, request)?;
+            let checkpoint = target_checkpoint(tree, request)?;
             if checkpoint_decision(state, &checkpoint.key).is_none() {
                 return conflict("The checkpoint is not decided.");
             }
-            Ok(())
+            checkpoint_unlocked(tree, state, checkpoint)
         }
         A::LinkDeliverable => {
             let key = target(request)?;
             match tree.producer(key) {
                 Some(Producer::Work(item)) => unlocked(tree, state, item),
-                Some(Producer::Checkpoint(_)) => Ok(()),
+                Some(Producer::Checkpoint(checkpoint)) => {
+                    checkpoint_unlocked(tree, state, checkpoint)
+                }
                 None if def.expected.iter().any(|e| e.key == key) => Ok(()),
                 None => refuse(RefusalKind::NotFound, "Unknown deliverable."),
             }
@@ -964,11 +947,28 @@ fn unlocked<'d>(
     ))
 }
 
-fn target_checkpoint<'d>(
-    def: &'d ProcessDefinition,
+/// A checkpoint between activities is decided within the work that holds it: while
+/// that work is locked, so is its decision, its reopening and its deliverables. One
+/// between phases never waits.
+fn checkpoint_unlocked<'d>(
+    tree: &WorkTree<'d>,
+    state: &ProcessState,
+    checkpoint: &CheckpointItem<'d>,
+) -> Result<(), ActionRefusal> {
+    match checkpoint
+        .parent()
+        .and_then(|parent| tree.item(&parent.key))
+    {
+        Some(parent) => unlocked(tree, state, parent),
+        None => Ok(()),
+    }
+}
+
+fn target_checkpoint<'t, 'd>(
+    tree: &'t WorkTree<'d>,
     request: &ProcessAction,
-) -> Result<&'d Checkpoint, ActionRefusal> {
-    match def.checkpoint(target(request)?) {
+) -> Result<&'t CheckpointItem<'d>, ActionRefusal> {
+    match tree.checkpoint(target(request)?) {
         Some(checkpoint) => Ok(checkpoint),
         None => refuse(RefusalKind::NotFound, "Unknown checkpoint."),
     }
@@ -1001,14 +1001,14 @@ fn denied<T>(message: String, reason: DenialReason, roles: &[String]) -> Result<
 /// deciding roles record its decision, and they or a project Owner reopen it. Any
 /// other action belongs to every member who can write.
 pub fn check_actor(
-    def: &ProcessDefinition,
+    tree: &WorkTree<'_>,
     request: &ProcessAction,
     actor: &Actor<'_>,
 ) -> Result<(), ActionRefusal> {
     use ActionKind as A;
     match request.action {
         A::DecideGo | A::DecideGoWithConditions | A::DecideNoGo => {
-            let by = &target_checkpoint(def, request)?.by;
+            let by = &target_checkpoint(tree, request)?.by;
             if holds_one(actor, by) {
                 return Ok(());
             }
@@ -1019,7 +1019,7 @@ pub fn check_actor(
             )
         }
         A::ReopenCheckpoint => {
-            let by = &target_checkpoint(def, request)?.by;
+            let by = &target_checkpoint(tree, request)?.by;
             if actor.is_owner || holds_one(actor, by) {
                 return Ok(());
             }
@@ -1049,8 +1049,9 @@ pub fn apply_action(
 ) -> Result<ProcessState, ActionRefusal> {
     use ActionKind as A;
     check_request(request)?;
-    check_action(def, state, request)?;
-    check_actor(def, request, actor)?;
+    let tree = def.tree();
+    check_state(&tree, state, request)?;
+    check_actor(&tree, request, actor)?;
     let mut next = state.clone();
     let key = request.target.clone().unwrap_or_default();
     match request.action {

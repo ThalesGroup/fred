@@ -525,9 +525,9 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     assert_eq!(view.current_phase.as_deref(), Some("qualification"));
     assert_eq!(work(&view, "1").status, WorkStatus::Todo);
     // Locked directly or through the phases in between, in process order.
-    assert!(view.phases[0].locked_by.is_empty());
-    assert_eq!(view.phases[1].locked_by, ["go_no_go"]);
-    assert_eq!(view.phases[3].locked_by, ["go_no_go", "revue_offre"]);
+    assert!(work(&view, "1").locked_by.is_empty());
+    assert_eq!(work(&view, "2").locked_by, ["go_no_go"]);
+    assert_eq!(work(&view, "4").locked_by, ["go_no_go", "revue_offre"]);
     assert_eq!((view.phases_done, view.phases_total), (0, 4));
     // An activity card offers finishing and skipping; starting is the card's own move.
     assert_eq!(
@@ -643,8 +643,8 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     let view = derive_view(&def, &state, &boss);
     assert_eq!(view.checkpoints[0].status, CheckpointStatus::Go);
     // The Go unlocks the phases right after it; the one after the next checkpoint waits.
-    assert!(view.phases[1].locked_by.is_empty());
-    assert_eq!(view.phases[3].locked_by, ["revue_offre"]);
+    assert!(work(&view, "2").locked_by.is_empty());
+    assert_eq!(work(&view, "4").locked_by, ["revue_offre"]);
     // One person records the committee's decision; there is no vote per member.
     assert_eq!(
         view.checkpoints[0].record,
@@ -679,7 +679,7 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
     let reopen_go = with_comment(act(ActionKind::ReopenCheckpoint, "go_no_go"), "Revoir");
     let relocked = apply_action(&def, &state, &reopen_go, &boss).unwrap();
     let view = derive_view(&def, &relocked, &member);
-    assert_eq!(view.phases[1].locked_by, ["go_no_go"]);
+    assert_eq!(work(&view, "2").locked_by, ["go_no_go"]);
     assert_eq!(work(&view, "2").status, WorkStatus::Done);
     assert!(work(&view, "2.1").actions.is_empty());
 
@@ -713,7 +713,7 @@ fn checkpoints_lock_the_work_after_them_until_a_go() {
         Some("Relire la partie sécurité")
     );
     // A Go with conditions unlocks as a Go does.
-    assert!(view.phases[3].locked_by.is_empty());
+    assert!(work(&view, "4").locked_by.is_empty());
 
     // A No-Go stops the process and keeps the work after it locked; its deciders or an
     // owner reopen it, with a reason. Reopening cancels that decision only.
@@ -1037,7 +1037,7 @@ fn phases_read_their_status_from_their_activities() {
     assert_eq!((view.phases_done, view.phases_total), (1, 1));
     // The decisions are still awaited: the phase after one is locked, not current.
     assert_eq!(view.status, ProcessStatus::Running);
-    assert_eq!(view.phases[1].locked_by, ["review"]);
+    assert_eq!(work(&view, "2").locked_by, ["review"]);
     assert_eq!(view.current_phase, None);
     // Once started, the optional activity is owed until done or skipped.
     let started = apply_action(

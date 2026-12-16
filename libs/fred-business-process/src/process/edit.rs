@@ -77,8 +77,8 @@ phases:                            # at least one, 30 at most
                                    # a checkpoint locks it until decided Go
       - key: solution
         name: Solution technique   # an activity may hold activities, one level deeper
-        needs: [bid_kickoff]       # at most: phase 1 > activity 1.2 > activity 1.2.1
-        activities:
+        needs: [bid_kickoff]
+        activities:                # at most: phase 1 > activity 1.2 > activity 1.2.1
           - { key: architecture, name: Architecture, deliverables: [{ key: archi, name: Dossier d'architecture }] }
     checkpoints:                   # optional, on a phase or activity with activities:
       - key: bid_kickoff           # decision points between its activities, same fields

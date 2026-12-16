@@ -240,7 +240,7 @@ fn work_after_an_undecided_checkpoint_between_activities_is_locked() {
     let state = ProcessState::default();
     let shown = view(&def, &state);
     assert!(work(&shown, "1").locked_by.is_empty());
-    assert!(shown.phases[0].locked_by.is_empty());
+    assert!(work(&shown, "1").locked_by.is_empty());
     assert!(work(&shown, "1.1").locked_by.is_empty());
     assert_eq!(work(&shown, "1.2").locked_by, ["bko"]);
     // A lock holds the work below it too.
@@ -456,4 +456,188 @@ fn describe_changes(
         .into_iter()
         .map(|c| (c.kind, c.target))
         .collect()
+}
+
+#[test]
+fn a_decided_checkpoint_completes_its_parent_but_is_no_work_done() {
+    let def = definition(BID);
+    let phase = def.phase("prepare_bid").unwrap();
+    // A decision alone starts the parent; it is not work done.
+    let decided = run(
+        &def,
+        &ProcessState::default(),
+        act(ActionKind::DecideGo, "bko"),
+    );
+    assert_eq!(work_status(&decided, phase), WorkStatus::InProgress);
+    // Every activity skipped and every checkpoint decided: skipped, never done.
+    let mut state = decided;
+    for (action, target) in [
+        (ActionKind::SkipActivity, "response_strategy"),
+        (ActionKind::SkipActivity, "technical"),
+        (ActionKind::SkipActivity, "pricing"),
+        (ActionKind::DecideGo, "bbr"),
+        (ActionKind::SkipActivity, "finalize"),
+    ] {
+        state = run(&def, &state, act(action, target));
+    }
+    assert_eq!(work_status(&state, phase), WorkStatus::Skipped);
+    assert_eq!(view(&def, &state).status, ProcessStatus::Running);
+}
+
+/// The bid phase comes after a top-level go/no-go, and its offer holds a quality
+/// review between its two activities, one level deeper.
+fn behind_a_gate() -> String {
+    let yaml = with(
+        BID,
+        "  - key: prepare_bid\n",
+        "  - key: qualify\n    name: Qualify\n    deliverables: [{ key: brief, name: Brief }]\n  - key: prepare_bid\n    needs: [go]\n",
+    );
+    let yaml = with(
+        &yaml,
+        "          - key: pricing\n            name: Pricing\n",
+        "          - key: pricing\n            name: Pricing\n            needs: [qa]\n        checkpoints:\n          - { key: qa, name: QA, by: board, needs: [technical], deliverables: [{ key: qa_note, name: QA note }] }\n",
+    );
+    format!("{yaml}checkpoints:\n  - {{ key: go, name: Go, by: board, needs: [qualify] }}\n")
+}
+
+#[test]
+fn a_checkpoint_inside_locked_work_waits_with_it() {
+    let def = definition(&behind_a_gate());
+    let tree = def.tree();
+    assert_eq!(
+        tree.checkpoint("qa").unwrap().path,
+        "phases[1].activities[1].checkpoints[0]"
+    );
+    let state = ProcessState::default();
+    // Its phase waits for the go/no-go: neither decision inside it can be taken yet,
+    // nor its minutes linked.
+    for request in [
+        act(ActionKind::DecideGo, "bko"),
+        ProcessAction {
+            comment: Some("Out of scope.".into()),
+            ..act(ActionKind::DecideNoGo, "bko")
+        },
+        linking("bko_minutes", "doc-1"),
+    ] {
+        let refused = check_action(&def, &state, &request).unwrap_err();
+        assert_eq!(refused.kind, RefusalKind::Conflict, "{request:?}");
+        assert!(
+            refused
+                .message
+                .starts_with("Phase `prepare_bid` is locked until checkpoint `go`")
+        );
+    }
+    let shown = view(&def, &state);
+    let bko = shown.checkpoints.iter().find(|c| c.key == "bko").unwrap();
+    assert!(bko.actions.is_empty() && bko.denied.is_empty());
+    // Once Go, the kick-off is decided; the review one level deeper waits for it.
+    let state = run(&def, &state, act(ActionKind::DecideGo, "go"));
+    assert_eq!(
+        check_action(&def, &state, &act(ActionKind::DecideGo, "qa"))
+            .unwrap_err()
+            .kind,
+        RefusalKind::Conflict
+    );
+    let state = run(&def, &state, act(ActionKind::DecideGo, "bko"));
+    let shown = view(&def, &state);
+    assert_eq!(work(&shown, "2.2.2").locked_by, ["qa"]);
+    assert!(work(&shown, "2.2.1").locked_by.is_empty());
+    let state = run(&def, &state, act(ActionKind::DecideGo, "qa"));
+    let shown = view(&def, &state);
+    assert!(work(&shown, "2.2.2").locked_by.is_empty());
+    assert_eq!(work(&shown, "2.3").locked_by, ["bbr"]);
+    // Reopening a decision inside locked work waits too.
+    let reopen = ProcessAction {
+        comment: Some("Redo.".into()),
+        ..act(ActionKind::ReopenCheckpoint, "qa")
+    };
+    let relocked = ProcessState {
+        checkpoints: state
+            .checkpoints
+            .iter()
+            .filter(|(key, _)| *key != "bko")
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+        ..state.clone()
+    };
+    assert_eq!(
+        check_action(&def, &relocked, &reopen).unwrap_err().kind,
+        RefusalKind::Conflict
+    );
+    assert!(check_action(&def, &state, &reopen).is_ok());
+}
+
+#[test]
+fn minutes_of_a_later_checkpoint_beside_it_are_not_upstream() {
+    let report = parse_process(
+        &with(
+            BID,
+            "        deliverables: [{ key: strategy",
+            "        inputs: [deliverable:bko_minutes]\n        deliverables: [{ key: strategy",
+        ),
+        ProcessScope::Team,
+    );
+    let wrong = find(&report, "not_upstream");
+    assert_eq!(wrong.path, "phases[0].activities[0].inputs[0]");
+    assert_eq!(
+        wrong.message,
+        "`bko_minutes` is produced by `bko`, which is not upstream of `response_strategy` through needs."
+    );
+}
+
+#[test]
+fn a_decided_checkpoint_between_activities_moved_or_removed_is_confirmed() {
+    let before = definition(&behind_a_gate());
+    let state = [
+        act(ActionKind::DecideGo, "go"),
+        act(ActionKind::DecideGo, "bko"),
+        act(ActionKind::DecideGo, "qa"),
+    ]
+    .into_iter()
+    .fold(ProcessState::default(), |state, request| {
+        run(&before, &state, request)
+    });
+    // `qa` moves up beside the offer; `bko` goes.
+    let moved = behind_a_gate()
+        .replace("            needs: [qa]\n", "")
+        .replace(
+            "        checkpoints:\n          - { key: qa, name: QA, by: board, needs: [technical], deliverables: [{ key: qa_note, name: QA note }] }\n",
+            "",
+        )
+        .replace(
+            "    checkpoints:\n      - key: bko",
+            "    checkpoints:\n      - { key: qa, name: QA, by: board, needs: [write_offer], deliverables: [{ key: qa_note, name: QA note }] }\n      - key: bko",
+        );
+    let without = moved
+        .replace("        needs: [bko]\n", "")
+        .replace(
+            "      - key: bko\n        name: BKO — Bid Kick-Off\n        by: board\n        needs: [response_strategy]\n        requires: [strategy]\n        deliverables: [{ key: bko_minutes, name: BKO minutes }]\n",
+            "",
+        );
+    let after = definition(&without);
+    let plan = diff_for_apply(&before, &after, &state);
+    let rules = |changes: &[ApplyChange]| -> Vec<(String, String)> {
+        changes
+            .iter()
+            .filter(|c| c.target == "qa" || c.target == "bko")
+            .map(|c| (c.rule.clone(), c.message.clone()))
+            .collect()
+    };
+    assert_eq!(
+        rules(&plan.direct),
+        [(
+            "checkpoint_moved".to_owned(),
+            "Checkpoint `QA` moves between the activities of `Prepare Bid`.".to_owned()
+        )]
+    );
+    assert_eq!(
+        rules(&plan.to_confirm),
+        [(
+            "decided_checkpoint_removed".to_owned(),
+            "Checkpoint `BKO — Bid Kick-Off` is decided and is removed: its decision stays in the journal.".to_owned()
+        )]
+    );
+    let next = reconcile_state(&after, &state);
+    let kept: Vec<&str> = next.checkpoints.keys().map(String::as_str).collect();
+    assert_eq!(kept, ["go", "qa"]);
 }

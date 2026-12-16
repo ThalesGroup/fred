@@ -1051,7 +1051,8 @@ impl Checker<'_> {
                 let Some(producer) = tree.producer(key) else {
                     continue;
                 };
-                if producer.step() == item.phase.key {
+                let same_phase = producer.step() == item.phase.key;
+                if same_phase && matches!(producer, Producer::Work(_)) {
                     // The spec's own example reads a same-phase deliverable: kept as a
                     // warning, unless a checkpoint between activities holds this work
                     // back until its producer is behind it.
@@ -1065,14 +1066,17 @@ impl Checker<'_> {
                         );
                     }
                 } else if !tree.reaches(producer, &behind) {
+                    // A checkpoint between activities of its own phase it does not come
+                    // after decides later, or beside it: its deliverables are not there.
+                    let (from, to) = if same_phase {
+                        (producer.key(), item.work.key.as_str())
+                    } else {
+                        (producer.step(), item.phase.key.as_str())
+                    };
                     self.error(
                         path,
                         "not_upstream",
-                        format!(
-                            "`{key}` is produced by `{}`, which is not upstream of `{}` through needs.",
-                            producer.step(),
-                            item.phase.key
-                        ),
+                        format!("`{key}` is produced by `{from}`, which is not upstream of `{to}` through needs."),
                     );
                 }
             }
@@ -1134,6 +1138,12 @@ impl Checker<'_> {
                 );
             }
         }
+        // What each open leaf is behind, read once for the checkpoints between activities.
+        let behind: BTreeMap<&str, BTreeSet<&str>> = open_leaves
+            .values()
+            .flatten()
+            .map(|&leaf| (leaf, tree.behind(leaf)))
+            .collect();
         let read_downstream: BTreeSet<&str> = open_leaves
             .keys()
             .flat_map(|phase| tree.upstream(phase).iter().copied())
@@ -1147,9 +1157,11 @@ impl Checker<'_> {
                     Producer::Checkpoint(checkpoint) => {
                         checkpoint.is_nested()
                             && open_leaves.get(checkpoint.step()).is_some_and(|leaves| {
-                                leaves
-                                    .iter()
-                                    .any(|leaf| tree.reaches(producer, &tree.behind(leaf)))
+                                leaves.iter().any(|leaf| {
+                                    behind
+                                        .get(leaf)
+                                        .is_some_and(|behind| tree.reaches(producer, behind))
+                                })
                             })
                     }
                 };

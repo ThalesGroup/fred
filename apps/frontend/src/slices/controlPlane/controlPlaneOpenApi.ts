@@ -8861,14 +8861,6 @@ export type DeliverableView = {
   is_final: boolean;
   key: string;
 };
-export type PhaseView = {
-  key: string;
-  /** Checkpoints it comes after, directly or through other phases, not decided Go
-    nor Go with conditions, in process order. While any is listed the phase is
-    locked with all its activities: none can be started, finished, skipped or
-    reopened, nor their deliverables linked. */
-  locked_by: string[];
-};
 export type InputView = {
   /** It can be worked from now: an expected document linked, a deliverable linked
     and its leaf done or its checkpoint decided. A `document:` input is available while it lives. */
@@ -8907,7 +8899,6 @@ export type ProcessView = {
   /** First phase in progress, else the first phase to do that comes after work done. */
   current_phase: string | null;
   deliverables: DeliverableView[];
-  phases: PhaseView[];
   /** Phases done or skipped. */
   phases_done: number;
   /** Phases owed: an optional phase nobody started is not. */

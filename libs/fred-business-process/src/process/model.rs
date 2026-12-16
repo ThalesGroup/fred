@@ -448,11 +448,19 @@ impl ProcessDefinition {
         self.phases.iter().find(|phase| phase.key == key)
     }
 
-    /// A checkpoint between phases or between activities, by key.
+    /// A checkpoint between phases or between activities, by key. For many lookups,
+    /// build the tree once and use [`WorkTree::checkpoint`].
     pub fn checkpoint(&self, key: &str) -> Option<&Checkpoint> {
-        self.all_checkpoints()
-            .into_iter()
+        fn below<'a>(work: &'a Work, key: &str) -> Option<&'a Checkpoint> {
+            work.checkpoints
+                .iter()
+                .find(|checkpoint| checkpoint.key == key)
+                .or_else(|| work.activities.iter().find_map(|a| below(a, key)))
+        }
+        self.checkpoints
+            .iter()
             .find(|checkpoint| checkpoint.key == key)
+            .or_else(|| self.phases.iter().find_map(|phase| below(phase, key)))
     }
 
     /// Every checkpoint: those between phases, then those between activities, in

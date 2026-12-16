@@ -91,6 +91,21 @@ pub(super) fn moved(old: &WorkItem<'_>, new: &WorkItem<'_>) -> Option<String> {
     }
 }
 
+/// What a checkpoint's change of place says: between phases or between the
+/// activities of another work. None when it stays.
+fn moved_checkpoint(old: &CheckpointItem<'_>, new: &CheckpointItem<'_>) -> Option<String> {
+    let name = &new.name;
+    match (old.parent(), new.parent()) {
+        (None, None) => None,
+        (Some(was), Some(is)) if was.key == is.key => None,
+        (_, Some(is)) => Some(format!(
+            "Checkpoint `{name}` moves between the activities of `{}`.",
+            is.name
+        )),
+        (Some(_), None) => Some(format!("Checkpoint `{name}` moves between the phases.")),
+    }
+}
+
 /// Work started or done on it, or below it.
 fn has_work(state: &ProcessState, work: &Work) -> bool {
     work_status(state, work) != WorkStatus::Todo
@@ -228,9 +243,28 @@ pub fn diff_for_apply(
             format!("{what} `{}` is added.", new.work.name),
         ));
     }
-    for old in applied.all_checkpoints() {
-        let new = draft.checkpoint(&old.key);
-        if new.is_some_and(|new| !differs(old, new)) {
+    for old in before.checkpoints() {
+        let new = after.checkpoint(&old.key);
+        let moved = new.and_then(|new| moved_checkpoint(old, new));
+        if let Some(message) = &moved {
+            plan.direct
+                .push(change("checkpoint_moved", &old.key, message.clone()));
+        }
+        // Compared without `needs` across a move: they name work of another level.
+        let changed = new.is_none_or(|new| match moved {
+            Some(_) => differs(
+                &Checkpoint {
+                    needs: Vec::new(),
+                    ..old.checkpoint.clone()
+                },
+                &Checkpoint {
+                    needs: Vec::new(),
+                    ..new.checkpoint.clone()
+                },
+            ),
+            None => differs(old.checkpoint, new.checkpoint),
+        });
+        if !changed {
             continue;
         }
         let rule = if new.is_some() {
@@ -238,6 +272,7 @@ pub fn diff_for_apply(
         } else {
             "checkpoint_removed"
         };
+        let name = new.map_or(old.name.as_str(), |n| n.name.as_str());
         if state.checkpoints.contains_key(&old.key) {
             // Its record stays in the journal and on the Wiki; a removed checkpoint's
             // decision goes with it.
@@ -245,8 +280,7 @@ pub fn diff_for_apply(
                 &format!("decided_{rule}"),
                 &old.key,
                 format!(
-                    "Checkpoint `{}` is decided and {}.",
-                    new.map_or(old.name.as_str(), |n| n.name.as_str()),
+                    "Checkpoint `{name}` is decided and {}.",
                     if new.is_some() {
                         "changes: its decision stands"
                     } else {
@@ -259,8 +293,7 @@ pub fn diff_for_apply(
                 rule,
                 &old.key,
                 format!(
-                    "Checkpoint `{}` {}.",
-                    new.map_or(old.name.as_str(), |n| n.name.as_str()),
+                    "Checkpoint `{name}` {}.",
                     if new.is_some() {
                         "changes"
                     } else {
@@ -270,8 +303,8 @@ pub fn diff_for_apply(
             ));
         }
     }
-    for checkpoint in draft.all_checkpoints() {
-        if applied.checkpoint(&checkpoint.key).is_none() {
+    for checkpoint in after.checkpoints() {
+        if before.checkpoint(&checkpoint.key).is_none() {
             plan.direct.push(change(
                 "checkpoint_added",
                 &checkpoint.key,
@@ -336,7 +369,7 @@ pub fn reconcile_state(def: &ProcessDefinition, state: &ProcessState) -> Process
     next.activities
         .retain(|key, _| leaves.contains(key.as_str()));
     next.checkpoints
-        .retain(|key, _| def.checkpoint(key).is_some());
+        .retain(|key, _| tree.checkpoint(key).is_some());
     next
 }
 

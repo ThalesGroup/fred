@@ -284,7 +284,7 @@ fn a_leaf_phase_is_worked_on_itself_once_its_checkpoint_is_go() {
     let (none, lead) = writer();
     let member = actor("member", &none);
     let locked = derive_view(&def, &ProcessState::default(), &member);
-    assert_eq!(locked.phases[1].locked_by, ["go"]);
+    assert_eq!(work(&locked, "2").locked_by, ["go"]);
     assert!(work(&locked, "2").actions.is_empty());
     let refused = check_action(&def, &ProcessState::default(), &linking("receipt", "d1"));
     assert_eq!(refused.unwrap_err().kind, RefusalKind::Conflict);

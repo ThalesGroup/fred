@@ -1960,7 +1960,7 @@ checkpoints:
     // Until the checkpoint before it is decided Go, a phase is locked: its activities
     // stay as they are, and the view says which decision it waits for.
     assert_eq!(
-        read.1["view"]["phases"][1]["locked_by"],
+        work_in(&read.1["view"], "2")["locked_by"],
         json!(["review"]),
         "{read:?}"
     );
@@ -2035,7 +2035,7 @@ checkpoints:
     assert!(record.get("participants").is_none(), "{decided:?}");
     assert!(record.get("minutes_document_id").is_none(), "{decided:?}");
     assert_eq!(
-        decided.1["view"]["phases"][1]["locked_by"],
+        work_in(&decided.1["view"], "2")["locked_by"],
         json!([]),
         "{decided:?}"
     );
