@@ -252,6 +252,12 @@ impl Storage {
         .fetch_all(&mut *tx)
         .await?;
         let deliverables = crate::process::filled_by(&mut tx, space, &documents).await?;
+        let with_subfolders: Vec<Uuid> = sqlx::query_scalar(
+            "select distinct parent_id from folder where parent_id=any($1) and deletion_id is null",
+        )
+        .bind(&folders)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Directory {
             items,
@@ -265,6 +271,7 @@ impl Storage {
             uploaders: Default::default(),
             agents: agents.into_iter().collect(),
             deliverables,
+            with_subfolders,
         })
     }
 

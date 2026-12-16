@@ -12,7 +12,10 @@ vi.mock("react-i18next", () => ({
     t: (key: string, values?: Record<string, unknown>) => (values ? `${key}:${Object.values(values).join("|")}` : key),
   }),
 }));
-const { browse, pages } = vi.hoisted(() => ({ browse: vi.fn(), pages: new Map<string, unknown>() }));
+const { browse, pages } = vi.hoisted(() => ({
+  browse: vi.fn(),
+  pages: new Map<string, { items: { kind: string; data: { id: string } }[] }>(),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useLazyEntriesQuery: () => [browse],
 }));
@@ -160,7 +163,7 @@ const doc = (id: string, folderId: string | null) => ({
     created_by: "u1",
   },
 });
-const listing = (items: unknown[], ancestors: unknown[] = []) => ({
+const listing = (items: { kind: string; data: { id: string } }[], ancestors: unknown[] = []) => ({
   items,
   total: items.length,
   ancestors,
@@ -181,7 +184,12 @@ describe("LinkDeliverableDialog", () => {
       unwrap: async () => {
         const page = pages.get(parentId);
         if (!page) throw new Error("Unknown folder");
-        return page;
+        // As the API says it: the listed folders that hold folders.
+        const holders = page.items
+          .filter((entry) => entry.kind === "folder")
+          .map((entry) => entry.data.id)
+          .filter((id) => pages.get(id)?.items.some((entry) => entry.kind === "folder"));
+        return { ...page, with_subfolders: holders };
       },
     }));
   });

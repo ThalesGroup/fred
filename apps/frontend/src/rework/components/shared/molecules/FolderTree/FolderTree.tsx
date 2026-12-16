@@ -28,7 +28,7 @@ export interface FolderTreeProps {
   className?: string;
 }
 
-/** One space's folders as a tree, from its top-level folders, each with a chevron as in the Documents page. */
+/** One space's folders as a tree, from its top-level folders, with a chevron on those holding folders. */
 export function FolderTree({
   listings,
   expanded,
@@ -41,6 +41,12 @@ export function FolderTree({
   className,
 }: FolderTreeProps) {
   const { t } = useTranslation();
+
+  // Read already, a folder tells its own subfolders; otherwise its parent's listing does.
+  const opens = (parentId: string, id: string) => {
+    const own = listings[id];
+    return own ? own.folders.some((folder) => folder.id !== hidden) : !!listings[parentId]?.withSubfolders.includes(id);
+  };
 
   const renderFolders = (parentId: string, depth: number): ReactNode => {
     const folders = listings[parentId]?.folders.filter((folder) => folder.id !== hidden);
@@ -56,21 +62,25 @@ export function FolderTree({
                 className={`${styles.row} ${isCurrent ? styles.selected : ""}`}
                 style={{ paddingLeft: `${depth * TREE_INDENT + 4}px` }}
               >
-                <IconButton
-                  type="button"
-                  variant="icon"
-                  size="2xs"
-                  color="on-surface-retreat"
-                  icon={{ category: "outlined", type: isExpanded ? "expand_more" : "chevron_right" }}
-                  aria-label={t(isExpanded ? "rework.resources.tree.collapse" : "rework.resources.tree.expand", {
-                    name: folder.name,
-                  })}
-                  aria-expanded={isExpanded}
-                  onClick={(event) => {
-                    // A double-click on the name toggles already.
-                    if (event.detail <= 1) onToggle(folder.id);
-                  }}
-                />
+                {opens(parentId, folder.id) ? (
+                  <IconButton
+                    type="button"
+                    variant="icon"
+                    size="2xs"
+                    color="on-surface-retreat"
+                    icon={{ category: "outlined", type: isExpanded ? "expand_more" : "chevron_right" }}
+                    aria-label={t(isExpanded ? "rework.resources.tree.collapse" : "rework.resources.tree.expand", {
+                      name: folder.name,
+                    })}
+                    aria-expanded={isExpanded}
+                    onClick={(event) => {
+                      // A double-click on the name toggles already.
+                      if (event.detail <= 1) onToggle(folder.id);
+                    }}
+                  />
+                ) : (
+                  <span className={styles.leaf} aria-hidden />
+                )}
                 <button
                   type="button"
                   className={styles.name}

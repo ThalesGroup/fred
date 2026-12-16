@@ -261,6 +261,8 @@ pub struct Directory {
     /// For listed documents linked to the project's process: the deliverables they fill,
     /// which deleting them leaves not linked.
     pub deliverables: std::collections::HashMap<Uuid, Vec<crate::process::FilledDeliverable>>,
+    /// The listed folders that hold at least one folder, so a tree opens only those.
+    pub with_subfolders: Vec<Uuid>,
 }
 
 #[derive(Deserialize, Default, utoipa::ToSchema)]

@@ -511,6 +511,11 @@ async fn folder_directory_pages_and_atomic_subtree_lifecycle() {
     assert_eq!(first["total"], 231);
     assert_eq!(first["can_write"], true);
     assert_eq!(first["ancestors"][0]["id"], root.id.to_string());
+    // Only the child holds a folder; the seeded ones hold none.
+    assert_eq!(
+        first["with_subfolders"],
+        serde_json::json!([child.id.to_string()])
+    );
     assert_eq!(
         first["items"][0]["data"]["created_at"],
         serde_json::to_value(child.created_at).unwrap()

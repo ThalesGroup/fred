@@ -7377,6 +7377,8 @@ export type Directory = {
   uploaders: {
     [key: string]: string;
   };
+  /** The listed folders that hold at least one folder, so a tree opens only those. */
+  with_subfolders: string[];
 };
 export type EntryOrder = "name_asc" | "name_desc" | "created_asc" | "created_desc" | "size_asc" | "size_desc";
 export type TeamJoinLink = {

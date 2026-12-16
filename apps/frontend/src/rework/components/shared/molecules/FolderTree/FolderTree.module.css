@@ -38,6 +38,12 @@
   color: var(--on-secondary-container);
 }
 
+/* In place of the chevron on a folder without folders: as wide, names stay aligned. */
+.leaf {
+  flex: none;
+  width: var(--spacing-l);
+}
+
 .name {
   display: flex;
   flex: 1;

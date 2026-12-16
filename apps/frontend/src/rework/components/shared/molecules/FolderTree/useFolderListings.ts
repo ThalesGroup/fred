@@ -20,6 +20,8 @@ export interface FolderListing {
   canWrite: boolean;
   /** Whether documents added here can be processed for search. */
   processingEnabled: boolean;
+  /** The listed folders that hold at least one folder. */
+  withSubfolders: string[];
 }
 
 /**
@@ -66,6 +68,7 @@ export function useFolderListings(spaceId: string, { foldersOnly = false }: { fo
             ancestors: [],
             canWrite: false,
             processingEnabled: false,
+            withSubfolders: [],
           };
           let offset = 0;
           let total = 0;
@@ -86,6 +89,7 @@ export function useFolderListings(spaceId: string, { foldersOnly = false }: { fo
               else listing.documents.push(entry.data);
             }
             Object.assign(listing.uploaders, page.uploaders);
+            listing.withSubfolders.push(...page.with_subfolders);
             listing.ancestors = page.ancestors;
             listing.canWrite = page.can_write;
             listing.processingEnabled = page.processing_enabled;

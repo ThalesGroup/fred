@@ -12,7 +12,10 @@ vi.mock("react-i18next", () => ({
     t: (key: string, values?: Record<string, unknown>) => (values ? `${key}:${Object.values(values).join("|")}` : key),
   }),
 }));
-const { browse, pages } = vi.hoisted(() => ({ browse: vi.fn(), pages: new Map<string, unknown>() }));
+const { browse, pages } = vi.hoisted(() => ({
+  browse: vi.fn(),
+  pages: new Map<string, { items: { kind: string; data: { id: string } }[] }>(),
+}));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useLazyEntriesQuery: () => [browse],
   useMySpacesQuery: () => ({ currentData: [] }),
@@ -84,7 +87,12 @@ describe("FolderChoiceDialog", () => {
       unwrap: async () => {
         const page = pages.get(parentId);
         if (!page) throw new Error("Unknown folder");
-        return page;
+        // As the API says it: the listed folders that hold folders.
+        const holders = page.items
+          .filter((entry) => entry.kind === "folder")
+          .map((entry) => entry.data.id)
+          .filter((id) => pages.get(id)?.items.some((entry) => entry.kind === "folder"));
+        return { ...page, with_subfolders: holders };
       },
     }));
   });
@@ -134,7 +142,7 @@ describe("FolderChoiceDialog", () => {
     });
   });
 
-  it("starts the tree at the top-level folders, each with a chevron", async () => {
+  it("starts the tree at the top-level folders, a chevron only on those holding folders", async () => {
     await renderDialog();
     expect(treeRows().map((row) => row.lastElementChild?.textContent)).toEqual(["phase-1", "moved"]);
     expect(treeRows().some((row) => row.getAttribute("aria-pressed") === "true")).toBe(false);
@@ -142,7 +150,7 @@ describe("FolderChoiceDialog", () => {
       'button[aria-label="rework.resources.tree.expand:phase-1"]',
     )!;
     expect(chevron.getAttribute("aria-expanded")).toBe("false");
-    expect(document.body.querySelector('button[aria-label="rework.resources.tree.expand:moved"]')).not.toBeNull();
+    expect(document.body.querySelector('button[aria-label="rework.resources.tree.expand:moved"]')).toBeNull();
 
     await act(async () => chevron.click());
     await settle();
