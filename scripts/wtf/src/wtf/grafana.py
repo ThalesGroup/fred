@@ -53,6 +53,7 @@ class Service:
     name: str
     port: int | None
     path: str | None
+    tracks_status: bool = True
 
     def reachable(self) -> bool:
         assert self.port is not None
@@ -66,8 +67,15 @@ class Service:
 
 
 def describe_service(
-    label: str, root: Path, cwd: Path, argv: tuple[str, ...]
+    label: str,
+    root: Path,
+    cwd: Path,
+    argv: tuple[str, ...],
+    *,
+    tracks_status: bool = True,
 ) -> Service:
+    if not tracks_status:
+        return Service(label, None, None, tracks_status=False)
     relative = cwd.relative_to(root).parts if cwd.is_relative_to(root) else ()
     name = None
     if len(relative) == 2 and relative[0] == "apps":
@@ -134,7 +142,7 @@ class Grafana:
         self.announced = False
 
     def state(self, task: str, state: State) -> None:
-        if self.states.get(task) != state:
+        if self.services[task].tracks_status and self.states.get(task) != state:
             self.states[task] = state
             self.changed = True
 
@@ -182,6 +190,8 @@ class Grafana:
 
     async def monitor(self, task: str, process: asyncio.subprocess.Process) -> None:
         service = self.services[task]
+        if not service.tracks_status:
+            return
         if service.port is None:
             if process.returncode is None:
                 self.state(task, State.RUNNING)
@@ -234,6 +244,7 @@ class Grafana:
                     records.extend(
                         Record("wtf-inventory", service.name, str(time.time_ns()), "{}")
                         for service in self.services.values()
+                        if service.tracks_status
                     )
                     inventory_at = now + INVENTORY_SECONDS
                 if self.changed or now >= heartbeat_at or closing:

@@ -22,6 +22,10 @@ Select the Fred local environment in Codex desktop for automatic worktree setup.
 
 Deploy Fred normally. In existing developer scripts, replace `wtf patch-wt` with
 `wtf setup --vscode` when refreshing previously configured VS Code files.
+Update explicit task references from `All Services [env server]` to
+`All Services [env prod]`. Both all-services tasks now apply database
+migrations before startup. The prod task selects `configuration_prod.yaml`
+for both migrations and backend processes.
 
 ## Validation
 

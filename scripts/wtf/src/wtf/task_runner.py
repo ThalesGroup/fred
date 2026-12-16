@@ -306,7 +306,13 @@ def run_tasks(
     grafana = None
     if grafana_ports:
         services = {
-            name: describe_service(name, root, task.cwd, task.argv)
+            name: describe_service(
+                name,
+                root,
+                task.cwd,
+                task.argv,
+                tracks_status=tasks[name].get("group") != "build",
+            )
             for name, task in plan.items()
             if task.argv
         }

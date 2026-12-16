@@ -18,8 +18,9 @@ You can also run the version in the current checkout with
   and reuses them when setup runs again.
 - `wtf run` starts the default build task from the current checkout's
   [VS Code tasks](../../.vscode/tasks.json). This is **All Services [env local]**,
-  which starts the three APIs, three workers and frontend. Use
-  `wtf run 'All Services [env server]'` for the server profile.
+  which runs migrations before starting the three APIs, three workers and
+  frontend. Use `wtf run 'All Services [env prod]'` to migrate and start the
+  backends with `config/configuration_prod.yaml`.
   Press **Ctrl+C** in the running terminal to stop that invocation's services.
 - `wtf setup --vscode` additionally configures worktree-local VS Code tasks,
   debugger ports and a distinct title bar. Add `--autorun-task '<label>'`
@@ -36,11 +37,11 @@ skip-worktree. Use `wtf show-hidden-files` before editing or committing those
 files, and `wtf setup` after restoring the checked-in defaults. VS Code
 workspace overrides also use skip-worktree when requested.
 
-The service tasks expect the local infrastructure and database schemas to be
-available, as they do in VS Code. Only service listener ports and local URLs
-are isolated. Copied environment files can still point to the same database,
-Temporal namespace and task queues. Use separate infrastructure or worktree
-profiles when testing worker behavior that requires data or queue isolation.
+The service tasks expect the local infrastructure to be available. Migrations
+run through the root Makefile run one at a time for the same OS user. Service listener ports and local URLs are isolated. Copied environment
+files can still point to the same database, Temporal namespace and task queues.
+Use separate infrastructure or worktree profiles when testing different schema
+revisions or worker behavior that requires data or queue isolation.
 See the [local testing guide](../../docs/swift/TESTING.md).
 
 ## Use from Codex desktop
@@ -56,7 +57,9 @@ worktree that Git created separately, run `wtf setup` from its terminal once.
 
 With the deployment factory's local `make logging-up` stack running, use
 `wtf run --grafana` and open the dashboard link printed at startup. The
-`$fred-start` skill uses this mode and opens the filtered dashboard in Codex.
+`$fred-start` skill uses this mode with **All Services [env prod]** by default
+and opens the filtered dashboard in Codex. The migration output appears in the
+logs while the status table tracks the service processes.
 The dashboard still works when several checkouts run in parallel. Each
 checkout's filter stays the same across runs and branch switches.
 
