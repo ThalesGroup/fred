@@ -25,6 +25,9 @@ vi.mock("react-redux", () => ({ useDispatch: () => () => {} }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async (importActual) => ({
   ...(await importActual<object>()),
   useAgentMemoryQuery: () => ({}),
+  usePromptCatalogQuery: () => ({}),
+  useListPromptCategoriesQuery: () => ({}),
+  useLazyGetPromptQuery: () => [vi.fn(), {}],
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
@@ -49,7 +52,6 @@ vi.mock("./TemplateBrowser/TemplateBrowser.tsx", () => ({
   ),
 }));
 vi.mock("./RecommendedModelField/RecommendedModelField", () => ({ RecommendedModelField: () => null }));
-vi.mock("./TuningFieldRenderer.tsx", () => ({ TuningFieldRenderer: () => null }));
 vi.mock("../../../../features/capabilities/configWidgetRegistry.ts", () => ({ configWidgetFor: () => undefined }));
 
 const template: AgentTemplateSummary = {
@@ -307,3 +309,87 @@ it.each([{ manual: [] }, { manual: ["document_access"] }])(
     expect(submitted.mock.calls[0][0].selectedCapabilityIds).toEqual(manual);
   },
 );
+
+const optionalDocumentIds = ["document_summarize", "document_verbatim", "document_extract", "document_similarity"];
+const requiredDocumentTemplate: AgentTemplateSummary = {
+  ...template,
+  required_capability_ids: ["document_access"],
+  available_capabilities: [
+    {
+      ...template.available_capabilities[0],
+      config_fields: ["attachments", "team_documents"].map((key) => ({
+        key,
+        type: "boolean",
+        title: key,
+        default: true,
+      })),
+    },
+    ...optionalDocumentIds.map((id) => ({ id, name: `capability.${id}.name`, description: id })),
+  ],
+};
+
+it("toggles optional document packs around required access and retains shared tools only while another pack is on", async () => {
+  createForm(requiredDocumentTemplate);
+  expect(attachmentsPack().getAttribute("aria-checked")).toBe("false");
+  expect(teamPack().getAttribute("aria-checked")).toBe("false");
+  click(attachmentsPack());
+  expect(attachmentsPack().getAttribute("aria-checked")).toBe("true");
+  expect(teamPack().getAttribute("aria-checked")).toBe("false");
+  click(teamPack());
+  click(attachmentsPack());
+  expect(attachmentsPack().getAttribute("aria-checked")).toBe("false");
+  expect(teamPack().getAttribute("aria-checked")).toBe("true");
+  advanced();
+  expect(capability("document_access").checked).toBe(true);
+  expect(capability("document_access").disabled).toBe(true);
+  for (const id of optionalDocumentIds) expect(capability(id).checked).toBe(true);
+  advanced();
+  click(teamPack());
+  expect(attachmentsPack().getAttribute("aria-checked")).toBe("false");
+  expect(teamPack().getAttribute("aria-checked")).toBe("false");
+  advanced();
+  expect(capability("document_access").checked).toBe(true);
+  for (const id of optionalDocumentIds) expect(capability(id).checked).toBe(false);
+  expect(await submit()).toMatchObject({
+    capability_ids: [],
+    capability_config_values: { document_access: corpus },
+  });
+});
+
+it.each([{ manual: [] }, { manual: ["document_access"] }])(
+  "keeps required source settings editable and preserves manual selections $manual when saving optional tools",
+  async ({ manual }) => {
+    const saved = { ...INSTANCE, selected_capability_ids: manual };
+    render(requiredDocumentTemplate, saved);
+    section("tools");
+    const label = [...container.querySelectorAll("label")].find((item) => item.textContent === "attachments")!;
+    const source = document.getElementById(label.htmlFor) as HTMLInputElement;
+    expect(source.disabled).toBe(false);
+    click(source);
+    click(teamPack());
+    expect(attachmentsPack().getAttribute("aria-checked")).toBe("false");
+    expect(teamPack().getAttribute("aria-checked")).toBe("true");
+    await act(async () => button("rework.save").click());
+    const payload = updateAgentRequest(submitted.mock.calls[0][0], saved);
+    expect(payload.capability_ids?.slice().sort()).toEqual([...manual, ...optionalDocumentIds].sort());
+    expect(payload.capability_config_values).toMatchObject({ document_access: corpus });
+  },
+);
+
+it("hides fully required document packs but keeps a pack with an available optional tool", () => {
+  createForm({
+    ...requiredDocumentTemplate,
+    required_capability_ids: ["document_access", "document_summarize", "document_verbatim", "document_extract"],
+  });
+  expect(container.textContent).not.toContain("packs.attachments.title");
+  expect(teamPack().getAttribute("aria-checked")).toBe("false");
+  click(teamPack());
+  expect(teamPack().getAttribute("aria-checked")).toBe("true");
+  click(teamPack());
+  expect(teamPack().getAttribute("aria-checked")).toBe("false");
+  advanced();
+  for (const id of requiredDocumentTemplate.available_capabilities.map((entry) => entry.id)) {
+    expect(capability(id).checked).toBe(id !== "document_similarity");
+    expect(capability(id).disabled).toBe(id !== "document_similarity");
+  }
+});

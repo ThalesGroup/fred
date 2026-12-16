@@ -83,10 +83,15 @@ export function applyDocumentAccessConfigChange(
 }
 
 /** Hide a pack if its switch cannot enable anything for this team. */
-export function isPackSelectable(pack: ToolPack, availableIds: ReadonlySet<string>): boolean {
-  if (pack.id === CAP_BUSINESS_PROCESS) return availableIds.has(CAP_BUSINESS_PROCESS);
-  if (pack.documentSource) return availableIds.has(CAP_DOCUMENT_ACCESS);
-  return pack.enablesCapabilityIds.some((id) => availableIds.has(id));
+export function isPackSelectable(
+  pack: ToolPack,
+  availableIds: ReadonlySet<string>,
+  requiredIds: ReadonlySet<string> = new Set(),
+): boolean {
+  if (pack.id === CAP_BUSINESS_PROCESS)
+    return availableIds.has(CAP_BUSINESS_PROCESS) && !requiredIds.has(CAP_BUSINESS_PROCESS);
+  if (pack.documentSource && !availableIds.has(CAP_DOCUMENT_ACCESS)) return false;
+  return pack.enablesCapabilityIds.some((id) => availableIds.has(id) && !requiredIds.has(id));
 }
 
 /** Read a pack's switch from the current selection, including Advanced edits. */
@@ -94,12 +99,17 @@ export function derivePackChecked(
   pack: ToolPack,
   state: CapabilitySelectionState,
   availableIds: ReadonlySet<string>,
+  requiredIds: ReadonlySet<string> = new Set(),
 ): boolean {
   // The switch reflects the selected guidance even if another pack or Advanced
   // changes a shared dependency. Its options explain incomplete configuration.
   if (pack.id === CAP_BUSINESS_PROCESS) return state.selectedCapabilityIds.includes(CAP_BUSINESS_PROCESS);
-  if (pack.documentSource) return isDocumentSourceSelected(state, pack.documentSource);
-  const selectable = pack.enablesCapabilityIds.filter((id) => availableIds.has(id));
+  if (pack.documentSource) {
+    if (!isDocumentSourceSelected(state, pack.documentSource)) return false;
+    // Required access keeps sources on even with no optional tools selected.
+    if (!requiredIds.has(CAP_DOCUMENT_ACCESS)) return true;
+  }
+  const selectable = pack.enablesCapabilityIds.filter((id) => availableIds.has(id) && !requiredIds.has(id));
   return selectable.length > 0 && selectable.every((id) => state.selectedCapabilityIds.includes(id));
 }
 
@@ -116,7 +126,7 @@ export function applyPackToggle(
   nextOn: boolean,
   state: CapabilitySelectionState,
   availableIds: ReadonlySet<string>,
-  documentPacks: readonly ToolPack[] = DOCUMENT_PACKS,
+  requiredIds: ReadonlySet<string> = new Set(),
 ): CapabilitySelectionState {
   if (pack.id === CAP_BUSINESS_PROCESS) {
     // Dependencies are shared with other packs. Disabling guidance preserves
@@ -127,8 +137,8 @@ export function applyPackToggle(
         selectedCapabilityIds: state.selectedCapabilityIds.filter((id) => id !== CAP_BUSINESS_PROCESS),
       };
     if (!availableIds.has(CAP_BUSINESS_PROCESS)) return state;
-    const next = documentPacks.reduce(
-      (current, documentPack) => applyPackToggle(documentPack, true, current, availableIds),
+    const next = DOCUMENT_PACKS.reduce(
+      (current, documentPack) => applyPackToggle(documentPack, true, current, availableIds, requiredIds),
       state,
     );
     return {
@@ -144,7 +154,7 @@ export function applyPackToggle(
     };
   }
   if (pack.documentSource)
-    return applyDocumentPackToggle(pack, pack.documentSource, nextOn, state, availableIds, documentPacks);
+    return applyDocumentPackToggle(pack, pack.documentSource, nextOn, state, availableIds, requiredIds);
 
   const ids = new Set(state.selectedCapabilityIds);
   for (const id of pack.enablesCapabilityIds) {
@@ -161,7 +171,7 @@ export function applyPackToggle(
  * A document pack sets its own source. Shared members stay while the other pack
  * is on; turning off the last pack deselects document access rather than
  * saving both sources off, and resets both sources like the Advanced view.
- * The rest of the stored config (library binding) is kept.
+ * Required access stays active, so its sources and library binding are kept.
  */
 function applyDocumentPackToggle(
   pack: ToolPack,
@@ -169,7 +179,7 @@ function applyDocumentPackToggle(
   nextOn: boolean,
   state: CapabilitySelectionState,
   availableIds: ReadonlySet<string>,
-  documentPacks: readonly ToolPack[] = DOCUMENT_PACKS,
+  requiredIds: ReadonlySet<string>,
 ): CapabilitySelectionState {
   const config = state.capabilityConfigValues[CAP_DOCUMENT_ACCESS] ?? {};
   const selected = state.selectedCapabilityIds.includes(CAP_DOCUMENT_ACCESS);
@@ -187,16 +197,20 @@ function applyDocumentPackToggle(
     return withConfig({ ...config, ...sources, [source]: true });
   }
 
-  const others = documentPacks.filter(
-    (other) => other.id !== pack.id && selected && other.documentSource && sourceOn(config, other.documentSource),
+  const others = DOCUMENT_PACKS.filter(
+    (other) => other.id !== pack.id && derivePackChecked(other, state, availableIds, requiredIds),
   );
   if (others.length > 0) {
     const kept = new Set(others.flatMap((other) => other.enablesCapabilityIds));
     for (const id of pack.enablesCapabilityIds) if (!kept.has(id)) ids.delete(id);
     return withConfig({ ...config, [source]: false });
   }
-  for (const id of documentPacks.flatMap((documentPack) => documentPack.enablesCapabilityIds)) ids.delete(id);
-  return withConfig({ ...config, [DOC_ACCESS_ATTACHMENTS]: true, [DOC_ACCESS_TEAM_DOCUMENTS]: true });
+  for (const id of DOCUMENT_PACKS.flatMap((documentPack) => documentPack.enablesCapabilityIds)) ids.delete(id);
+  return withConfig(
+    requiredIds.has(CAP_DOCUMENT_ACCESS)
+      ? config
+      : { ...config, [DOC_ACCESS_ATTACHMENTS]: true, [DOC_ACCESS_TEAM_DOCUMENTS]: true },
+  );
 }
 
 /** Tri-state of an included capability, driving its badge in the pack card. */
