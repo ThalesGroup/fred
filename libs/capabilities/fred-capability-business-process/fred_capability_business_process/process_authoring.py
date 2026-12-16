@@ -31,8 +31,9 @@ before a change. People name a phase or an activity by the number they see
 read_process and edit_process return, and edit it by the path given there; never
 count positions in the text. If nothing matches, ask. edit_process saves targeted
 operations at that revision, all or nothing. When it answers 409, read again and
-redo the change on the new text. Tell the person the references a removal or a
-move fixed (changes.references).
+redo the change on the new text. For a checkpoint between X and Y, use
+add_checkpoint after X. Tell the person the references an edit fixed
+(changes.references).
 When it refuses an operation, correct the path or key with the suggestions given.
 A saved draft can still hold errors: they are listed with their path; publishing
 waits until a person fixes them or asks you to. Never claim a change the tool did

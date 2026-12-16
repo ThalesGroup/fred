@@ -545,3 +545,87 @@ fn a_checkpoint_under_a_repeated_key_is_placed_under_its_own_holder() {
     );
     assert_eq!(inner.after, ["4.1.1"]);
 }
+
+#[test]
+fn a_checkpoint_added_between_phases_holds_the_phases_after_it() {
+    let (out, def) = edited(json!([{
+        "op": "add_checkpoint", "after": "phases.planning",
+        "value": {"name": "Revue d'organisation", "by": "lead"}
+    }]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    let added = def.checkpoint("planning_review").unwrap();
+    assert_eq!(added.needs, ["planning"]);
+    assert_eq!(added.by, ["lead"]);
+    assert_eq!(def.checkpoints.last().unwrap().key, "planning_review");
+    // Both phases that came after it wait for it, in place.
+    assert_eq!(def.phase("memo").unwrap().needs, ["planning_review"]);
+    assert_eq!(def.phase("pricing").unwrap().needs, ["planning_review"]);
+    assert!(
+        out.yaml
+            .contains("    needs: [planning_review]\n    activities:\n      - key: write")
+    );
+    assert!(
+        out.yaml
+            .contains("  - key: planning_review\n    name: Revue d'organisation\n    needs:")
+    );
+    assert_eq!(
+        fixed(&out),
+        [
+            "phase 3 «Mémoire» now comes after «Revue d'organisation» instead of «Organisation».",
+            "phase 4 «Chiffrage» now comes after «Revue d'organisation» instead of «Organisation».",
+        ]
+    );
+}
+
+#[test]
+fn a_checkpoint_added_between_activities_stands_in_their_parent() {
+    let (out, def) = edited(json!([{
+        "op": "add_checkpoint", "after": "phases.memo.activities.write",
+        "value": {"key": "draft_review", "name": "Revue du premier jet"}
+    }]));
+    assert!(out.report.is_valid(), "{:?}", out.report.diagnostics);
+    let memo = def.phase("memo").unwrap();
+    let keys: Vec<&str> = memo.checkpoints.iter().map(|c| c.key.as_str()).collect();
+    assert_eq!(keys, ["memo_review", "draft_review"]);
+    assert_eq!(memo.checkpoints[1].needs, ["write"]);
+    assert_eq!(memo.activities[1].needs, ["draft_review"]);
+    assert!(def.checkpoints.iter().all(|c| c.key != "draft_review"));
+    assert_eq!(
+        fixed(&out),
+        ["activity 3.2 «Illustrer» now comes after «Revue du premier jet» instead of «Rédiger»."]
+    );
+}
+
+#[test]
+fn a_checkpoint_after_work_nothing_follows_creates_its_list() {
+    let (out, def) = edited(json!([{
+        "op": "add_checkpoint", "after": "phases.pricing.activities.price",
+        "value": {"name": "Validation du prix"}
+    }]));
+    let pricing = def.phase("pricing").unwrap();
+    assert_eq!(pricing.checkpoints[0].key, "price_review");
+    assert_eq!(pricing.checkpoints[0].needs, ["price"]);
+    assert!(out.changes.references.is_empty());
+    // A key already taken gets a number.
+    let (_, def) = edited(json!([
+        {"op": "add_checkpoint", "after": "phases.planning", "value": {"name": "Un"}},
+        {"op": "add_checkpoint", "after": "phases.planning", "value": {"name": "Deux"}}
+    ]));
+    assert!(def.checkpoint("planning_review_2").is_some());
+}
+
+#[test]
+fn a_checkpoint_comes_after_work_only() {
+    for after in ["checkpoints.go", "phases.memo.name"] {
+        let refused = apply(json!([{
+            "op": "add_checkpoint", "after": after, "value": {"name": "X"}
+        }]))
+        .unwrap_err();
+        assert_eq!(refused.rule, "invalid_operation", "{after}");
+    }
+    let refused = apply(json!([{
+        "op": "add_checkpoint", "after": "phases.memo", "value": {"name": "X", "gate": 1}
+    }]))
+    .unwrap_err();
+    assert!(refused.message.contains("gate"), "{}", refused.message);
+}

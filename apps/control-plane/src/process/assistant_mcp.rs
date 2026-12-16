@@ -386,7 +386,7 @@ impl ServerHandler for Server {
                 )?,
                 tool::<EditProcess>(
                     "edit_process",
-                    "Save a change to the draft at base_revision: targeted operations (set, add, remove, move) on key paths, or a whole text on an empty draft. Refused only when the text cannot be read, a path names nothing or a key is unknown (with the closest valid names). Otherwise saved, returning every remaining error and warning, the changes with the references a removal or a move fixed, and the new outline.",
+                    "Save a change to the draft at base_revision: targeted operations (set, add, remove, move, and add_checkpoint for a checkpoint between two phases or activities) on key paths, or a whole text on an empty draft. Refused only when the text cannot be read, a path names nothing or a key is unknown (with the closest valid names). Otherwise saved, returning every remaining error and warning, the changes with the references a removal or a move fixed, and the new outline.",
                 )?,
             ],
             ..Default::default()

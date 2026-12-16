@@ -83,9 +83,22 @@ fn definition(text: &str) -> Option<ProcessDefinition> {
     oneyaml::from_str_with(text, &settings()).ok()
 }
 
-/// Fixes the references the batch turning `before` into `doc` left dangling.
-/// Nothing to compare with when `before` does not read as a process.
-pub(super) fn fix(doc: &mut Document, before: &str) -> Result<Vec<ReferenceChange>, EditError> {
+/// Work an operation pointed at a new element in its `needs`, by key: said once the
+/// batch is done, by the names and numbers of the edited draft.
+pub(super) struct Repointed {
+    pub(super) holder: String,
+    pub(super) from: String,
+    pub(super) to: String,
+}
+
+/// Fixes the references the batch turning `before` into `doc` left dangling, and
+/// says them with those the batch's operations `repointed`. Nothing to compare with
+/// when `before` does not read as a process.
+pub(super) fn fix(
+    doc: &mut Document,
+    before: &str,
+    repointed: Vec<Repointed>,
+) -> Result<Vec<ReferenceChange>, EditError> {
     let Some(old_def) = definition(before) else {
         return Ok(Vec::new());
     };
@@ -170,6 +183,20 @@ pub(super) fn fix(doc: &mut Document, before: &str) -> Result<Vec<ReferenceChang
         }
     }
     drop_deliverables(doc, &old_tree, &new_def, &new_keys, &mut said)?;
+    let name = |key: &str| new_keys.get(key).map_or(key, |e| e.name).to_owned();
+    for Repointed { holder, from, to } in repointed {
+        let label = new_keys
+            .get(holder.as_str())
+            .map_or_else(|| format!("«{holder}»"), |e| e.label.clone());
+        said.push(ReferenceChange {
+            kind: "needs_repointed".into(),
+            summary: format!(
+                "{label} now comes after «{}» instead of «{}».",
+                name(&to),
+                name(&from)
+            ),
+        });
+    }
     Ok(said)
 }
 
@@ -309,7 +336,7 @@ fn drop_deliverables(
 /// position and comment; nothing is listed twice; an emptied list is removed unless
 /// `required` (a checkpoint's `needs`): it then stays, empty, and its diagnostic
 /// says so. Returns the entries replaced or dropped.
-fn rewrite(
+pub(super) fn rewrite(
     doc: &mut Document,
     path: &str,
     entries: &[String],

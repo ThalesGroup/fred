@@ -7,10 +7,11 @@ use oneyaml::{Document, NodeKind, NodeRef, Path, PathSegment};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+use super::model::Checkpoint;
 use super::parse::{
     MAX_TOTAL_CHARS, ProcessReport, ProcessScope, closest, parse_process, settings,
 };
-use super::references::{self, ReferenceChange};
+use super::references::{self, ReferenceChange, Repointed};
 use super::summary::{DraftChanges, describe};
 
 /// At most this many operations per call.
@@ -162,9 +163,10 @@ to another parent, what came after it there comes after what it came after, and 
 keeps only the `needs` beside it.
 Whatever the operations, an edit fixes the references they leave dangling, once for \
 the whole batch, and lists them in `changes.references`.
-A checkpoint between two phases is added to the root `checkpoints`, needing the phase \
-before it, and the phase after it then needs the checkpoint instead; \
-`phases.<key>.checkpoints` only holds checkpoints between that phase's own activities.
+- {op: add_checkpoint, after, value}: adds a checkpoint right after the phase or \
+activity at `after` (a checkpoint between X and Y: after X), at its level: it \
+needs X, and the work beside X that came after X comes after the checkpoint instead. \
+`value` holds its fields (name, by, criteria, requires...); its key is made when absent.
 ";
 
 /// One change to a process draft. A path is a key path from the root: list items
@@ -199,6 +201,15 @@ pub enum ProcessOperation {
         to: Option<String>,
         #[serde(default)]
         before: Option<String>,
+    },
+    /// Adds a checkpoint right after the phase or activity at `after`, beside it: it
+    /// needs that work, and the work beside it that needed it needs the checkpoint
+    /// instead. `value` holds its fields; its `needs` is set, its key made from the
+    /// work's when absent.
+    AddCheckpoint {
+        after: String,
+        #[schema(value_type = Object)]
+        value: serde_json::Value,
     },
 }
 
@@ -388,7 +399,122 @@ fn drop_emptied(doc: &mut Document, list: &Path) -> Result<(), oneyaml::EditErro
     Ok(())
 }
 
-fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), EditRefusal> {
+/// Every `key` written anywhere: a new key is made unique against all of them.
+fn taken_keys(node: NodeRef<'_>, out: &mut std::collections::HashSet<String>) {
+    match node.kind() {
+        NodeKind::Mapping => {
+            for (key, value) in node.as_mapping().into_iter().flat_map(|m| m.iter()) {
+                if key.as_str().as_deref() == Some("key")
+                    && let Some(text) = value.as_str()
+                {
+                    out.insert(text.into_owned());
+                }
+                taken_keys(value, out);
+            }
+        }
+        NodeKind::Sequence => {
+            for item in node.as_sequence().into_iter().flat_map(|s| s.iter()) {
+                taken_keys(item, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The editor's "add a checkpoint after": see [`ProcessOperation::AddCheckpoint`].
+fn add_checkpoint(
+    doc: &mut Document,
+    after: &str,
+    value: &serde_json::Value,
+    repointed: &mut Vec<Repointed>,
+) -> Result<(), EditRefusal> {
+    let target = resolve(doc, after)?;
+    let work = existing(doc, &target, after)?;
+    let mut list = target.clone();
+    let placed = matches!(list.pop(), Some(PathSegment::Index(_)))
+        && matches!(list.segments().last(), Some(PathSegment::Key(field)) if field == "phases" || field == "activities");
+    let work_key = item_name(work).filter(|_| placed && work.kind() == NodeKind::Mapping);
+    let Some(work_key) = work_key else {
+        return Err(refusal(
+            "invalid_operation",
+            after,
+            "A checkpoint comes after a phase or an activity.".into(),
+        ));
+    };
+    let mut holder = list.clone();
+    holder.pop();
+    let Some(mut fields) = value.as_object().cloned() else {
+        return Err(refusal(
+            "invalid_operation",
+            after,
+            "Give the checkpoint's fields as an object.".into(),
+        ));
+    };
+    let key = match fields.get("key").and_then(serde_json::Value::as_str) {
+        Some(key) => key.to_owned(),
+        None => {
+            let mut taken = std::collections::HashSet::new();
+            if let Some(root) = doc.get_path(Path::new()) {
+                taken_keys(root, &mut taken);
+            }
+            let mut key = format!("{work_key}_review");
+            let mut n = 2;
+            while taken.contains(&key) {
+                key = format!("{work_key}_review_{n}");
+                n += 1;
+            }
+            key
+        }
+    };
+    fields.insert("key".into(), key.clone().into());
+    fields.insert("needs".into(), serde_json::json!([work_key]));
+    let checkpoint: Checkpoint = serde_json::from_value(serde_json::Value::Object(fields))
+        .map_err(|e| {
+            refusal(
+                "invalid_operation",
+                after,
+                format!("Unreadable checkpoint: {e}."),
+            )
+        })?;
+    // The work beside it that came after that work comes after the checkpoint.
+    let siblings = doc
+        .get_path(&list)
+        .and_then(NodeRef::as_sequence)
+        .map_or(0, |s| s.len());
+    for index in 0..siblings {
+        let mut needs = list.clone();
+        needs.push_index(index);
+        let sibling = doc.get_path(&needs).and_then(item_name);
+        needs.push_key("needs");
+        let entries = doc.get_path(&needs).map(names).unwrap_or_default();
+        let changed = references::rewrite(doc, &needs.to_string(), &entries, false, |need| {
+            (need == work_key).then(|| vec![key.clone()])
+        })
+        .map_err(|e| edit_error(e, after))?;
+        if let (false, Some(sibling)) = (changed.is_empty(), sibling) {
+            repointed.push(Repointed {
+                holder: sibling,
+                from: work_key.clone(),
+                to: key.clone(),
+            });
+        }
+    }
+    let mut checkpoints = holder;
+    checkpoints.push_key("checkpoints");
+    match doc.get_path(&checkpoints).map(NodeRef::kind) {
+        Some(NodeKind::Sequence) => doc
+            .get_path_mut(&checkpoints)
+            .and_then(|mut node| node.push(&checkpoint).map(|_| ())),
+        _ => doc.set_path(&checkpoints, vec![&checkpoint]).map(|_| ()),
+    }
+    .map_err(|e| edit_error(e, after))
+}
+
+fn apply_one(
+    doc: &mut Document,
+    operation: &ProcessOperation,
+    repointed: &mut Vec<Repointed>,
+) -> Result<(), EditRefusal> {
     match operation {
         ProcessOperation::Set { path, value } => {
             let target = resolve(doc, path)?;
@@ -489,6 +615,9 @@ fn apply_one(doc: &mut Document, operation: &ProcessOperation) -> Result<(), Edi
                 .insert_removed_at(index, removed)
                 .map_err(|e| edit_error(e.into_parts().0, path))?;
         }
+        ProcessOperation::AddCheckpoint { after, value } => {
+            add_checkpoint(doc, after, value, repointed)?;
+        }
     }
     Ok(())
 }
@@ -565,15 +694,16 @@ pub fn apply_operations(
             format!("The current draft cannot be read ({error}); it must be corrected first."),
         )
     })?;
+    let mut repointed = Vec::new();
     for (index, operation) in operations.iter().enumerate() {
-        apply_one(&mut doc, operation).map_err(|mut error| {
+        apply_one(&mut doc, operation, &mut repointed).map_err(|mut error| {
             error.operation = Some(index);
             error
         })?;
     }
     // References are fixed once, from what the whole batch changed: an element
     // removed and added back, or a deliverable moved to another producer, is kept.
-    let references = references::fix(&mut doc, yaml)
+    let references = references::fix(&mut doc, yaml, repointed)
         .map_err(|e| refusal("invalid_operation", ".", e.to_string()))?;
     finish(yaml, doc.to_string(), scope, references)
 }
