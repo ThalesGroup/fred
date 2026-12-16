@@ -738,20 +738,24 @@ export function ProjectProcessView({
               Agents, who cannot navigate, read the whole chain. */}
           <ProcessGuidance text={selectedWork.work.guidance} />
           {isLeaf(selectedWork.work) ? (
-            // Work without activities is worked on here.
-            <div className={styles.activity}>
-              <span className={styles.cardHead}>
-                <span className={styles.kicker}>
-                  {t(selectedIsPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork")}
+            // Work without activities is worked on here, in a card as wide as an activity's.
+            <div className={styles.activities}>
+              <div className={styles.activity}>
+                <span className={styles.cardHead}>
+                  <span className={styles.kicker}>
+                    {t(
+                      selectedIsPhase ? "rework.processes.project.phaseWork" : "rework.processes.project.activityWork",
+                    )}
+                  </span>
+                  <StatusBadge
+                    label={t(
+                      `rework.processes.${selectedIsPhase ? "phaseStatus" : "activityStatus"}.${workView(selectedWork.work.key).status}`,
+                    )}
+                    tone={WORK_TONES[workView(selectedWork.work.key).status]}
+                  />
                 </span>
-                <StatusBadge
-                  label={t(
-                    `rework.processes.${selectedIsPhase ? "phaseStatus" : "activityStatus"}.${workView(selectedWork.work.key).status}`,
-                  )}
-                  tone={WORK_TONES[workView(selectedWork.work.key).status]}
-                />
-              </span>
-              {renderLeafBody(selectedWork.work)}
+                {renderLeafBody(selectedWork.work)}
+              </div>
             </div>
           ) : (
             <div className={styles.activities}>
