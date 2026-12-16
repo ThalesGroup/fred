@@ -356,9 +356,8 @@ async def _exercise_connection(
         assert await _run_ping_turn(second, alice) is True
         assert provider.access_tokens and issued.isdisjoint(provider.access_tokens)
 
-        assert (
-            await first.delete(tool_url, params=INSTANCE, headers=alice)
-        ).status_code == 204
+        disconnect = await first.delete(tool_url, params=INSTANCE, headers=alice)
+        assert disconnect.status_code == 204
         assert (await first.get(CONNECTIONS, params=INSTANCE, headers=alice)).json()[0][
             "connected"
         ] is False

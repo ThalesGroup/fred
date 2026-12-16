@@ -83,8 +83,11 @@ The bundled Azure APIM profiles read `AZURE_TENANT_ID`, `AZURE_AD_CLIENT_ID`,
 Fred's internal MCP catalog and its instructions are loaded from the installed package
 [`fred-capability-mcp`](../../libs/capabilities/fred-capability-mcp/README.md).
 The package contains one `mcp_catalog.yaml` with the Fred / Knowledge Flow servers.
-The app's `config/mcp_catalog_external.yaml` adds deployment-owned servers;
-its default `servers: []` leaves the packaged set unchanged. Set
+The app's `config/mcp_catalog_external.yaml` adds deployment-owned servers.
+It includes two OAuth Ping entries for the local Compose stack. Use
+`config/configuration_prod.yaml` and initialize the local Fernet key before
+starting Fred Agents with these entries enabled. The production image ships
+an empty external catalog. Set
 `applications.fred-agents.mcp_catalog_external.servers` in Helm values to add
 servers to a deployed Fred pod.
 Internal HTTP entries use `service: knowledge_flow` and a relative `path`; the
