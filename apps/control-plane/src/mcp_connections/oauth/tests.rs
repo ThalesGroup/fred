@@ -265,7 +265,6 @@ impl Fixture {
             }),
         };
         let state = AppState {
-            history: None,
             agent_catalog: crate::agents::PlatformConfig {
                 mcp_oauth: Some(settings),
                 ..Default::default()
