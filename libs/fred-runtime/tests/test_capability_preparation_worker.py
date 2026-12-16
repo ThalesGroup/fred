@@ -640,6 +640,7 @@ async def test_temporal_policy_failure_is_terminal_and_identifies_asset(monkeypa
             await worker.fail_parallel_preparation(*args)
         else:
             assert name == "cleanup_parallel_preparation"
+        return None
 
     monkeypatch.setattr(workflow, "execute_activity", execute)
     await CapabilityPreparationWorkflow().run("prep", "token")
