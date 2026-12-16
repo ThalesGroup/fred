@@ -520,6 +520,16 @@ async fn resolve(
             let refreshed = exchange_resource(s, c, person, grant.as_ref(), rejected).await?;
             let encrypted = store::seal(&aad, &refreshed)?;
             let mut tx = s.pool.begin().await?;
+            // Match callback/disconnect order: grant before workforce. An absent
+            // session rolls this lease-checked replacement back with the transaction.
+            store::replace(
+                &mut tx,
+                store::Owner::Resource,
+                record.id,
+                Some(lease),
+                Some(encrypted),
+            )
+            .await?;
             if let Some(id) = refreshed.workforce_id {
                 let session: Option<Uuid> = sqlx::query_scalar(
                     "select id from mcp_oauth_workforce_session where id=$1 for share",
@@ -531,14 +541,6 @@ async fn resolve(
                     return Err(required());
                 }
             }
-            store::replace(
-                &mut tx,
-                store::Owner::Resource,
-                record.id,
-                Some(lease),
-                Some(encrypted),
-            )
-            .await?;
             tx.commit().await?;
             Ok(refreshed)
         }

@@ -99,6 +99,12 @@ async fn token(
     );
     p.exchanges.lock().await.push(form.clone());
     let grant = form["grant_type"].as_str();
+    if matches!(grant, "refresh_token" | protocol::TOKEN_EXCHANGE)
+        && let Some(gate) = p.refresh_gate.lock().await.take()
+    {
+        gate.entered.notify_one();
+        gate.release.notified().await;
+    }
     let (person, resource, nonce, client) = match grant {
         "authorization_code" => {
             let query = p.codes.lock().await.remove(&form["code"]).unwrap();
@@ -121,10 +127,6 @@ async fn token(
             )
         }
         "refresh_token" => {
-            if let Some(gate) = p.refresh_gate.lock().await.take() {
-                gate.entered.notify_one();
-                gate.release.notified().await;
-            }
             let pieces: Vec<_> = form["refresh_token"].split('|').collect();
             (pieces[0].into(), pieces[1].into(), None, pieces[2].into())
         }
@@ -1190,4 +1192,135 @@ async fn rejected_id_jag_token_is_not_reused_after_permanent_exchange_denial() {
             .encrypted_payload
             .is_some()
     );
+}
+
+#[tokio::test]
+#[ignore = "disposable Postgres + synthetic MCP_OAUTH_ENCRYPTION_KEY/MCP_OAUTH_TEST_SECRET"]
+async fn id_jag_exchange_and_last_disconnect_follow_the_same_lock_order() {
+    let mut f = Fixture::new().await;
+    let c = f.connection("lock-order", OAuthFlow::IdJag).await;
+    f.connect(&c, "alice").await;
+    f.connect(&c, "bob").await;
+    let reference = f.reference(&c, "alice").await;
+    let gate = Arc::new(Gate::default());
+    *f.provider.refresh_gate.lock().await = Some(gate.clone());
+    let state = f.state.clone();
+    let connection = c.clone();
+    let admitted = reference.clone();
+    let exchange = tokio::spawn(async move {
+        service::access_token(&state, &connection, "alice", Some(&admitted), None).await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), gate.entered.notified())
+        .await
+        .unwrap();
+    // The exchange already owns its durable lease. Pause disconnect after its
+    // first row lock, then let the real HTTP exchange reach SQL finalization.
+    let mut tx = f.state.pool.begin().await.unwrap();
+    let blocker: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("select id from mcp_oauth_grant where id=$1 for update")
+        .bind(reference.grant_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    gate.release.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar("select exists(select 1 from pg_stat_activity where datname=current_database() and query like 'update mcp_oauth_grant set encrypted_payload%' and $1=any(pg_blocking_pids(pid)))")
+                .bind(blocker).fetch_one(&f.state.pool).await.unwrap();
+            if waiting { break; }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    }).await.unwrap();
+    let disconnected = store::disconnect(&mut tx, &c, "alice").await;
+    if disconnected.is_ok() {
+        tx.commit().await.unwrap();
+    } else {
+        tx.rollback().await.unwrap();
+    }
+    let exchanged = exchange.await.unwrap();
+    assert!(
+        disconnected.is_ok(),
+        "disconnect must not deadlock: {disconnected:?}"
+    );
+    assert!(
+        matches!(
+            exchanged,
+            Err(crate::error::AppError::Problem {
+                code: "mcp_oauth_connection_required",
+                ..
+            })
+        ),
+        "the old exchange must lose its grant without a SQL deadlock: {exchanged:?}"
+    );
+    assert!(!service::connected(&f.state, &c, "alice").await);
+    let sessions: Vec<String> =
+        sqlx::query_scalar("select person from mcp_oauth_workforce_session order by person")
+            .fetch_all(&f.state.pool)
+            .await
+            .unwrap();
+    assert_eq!(sessions, ["bob"]);
+    assert!(
+        service::access_token(&f.state, &c, "bob", None, None)
+            .await
+            .is_ok()
+    );
+    f.connect(&c, "alice").await;
+    let reconnected = f.reference(&c, "alice").await;
+    assert_ne!(reference.grant_id, reconnected.grant_id);
+    assert!(
+        service::access_token(&f.state, &c, "alice", Some(&reference), None)
+            .await
+            .is_err()
+    );
+    assert!(
+        service::access_token(&f.state, &c, "alice", Some(&reconnected), None)
+            .await
+            .is_ok()
+    );
+}
+
+#[tokio::test]
+#[ignore = "disposable Postgres + synthetic MCP_OAUTH_ENCRYPTION_KEY/MCP_OAUTH_TEST_SECRET"]
+async fn id_jag_finalization_rolls_back_if_its_workforce_session_disappears() {
+    let mut f = Fixture::new().await;
+    let c = f.connection("session-rollback", OAuthFlow::IdJag).await;
+    f.connect(&c, "alice").await;
+    let before = store::resource(&f.state.pool, &c, "alice", None)
+        .await
+        .unwrap();
+    let gate = Arc::new(Gate::default());
+    *f.provider.refresh_gate.lock().await = Some(gate.clone());
+    let state = f.state.clone();
+    let connection = c.clone();
+    let exchange = tokio::spawn(async move {
+        service::access_token(&state, &connection, "alice", None, None).await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(5), gate.entered.notified())
+        .await
+        .unwrap();
+    sqlx::query("delete from mcp_oauth_workforce_session where person='alice'")
+        .execute(&f.state.pool)
+        .await
+        .unwrap();
+    gate.release.notify_one();
+    assert!(matches!(
+        exchange.await.unwrap(),
+        Err(crate::error::AppError::Problem {
+            code: "mcp_oauth_connection_required",
+            ..
+        })
+    ));
+    let after = store::resource(&f.state.pool, &c, "alice", Some(before.id))
+        .await
+        .unwrap();
+    assert_eq!(after.encrypted_payload, before.encrypted_payload);
+    let lease: Option<Uuid> = sqlx::query_scalar("select lease from mcp_oauth_grant where id=$1")
+        .bind(before.id)
+        .fetch_one(&f.state.pool)
+        .await
+        .unwrap();
+    assert!(lease.is_none());
 }
