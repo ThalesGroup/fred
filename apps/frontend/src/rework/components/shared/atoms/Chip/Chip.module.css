@@ -119,6 +119,14 @@
   font: var(--font-label-large);
 }
 
+.chip[data-size="small"] {
+  padding: 0 var(--spacing-2xs);
+}
+
+.chip[data-size="small"] .label {
+  font: var(--font-label-small);
+}
+
 .secondary {
   color: var(--on-surface-retreat);
   font: var(--font-body-small);

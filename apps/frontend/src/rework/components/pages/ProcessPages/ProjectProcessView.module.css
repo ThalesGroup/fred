@@ -44,6 +44,17 @@
   font: var(--font-body-medium);
 }
 
+/* The panel's description: three lines at most, so the work below stays in sight. */
+.detailDescription {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
 .summary {
   display: flex;
   align-items: flex-start;

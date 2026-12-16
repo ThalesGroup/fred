@@ -186,10 +186,10 @@ and comment.
 ## Linking deliverables
 
 Each activity, and each decision point that plans some, expects
-**deliverables**. **Link a document** opens the
+**deliverables**. A deliverable's link icon, **Link a document**, opens the
 project's documents, sorted by folder, with a search; a double-click links the
 chosen document right away. The linked document shows under the deliverable,
-and **Unlink** detaches it without deleting it from the project. A link can
+and the same icon, struck through, **Unlink**, detaches it without deleting it from the project. A link can
 change at any time, even after a decision.
 
 An agent of the process can also propose to link a document it produced: a

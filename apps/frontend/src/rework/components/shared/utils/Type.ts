@@ -215,6 +215,8 @@ export const materialIcons = [
   "help",
   "help_center",
   "link",
+  "add_link",
+  "link_off",
   "rocket_launch",
   "quiz",
   "new_releases",

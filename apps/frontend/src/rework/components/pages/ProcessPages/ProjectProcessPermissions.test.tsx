@@ -64,6 +64,7 @@ const render = (state: ProcessViewState, onAction = vi.fn()) => {
 };
 const buttons = (label: string) =>
   [...container.querySelectorAll<HTMLButtonElement>("button")].filter((button) => button.textContent?.endsWith(label));
+const labelled = (label: string) => [...container.querySelectorAll<HTMLButtonElement>(`button[aria-label="${label}"]`)];
 const reason = (button: HTMLButtonElement) => button.closest("[data-tip]")?.getAttribute("data-tip");
 
 it("reserves a checkpoint decision to its deciders, with the role, and leaves activities open", () => {
@@ -106,13 +107,14 @@ it("never freezes a deliverable link, even once the process is done or stopped",
   for (const status of ["done", "no_go"] as const) {
     render({ ...DEMO_VIEW_STATE, status });
     const links = [
-      ...buttons("rework.processes.project.linkDocument"),
-      ...buttons("rework.processes.project.unlinkDocument"),
+      ...labelled("rework.processes.project.linkDocument"),
+      ...labelled("rework.processes.project.unlinkDocument"),
     ];
     expect(links.length).toBeGreaterThan(0);
     for (const button of links) {
       expect(button.disabled).toBe(false);
-      expect(reason(button)).toBeUndefined();
+      // Its tooltip names the action, never a refusal.
+      expect(reason(button)).toBe(button.getAttribute("aria-label"));
     }
   }
 });

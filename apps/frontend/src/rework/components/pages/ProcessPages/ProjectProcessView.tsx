@@ -355,9 +355,15 @@ export function ProjectProcessView({
     });
   // Link or Unlink a deliverable: always open to a writer.
   const linkButton = (linked: boolean, onClick: () => void) => (
-    <Button size="small" color="primary" variant="text" disabled={busy} onClick={onClick}>
-      {t(linked ? "rework.processes.project.unlinkDocument" : "rework.processes.project.linkDocument")}
-    </Button>
+    <IconButton
+      variant="icon"
+      size="medium"
+      color="on-surface-retreat"
+      icon={{ category: "outlined", type: linked ? "link_off" : "add_link" }}
+      title={t(linked ? "rework.processes.project.unlinkDocument" : "rework.processes.project.linkDocument")}
+      disabled={busy}
+      onClick={onClick}
+    />
   );
 
   // A phase card: its head selects the phase; its activities and checkpoints below,
@@ -687,7 +693,7 @@ export function ProjectProcessView({
           </span>
         </div>
         <div className={styles.panelBody}>
-          {work.description && <span className={styles.description}>{work.description}</span>}
+          {work.description && <span className={styles.detailDescription}>{work.description}</span>}
           {!leaf && (
             <span className={styles.meta}>
               {t("rework.processes.project.progress", { done: view.done, total: view.total })}

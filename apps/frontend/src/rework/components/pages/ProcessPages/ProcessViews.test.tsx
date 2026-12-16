@@ -222,12 +222,14 @@ it("locks a phase until its checkpoint's Go, and says a No-Go stopped the proces
   act(() => inner.click());
   const detail = container.querySelector<HTMLElement>('section[aria-label="Vérifier les clauses du CCAP"]')!;
   expect(detail.textContent).toContain("rework.processes.project.opensAfter:Revue de l'offre");
-  expect(detail.textContent).not.toContain("rework.processes.project.linkDocument");
+  expect(detail.querySelector('button[aria-label="rework.processes.project.linkDocument"]')).toBeNull();
   // Work that is not locked offers the link.
   act(() => container.querySelector<HTMLButtonElement>('button[aria-label^="1.1 Analyser le DCE, "]')!.click());
-  expect(container.querySelector('section[aria-label="Analyser le DCE"]')?.textContent).toContain(
-    "rework.processes.project.unlinkDocument",
-  );
+  expect(
+    container.querySelector(
+      'section[aria-label="Analyser le DCE"] button[aria-label="rework.processes.project.unlinkDocument"]',
+    ),
+  ).not.toBeNull();
   // The process guides: no completion button at its end, and no status on its card.
   act(() =>
     container.querySelector<HTMLButtonElement>('button[aria-label^="rework.processes.project.end ·"]')?.click(),
@@ -259,7 +261,7 @@ it("links an input from its tile, in the activity's inputs folder for an expecte
     (span) => span.textContent === "rework.processes.project.inputs",
   )!.parentElement!;
   const button = (label: string) =>
-    [...inputs.querySelectorAll("button")].find((item) => item.textContent === `rework.processes.project.${label}`);
+    inputs.querySelector<HTMLButtonElement>(`button[aria-label="rework.processes.project.${label}"]`);
   act(() => button("linkDocument")?.click());
   expect(onLinkDeliverable).toHaveBeenCalledWith("dce", "rediger");
   // The upstream deliverable is linked: its tile offers to remove the shared link.
@@ -674,9 +676,7 @@ it("selects a checkpoint as a phase, shows its detail in the panel and records a
   // The checkpoint's own deliverable is linked like an activity's.
   expect(detail.textContent).toContain("Compte rendu de la revue");
   act(() =>
-    [...detail.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent === "rework.processes.project.linkDocument")!
-      .click(),
+    detail.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.project.linkDocument"]')!.click(),
   );
   expect(onLinkDeliverable).toHaveBeenCalledWith("cr_revue");
   // A Go, with conditions or not, reads as success; a No-Go as an error.
@@ -1322,7 +1322,7 @@ it("locks an activity behind a checkpoint between activities, with its lock on i
   expect(detail.textContent).toContain("Offre déposée");
   // It says which decision it opens after.
   expect(detail.textContent).toContain("rework.processes.project.opensAfter:BBR — Bid Board Review");
-  expect(detail.textContent).not.toContain("rework.processes.project.linkDocument");
+  expect(detail.querySelector('button[aria-label="rework.processes.project.linkDocument"]')).toBeNull();
 });
 
 it("tells why a checkpoint between activities waits while the work holding it is locked", () => {

@@ -196,10 +196,10 @@ commentaire.
 ## Relier les livrables
 
 Chaque activité, et chaque point de décision qui en prévoit, attend des
-**livrables**. **Relier un document** ouvre les
+**livrables**. L'icône de lien d'un livrable, **Relier un document**, ouvre les
 documents du projet, rangés par dossier, avec une recherche ; un double-clic
 relie directement le document choisi. Le document relié s'affiche sous le
-livrable, et **Retirer le lien** le détache sans le supprimer du projet. Un
+livrable, et la même icône, barrée, **Retirer le lien**, le détache sans le supprimer du projet. Un
 lien se change à tout moment, même après une décision.
 
 Un agent du processus peut aussi proposer de relier un document qu'il a

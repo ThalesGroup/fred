@@ -113,6 +113,8 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
+  align-items: flex-start;
+  gap: var(--spacing-3xs);
   min-width: 0;
 }
 
@@ -121,14 +123,6 @@
   overflow: hidden;
   color: var(--secondary);
   font: var(--font-body-medium-emphasized);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agentRole {
-  overflow: hidden;
-  color: var(--on-surface);
-  font: var(--font-body-small);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

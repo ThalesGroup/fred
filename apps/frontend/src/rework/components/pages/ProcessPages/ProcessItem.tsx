@@ -3,7 +3,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import Chip from "@shared/atoms/Chip/Chip";
+import Chip, { type ChipProps } from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { ExpandableInfoContainer } from "@shared/molecules/ExpandableInfoContainer/ExpandableInfoContainer";
@@ -89,17 +89,34 @@ export function ProcessItemGroup({ label, children }: { label: string; children:
  * The editor explains why a team agent is there and that a `process/` agent is
  * created in the project; the project view uses the Agents page hints.
  */
-export function ProcessAgentChip({ agent, context }: { agent: ResolvedProcessAgent; context: "editor" | "project" }) {
+export function ProcessAgentChip({
+  agent,
+  context,
+  size,
+}: {
+  agent: ResolvedProcessAgent;
+  context: "editor" | "project";
+  size?: ChipProps["size"];
+}) {
   const { t } = useTranslation();
   if (agent.awaiting_validation) {
-    return <Chip label={t("rework.processes.agent.toValidate")} title={t("rework.processes.agent.toValidateHint")} />;
+    return (
+      <Chip
+        size={size}
+        label={t("rework.processes.agent.toValidate")}
+        title={t("rework.processes.agent.toValidateHint")}
+      />
+    );
   }
   if (agent.missing) {
-    return <Chip label={t("rework.processes.agent.missing")} title={t("rework.processes.agent.missingHint")} />;
+    return (
+      <Chip size={size} label={t("rework.processes.agent.missing")} title={t("rework.processes.agent.missingHint")} />
+    );
   }
   if (agent.origin === "to_create") {
     return (
       <Chip
+        size={size}
         label={t("rework.processes.agent.toCreate")}
         title={t("rework.processes.agent.toCreateHint")}
         color="success"
@@ -112,6 +129,7 @@ export function ProcessAgentChip({ agent, context }: { agent: ResolvedProcessAge
       : t(`rework.teams.agents.originHint.${agent.origin}`);
   return (
     <Chip
+      size={size}
       label={t(`rework.teams.agents.originKind.${agent.origin}`)}
       title={hint}
       color={AGENT_ORIGIN_COLORS[agent.origin]}
@@ -120,8 +138,8 @@ export function ProcessAgentChip({ agent, context }: { agent: ResolvedProcessAge
 }
 
 /**
- * An activity's agent on one compact row: icon, name and role (only when it says
- * more than the name), origin chip and the Chat button. Without onChat the button shows disabled; a missing agent or
+ * An activity's agent on one compact row: icon, name with its origin chip below,
+ * and the Chat icon button. Without onChat the button shows disabled; a missing agent or
  * one still to create has no button. An agent awaiting its Engagement review
  * offers its page instead, through onOpen.
  */
@@ -149,13 +167,16 @@ export function ProcessAgentCard({
         </span>
         <span className={styles.agentIdentity}>
           <span className={styles.agentName}>{agent.display_name}</span>
-          {agent.role && agent.role !== agent.display_name && <span className={styles.agentRole}>{agent.role}</span>}
+          <ProcessAgentChip agent={agent} context="project" size="small" />
         </span>
       </span>
       <span className={styles.agentActions}>
-        <ProcessAgentChip agent={agent} context="project" />
         {reachable && (
-          <AgentChatButton onClick={onChat} aria-label={`${t("rework.agentCard.chat")} · ${agent.display_name}`} />
+          <AgentChatButton
+            iconOnly
+            onClick={onChat}
+            aria-label={`${t("rework.agentCard.chat")} · ${agent.display_name}`}
+          />
         )}
         {agent.awaiting_validation && agent.agent_instance_id && onOpen && (
           <Button

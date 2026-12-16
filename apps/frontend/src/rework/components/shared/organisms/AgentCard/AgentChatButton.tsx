@@ -15,6 +15,7 @@
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button.tsx";
+import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import styles from "./AgentChatButton.module.scss";
 
 interface AgentChatButtonProps {
@@ -23,12 +24,26 @@ interface AgentChatButtonProps {
   /** Opens the chat itself, when the caller routes it. */
   onClick?: () => void;
   "aria-label"?: string;
+  /** The icon alone, in its outlined round button, for a compact row. */
+  iconOnly?: boolean;
 }
 
 /** The agent card's "Chat" button, spectrum border on hover; shared with the home page. */
-export default function AgentChatButton({ to, onClick, "aria-label": ariaLabel }: AgentChatButtonProps) {
+export default function AgentChatButton({ to, onClick, "aria-label": ariaLabel, iconOnly }: AgentChatButtonProps) {
   const { t } = useTranslation();
-  const button = (
+  const button = iconOnly ? (
+    <IconButton
+      color="primary"
+      variant="outlined"
+      size="medium"
+      icon={{ category: "outlined", type: "reviews" }}
+      className={styles.chatButton}
+      disabled={!to && !onClick}
+      onClick={to ? undefined : onClick}
+      title={t("rework.agentCard.chat")}
+      aria-label={to ? undefined : ariaLabel}
+    />
+  ) : (
     <Button
       color="primary"
       variant="outlined"
