@@ -40,12 +40,39 @@ Une conversation supprimée est **masquée immédiatement**, puis effacée
 définitivement au terme du délai de rétention fixé par l'équipe. Sans délai
 défini, l'effacement est immédiat.
 
+Dans les conversations compatibles, la compaction peut se lancer automatiquement
+quand la fenêtre de contexte du modèle choisi se remplit, y compris pendant
+un échange qui utilise des outils. Vous pouvez relire les messages d'origine
+dans la conversation.
+Pendant le résumé, un message dans le fil précise si la compaction est
+automatique ou manuelle.
+Le fil affiche **Contexte compacté automatiquement** avant la réponse qui
+utilise le résumé, ou **Contexte compacté avec /compact** après la dernière
+réponse quand vous lancez la commande. Ces repères restent visibles après
+rechargement.
+
+- La **fenêtre de contexte**, dans le compositeur, indique la place que prend
+  l'historique conservé pour le prochain échange. Quand la couronne est
+  disponible, survolez-la ou utilisez Tab pour l'atteindre et voir les
+  jetons utilisés, le budget du modèle et le pourcentage restant. L'estimation
+  se met à jour après une réponse, un changement de modèle ou `/compact`.
+- Le compteur de **jetons traités**, en haut du fil, additionne les totaux
+  déclarés pour les appels au modèle enregistrés. L'historique compte à
+  chaque envoi. Survolez le compteur ou utilisez Tab pour voir les entrées
+  et sorties lorsque leur détail est complet. La ligne **Entrée** indique
+  la part lue en cache quand la mesure est disponible.
+
+Les jetons lus depuis le cache du fournisseur font partie des jetons d'entrée
+et occupent de la place dans la fenêtre de contexte.
+
 ## Repartir d'une réponse
 
 Utilisez **Brancher à partir de cette réponse** pour ouvrir une conversation
 distincte à partir d'une réponse terminée. La branche garde l'historique
 jusqu'à cette réponse et reprend le titre de la source. Certaines réponses
 anciennes peuvent ne pas proposer cette action.
+Si la branche a besoin d'un résumé, l'agent le construit à partir des échanges
+jusqu'à la réponse choisie.
 
 Pour repartir de la dernière réponse, envoyez `/fork` seul dans le champ de saisie.
 Si la préparation échoue, ouvrez la branche et choisissez **Relancer la préparation**

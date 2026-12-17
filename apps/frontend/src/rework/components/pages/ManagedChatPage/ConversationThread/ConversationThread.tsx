@@ -26,6 +26,9 @@ import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentI
 import { chatFailureMessages, isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
+import Icon from "@shared/atoms/Icon/Icon";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import { useTurnContextCompacting } from "@rework/core/hooks/backgroundTurns";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
@@ -33,6 +36,20 @@ import type { SkillSummary } from "../../../../../slices/controlPlane/controlPla
 import { hitlResponseKey } from "../toThreadMessages";
 import { TraceIncidentShare } from "../TraceIncidentShare";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
+import styles from "./ConversationThread.module.css";
+
+function ContextCompactionNotice({ manual = false, inProgress = false }: { manual?: boolean; inProgress?: boolean }) {
+  const { t } = useTranslation();
+  const kind = manual ? "manual" : "automatic";
+  return (
+    <p className={styles.contextNotice} role="status">
+      <span aria-hidden="true">
+        {inProgress ? <Spinner size={16} decorative /> : <Icon category="outlined" type="summarize" />}
+      </span>
+      {t(`chatbot.contextUsage.${kind}${inProgress ? "Progress" : "Notice"}`)}
+    </p>
+  );
+}
 
 interface ConversationThreadProps {
   readOnly?: boolean;
@@ -56,6 +73,7 @@ interface ConversationThreadProps {
   onSkipAllHitl?: () => void;
   isLoading: boolean;
   isStreaming: boolean;
+  manualCompacting?: boolean;
   emptyState?: ReactNode;
   forkAnchors?: ReadonlySet<string>;
   forkBusy?: boolean;
@@ -103,6 +121,7 @@ export const ConversationThread = memo(function ConversationThread({
   onSkipAllHitl,
   isLoading,
   isStreaming,
+  manualCompacting = false,
   emptyState,
   forkAnchors,
   forkBusy,
@@ -137,9 +156,15 @@ export const ConversationThread = memo(function ConversationThread({
   // "running" while the prompt below is still unanswered.
   const pendingToolCallIds =
     pendingHitl?.payload.pending_calls?.map((c) => c.tool_call_id).filter((id): id is string => !!id) ?? null;
+  const automaticCompacting = useTurnContextCompacting(sessionId ?? null);
+  const compactionInProgress = manualCompacting || automaticCompacting;
 
   return (
-    <ChatMessagesArea isEmpty={messages.length === 0 && !isStreaming} isLoading={isLoading} emptyState={emptyState}>
+    <ChatMessagesArea
+      isEmpty={messages.length === 0 && !isStreaming && !compactionInProgress}
+      isLoading={isLoading}
+      emptyState={emptyState}
+    >
       {messages.map((msg) => {
         const matched = searchMatch != null && msg.historyRanks?.includes(searchMatch.rank);
         if (msg.role === "hitl_response" && msg.hitlAnswerSummary) {
@@ -212,6 +237,7 @@ export const ConversationThread = memo(function ConversationThread({
           );
         return (
           <Fragment key={msg.id}>
+            {msg.contextCompactedBefore && <ContextCompactionNotice />}
             <AssistantTurn
               searchMatch={matched}
               searchMatchCall={searchMatch && matchedCall && { callId: matchedCall[0], key: searchMatch.key }}
@@ -254,9 +280,11 @@ export const ConversationThread = memo(function ConversationThread({
                 turnPending={msg.isStreaming}
               />
             )}
+            {msg.contextCompactedAfter && <ContextCompactionNotice manual />}
           </Fragment>
         );
       })}
+      {compactionInProgress && <ContextCompactionNotice manual={manualCompacting} inProgress />}
       {pendingHitl &&
         readOnly &&
         (pendingHitlTabs.length ? pendingHitlTabs : [pendingHitl]).map((event) => (

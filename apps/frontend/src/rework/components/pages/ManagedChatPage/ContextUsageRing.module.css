@@ -1,0 +1,34 @@
+.meter {
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--radius-full);
+  inline-size: var(--spacing-l);
+  block-size: var(--spacing-l);
+  color: var(--primary);
+}
+
+.meter::before {
+  mask-image: radial-gradient(transparent 53%, currentColor 54%);
+  border-radius: 50%;
+  background: conic-gradient(currentColor var(--context-fill), var(--outline-variant) 0);
+  inline-size: var(--spacing-m);
+  block-size: var(--spacing-m);
+  content: "";
+}
+
+.meter:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+
+.detail {
+  display: grid;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-xs) var(--spacing-s);
+}
+
+.hint {
+  max-inline-size: 32ch;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}

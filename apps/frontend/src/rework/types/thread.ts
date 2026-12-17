@@ -35,6 +35,8 @@ export interface ThreadMessage {
   text: string;
   isStreaming: boolean;
   forkExchangeId?: string;
+  contextCompactedBefore?: boolean;
+  contextCompactedAfter?: boolean;
   inheritedLocalDocuments?: ReadonlySet<string>;
   steeringState?: "pending";
   steeringSubmitting?: boolean;
@@ -48,11 +50,11 @@ export interface ThreadMessage {
    * renderer are skipped visually but stay present here.
    */
   uiParts: RawUiPart[];
-  /** Billed usage for the turn — every model call summed, which is what the
-   *  provider charges and what the conversation header totals. A ReAct turn
-   *  re-sends the whole context per call, so this legitimately counts the
-   *  same history several times. */
+  /** Provider usage summed across the model calls in the turn. */
   tokenUsage?: TokenUsage | null;
+  incompleteTokenBreakdown?: boolean;
+  /** Recorded cache reads included in the turn's model input. */
+  cacheReadTokens?: number;
   /** Context size at the end of the turn (#2403) — the anchor the next turn
    *  subtracts from to work out what it genuinely added. */
   contextTokens?: number | null;

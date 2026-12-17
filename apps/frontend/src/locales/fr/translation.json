@@ -992,6 +992,20 @@
       "previewEmpty": "Ce prompt est vide.",
       "previewError": "Ce prompt ne peut pas être affiché. Il a peut-être été supprimé, ou vous n'y avez plus accès."
     },
+    "contextUsage": {
+      "label": "Fenêtre de contexte",
+      "detail": "{{used}} k utilisés sur {{budget}} k ({{remaining}} restant)",
+      "hint": "Taille estimée de l'historique conservé pour le prochain échange. La compaction peut libérer de la place.",
+      "automaticProgress": "Compaction automatique du contexte en cours...",
+      "manualProgress": "Compaction manuelle du contexte en cours...",
+      "automaticNotice": "Contexte compacté automatiquement",
+      "manualNotice": "Contexte compacté avec /compact",
+      "alreadyCompact": "Il n'y a pas d'échange plus ancien à compacter",
+      "busy": "Attendez la fin de la réponse ou de l'approbation en cours",
+      "replyUnavailable": "La compaction demande une réponse enregistrée avec un point de reprise",
+      "unavailable": "La compaction est indisponible dans cette conversation",
+      "failed": "Impossible de compacter le contexte de la conversation"
+    },
     "commandMenu": {
       "ariaLabel": "Commandes disponibles",
       "sections": {
@@ -1004,6 +1018,7 @@
       "actions": {
         "new": "Nouvelle conversation avec le même agent",
         "fork": "Créer une branche à partir de la dernière réponse",
+        "compact": "Compacter le contexte de cette conversation",
         "clear": "Supprimer cette conversation et repartir à zéro"
       },
       "loading": "Chargement des commandes…",
@@ -1046,8 +1061,13 @@
       "received_other": "{{count, number}} tokens reçus",
       "sent_one": "{{count, number}} token envoyé",
       "sent_other": "{{count, number}} tokens envoyés",
-      "total_one": "Total : {{count, number}} token",
-      "total_other": "Total : {{count, number}} tokens"
+      "total_one": "{{count, number}} jeton traité",
+      "total_other": "{{count, number}} jetons traités",
+      "input": "Entrée {{count, number}}",
+      "inputWithCache": "Entrée {{count, number}} (dont {{cached, number}} en cache)",
+      "output": "Sortie {{count, number}}",
+      "breakdownUnavailable": "Le détail entrée et sortie est incomplet pour ce total.",
+      "totalHint": "Cumul des jetons traités lors des appels au modèle enregistrés dans ce fil. L'historique compte à chaque envoi."
     },
     "attachFiles": "Joindre des fichiers",
     "attachmentChip": {
@@ -6828,7 +6848,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents. Le fil signale le début et la fin d'une compaction, qu'elle soit automatique ou lancée par vous. Survolez la couronne pour voir la place occupée par l'historique conservé."
         },
         "skill": {
           "title": "Utiliser un skill",

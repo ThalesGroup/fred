@@ -124,6 +124,9 @@ class ConversationNamespaceBackend(BackendProtocol):
         except ConversationScratchpadError as exc:
             return WriteResult(error=_error_message(exc))
 
+    async def discard_staged_file(self, file_path: str) -> None:
+        await self._namespace.delete(_relative_path(file_path))
+
     async def adownload_files(self, paths: list[str]) -> list[FileDownloadResponse]:
         async def download(path: str) -> FileDownloadResponse:
             try:

@@ -22,6 +22,7 @@ file and provides a strict Pydantic contract for externalized model catalogs.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 from copy import deepcopy
@@ -41,6 +42,8 @@ from .contracts import (
     ModelProfile,
     ModelRoutingPolicy,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _deep_merge_dict(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -283,6 +286,82 @@ def _positive_int(value: object) -> int | None:
         if isinstance(value, int) and not isinstance(value, bool) and value > 0
         else None
     )
+
+
+_TOKEN_LIMIT_FIELDS = (
+    "context_window_tokens",
+    "max_input_tokens",
+    "max_output_tokens",
+)
+
+
+def chat_deployment_key(model: ModelConfiguration) -> tuple[str, str, str] | None:
+    """Identify a served model independently of its routing profile."""
+    settings = model.settings or {}
+    if model.provider == "openai":
+        base = (
+            settings.get("openai_api_base")
+            or settings.get("base_url")
+            or os.environ.get("OPENAI_API_BASE")
+            or os.environ.get("OPENAI_BASE_URL")
+            or "https://api.openai.com/v1"
+        )
+    elif model.provider == "azure-apim":
+        origin = settings.get("azure_apim_base_url")
+        path = settings.get("azure_apim_resource_path")
+        if not isinstance(origin, str) or not isinstance(path, str):
+            return None
+        base = origin.rstrip("/") + path
+    else:
+        return None
+    if not isinstance(base, str) or not model.name:
+        return None
+    return model.provider, model.name, base.rstrip("/")
+
+
+def _apply_discovered_token_limits(
+    profiles: list[ModelProfile], discovered_ids: dict[str, str]
+) -> list[ModelProfile]:
+    deployments = {
+        profile.profile_id: chat_deployment_key(profile.model)
+        for profile in profiles
+        if profile.capability == ModelCapability.CHAT
+    }
+    limits: dict[tuple[str, str, str], dict[str, int]] = {}
+    for profile in profiles:
+        deployment = deployments.get(profile.profile_id)
+        if deployment is None or profile.profile_id not in discovered_ids:
+            continue
+        observed = limits.setdefault(deployment, {})
+        for field in _TOKEN_LIMIT_FIELDS:
+            reported = getattr(profile, field)
+            if reported is not None:
+                observed[field] = min(reported, observed.get(field, reported))
+
+    resolved: list[ModelProfile] = []
+    for profile in profiles:
+        deployment = deployments.get(profile.profile_id)
+        if deployment is None or not (observed := limits.get(deployment)):
+            resolved.append(profile)
+            continue
+        effective = {}
+        for field, reported in observed.items():
+            configured = getattr(profile, field)
+            effective[field] = (
+                reported if configured is None else min(configured, reported)
+            )
+            if configured is not None and reported < configured:
+                logger.info(
+                    "event=model_discovery_lower_token_limit profile=%s field=%s configured=%d served=%d",
+                    profile.profile_id,
+                    field,
+                    configured,
+                    reported,
+                )
+        if any(getattr(profile, field) != value for field, value in effective.items()):
+            profile = profile.model_copy(update=effective)
+        resolved.append(profile)
+    return resolved
 
 
 def _display_name(item: dict[str, Any]) -> str | None:
@@ -714,10 +793,17 @@ class ModelCatalog(FrozenModel):
             wire_id = item["id"]
             digest = sha256(wire_id.encode("utf-8")).hexdigest()
             profile_id = f"discovered.chat.{source.source_id}.{digest}"
-            context = (
-                _positive_int(item.get("context_length"))
-                or _positive_int(item.get("max_model_len"))
-                or _positive_int(item.get("max_context_length"))
+            context = min(
+                (
+                    value
+                    for field in (
+                        "context_length",
+                        "max_model_len",
+                        "max_context_length",
+                    )
+                    if (value := _positive_int(item.get(field))) is not None
+                ),
+                default=None,
             )
             profile = ModelProfile(
                 profile_id=profile_id,
@@ -817,7 +903,11 @@ class ModelCatalog(FrozenModel):
         )
         return ModelRoutingPolicy(
             default_profile_by_capability=effective_defaults,
-            profiles=tuple(resolved_profiles),
+            profiles=tuple(
+                _apply_discovered_token_limits(
+                    resolved_profiles, self._discovered_profile_sources
+                )
+            ),
             agent_profile_overrides=dict(self.agent_profile_overrides),
             unavailable_discovered_chat_profile_ids=unavailable_overrides,
         )

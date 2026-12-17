@@ -299,5 +299,6 @@ def graph_input_from_react_input(
         for message in reversed(messages):
             if isinstance(message, HumanMessage):
                 message.id = f"steered:{config.pending_message_id}"
+                message.additional_kwargs["fred_turn_start"] = True
                 break
     return {"messages": messages}

@@ -34,10 +34,13 @@ class TurnMessages:
 turn_messages = TurnMessages()
 
 
+INLINE_STEERING_PREAMBLE = "The user has sent an update while this task is in progress."
+
+
 def steered_human_message(message_id: str, content: str) -> HumanMessage:
     return HumanMessage(
         id=f"steered:{message_id}",
-        content="The user has sent an update while this task is in progress. "
+        content=f"{INLINE_STEERING_PREAMBLE} "
         "Apply this latest instruction before deciding what to do next; "
         "it may add information, revise or cancel the earlier request. "
         "Answer any outstanding question in the final response. "

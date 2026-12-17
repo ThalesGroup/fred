@@ -30,9 +30,11 @@ discovery:
     # include_model_ids: [mistral-large-latest]
 # Keep the static chat default above as this pod's default.
 
+# Context windows are documented model ceilings. Set smaller limits for deployments that serve less.
 profiles:
   - profile_id: chat.mistral.large4
     capability: chat
+    context_window_tokens: 1000000
     model_display_name: "Mistral Large 4"
     description: "Mistral Large 4 profile for complex reasoning and synthesis."
     supports_thinking: true
@@ -48,6 +50,7 @@ profiles:
 
   - profile_id: chat.mistral.medium
     capability: chat
+    context_window_tokens: 256000
     model_display_name: "Mistral Medium 3.5"
     supports_vision: true
     supports_thinking: true
@@ -66,6 +69,7 @@ profiles:
 
   - profile_id: chat.mistral.small
     capability: chat
+    context_window_tokens: 256000
     model_display_name: "Mistral Small 4"
     supports_vision: true
     description: "Faster and lower-cost Mistral Small profile for everyday chat tasks."
@@ -106,6 +110,8 @@ profiles:
 
   - profile_id: chat.apim.gpt-6-sol
     capability: chat
+    context_window_tokens: 1050000
+    max_output_tokens: 128000
     model_display_name: "GPT-6 Sol (APIM)"
     description: "gpt-6-sol via APIM TrustNest for chat"
     supports_vision: true
@@ -130,6 +136,8 @@ profiles:
 
   - profile_id: chat.apim.gpt-6-luna
     capability: chat
+    context_window_tokens: 1050000
+    max_output_tokens: 128000
     model_display_name: "GPT-6 Luna (APIM)"
     description: "gpt-6-luna via APIM TrustNest for chat"
     supports_vision: true
@@ -154,6 +162,8 @@ profiles:
 
   - profile_id: chat.apim.gemini-3.5-flash
     capability: chat
+    max_input_tokens: 1048576
+    max_output_tokens: 65536
     model_display_name: "Gemini 3.5 Flash (APIM)"
     description: "gemini-3.5-flash via APIM TrustNest for chat"
     supports_vision: true
@@ -176,6 +186,8 @@ profiles:
 
   - profile_id: chat.apim.gpt-6-astra
     capability: chat
+    context_window_tokens: 1050000
+    max_output_tokens: 128000
     model_display_name: "GPT-6 Astra (APIM)"
     description: "gpt-6-astra via APIM TrustNest for chat"
     supports_vision: true
@@ -201,6 +213,8 @@ profiles:
 
   - profile_id: chat.openai.gpt-6-luna
     capability: chat
+    context_window_tokens: 1050000
+    max_output_tokens: 128000
     model_display_name: "GPT-6 Luna"
     model:
       provider: openai
@@ -211,6 +225,8 @@ profiles:
 
   - profile_id: chat.openai.gpt-6.1-terra
     capability: chat
+    context_window_tokens: 1050000
+    max_output_tokens: 128000
     model_display_name: "GPT-6.1 Terra"
     model:
       provider: openai
@@ -221,6 +237,8 @@ profiles:
 
   - profile_id: chat.openai.gpt-6.2-sol
     capability: chat
+    context_window_tokens: 1050000
+    max_output_tokens: 128000
     model_display_name: "GPT-6.2 Sol"
     model:
       provider: openai
@@ -231,6 +249,8 @@ profiles:
 
   - profile_id: chat.openai.gpt-6.2-astra
     capability: chat
+    context_window_tokens: 1050000
+    max_output_tokens: 128000
     model_display_name: "GPT-6.2 Astra"
     model:
       provider: openai
@@ -241,6 +261,7 @@ profiles:
 
   - profile_id: chat.ollama.mistral
     capability: chat
+    context_window_tokens: 32768
     model_display_name: "Mistral (Ollama)"
     description: "Local Ollama Mistral profile for private/offline chat experimentation."
     model:
@@ -248,9 +269,12 @@ profiles:
       name: "mistral:latest"
       settings:
         base_url: "http://host.docker.internal:11434"
+        num_ctx: 32768
 
   - profile_id: chat.anthropic.claude-sonnet
     capability: chat
+    context_window_tokens: 1000000
+    max_output_tokens: 128000
     model_display_name: "Claude Sonnet 4.6"
     description: "Claude Sonnet 4.6 via Synapse Gateway (Anthropic-native). Set ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY in .env."
     model:
@@ -259,6 +283,8 @@ profiles:
 
   - profile_id: chat.anthropic.claude-haiku
     capability: chat
+    context_window_tokens: 200000
+    max_output_tokens: 8192
     model_display_name: "Claude Haiku 3.5"
     description: "Claude Haiku via Synapse Gateway, fast and cost-efficient. Set ANTHROPIC_BASE_URL + ANTHROPIC_API_KEY in .env."
     model:
@@ -267,6 +293,7 @@ profiles:
 
   - profile_id: default.chat.fred-test-mock
     capability: chat
+    context_window_tokens: 128000
     model_display_name: "Fred test mock (in-process)"
     model:
       # Deterministic model served inside this pod (test_assistant/mock_llm.py):
@@ -278,6 +305,7 @@ profiles:
 
   - profile_id: default.chat.mock
     capability: chat
+    context_window_tokens: 128000
     model_display_name: "Mock OpenAI Chat"
     model:
       provider: openai
@@ -288,6 +316,8 @@ profiles:
 
   - profile_id: mock.chat.gpt4o
     capability: chat
+    context_window_tokens: 128000
+    max_output_tokens: 16384
     model_display_name: "GPT-4o (mock)"
     model:
       provider: openai
@@ -298,6 +328,8 @@ profiles:
 
   - profile_id: mock.chat.latest
     capability: chat
+    context_window_tokens: 128000
+    max_output_tokens: 16384
     model_display_name: "ChatGPT-4o (mock)"
     model:
       provider: openai

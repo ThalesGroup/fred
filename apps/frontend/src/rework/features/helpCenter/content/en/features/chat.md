@@ -37,11 +37,34 @@ A deleted conversation is **hidden immediately**, then permanently erased at the
 end of the retention period the team sets. With no period set, erasure is
 immediate.
 
+In supported conversations, compaction can run automatically as the context
+window of the selected model fills, including while the agent is working with
+tools. You can still read the original messages in the conversation.
+While the summary is in progress, a chat message identifies the compaction
+as automatic or manual.
+The conversation shows **Context compacted automatically** before the reply
+that used the summary, or **Context compacted with /compact** after the last
+reply when you run the command. These notices stay visible after reloading.
+
+- The **context window** ring in the composer estimates how much space the
+  retained history takes up for the next reply. When available, hover over it
+  or use Tab to see the tokens used, the model's input budget and the percentage
+  remaining. The estimate updates after a reply, a model change or `/compact`.
+- The **tokens processed** counter at the top adds the reported totals for
+  recorded model calls. History counts each time it is sent. Hover over the
+  count or reach it with Tab to see the input and output when the breakdown
+  is complete. The **Input** row shows the cache reads when available.
+
+Tokens read from the provider's cache are part of the input and take up space
+in the context window.
+
 ## Branching from a reply
 
 Use **Branch from this reply** to start a separate conversation from a
 completed reply. The branch keeps the conversation through that reply and
 starts with the source title. Older replies may lack this action.
+If the branch needs a summary, the agent builds it from the conversation
+through the reply you selected.
 
 To branch from the latest reply, send `/fork` on its own.
 If preparation fails, open the branch and choose **Retry preparation** when

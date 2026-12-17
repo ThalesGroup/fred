@@ -8,6 +8,7 @@ disposable PostgreSQL database to repeat the tests with the deployment dialect.
 """
 
 import asyncio
+import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from pathlib import Path
@@ -32,6 +33,7 @@ from fred_core.security.oidc import require_own_credential_or_service
 from fred_runtime.app import agent_app
 from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.graph.graph_runtime import GraphRuntime
+from fred_runtime.react.react_runtime import _TransportBackedReActExecutor
 from fred_runtime.runtime_support import conversation_fork
 from fred_runtime.runtime_support.checkpoints import graph_thread_id
 from fred_runtime.runtime_support.conversation_fork import (
@@ -42,11 +44,18 @@ from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from fred_runtime.skills.catalog import PlatformSkills
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.models import ReActAgentDefinition
+from fred_sdk.contracts.react_contract import (
+    ReActInput,
+    ReActMessage,
+    ReActMessageRole,
+)
 from fred_sdk.contracts.runtime import ExecutionConfig, RuntimeServices
 from fred_sdk.graph.runtime import GraphNodeResult
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import empty_checkpoint
+from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command
 from pydantic import BaseModel, JsonValue
 from sqlalchemy import func, insert, literal, select, text, tuple_
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -56,6 +65,7 @@ from sqlalchemy.sql.dml import Insert
 from sqlalchemy.sql.schema import Table
 from test_graph_checkpoint_namespace import _binding, _GraphAgent, _Input, _State
 from test_platform_skills import Model, binding, call, compiled
+from test_react_loop_regressions_1972 import _compile_agent
 
 
 class _ForkGraphState(_State):
@@ -211,6 +221,269 @@ async def savers(
                     await conn.execute(DropSchema(scratch, cascade=True))
             finally:
                 await admin.dispose()
+
+
+@pytest.mark.asyncio
+async def test_react_fork_rebuilds_its_summary_from_the_selected_checkpoint(
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writer, reader = savers
+    source, before, after = [f"session-{uuid4().hex}" for _ in range(3)]
+    owner: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    history = PostgresHistoryStore(writer.store.engine)
+    skills = PlatformSkills.from_directory(str(tmp_path))
+    model = Model(
+        profile={"max_input_tokens": 12_000},
+        script=[
+            AIMessage("first answer"),
+            AIMessage("workbook plan"),
+            AIMessage(
+                "SOURCE SUMMARY",
+                usage_metadata={
+                    "input_tokens": 22,
+                    "output_tokens": 5,
+                    "total_tokens": 27,
+                },
+            ),
+            AIMessage("selected answer"),
+        ],
+    )
+    graph = compiled(model, skills, binding(), False, checkpointer=writer)
+
+    async def save(
+        graph: CompiledStateGraph,
+        thread: str,
+        exchange: str,
+        rank: int,
+        question: str,
+        answer: str,
+    ) -> None:
+        snapshot = await graph.aget_state(_config(thread))
+        checkpoint_id = (snapshot.config.get("configurable") or {}).get("checkpoint_id")
+        assert isinstance(checkpoint_id, str)
+        await history.save_managed_turn(
+            session_id=thread,
+            **owner,
+            fork_checkpoint_id=checkpoint_id,
+            messages=[
+                make_user_text(thread, exchange, rank, question),
+                make_assistant_final(thread, exchange, rank + 1, answer),
+            ],
+        )
+
+    await graph.ainvoke(
+        {"messages": [HumanMessage("first question")]}, config=_config(source)
+    )
+    await save(graph, source, "before", 0, "first question", "first answer")
+    large_output = "x" * 25_000
+    await graph.ainvoke(
+        {
+            "messages": [
+                HumanMessage("read the CSV"),
+                call("read_csv", {}, "csv"),
+                ToolMessage(content=large_output, tool_call_id="csv", id="csv-result"),
+            ]
+        },
+        config=_config(source),
+    )
+    await save(graph, source, "workbook", 2, "read the CSV", "workbook plan")
+    executor = _TransportBackedReActExecutor(
+        compiled_agent=graph,
+        binding=binding(),
+        services=RuntimeServices(checkpointer=writer),
+        runtime_class_name="ReActRuntime",
+    )
+
+    async def execute(
+        *args: object, **kwargs: object
+    ) -> AsyncIterator[dict[str, object]]:
+        async for event in executor.stream(
+            ReActInput(
+                messages=(ReActMessage(role=ReActMessageRole.USER, content="continue"),)
+            ),
+            ExecutionConfig(session_id=source),
+        ):
+            yield event.model_dump(mode="json")
+
+    monkeypatch.setattr(agent_app, "_iterate_runtime_event_payloads", execute)
+    monkeypatch.setattr(agent_app, "_emit_turn_completed", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        agent_app,
+        "get_runtime_context",
+        lambda: SimpleNamespace(
+            config=SimpleNamespace(checkpointer=writer, history_store=history)
+        ),
+    )
+    wire = [
+        chunk
+        async for chunk in agent_app._stream(
+            cast(ReActAgentDefinition, SimpleNamespace(agent_id="template")),
+            agent_app._AgentExecuteRequest(
+                agent_instance_id=owner["agent_instance_id"],
+                message="continue",
+                context={"session_id": source, "user_id": owner["user_id"]},
+            ),
+            team_id=owner["team_id"],
+            container=cast(
+                PodApplicationContext, SimpleNamespace(conversation_trace_client=None)
+            ),
+            exchange_id="after",
+        )
+        if isinstance(chunk, str) and chunk.startswith("data: ")
+    ]
+    assert all("SOURCE SUMMARY" not in chunk for chunk in wire)
+    events = [json.loads(chunk.removeprefix("data: ")) for chunk in wire]
+    notices = [event for event in events if event.get("status") == "context_compacted"]
+    assert len(notices) == 1
+    final = next(event for event in events if event["kind"] == "final")
+    assert final["token_usage"]["total_tokens"] == 27
+    assert notices[0]["sequence"] < final["sequence"]
+    assert notices[0]["rank"] < final["rank"]
+    saved = await history.get(source, owner["user_id"], rank=notices[0]["rank"])
+    assert saved[0].metadata.context_compaction == "automatic"
+    assert saved[0].parts == []
+    selected = await graph.aget_state(_config(source))
+    assert selected.values["context_summary"]["text"] == "SOURCE SUMMARY"
+    await graph.ainvoke(
+        {"messages": [HumanMessage("SOURCE LATER")]}, config=_config(source)
+    )
+
+    for exchange, target in (("before", before), ("after", after)):
+        await copy_managed_runtime_fork(
+            reader,
+            source=source,
+            target=target,
+            exchange_id=exchange,
+            graph=False,
+            **owner,
+        )
+    await history.fence_managed_session_erasure(source)
+    assert await writer.adelete_thread(source) > 0
+    await history.delete_session(source)
+
+    before_model = Model(profile={"max_input_tokens": 10_000})
+    before_graph = compiled(before_model, skills, binding(), False, checkpointer=reader)
+    await before_graph.ainvoke(
+        {"messages": [HumanMessage("older branch")]}, config=_config(before)
+    )
+    assert [
+        m.text
+        for m in before_model.calls[0]
+        if isinstance(m, (HumanMessage, AIMessage))
+    ] == ["first question", "first answer", "older branch"]
+
+    after_model = Model(
+        profile={"max_input_tokens": 10_000},
+        script=[AIMessage("TARGET SUMMARY"), AIMessage("branch answer")],
+    )
+    after_graph = compiled(after_model, skills, binding(), False, checkpointer=reader)
+    copied = await after_graph.aget_state(_config(after))
+    assert copied.values["messages"] == selected.values["messages"]
+    await after_graph.ainvoke(
+        {"messages": [HumanMessage("new branch")]}, config=_config(after)
+    )
+    assert all(
+        "SOURCE SUMMARY" not in msg.text and "SOURCE LATER" not in msg.text
+        for messages in after_model.calls
+        for msg in messages
+    )
+    assert "TARGET SUMMARY" in after_model.calls[-1][1].text
+    after_snapshot = await after_graph.aget_state(_config(after))
+    assert after_snapshot.values["context_summary"]["thread_id"] == after
+    assert any(
+        m.id == "csv-result" and m.text == large_output
+        for m in after_snapshot.values["messages"]
+    )
+
+    await save(
+        after_graph,
+        after,
+        "branch-reply",
+        await history.next_rank(after),
+        "new branch",
+        "branch answer",
+    )
+    descendant = f"session-{uuid4().hex}"
+    await copy_managed_runtime_fork(
+        writer,
+        source=after,
+        target=descendant,
+        exchange_id="branch-reply",
+        graph=False,
+        **owner,
+    )
+    descendant_model = Model(profile={"max_input_tokens": 30_000})
+    descendant_graph = compiled(
+        descendant_model, skills, binding(), False, checkpointer=writer
+    )
+    await descendant_graph.ainvoke(
+        {"messages": [HumanMessage("recursive fork")]}, config=_config(descendant)
+    )
+    assert len(descendant_model.calls) == 1
+    assert all("TARGET SUMMARY" not in msg.text for msg in descendant_model.calls[0])
+
+
+@pytest.mark.asyncio
+async def test_react_resumes_tool_approval_with_a_checkpointed_summary(
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+) -> None:
+    writer, reader = savers
+    thread = f"session-{uuid4().hex}"
+    source = Model(
+        profile={"max_input_tokens": 12_000},
+        script=[
+            AIMessage("remember the original request"),
+            call("update_ticket", {"ticket_id": "ticket-5"}, "approved-call"),
+        ],
+    )
+    initial = _compile_agent(
+        source, checkpointer=writer, always_require_tools=("update_ticket",)
+    )
+    result = await initial.ainvoke(
+        {
+            "messages": [
+                HumanMessage("original request"),
+                AIMessage("first answer"),
+                HumanMessage("get the latest information"),
+                call("read_csv", {}, "csv"),
+                ToolMessage(content="x" * 25_000, tool_call_id="csv"),
+                AIMessage("now update the ticket"),
+                HumanMessage("go ahead"),
+            ]
+        },
+        config=_config(thread),
+        durability="sync",
+    )
+    (pending,) = result["__interrupt__"]
+    snapshot = await reader.aget_tuple(_config(thread))
+    assert snapshot is not None
+    assert (
+        snapshot.checkpoint["channel_values"]["context_summary"]["thread_id"] == thread
+    )
+    model = Model(script=[AIMessage("resumed")], profile={"max_input_tokens": 16_000})
+    resumed_graph = _compile_agent(
+        model, checkpointer=reader, always_require_tools=("update_ticket",)
+    )
+    resumed = await resumed_graph.ainvoke(
+        Command(resume={pending.id: {"choice_id": "proceed"}}),
+        config=_config(thread),
+        durability="sync",
+    )
+    assert "remember the original request" in model.calls[-1][1].text
+    completed = [
+        message
+        for message in resumed["messages"]
+        if isinstance(message, ToolMessage) and message.tool_call_id == "approved-call"
+    ]
+    assert len(completed) == 1
+    assert completed[0].text == "updated ticket-5"
+    assert len(model.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -1174,6 +1447,7 @@ async def test_fork_respects_root_checkpoint_count_limit(
         "paused",
         "failed",
         "disconnected",
+        "compacted_then_disconnected",
         "graph_failed",
     ],
 )
@@ -1228,7 +1502,23 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
                 ):
                     yield event.model_dump(mode="json")
                 return
-            await writer.aput(_config("session"), final, {}, {})
+            if outcome == "compacted_then_disconnected":
+                final["channel_values"]["context_summary"] = {
+                    "text": "summary",
+                    "thread_id": "session",
+                    "through_message_id": "old-reply",
+                }
+                final["channel_versions"]["context_summary"] = "1"
+                await writer.aput(
+                    _config("session"), final, {}, {"context_summary": "1"}
+                )
+                yield {
+                    "kind": "tool_call",
+                    "tool_name": "lookup",
+                    "call_id": "lookup-1",
+                }
+            else:
+                await writer.aput(_config("session"), final, {}, {})
             if outcome == "paused":
                 yield {"kind": "awaiting_human", "request": {"question": "Continue?"}}
             yield {"kind": "final", "content": "Completed answer"}
@@ -1259,11 +1549,21 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
         # A separate invocation can commit another checkpoint before history is saved.
         later = empty_checkpoint()
         await writer.aput(_config("session"), later, {}, {})
-        if outcome == "disconnected":
+        if outcome in {"disconnected", "compacted_then_disconnected"}:
             await stream.aclose()
         else:
             async for _ in stream:
                 pass
+
+        if outcome == "compacted_then_disconnected":
+            messages = await history.get("session", "owner")
+            assert [message.channel for message in messages] == [
+                "final",
+                "tool_call",
+                "system_note",
+            ]
+            assert messages[-1].metadata.context_compaction == "automatic"
+            return
 
         async with engine.connect() as conn:
             saved = (

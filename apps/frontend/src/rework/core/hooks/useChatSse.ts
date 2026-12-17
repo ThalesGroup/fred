@@ -37,6 +37,8 @@ import type {
   AwaitingHumanRuntimeEvent,
   ChatMessage,
   ContentPolicyExplanationRuntimeEvent,
+  ConversationContextRequest,
+  ConversationContextUsage,
   FinalRuntimeEvent,
   HumanInputRequest,
   NodeErrorRuntimeEvent,
@@ -59,6 +61,7 @@ import {
   detachTurn,
   readTurnMessages,
   registerTurn,
+  setTurnContextCompacting,
   settleTurn,
   takeDetachedTurn,
   turnCallbacks,
@@ -71,6 +74,7 @@ import { countUnicodeCodePoints } from "../utils/chatInput";
 import { personalTeamId } from "../../components/shared/utils/teamId";
 import { normalizeApiError } from "../errors/normalizeApiError";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { ConversationContextError, type RequestConversationContext } from "../utils/conversationContext";
 
 function canonicalizeRuntimeTeamId(teamId: string): string {
   return teamId === "personal" ? personalTeamId(KeyCloakService.GetUserId() ?? "") : teamId;
@@ -445,6 +449,12 @@ export function useChatSse(
     preparedAt: number;
   }>();
   const [maxChatInputChars, setMaxChatInputChars] = useState<number | undefined>();
+  const [contextRoute, setContextRoute] = useState<{
+    path: string;
+    teamId: string;
+    agentInstanceId: string;
+    defaultProfileId: string | null;
+  }>();
 
   useEffect(() => releaseCurrentTurn, [releaseCurrentTurn]);
 
@@ -475,9 +485,20 @@ export function useChatSse(
       }
       const baseUrls = { ...prep.capability_base_urls };
       try {
-        baseUrls[mcpOAuthRuntimeKey(teamId, agentInstanceId)] = runtimeExecuteStreamPath(prep.execute_stream_url).slice(
+        const runtimeBase = runtimeExecuteStreamPath(prep.execute_stream_url).slice(
           0,
           -"/agents/execute/stream".length,
+        );
+        baseUrls[mcpOAuthRuntimeKey(teamId, agentInstanceId)] = runtimeBase;
+        const path = runtimeBase + "/agents/context";
+        const defaultProfileId = prep.chat_default_profile_id ?? null;
+        setContextRoute((previous) =>
+          previous?.path === path &&
+          previous.teamId === teamId &&
+          previous.agentInstanceId === agentInstanceId &&
+          previous.defaultProfileId === defaultProfileId
+            ? previous
+            : { path, teamId, agentInstanceId, defaultProfileId },
         );
       } catch {
         // The execution path reports invalid preparation URLs when the user sends.
@@ -1029,29 +1050,38 @@ export function useChatSse(
           break;
         }
 
-        case "status":
-          if (event.skill_load) {
-            const alreadyLoaded = readTurnMessages(turn).some(
+        case "status": {
+          if (event.status === "context_compaction_progress") {
+            setTurnContextCompacting(turn, event.detail === "started");
+            break;
+          }
+          const load = event.skill_load;
+          let note: Pick<ChatMessage, "parts" | "metadata"> | undefined;
+          if (event.status === "context_compacted") {
+            note = { parts: [], metadata: { context_compaction: "automatic" } };
+          } else if (
+            load &&
+            !readTurnMessages(turn).some(
               (message) =>
                 message.exchange_id === exchangeId &&
-                (message.metadata?.extras as Record<string, unknown> | undefined)?.skill_load &&
-                ((message.metadata?.extras as Record<string, unknown>).skill_load as { load_id?: string }).load_id ===
-                  event.skill_load?.load_id,
-            );
-            if (!alreadyLoaded)
-              emit({
-                session_id: sessionId,
-                exchange_id: exchangeId,
-                rank: takeRank(event.rank),
-                timestamp: ts,
-                role: "system",
-                channel: "system_note",
-                parts: [{ type: "text", text: event.skill_load.name }],
-                metadata: { extras: { skill_load: event.skill_load } },
-              });
+                (message.metadata?.extras?.skill_load as { load_id?: string } | undefined)?.load_id === load.load_id,
+            )
+          ) {
+            note = { parts: [{ type: "text", text: load.name }], metadata: { extras: { skill_load: load } } };
           }
+          if (note)
+            emit({
+              session_id: sessionId,
+              exchange_id: exchangeId,
+              rank: takeRank(event.rank),
+              timestamp: ts,
+              role: "system",
+              channel: "system_note",
+              ...note,
+            });
           console.debug("[useChatSse] status:", event.status, event.detail);
           break;
+        }
       }
     },
     [i18n],
@@ -2003,6 +2033,45 @@ export function useChatSse(
     [teamId, agentInstanceId, prepareExecution, setAll],
   );
 
+  const requestConversationContext = useCallback<RequestConversationContext>(
+    async (sessionId, chatProfileId, compact, signal) => {
+      if (!contextRoute || contextRoute.teamId !== teamId || contextRoute.agentInstanceId !== agentInstanceId)
+        return null;
+      if (compact && (preflightOwnerRef.current || liveTurnRef.current?.sessionId === sessionId))
+        throw new ConversationContextError(409);
+      await KeyCloakService.ensureFreshToken(TURN_TOKEN_HARD_FLOOR_S);
+      signal.throwIfAborted();
+      const request: ConversationContextRequest = {
+        agent_instance_id: agentInstanceId,
+        team_id: canonicalizeRuntimeTeamId(teamId),
+        session_id: sessionId,
+        chat_profile_id: chatProfileId,
+        chat_default_profile_id: contextRoute.defaultProfileId,
+        compact,
+      };
+      const response = await fetch(contextRoute.path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}`,
+        },
+        body: JSON.stringify(request),
+        signal,
+      });
+      if (!compact && (response.status === 404 || response.status === 403)) return null;
+      if (!response.ok) {
+        const failure: { detail?: unknown } | null =
+          response.status === 409 ? await response.json().catch(() => null) : null;
+        throw new ConversationContextError(
+          response.status,
+          typeof failure?.detail === "string" ? failure.detail : undefined,
+        );
+      }
+      return (await response.json()) as ConversationContextUsage;
+    },
+    [agentInstanceId, contextRoute, teamId],
+  );
+
   return {
     messages,
     waitResponse,
@@ -2014,6 +2083,7 @@ export function useChatSse(
         : undefined,
     maxChatInputChars,
     prepareChatControls,
+    requestConversationContext: contextRoute ? requestConversationContext : undefined,
     steerActiveTurn,
     send,
     sendHitlResume,

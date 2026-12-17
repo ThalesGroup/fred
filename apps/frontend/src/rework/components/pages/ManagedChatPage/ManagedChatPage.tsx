@@ -81,6 +81,8 @@ import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import { useManagedChat } from "./useManagedChat";
 import { useConversationFork } from "./useConversationFork";
+import { useConversationContext } from "./useConversationContext";
+import { ContextUsageRing } from "./ContextUsageRing";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import Button from "@shared/atoms/Button/Button";
@@ -489,6 +491,24 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             ...presentedTodos.map((todo) => `${t(`rework.agentTodoPanel.status.${todo.status}`)}: ${todo.content}`),
           ].join(". ");
   const todoPanelSessionId = chat.sessionId ?? chat.messages[chat.messages.length - 1]?.session_id ?? null;
+  const conversationContext = useConversationContext({
+    scope: JSON.stringify([
+      teamId,
+      agentInstanceId,
+      navigationKey,
+      chat.sessionId,
+      chat.chatProfileId,
+      effectiveChatModel?.capability_id,
+    ]),
+    sessionId: chat.sessionId,
+    profileId: chat.chatProfileId,
+    revision: chat.threadMessages[chat.threadMessages.length - 1]?.id,
+    enabled: !chat.executionDisabled && !forkPending,
+    busy: chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
+    request: chat.conversationContext,
+    onCompacted: chat.markContextCompacted,
+  });
+  const followingLiveWork = chat.waitResponse || conversationContext.compacting;
 
   // Keeps the running turn in view. The key changes when the conversation is
   // replaced or a new user turn starts — the two moments the view jumps to the
@@ -504,7 +524,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     // Session id included: two conversations can hold the same number of turns,
     // and switching between them must still land at the bottom.
     turnKey: `${chat.sessionId ?? ""}:${userTurnCount}`,
-    isStreaming: chat.waitResponse,
+    isStreaming: followingLiveWork,
     hasAnswerText: Boolean(lastTurn?.isStreaming && lastTurn.text),
     traceCount: lastTurn?.traceMessages.length ?? 0,
     isAwaitingHuman: chat.pendingHitl != null,
@@ -513,7 +533,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // ── Outline rail ────────────────────────────────────────────────────────
   // Frozen while a turn runs: the rail then takes no input, so it can never
   // write the conversation's scroll position while useChatAutoScroll owns it.
-  const outlineFrozen = chat.waitResponse || chat.pendingHitl != null;
+  const outlineFrozen = followingLiveWork || chat.pendingHitl != null;
   // Derived from the messages themselves, then handed back by identity when it
   // describes the same rail. The message list is replaced on every streamed
   // token, so compare turn IDs to keep the rail stable without ignoring
@@ -755,6 +775,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     (control) => control.widget !== "attach_files" && !COMPOSER_CHIP_WIDGETS.has(control.widget),
   );
   const composerInputDisabled =
+    conversationContext.compacting ||
     forkPending ||
     forkBusy ||
     chat.executionDisabled ||
@@ -778,8 +799,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     chat.startNewConversation();
   };
   const commands = useComposerCommands({
+    compactAvailable: conversationContext.usage !== null,
     onChatAction: (action) => {
       if (composerSendDisabled) return;
+      if (action === "compact") {
+        chat.setInput("");
+        void conversationContext.compact();
+        return;
+      }
       if (action === "fork") {
         chat.setInput("");
         fork.forkLatest();
@@ -938,14 +965,17 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         ) : undefined
       }
       rightExtraSlot={
-        <ReasoningChip
-          chatControls={chat.chatControls}
-          composer={composerState}
-          disabled={composerControlsDisabled}
-          effectiveModel={effectiveChatModel}
-          chatProfileId={chat.chatProfileId}
-          onChatProfileChange={chat.setChatProfileId}
-        />
+        <>
+          {conversationContext.usage && <ContextUsageRing usage={conversationContext.usage} />}
+          <ReasoningChip
+            chatControls={chat.chatControls}
+            composer={composerState}
+            disabled={composerControlsDisabled}
+            effectiveModel={effectiveChatModel}
+            chatProfileId={chat.chatProfileId}
+            onChatProfileChange={chat.setChatProfileId}
+          />
+        </>
       }
       leftSlot={
         <>
@@ -1128,9 +1158,40 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                     </div>
                     <div className={styles.topBarRight}>
                       {conversationTokens.total_tokens > 0 && (
-                        <span className={styles.conversationTokens}>
-                          {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
-                        </span>
+                        <Tooltip
+                          content={
+                            <span className={styles.conversationTokenDetails}>
+                              {conversationTokens.hasCompleteBreakdown ? (
+                                <>
+                                  <span>
+                                    {conversationTokens.cache_read_tokens === undefined
+                                      ? t("chatbot.conversationTokenUsage.input", {
+                                          count: conversationTokens.input_tokens,
+                                        })
+                                      : t("chatbot.conversationTokenUsage.inputWithCache", {
+                                          count: conversationTokens.input_tokens,
+                                          cached: conversationTokens.cache_read_tokens,
+                                        })}
+                                  </span>
+                                  <span>
+                                    {t("chatbot.conversationTokenUsage.output", {
+                                      count: conversationTokens.output_tokens,
+                                    })}
+                                  </span>
+                                </>
+                              ) : (
+                                <span>{t("chatbot.conversationTokenUsage.breakdownUnavailable")}</span>
+                              )}
+                              <span className={styles.conversationTokenHint}>
+                                {t("chatbot.conversationTokenUsage.totalHint")}
+                              </span>
+                            </span>
+                          }
+                        >
+                          <span className={styles.conversationTokens} tabIndex={0}>
+                            {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
+                          </span>
+                        </Tooltip>
                       )}
                       {!forkPending && chat.sessionId && !chat.executionDisabled && (
                         <Tooltip text={t("chatbot.newConversation")}>
@@ -1251,6 +1312,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         onSkipAllHitl={chat.handleSkipAllHitl}
                         isLoading={conversationUnresolved}
                         isStreaming={chat.waitResponse}
+                        manualCompacting={conversationContext.compacting}
                         scrollContainerRef={scrollContainerRef}
                         onHitlAnswer={chat.handleHitlAnswer}
                         maxChatInputChars={chat.maxChatInputChars}

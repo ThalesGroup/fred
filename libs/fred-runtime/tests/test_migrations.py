@@ -51,6 +51,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
         "55f2646c3d14_web_research_settings.py",  # pragma: allowlist secret
         "af7b400b6b16_add_conversation_fork_storage.py",  # pragma: allowlist secret
         "91d2e70fa9c4_mcp_oauth_credentials.py",  # pragma: allowlist secret
+        "68dd2b5734ac_context_compaction_notice.py",  # pragma: allowlist secret
     }
 
     config = Config()
@@ -58,6 +59,7 @@ def test_runtime_migration_tree_is_packaged_and_linear() -> None:
     revisions = list(ScriptDirectory.from_config(config).walk_revisions(base="base"))
 
     assert [(revision.revision, revision.down_revision) for revision in revisions] == [
+        ("68dd2b5734ac", "91d2e70fa9c4"),  # pragma: allowlist secret
         ("91d2e70fa9c4", "af7b400b6b16"),  # pragma: allowlist secret
         ("af7b400b6b16", "2ca6e751bfd3"),  # pragma: allowlist secret
         ("2ca6e751bfd3", "55f2646c3d14"),  # pragma: allowlist secret
@@ -124,8 +126,9 @@ def test_upgrade_sqlite_database_applies_packaged_migrations(tmp_path: Path) -> 
         "fork_checkpoint_id",
         "fork_settings_json",
         "fork_copy_source_session_id",
+        "context_compacted_after",
     }
-    assert revision == ("91d2e70fa9c4",)  # pragma: allowlist secret
+    assert revision == ("68dd2b5734ac",)  # pragma: allowlist secret
 
 
 def test_upgrade_drops_old_pending_mailbox_entries(

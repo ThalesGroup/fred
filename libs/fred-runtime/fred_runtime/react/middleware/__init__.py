@@ -27,9 +27,8 @@ Why this package exists:
 The frame, in `create_agent` middleware list order:
 
     1. CheckpointHygieneMiddleware   — request-scoped message hygiene (outermost
-       `wrap_model_call`): dangling-tool-call sanitize + history trim +
-       reasoning-strip, applied to the MODEL INPUT ONLY — never persisted to the
-       checkpoint — plus legacy tool-output metadata attach on the response.
+       `wrap_model_call`): sanitize dangling tool calls and prepare reasoning
+       for the provider. Attach tool-output metadata on the response.
        VisionAttachmentsMiddleware follows it only when the model supports
        vision: the turn's attached images, added to the model input only.
     2. DynamicPromptMiddleware       — per-turn system-prompt suffix
@@ -38,40 +37,40 @@ The frame, in `create_agent` middleware list order:
        Capability middleware stacks are inserted here, sorted by capability id
        (RFC §5.3). Their `wrap_model_call` nests inside the platform prompt and
        outside tracing, so observability always records the final request.
-    4. RateLimitRetryMiddleware      — retries a model call the provider
+    4. ContextCompactionMiddleware budgets the prepared model request and
+       saves a rolling conversation summary when needed.
+    5. RateLimitRetryMiddleware      — retries a model call the provider
        rate-limited (HTTP 429), with backoff + jitter, bounded by both an
        attempt count and a wall-clock budget. Sits just OUTSIDE tracing so
        each attempt is its own span / `llm.call_latency_ms` sample, and
        INSIDE the capability block so hygiene, prompt and capability
        middleware are computed once for the whole retried call.
-    5. ToolCallTextRecoveryMiddleware — bounded outer `wrap_model_call`: narrowly
+    6. ToolCallTextRecoveryMiddleware — bounded outer `wrap_model_call`: narrowly
        converts provider-qualified, structurally marked completed Mistral text
        after the inner provider/tracing call finishes. Native calls are never
        changed. Keeping this outside tracing excludes local parsing/schema work
        from `llm.call_latency_ms`, while the normalized response still follows
        the normal reverse-order limit and HITL path.
-    6. CurrentDateMiddleware        - adds the current UTC date to the final
-       model request for each attempt, including retries after midnight UTC;
-       UserIdentityMiddleware follows it and names the signed-in user (from
-       the verified token) when the turn has one.
-    7. TracingKpiMiddleware          — model-call observability wrapper: the
+    7. CurrentDateMiddleware includes the UTC date on every provider attempt.
+       UserIdentityMiddleware adds the verified user name when available.
+    8. TracingKpiMiddleware          — model-call observability wrapper: the
        `v2.react.model` span, `llm.call_latency_ms` KPI timer, and the
        `[LLM][CALL]`/`[LLM][RESPONSE]` logs measure/describe the bare model
        call, exactly as the legacy `reasoner` node did. The model itself is
        resolved once per turn at runtime activation (`ChatModelFactoryPort.build`)
        — no per-call routing middleware sits in this frame.
-    8. ToolObservabilityMiddleware   — `wrap_tool_call`: `agent.tool_latency_ms`
+    9. ToolObservabilityMiddleware   — `wrap_tool_call`: `agent.tool_latency_ms`
        / `agent.tool_failed_total` KPI and `agent.tool.invocation.
        {started,completed}` audit events for EVERY tool call the tool node
        executes — MCP-catalog tools and capability-native tools alike (#2011).
        Placed next to TracingKpiMiddleware (same job, the other axis: model
        calls vs tool calls).
-    9. FredHitlMiddleware            — `after_model`: filesystem tool-argument
+    10. FredHitlMiddleware            — `after_model`: filesystem tool-argument
        rewrite + the human tool-approval gate (RFC §5.4). ONE combined
        `interrupt()` per turn covering every gated call at once (#2177
        batching) with the `HumanInputRequest` payload; cancel jumps back to
        the model without executing any tool of the batch.
-    10. ToolCallLimitMiddleware      — LangChain prebuilt, appended only when
+    11. ToolCallLimitMiddleware      — LangChain prebuilt, appended only when
        `max_tool_calls_per_turn` is set. Listed AFTER FredHitl on purpose:
        `after_model` hooks run in REVERSE list order, so the limit blocks
        over-limit calls BEFORE a human is asked to approve them.

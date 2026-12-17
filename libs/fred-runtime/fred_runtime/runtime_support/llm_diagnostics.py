@@ -28,6 +28,7 @@ Scalar = str | int | float | bool | None
 # graphs and request overrides, independently of the turn's root selection.
 MODEL_ID_METADATA = "fred_model_capability_id"
 MODEL_ROUTE_METADATA = "fred_model_route"
+REACT_INPUT_LIMIT_METADATA = "fred_react_input_limit_tokens"
 
 # Fred's allowlist for OpenAI-compatible HTTP errors.
 _PROVIDER_ERROR_CODES = frozenset(

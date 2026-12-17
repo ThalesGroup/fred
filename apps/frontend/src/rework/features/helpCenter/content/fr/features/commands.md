@@ -48,6 +48,13 @@ pour la lancer.
   retrouver la précédente dans la liste des conversations.
 - `/fork` crée une branche à partir de la dernière réponse de l'assistant.
   La conversation d'origine reste disponible.
+- `/compact` résume les échanges précédents dans les conversations compatibles,
+  même avant que la compaction automatique soit nécessaire, et garde le dernier
+  échange en entier. Attendez la fin de la réponse ou de
+  l'approbation en cours. Les messages et les documents d'origine restent accessibles.
+  Le fil indique la compaction manuelle en cours, puis confirme sa réussite.
+  Si la dernière réponse n'a pas de point de reprise, poursuivez la conversation
+  avant d'utiliser `/compact`.
 - `/clear` demande confirmation avant de supprimer la conversation et de
   repartir avec le même agent. L'accès du support est révoqué. La suppression
   de l'historique, des points de reprise, des pièces jointes et des fichiers
@@ -59,7 +66,7 @@ Arrêter la réponse ou quitter la conversation annule la commande. Si la derni�
 réponse ne permet pas de créer une branche, un message vous en informe.
 Aucune réponse plus ancienne n'est sélectionnée automatiquement.
 
-`$new`, `$fork` et `$clear` restent disponibles pour des prompts ou skills de ces noms.
+`$new`, `$fork`, `$compact` et `$clear` restent disponibles pour des prompts ou skills de ces noms.
 Ils ne modifient jamais la conversation eux-mêmes.
 
 ## Lancer une commande

@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Literal
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -47,23 +47,17 @@ logger = logging.getLogger(__name__)
 
 
 class ChatTurnTooLargeError(RuntimeError):
-    """
-    Raised when even the trimmed model-input window still exceeds the
-    deployment's character budget (#2350) — i.e. the CURRENT turn's own
-    content (the latest human message plus whatever tool rounds it produced)
-    is too large on its own, so no amount of trimming older history helps.
+    """Report the size of an irreducible model request without echoing its content."""
 
-    Deliberately carries only numbers, never message content: this message
-    reaches the user as-is via the generic `execution_error` path
-    (`agent_app.py`), and submitted/generated text must never be echoed back.
-    """
-
-    def __init__(self, *, limit_chars: int, actual_chars: int) -> None:
-        self.limit_chars = limit_chars
-        self.actual_chars = actual_chars
+    def __init__(
+        self, *, limit: int, actual: int, unit: Literal["characters", "tokens"]
+    ) -> None:
+        self.limit = limit
+        self.actual = actual
+        self.unit = unit
         super().__init__(
-            f"This turn's content ({actual_chars:,} characters) exceeds the "
-            f"{limit_chars:,}-character model-input budget for this deployment."
+            f"This turn needs {actual:,} {unit}. "
+            f"The model input budget is {limit:,} {unit}."
         )
 
 
@@ -319,20 +313,28 @@ def trim_to_char_budget(messages: list, max_chars: int) -> list:
 
 
 def collect_tool_outputs(messages: List[Any]) -> Dict[str, Any]:
-    """
-    Collect latest ToolMessage content per tool name.
-    Normalizes string content by attempting JSON decode.
-    """
+    """Keep small legacy metadata while the checkpoint carries the full ToolMessages."""
     tool_payloads: Dict[str, Any] = {}
-    for msg in messages:
+    seen: set[str] = set()
+    remaining = 16_384
+    for msg in reversed(messages):
         name = getattr(msg, "name", None)
-        if isinstance(msg, ToolMessage) and isinstance(name, str):
-            raw = msg.content
-            normalized: Any = raw
-            if isinstance(raw, str):
-                try:
-                    normalized = json.loads(raw)
-                except Exception:
-                    normalized = raw
-            tool_payloads[name] = normalized
+        if (
+            not isinstance(msg, ToolMessage)
+            or not isinstance(name, str)
+            or name in seen
+        ):
+            continue
+        seen.add(name)
+        raw = msg.content
+        if not isinstance(raw, str) or len(raw) + len(name) > remaining:
+            continue
+        try:
+            normalized = json.loads(raw)
+        except (ValueError, RecursionError):
+            normalized = raw
+        tool_payloads[name] = normalized
+        remaining -= len(raw) + len(name)
+        if remaining <= 0:
+            break
     return tool_payloads

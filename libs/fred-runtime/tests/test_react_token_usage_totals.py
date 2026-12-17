@@ -41,6 +41,7 @@ from fred_core.model.sse_relay import (
     get_relay_frame_origin,
     set_relay_frame_origin,
 )
+from fred_runtime.react.middleware.context_compaction import ContextSummaryUsage
 from fred_runtime.react.middleware.tool_call_recovery import (
     RECOVERED_TOOL_CALL_TEXT_METADATA_KEY,
     ToolCallTextRecoveryMiddleware,
@@ -136,6 +137,34 @@ async def _run_stream(
     async for event in executor.stream(input_model, ExecutionConfig()):
         collected.append(event)
     return collected
+
+
+@pytest.mark.asyncio
+async def test_context_summary_contributes_usage_without_changing_context_tokens() -> (
+    None
+):
+    final = AIMessage(
+        "Visible answer",
+        usage_metadata={"input_tokens": 15, "output_tokens": 3, "total_tokens": 18},
+    )
+    collected = await _run_stream(
+        [
+            (
+                "custom",
+                ContextSummaryUsage(
+                    {"input_tokens": 200, "output_tokens": 24, "total_tokens": 224}
+                ),
+            ),
+            ("updates", {"model": {"messages": [final]}}),
+        ]
+    )
+    assert not any(isinstance(event, ContextSummaryUsage) for event in collected)
+    final_event = next(
+        event for event in collected if isinstance(event, FinalRuntimeEvent)
+    )
+    assert final_event.token_usage is not None
+    assert final_event.token_usage["total_tokens"] == 242
+    assert final_event.context_tokens == 15
 
 
 @pytest.mark.asyncio
