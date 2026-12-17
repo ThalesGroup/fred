@@ -1476,12 +1476,26 @@ async fn agent_actions_are_read_by_id_and_executed_once() {
         (&json!("failed"), &json!("draft_not_found"), &json!(false)),
         "{failed}"
     );
-    let outcome = a.answered(&call, &id, "save_to_folder", missing).await;
+    let outcome = a
+        .answered(&call, &id, "save_to_folder", missing.clone())
+        .await;
     assert_eq!(outcome["status"], "failed", "{outcome}");
     assert!(
         outcome["note"].as_str().unwrap().contains("write it first"),
         "{outcome}"
     );
+    // A person who can no longer write reads that, not why the draft was not exported.
+    let id = awaiting(&a.tool(&a.call("t8", "c1"), "save_to_folder", missing).await);
+    sqlx::query(
+        "delete from space_role_grant where space_id = $1 and subject = 'writer' and role = 'editor'",
+    )
+    .bind(a.team)
+    .execute(&a.d.e.pool)
+    .await
+    .unwrap();
+    let (_, failed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(failed["failure"]["code"], "forbidden", "{failed}");
+    crate::grant(&a.d.e, a.team, Role::Editor, "writer").await;
 
     // A draft whose export is slow: executing while it runs, never interrupted, and the
     // transfer deadline ends it as a failure the person can retry.

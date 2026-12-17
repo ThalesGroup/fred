@@ -487,6 +487,13 @@ impl Storage {
                 let conversation = conversation.as_ref().ok_or(AppError::NotFound)?;
                 let session = request.session_id.ok_or(AppError::NotFound)?;
                 let name = draft.file_name(copy.name.as_deref(), copy.target.noun())?;
+                // Write on the destination first: a person who cannot write there reads
+                // that, not why the pod could not export the draft. The reservation
+                // checks it again under its lock.
+                let space = db::folder(&self.pool, copy.target.folder()).await?.space_id;
+                authorization::authorize(&self.pool, actor, space, Permission::Write)
+                    .await
+                    .map_err(dependency_error)?;
                 let endpoint =
                     draft.endpoint(services.platform, &conversation.runtime_id, session, &name)?;
                 let spool = draft
