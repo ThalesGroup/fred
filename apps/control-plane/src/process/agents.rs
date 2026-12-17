@@ -181,6 +181,7 @@ pub(super) fn warnings(yaml: &str, resolved: &[(String, ResolvedAgent)]) -> Vec<
 pub(super) struct PreparedAgent {
     key: String,
     instance: NewAgentInstance,
+    template: crate::agents::AgentTemplateSummary,
 }
 
 /// Unique within `taken`, ignoring case, with a numeric suffix if needed.
@@ -539,7 +540,7 @@ pub(super) async fn prepare(
             body
         };
         let mut body = request(draft.as_ref());
-        let instance = match agent_instances::prepare_create(
+        let (instance, template) = match agent_instances::prepare_create(
             s,
             user,
             project.id,
@@ -548,7 +549,7 @@ pub(super) async fn prepare(
         )
         .await
         {
-            Ok(instance) => instance,
+            Ok(prepared) => prepared,
             // The drafted skills or role may not fit this space: the deterministic
             // agent is created instead.
             Err(error) if draft.is_some() => {
@@ -568,6 +569,7 @@ pub(super) async fn prepare(
         prepared.push(PreparedAgent {
             key: spec.key.clone(),
             instance,
+            template,
         });
     }
     Ok(prepared)
@@ -582,8 +584,16 @@ pub(super) async fn save(
 ) -> AppResult<BTreeMap<String, String>> {
     let mut created = BTreeMap::new();
     for agent in prepared {
-        let record =
-            agent_instances::save_created(tx, user, project, &agent.instance, None, None).await?;
+        let record = agent_instances::save_created(
+            tx,
+            user,
+            project,
+            &agent.instance,
+            &agent.template,
+            None,
+            None,
+        )
+        .await?;
         created.insert(agent.key.clone(), record.logical_name);
     }
     Ok(created)

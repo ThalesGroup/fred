@@ -3487,6 +3487,9 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
     grant(&e, project.id, Role::Editor, "alice").await;
     sqlx::query("insert into space_capability_policy(space_id,source_id,revision,restricted,updated_by) values($1,'fixture',1,true,'alice')")
         .bind(project.id).execute(&e.pool).await.unwrap();
+    // A project runs only the team agents it added.
+    sqlx::query("insert into project_team_agent(project_space_id,team_space_id,agent_instance_id) values($1,$2,$3)")
+        .bind(project.id).bind(team.id).bind(record.agent_instance_id).execute(&e.pool).await.unwrap();
     let inherited_path = format!(
         "/spaces/{}/agent-instances/{}/runtime",
         project.id, record.agent_instance_id

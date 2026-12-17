@@ -105,7 +105,6 @@ async fn app(pool: &PgPool, identity: &IdentityServer) -> axum::Router {
                 .unwrap(),
         ),
         agent_catalog: Default::default(),
-        history: None,
         directory: None,
         content: None,
         processing: None,

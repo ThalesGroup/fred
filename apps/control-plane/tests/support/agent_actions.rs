@@ -40,7 +40,6 @@ async fn setup_agent() -> Agent {
         });
     d.app = api::router(
         api::AppState {
-            history: None,
             agent_catalog: platform,
             pool: d.e.pool.clone(),
             auth: Arc::new(

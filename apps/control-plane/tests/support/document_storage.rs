@@ -3546,6 +3546,9 @@ async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selecti
     .await
     .unwrap();
     sqlx::query("insert into space_capability_policy(space_id,source_id,revision,restricted,updated_by) values($1,'fixture',1,true,'writer')").bind(project.id).execute(&d.e.pool).await.unwrap();
+    // A project runs only the team agents it added.
+    sqlx::query("insert into project_team_agent(project_space_id,team_space_id,agent_instance_id) values($1,$2,$3)")
+        .bind(project.id).bind(space).bind(agent).execute(&d.e.pool).await.unwrap();
     let inherited = d
         .json(
             "reader",
