@@ -2428,6 +2428,38 @@ async fn agent_actions_refuse_a_draft_the_runtime_reports_missing() {
     }
     assert_eq!(a.count("select count(*) from agent_action").await, 0);
 
+    // A written document's id given as a document of the space's: the agent reads the
+    // argument that takes it, not that nothing has this id.
+    let written = Uuid::new_v4();
+    let listing = json!({"writable_document": [written.to_string()]});
+    for (name, arguments) in [
+        (
+            "save_to_folder",
+            json!({"folder_id": folder, "document_id": written}),
+        ),
+        (
+            "add_version",
+            json!({"document_id": document, "source_document_id": written}),
+        ),
+        (
+            "add_version",
+            json!({"document_id": written, "workspace_path": "out/notes.md"}),
+        ),
+    ] {
+        let refused = a
+            .tool(&reported("w1", listing.clone()), name, arguments)
+            .await;
+        assert_eq!(refusal(&refused), 422, "{name}: {refused}");
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap()
+                .contains("as writable_document_id"),
+            "{name}: {refused}"
+        );
+    }
+    assert_eq!(a.count("select count(*) from agent_action").await, 0);
+
     // A listed draft is proposed, and so is a file of the unreported workspace.
     let listed = json!({"folder_id": folder, "writable_document_id": "note-1"});
     let call = reported("p1", drafts.clone());

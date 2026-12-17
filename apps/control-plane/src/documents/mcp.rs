@@ -440,6 +440,19 @@ fn not_found(error: AppError) -> AppError {
     }
 }
 
+/// An id the agent gave as a document of the space's that names a document it wrote in
+/// this conversation instead (the runtime's `fred/drafts`): it reads the argument that
+/// takes it, rather than that nothing has this id.
+fn written_here(error: AppError, id: Uuid, drafts: Option<&Value>, guidance: &str) -> AppError {
+    match error {
+        AppError::NotFound if Draft::written_as(id, drafts) => AppError::Unprocessable(format!(
+            "{id} is a document written in this conversation, not yet a document of this \
+             space. {guidance}"
+        )),
+        other => other,
+    }
+}
+
 /// A new folder, run on trial: one already there is done, unless a knowledge base
 /// fills it.
 async fn create(
@@ -669,8 +682,16 @@ async fn source(
             },
         ));
     };
-    let found =
-        super::copies::source_document(&state.pool, document, None, Some(bound.session)).await?;
+    let found = super::copies::source_document(&state.pool, document, None, Some(bound.session))
+        .await
+        .map_err(|error| {
+            written_here(
+                error,
+                document,
+                drafts,
+                "Pass its id as writable_document_id instead.",
+            )
+        })?;
     if found.space_id != bound.space {
         return Err(AppError::Unprocessable(
             "This document is in another space. You act only in this conversation's \
@@ -769,7 +790,19 @@ async fn version(
     // The reservation's own checks: managed, another version on its way, being included
     // in search. Processing in flight is no refusal: the version will supersede it.
     let (mut tx, space) = trial(state, bound).await?;
-    document(&mut tx, space.id, input.document_id).await?;
+    document(&mut tx, space.id, input.document_id)
+        .await
+        .map_err(|error| {
+            written_here(
+                error,
+                input.document_id,
+                drafts,
+                "To file it as a new document, use save_to_folder with its id as \
+                 writable_document_id; to make it the new content of a document of this \
+                 space, give that document's id as document_id and its id as \
+                 writable_document_id.",
+            )
+        })?;
     let replaced = super::versions::replaceable(&mut tx, input.document_id, None).await?;
     tx.rollback().await?;
     let folder = located(state, space.id, replaced.folder_id).await?;

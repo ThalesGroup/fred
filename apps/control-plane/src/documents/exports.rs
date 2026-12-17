@@ -277,10 +277,10 @@ impl Draft {
         }
     }
 
-    /// Whether the runtime's `fred/drafts` manifest says the conversation lacks this
-    /// draft. A kind it does not report says nothing. Its refs are a written document's
-    /// id, a workspace file's path, and for the one Word document from a template, any.
-    pub(crate) fn reported_missing(&self, manifest: Option<&Value>) -> bool {
+    /// Whether the runtime's `fred/drafts` manifest lists this draft; none for a kind it
+    /// does not report. Its refs are a written document's id, a workspace file's path,
+    /// and for the one Word document from a template, any.
+    pub(crate) fn listed(&self, manifest: Option<&Value>) -> Option<bool> {
         let (kind, wanted) = match self {
             Self::WritableDocument { document_id, .. } => {
                 ("writable_document", Some(document_id.as_str()))
@@ -288,13 +288,29 @@ impl Draft {
             Self::WordTemplate {} => ("word_template", None),
             Self::WorkspaceFile { path, .. } => ("workspace_file", Some(path.as_str())),
         };
-        let Some(refs) = manifest.and_then(|m| m.get(kind)).and_then(Value::as_array) else {
-            return false;
+        let refs = manifest
+            .and_then(|m| m.get(kind))
+            .and_then(Value::as_array)?;
+        Some(match wanted {
+            Some(wanted) => refs.iter().any(|r| r.as_str() == Some(wanted)),
+            None => !refs.is_empty(),
+        })
+    }
+
+    /// Whether the manifest says the conversation lacks this draft. A kind it does not
+    /// report says nothing.
+    pub(crate) fn reported_missing(&self, manifest: Option<&Value>) -> bool {
+        self.listed(manifest) == Some(false)
+    }
+
+    /// A document written in this conversation that the manifest lists under `id`, an id
+    /// the agent gave as a document of the space's.
+    pub(crate) fn written_as(id: Uuid, manifest: Option<&Value>) -> bool {
+        let written = Self::WritableDocument {
+            document_id: id.to_string(),
+            sha256: None,
         };
-        match wanted {
-            Some(wanted) => !refs.iter().any(|r| r.as_str() == Some(wanted)),
-            None => refs.is_empty(),
-        }
+        written.listed(manifest) == Some(true)
     }
 }
 
@@ -336,6 +352,16 @@ mod tests {
                 .file_name(Some("Offre.Docx"), "A copy")
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn a_written_document_is_known_by_its_listed_id() {
+        let id = Uuid::new_v4();
+        let listed = serde_json::json!({"writable_document": [id.to_string()]});
+        assert!(Draft::written_as(id, Some(&listed)));
+        assert!(!Draft::written_as(Uuid::new_v4(), Some(&listed)));
+        assert!(!Draft::written_as(id, Some(&serde_json::json!({}))));
+        assert!(!Draft::written_as(id, None));
     }
 
     #[test]
