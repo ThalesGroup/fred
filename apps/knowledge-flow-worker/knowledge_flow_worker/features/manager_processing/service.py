@@ -147,8 +147,12 @@ class ManagedIngestionService:
         if (d.size if needs_original else 0) + d.max_output_bytes > self.settings.temporary_bytes:
             raise ManagerError("capacity_exceeded", permanent=True)
         if needs_original:
+            name = Path(d.name)
+            # Only Office converters need an opaque path for their subprocess diagnostics.
+            # Other processors use the basename in searchable previews and transcripts.
+            input_name = f"source{name.suffix.lower()}" if name.suffix.lower() in {".doc", ".docx", ".ppt", ".pptx", ".odt"} else name.name
             with ManagerClient(self.settings) as client:
-                client.original(d, target_dir / "input" / f"source{Path(d.name).suffix.lower()}")
+                client.original(d, target_dir / "input" / input_name)
         self.artifacts.restore(d, target_dir / "output", selected=selected)
         if d.stage == "indexing":
             self._read_email_facts(metadata, target_dir / "output")

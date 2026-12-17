@@ -18,7 +18,8 @@ No additional infrastructure or database prerequisites.
 
 No application or chart configuration changes. Successful routine polls use
 DEBUG; HTTP errors retain WARNING/ERROR. Trace cleanup reports an outage once
-after two consecutive failures and its recovery once per process.
+after two consecutive failures and its recovery once per process. Empty polls
+between retry leases preserve failure state; recovery requires completed storage work.
 
 ## Upgrade
 
@@ -38,6 +39,8 @@ At rest, trace cleanup and retired-corpus polls produce no INFO completions.
 A persistent trace cleanup failure produces one WARNING and recovery one INFO.
 Office diagnostics retain document identifiers, format and duration without
 original filenames, derived paths, converter output or document excerpts.
+Only DOC/DOCX/PPT/PPTX/ODT inputs use opaque staging names; other processors retain
+the original basename in their searchable previews and transcripts.
 Verify custom quantity queries use the new names.
 
 ## Rollback

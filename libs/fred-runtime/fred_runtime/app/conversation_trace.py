@@ -929,9 +929,14 @@ class ConversationTraceClient:
                         "event=conversation_trace.storage_cleanup_unavailable"
                     )
             else:
-                if failures >= 2:
-                    logger.info("event=conversation_trace.storage_cleanup_recovered")
-                failures = 0
+                # Empty polls are normal while failed units wait for their next lease.
+                # Only completed storage work demonstrates that cleanup recovered.
+                if more:
+                    if failures >= 2:
+                        logger.info(
+                            "event=conversation_trace.storage_cleanup_recovered"
+                        )
+                    failures = 0
             await asyncio.sleep(0.25 if more else 5)
 
     async def _clean_storage_unit(

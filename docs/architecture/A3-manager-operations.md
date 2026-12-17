@@ -57,7 +57,8 @@ refused the write upstream.
   `cancelled` when the client goes away (I13).
   Trace storage cleanup runs once per runtime process, including the preparation
   worker; SQL leases coordinate claims across processes. Two consecutive failures
-  emit one payload-free WARNING, and recovery emits one INFO per process.
+  emit one payload-free WARNING, and completed storage work emits one recovery
+  INFO per process. Empty polls during retry leases do not clear failure state.
   For authenticated application API errors, the proxy logs valid upstream UUID
   references as `upstream_request_id` and `upstream_correlation_id` under the CP
   request context. Response references remain CP-owned; this links diagnostics,
