@@ -31,7 +31,8 @@ stays open when the turn ends. Start another turn and check that it starts
 collapsed. In a turn with an approval pause, verify the confirmation label.
 
 Check that the latest reasoning updates on the timeline while the attempt
-group is collapsed. Expand it to check the order of its attempts and reasoning.
+group is collapsed. Expand it to check that each reasoning block appears once
+in order among the attempts.
 Check the inline outcomes and the reasoning between two different tools.
 Check that a completed group with all attempts failed has a red indicator.
 

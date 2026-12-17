@@ -14,7 +14,7 @@
 
 /// <reference lib="es2022.intl" />
 
-import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
@@ -32,7 +32,8 @@ import {
   traceSummary,
   toolCallId,
 } from "../../../../utils/traceUtils";
-import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
+import { resolveTraceExpansion, useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
+import type { TraceExpansionChoice } from "../../../../core/hooks/useTraceExpansion";
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
 import type { ToolStatusPresentation } from "./TraceEntryRow/TraceEntryRow";
@@ -137,6 +138,9 @@ export function ThoughtTrace({
   const detailsId = `${traceId}-details`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
+  const [groupChoices, setGroupChoices] = useState(() => new Map<string, TraceExpansionChoice>());
+  // The trace can close when a search match changes.
+  if (!expanded && groupChoices.size > 0) setGroupChoices(new Map());
   // Only when open. `toThreadMessages` rebuilds every exchange's traceMessages
   // array on each streamed frame, so this memo is invalidated for the WHOLE
   // conversation on every token — and traceRows flattens markdown. Behind the
@@ -146,6 +150,19 @@ export function ThoughtTrace({
     const timeline = traceRows(entries).slice(initialSkillCount);
     return groupToolAttempts ? groupToolCallRows(timeline, messages, initialSkillCount) : timeline;
   }, [entries, expanded, groupToolAttempts, initialSkillCount, messages]);
+  const groupDisclosures = useMemo(() => {
+    const disclosures = new Map<string, TraceExpansionChoice>();
+    for (const { entry, toolGroup } of rows) {
+      if (!toolGroup) continue;
+      const key = traceEntryKey(entry);
+      const revealKey =
+        searchMatchCall && toolGroup.attempts.some(({ entry }) => toolCallId(entry.call) === searchMatchCall.callId)
+          ? searchMatchCall.key
+          : undefined;
+      disclosures.set(key, { expanded: resolveTraceExpansion(groupChoices.get(key), revealKey), revealKey });
+    }
+    return disclosures;
+  }, [groupChoices, rows, searchMatchCall]);
   const readSteps = useMemo(
     () => (expanded ? documentReadTraceSteps(entries, partialHistory) : undefined),
     [entries, expanded, partialHistory],
@@ -167,7 +184,7 @@ export function ThoughtTrace({
     },
     [rememberFocus],
   );
-  // A tool change can move a focused row out of its group.
+  // Opening a group or changing tools can move a focused row.
   useLayoutEffect(() => {
     const focus = detachedFocus.current;
     detachedFocus.current = undefined;
@@ -178,7 +195,7 @@ export function ThoughtTrace({
       (focus.previewFor ? controls.find((row) => row.dataset.tracePreviewFor === focus.previewFor) : undefined) ??
       controls.find((row) => row.dataset.traceEntryKey === focus.key);
     control?.focus({ preventScroll: true });
-  }, [rows]);
+  }, [groupDisclosures, rows]);
 
   if (entries.length === 0 && !showHeader) return null;
 
@@ -278,17 +295,25 @@ export function ThoughtTrace({
       {hasActivities && (
         <div id={detailsId} className={styles.body} ref={bodyRef} hidden={!expanded}>
           {rows.map((row) => {
-            const { entry, lane, index, toolGroup } = row;
-            if (lane === "reasoning") return renderReasoning(row);
+            const { entry, lane, index, toolGroup, previewFor } = row;
+            if (lane === "reasoning") {
+              // An open group already renders this reasoning among its attempts.
+              return previewFor && groupDisclosures.get(previewFor)?.expanded ? null : renderReasoning(row);
+            }
             if (!toolGroup) return renderEntry(entry, index);
+            const key = traceEntryKey(entry);
+            const { expanded, revealKey } = groupDisclosures.get(key)!;
             return (
               <ToolCallGroupRow
-                key={traceEntryKey(entry)}
+                key={key}
                 group={toolGroup}
                 index={index}
                 turnOpen={!done || summary.awaitingConfirmation}
                 pendingToolCallIds={pendingToolCallIds}
-                searchMatchCall={searchMatchCall}
+                expanded={expanded}
+                onToggle={() =>
+                  setGroupChoices((choices) => new Map(choices).set(key, { expanded: !expanded, revealKey }))
+                }
                 toggleRef={trackFocus}
                 renderReasoning={renderReasoning}
                 renderAttempt={renderEntry}

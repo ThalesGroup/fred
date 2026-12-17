@@ -14,9 +14,18 @@
 
 import { useState } from "react";
 
-export function useTraceExpansion(revealKey?: string): { expanded: boolean; toggle: () => void } {
-  const [override, setOverride] = useState<{ expanded: boolean; revealKey?: string }>();
+export interface TraceExpansionChoice {
+  expanded: boolean;
+  revealKey?: string;
+}
+
+export function resolveTraceExpansion(choice: TraceExpansionChoice | undefined, revealKey?: string): boolean {
   // A new search match opens the details, even after an explicit collapse.
-  const expanded = (revealKey !== undefined && revealKey !== override?.revealKey) || (override?.expanded ?? false);
-  return { expanded, toggle: () => setOverride({ expanded: !expanded, revealKey }) };
+  return (revealKey !== undefined && revealKey !== choice?.revealKey) || (choice?.expanded ?? false);
+}
+
+export function useTraceExpansion(revealKey?: string): { expanded: boolean; toggle: () => void } {
+  const [choice, setChoice] = useState<TraceExpansionChoice>();
+  const expanded = resolveTraceExpansion(choice, revealKey);
+  return { expanded, toggle: () => setChoice({ expanded: !expanded, revealKey }) };
 }

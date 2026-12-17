@@ -98,7 +98,7 @@ describe("chat tool groups", () => {
   }
 
   function groupButton() {
-    const button = host.querySelector<HTMLButtonElement>("button[aria-controls]");
+    const button = host.querySelector<HTMLButtonElement>("button[data-trace-entry-key][aria-controls]");
     if (!button) throw new Error("Missing tool group");
     return button;
   }
@@ -180,7 +180,7 @@ describe("chat tool groups", () => {
     expect(host.querySelectorAll('[role="button"]')).toHaveLength(2);
   });
 
-  it("keeps all retry reasoning in order and shows only the latest block beside the group", () => {
+  it("shows each retry reasoning block once in the collapsed and expanded layouts", () => {
     const intro = reasoning("intro", "Start with the exact reference.");
     const retry = reasoning("retry", "Use a date filter for the next search.");
     const adjustment = reasoning("adjustment", "Check the archived records as well.");
@@ -198,13 +198,16 @@ describe("chat tool groups", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
     expect(details.hidden).toBe(true);
-    expect(group.nextElementSibling?.textContent).toContain("Use a date filter");
+    const collapsedPreview = group.nextElementSibling as HTMLButtonElement;
+    expect(collapsedPreview.textContent).toContain("Use a date filter");
+    collapsedPreview.focus();
     act(() => toggle.click());
     const retryRow = details.querySelector<HTMLButtonElement>(
       'button[aria-label="Use a date filter for the next search."]',
     )!;
     expect(retryRow).not.toBeNull();
-    retryRow.focus();
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:retry"]')).toHaveLength(1);
+    expect(document.activeElement).toBe(retryRow);
 
     show([...firstAttempt, retry, call("a2"), result("a2", false), adjustment, call("a3"), result("a3", true)]);
     expect(groupButton()).toBe(toggle);
@@ -217,16 +220,18 @@ describe("chat tool groups", () => {
       expect.stringContaining("Check the archived records"),
       expect.stringContaining("Success"),
     ]);
-    expect(group.nextElementSibling?.textContent).toContain("Check the archived records");
+    expect(host.querySelector("[data-trace-preview-for]")).toBeNull();
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:adjustment"]')).toHaveLength(1);
     act(() => retryRow.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: retry });
     act(() => toggle.click());
     expect(details.hidden).toBe(true);
-    expect(host.textContent).toContain("Check the archived records");
+    expect(group.nextElementSibling?.textContent).toContain("Check the archived records");
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:adjustment"]')).toHaveLength(1);
     expect(host.textContent).not.toContain("Use a date filter");
   });
 
-  it("streams the same reasoning in the timeline and expanded group", () => {
+  it("streams the latest reasoning in the current group layout", () => {
     const previous = reasoning("previous", "Inspect the headers first.");
     const messages = [call("a1"), result("a1", false), previous, call("a2"), result("a2", false)];
     const streaming = (text: string) => ({
@@ -255,10 +260,12 @@ describe("chat tool groups", () => {
     const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
     const streamedReasoning = details.querySelector('button[aria-label="Check archived rows as well."]');
     expect(streamedReasoning?.querySelector('[class*="markerLive"]')).toBeTruthy();
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:stream"]')).toHaveLength(1);
 
-    show([...messages, reasoning("stream", "Check archived rows as well.")], { done: true });
-    expect(toggle.parentElement?.nextElementSibling).toBe(preview);
-    expect(preview.querySelector('[class*="markerLive"]')).toBeNull();
+    show([...messages, reasoning("stream", "Check archived rows as well for the missing records.")], { done: true });
+    expect(streamedReasoning?.textContent).toContain("missing records");
+    expect(streamedReasoning?.querySelector('[class*="markerLive"]')).toBeNull();
+    expect(host.querySelector("[data-trace-preview-for]")).toBeNull();
     expect(details.textContent).toContain("Inspect the headers first.");
   });
 
@@ -282,7 +289,6 @@ describe("chat tool groups", () => {
     const messages = [earlier, call("a1"), result("a1", false), retry, call("a2"), result("a2", false)];
     show(messages);
     const toggle = groupButton();
-    act(() => toggle.click());
     (toggle.parentElement!.nextElementSibling as HTMLElement).focus();
 
     const latest = {
@@ -320,7 +326,7 @@ describe("chat tool groups", () => {
       const [first, second] = host.querySelectorAll('[role="button"]');
       const transitionRow = host.querySelector(reasonSelector);
       expect(transitionRow).not.toBeNull();
-      expect(transitionRow).toBe(preview);
+      if (focusedRow === "header") expect(transitionRow).toBe(preview);
       expect(host.querySelectorAll(reasonSelector)).toHaveLength(1);
       expect(first?.parentElement?.nextElementSibling).toBe(transitionRow);
       expect(transitionRow?.nextElementSibling).toBe(second?.parentElement);
@@ -440,12 +446,31 @@ describe("chat tool groups", () => {
       ...result("a2", false),
       metadata: { extras: { cancelled_by_user: true } },
     };
-    show([call("a1"), result("a1", false), call("a2"), cancelled], {
+    show([call("a1"), result("a1", false), reasoning("retry", "Use a narrower query."), call("a2"), cancelled], {
       done: true,
       searchMatchCall: { callId: "a2", key: "history" },
     });
     expect(groupButton().getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:retry"]')).toHaveLength(1);
+    expect(host.querySelector("[data-trace-preview-for]")).toBeNull();
     expect(host.querySelector('[class*="dot_error"]')).toBeNull();
     expect(host.textContent).toContain("Cancelled");
+  });
+
+  it("resets the group disclosures when a search-opened trace closes", () => {
+    const messages = [call("a1"), result("a1", false), call("a2"), result("a2", true)];
+    const props = { done: true, alwaysExpanded: false };
+    show(messages, { ...props, searchMatchCall: { callId: "a2", key: "history" } });
+    const outer = host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
+    const group = groupButton();
+    expect(group.getAttribute("aria-expanded")).toBe("true");
+    act(() => group.click());
+    act(() => group.click());
+    expect(group.getAttribute("aria-expanded")).toBe("true");
+
+    show(messages, props);
+    expect(outer.getAttribute("aria-expanded")).toBe("false");
+    act(() => outer.click());
+    expect(groupButton().getAttribute("aria-expanded")).toBe("false");
   });
 });

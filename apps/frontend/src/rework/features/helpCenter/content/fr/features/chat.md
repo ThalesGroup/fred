@@ -92,10 +92,10 @@ verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
 termine son tour, la pastille passe au rouge si toutes les tentatives ont
 échoué.
 
-Le statut s'affiche à côté du nom de l'outil. Le dernier raisonnement du
-groupe apparaît au fil de l'exécution sur la ligne suivante de la chronologie.
-Dépliez le groupe pour retrouver toutes les tentatives et tous les
-raisonnements dans l'ordre. Quand l'agent change d'outil, le raisonnement qui
+Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, son
+dernier raisonnement apparaît au fil de l'exécution juste en dessous.
+Dépliez le groupe pour retrouver ce bloc parmi tous les raisonnements et
+les tentatives, dans l'ordre. Quand l'agent change d'outil, le raisonnement qui
 précède le changement apparaît entre les lignes d'outils. Sélectionnez une
 tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
 ouvre directement sa requête et son résultat.

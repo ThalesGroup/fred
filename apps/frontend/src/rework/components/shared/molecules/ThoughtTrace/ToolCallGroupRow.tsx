@@ -16,8 +16,7 @@ import { Fragment, useId } from "react";
 import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
-import { useTraceExpansion } from "@rework/core/hooks/useTraceExpansion";
-import { entryLabel, toolCallId, traceEntryKey } from "@rework/utils/traceUtils";
+import { entryLabel, traceEntryKey } from "@rework/utils/traceUtils";
 import type { ToolEntry, TraceRow } from "@rework/utils/traceUtils";
 import { DotStatus } from "./TraceEntryRow/TraceEntryRow";
 import type { ToolStatusPresentation } from "./TraceEntryRow/TraceEntryRow";
@@ -41,7 +40,8 @@ interface ToolCallGroupRowProps {
   index: number | null;
   turnOpen: boolean;
   pendingToolCallIds?: readonly string[] | null;
-  searchMatchCall?: { callId: string; key: string };
+  expanded: boolean;
+  onToggle: () => void;
   toggleRef: Ref<HTMLButtonElement>;
   renderReasoning: (row: TraceRow) => ReactNode;
   renderAttempt: (entry: ToolEntry, index: number | null, toolStatus: ToolStatusPresentation) => ReactNode;
@@ -52,18 +52,14 @@ export function ToolCallGroupRow({
   index,
   turnOpen,
   pendingToolCallIds,
-  searchMatchCall,
+  expanded,
+  onToggle,
   toggleRef,
   renderReasoning,
   renderAttempt,
 }: ToolCallGroupRowProps) {
   const { t } = useTranslation();
   const listId = useId();
-  const revealKey =
-    searchMatchCall && group.attempts.some(({ entry }) => toolCallId(entry.call) === searchMatchCall.callId)
-      ? searchMatchCall.key
-      : undefined;
-  const { expanded, toggle } = useTraceExpansion(revealKey);
 
   const [{ entry: first, reasoningAfter: firstReasoning }] = group.attempts;
   const statuses = group.attempts.map(({ entry }) => toolAttemptStatus(entry, turnOpen, pendingToolCallIds));
@@ -86,7 +82,7 @@ export function ToolCallGroupRow({
           aria-expanded={expanded}
           aria-controls={listId}
           aria-label={[label, count, statusLabel].filter(Boolean).join(", ")}
-          onClick={toggle}
+          onClick={onToggle}
         >
           <span className={styles.marker} aria-hidden="true">
             <DotStatus status={dot} label={statusLabel} />

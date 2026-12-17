@@ -756,10 +756,9 @@ enough history to distinguish the step. A complete single read uses the usual
 row.
 
 In chat, consecutive calls with the same tool name share a row at the first
-call's position. After the first call, reasoning joins the group's details as
-it streams. Its latest block appears below the group on the main timeline,
-even while the attempt list is collapsed. Opening the group shows every block
-in order between its attempts. If the next call uses a different tool, the
+call's position. While the group is collapsed, its latest reasoning streams
+on the main timeline below it. Opening the group places every block once in
+order among its attempts. If the next call uses a different tool, the
 intervening reasoning appears between the groups. The current group is green
 until another tool starts or the turn ends. A closed group remains green while
 results are outstanding and turns red only if every attempt failed. Completed
