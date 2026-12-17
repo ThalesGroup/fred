@@ -172,6 +172,39 @@ it("keeps its results through a memberships refresh that changes nothing", async
   expect(host.textContent).toContain("Known prompt");
   expect(fetch).toHaveBeenCalledTimes(calls);
 });
+it("is not failed by another screen cancelling the same catalog request", async () => {
+  h.context.currentData = [SPACES[0]];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  fetch.mockImplementation(async (request) => {
+    if (new URL(request.url).pathname.endsWith("/prompts")) await gate;
+    return response(
+      new URL(request.url).pathname.endsWith("/prompts")
+        ? [promptSummaryFixture({ display_name: "Known prompt" })]
+        : [],
+    );
+  });
+  // Another screen reads the same catalog, then leaves while its request is in flight.
+  const other = store.dispatch(api.endpoints.listPrompts.initiate({ spaceId: SPACES[0].id }));
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <Probe />
+      </Provider>,
+    ),
+  );
+  other.abort();
+  other.unsubscribe();
+  release();
+  await act(async () => {
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+    }
+  });
+  expect(host.textContent).toContain("ready");
+  expect(host.textContent).toContain("Known prompt");
+});
 it("surfaces an unavailable catalog without a render or request loop", async () => {
   h.context.currentData = [SPACES[0]];
   fetch.mockImplementation(async () => response([], 503));
