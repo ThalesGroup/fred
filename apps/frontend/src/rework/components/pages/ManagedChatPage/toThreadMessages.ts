@@ -550,6 +550,9 @@ export function toThreadMessages(
             resolvedCallIds.add(call.tool_call_id);
           }
         }
+        // An agent action's past card shows how it ended; the choice alone would read
+        // Accepted for a failure, or Refused for a card that was only closed.
+        if (requestPart?.stage === AGENT_ACTION_STAGE) continue;
         result.push({
           id: `${eid}:hitl_resp:${pairId}`,
           historyRanks: [hitlRespMsg.rank],
@@ -562,7 +565,7 @@ export function toThreadMessages(
           hitlAnswerSummary:
             requestPart?.stage === "agent_question" && responsePart
               ? hitlAnswerSummary(requestPart, responsePart)
-              : (requestPart?.stage === "tool_approval" || requestPart?.stage === AGENT_ACTION_STAGE) && responsePart
+              : requestPart?.stage === "tool_approval" && responsePart
                 ? toolApprovalSummary(requestPart, responsePart)
                 : undefined,
           isStreaming: false,
