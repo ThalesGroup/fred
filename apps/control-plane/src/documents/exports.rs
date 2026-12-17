@@ -254,20 +254,25 @@ impl Draft {
         AppError::problem(StatusCode::NOT_FOUND, "draft_not_found", self.missing())
     }
 
-    /// What the agent reads when its draft is not in the pod.
+    /// What the agent reads when its draft is not in the pod. Tools of one model step run
+    /// together, so a draft written in the same step as this call may not be there yet:
+    /// calling again finds it.
     pub(crate) fn missing(&self) -> &'static str {
         match self {
             Self::WritableDocument { .. } => {
-                "This conversation has no written document with this id: write it first, \
-                 then save it."
+                "This conversation had no written document with this id when this call ran: \
+                 write it first, then call this again. If you wrote it in the same step as \
+                 this call, just call this again."
             }
             Self::WordTemplate {} => {
-                "This conversation has no Word document made from a template yet: draft it \
-                 first, then save it."
+                "This conversation had no Word document made from a template when this call \
+                 ran: draft it first, then call this again. If you drafted it in the same \
+                 step as this call, just call this again."
             }
             Self::WorkspaceFile { .. } => {
-                "This conversation's workspace has no file at this path: write it first, \
-                 or give the path of an existing file."
+                "This conversation's workspace had no file at this path when this call ran: \
+                 write it first or give the path of an existing file, then call this again. \
+                 If you wrote it in the same step as this call, just call this again."
             }
         }
     }

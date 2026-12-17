@@ -54,7 +54,9 @@ A draft of the conversation is copied from its pod with the person's own credent
 when they accept, never with the agent's run. So that no card offers a draft the pod
 does not hold, the runtime lists the conversation's drafts with each proposal, and
 Control Plane refuses one of a listed kind that is not there; this list grants nothing,
-and a kind it does not list is checked only at acceptance.
+and a kind it does not list is checked only at acceptance. Tools of one model step run
+together, so a draft written in the same step as its proposal may not be listed yet: the
+refusal tells the agent to propose again.
 A deletion card shows the critical style; accepting it deletes as the person
 would, with the same retention, and a folder that still holds documents is
 refused before any card.
