@@ -8889,6 +8889,7 @@
         "kinds": {
           "associated": "Process associated",
           "applied": "Changes applied",
+          "roles_assigned": "Roles assigned",
           "activity_started": "Activity started",
           "activity_cancelled": "Start cancelled",
           "activity_finished": "Activity finished",

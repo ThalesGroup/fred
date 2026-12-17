@@ -8889,6 +8889,7 @@
         "kinds": {
           "associated": "Processus associé",
           "applied": "Changements appliqués",
+          "roles_assigned": "Rôles attribués",
           "activity_started": "Activité commencée",
           "activity_cancelled": "Démarrage annulé",
           "activity_finished": "Activité terminée",
