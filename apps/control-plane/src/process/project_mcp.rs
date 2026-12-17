@@ -545,16 +545,8 @@ async fn deliverables_folders(
         .filter_map(|f| f.deliverables_folder_id)
         .chain(folders.checkpoints.values().copied())
         .collect();
-    let paths: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
-        "select l.id, l.name, a.name, p.name from folder l
-         join folder a on a.id = l.parent_id and a.space_id = l.space_id
-         left join folder p on p.id = a.parent_id and p.space_id = a.space_id
-         where l.id = any($1) and l.space_id = $2",
-    )
-    .bind(&ids)
-    .bind(opened.space.id)
-    .fetch_all(&mut *conn)
-    .await?;
+    // Its full path, as its cards show it, wherever the folder now sits.
+    let paths = crate::db::folder_paths(&mut *conn, opened.space.id, &ids).await?;
     let documents: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
         "select folder_id, id, name from document where folder_id = any($1) and space_id = $2
             and purpose = 'source' and session_id is null and deletion_id is null
@@ -571,17 +563,6 @@ async fn deliverables_folders(
             name: name(&document),
         });
     }
-    let paths: BTreeMap<Uuid, String> = paths
-        .into_iter()
-        .map(|(id, own, activity, phase)| {
-            let path = phase
-                .into_iter()
-                .chain([activity, own])
-                .collect::<Vec<_>>()
-                .join("/");
-            (id, path)
-        })
-        .collect();
     let mut refer = |(key, id): (String, Uuid)| {
         let path = paths.get(&id)?.clone();
         let mut documents = held.remove(&id).unwrap_or_default();

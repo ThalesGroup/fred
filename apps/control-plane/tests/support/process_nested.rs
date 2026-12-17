@@ -330,6 +330,24 @@ async fn process_nested_work_is_laid_out_and_read_by_agents() {
         ]),
         "{read:?}"
     );
+    // Its deliverables folder reads with its full path, as its cards show it, and keeps
+    // being found wherever a person moves it.
+    assert_eq!(
+        architecture["deliverables_folder"]["path"],
+        "1 Frame/1.2 Solution/1.2.1 Architecture/Livrables",
+        "{read:?}"
+    );
+    let livrables = uuid(&work["architecture"]["deliverables_folder_id"]);
+    sqlx::query("update folder set parent_id = null, path = '/' || id::text || '/' where id = $1")
+        .bind(livrables)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let read = element("editor", editing, "1.2.1").await;
+    assert_eq!(
+        read["structuredContent"]["deliverables_folder"]["path"], "Livrables",
+        "{read:?}"
+    );
     // A parent lists its activities; a leaf phase reads as a phase with its own work.
     let read = element("editor", editing, "solution").await;
     let children: Vec<&str> = read["structuredContent"]["children"]

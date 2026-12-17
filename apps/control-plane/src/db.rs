@@ -173,6 +173,29 @@ pub async fn folder_path<'e>(
         .join("/"))
 }
 
+/// The paths of the live folders among `folders`, as [`folder_path`] gives each, read
+/// at once; a folder not found has none.
+pub async fn folder_paths<'e>(
+    ex: impl sqlx::PgExecutor<'e>,
+    space: Uuid,
+    folders: &[Uuid],
+) -> sqlx::Result<std::collections::BTreeMap<Uuid, String>> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "with recursive chain as (
+            select id as folder, parent_id, name::text as path, 1 as depth from folder
+                where id = any($1) and space_id = $2 and deletion_id is null
+            union all
+            select c.folder, p.parent_id, p.name || '/' || c.path, c.depth + 1 from chain c
+                join folder p on p.id = c.parent_id and p.space_id = $2 where c.depth < 15
+        ) select distinct on (folder) folder, path from chain order by folder, depth desc",
+    )
+    .bind(folders)
+    .bind(space)
+    .fetch_all(ex)
+    .await?;
+    Ok(rows.into_iter().collect())
+}
+
 /// The live folder named `name` directly under `parent` (the top level when none).
 pub async fn folder_named<'e>(
     ex: impl sqlx::PgExecutor<'e>,
