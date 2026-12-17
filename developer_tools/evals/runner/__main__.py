@@ -19,7 +19,8 @@ from .access import (
 from .catalog import BENCHMARKS, prepare
 from .compare import compare
 from .download import digest
-from .execution import DATA, PROFILES, cases, emit, report, run, save
+from .execution import DATA, cases, emit, report, run, save
+from .models import MODELS
 from .session import FredSession
 from .tracing import exporter, settings_for_run
 
@@ -70,7 +71,7 @@ def main():
     )
     filters(cmd)
     cmd.add_argument("--agent", choices=TEMPLATES, action="append")
-    cmd.add_argument("--model", choices=PROFILES, default="small")
+    cmd.add_argument("--model", choices=MODELS, default="small")
     cmd.add_argument("--packs", choices=["all", "focused"], default="all")
     cmd.add_argument("--repeat", type=int, default=1)
     args = p.parse_args()

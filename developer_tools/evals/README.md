@@ -90,11 +90,7 @@ selected by name. Follow its [separate team setup](benchmarks/contractnli/README
 3. Use only approved public inputs. The pod sends prompts and tool results to
    its model provider. Knowledge Flow can also call its configured providers.
    Keep credentials in the services. Never put provider keys in case YAML.
-   The pod uses one OPENAI_API_KEY for OpenAI-compatible profiles. When changing
-   provider, use a separately configured pod or restart the local test pod with
-   the correct key and a provider-only catalog via FRED_MODELS_CATALOG_FILE.
-   Disable discovery against other providers and set the matching chat default.
-   Do not expose an OpenAI key to Mistral discovery or vice versa.
+   For a dedicated single-model pod, use the launcher below.
 4. From the repo root, prepare the Python environment and inspect the plan.
 
 ```sh
@@ -235,12 +231,48 @@ The runtime can expose additional built-ins and Deep's native tools.
   smaller register is a prefix of the larger one.
 
 The default is one fresh session per case per assistant on chat.mistral.small.
-Choose --model sol for chat.openai.gpt-6.2-sol after configuring the pod.
+Choose an alias from [models.yaml](models.yaml) with `--model`.
 Repeat --case or --agent to filter. Use --repeat 3 for independent sessions.
 Use --packs focused for a separate comparison retaining both document packs
 and only the requested output pack (none for retrieval). Match case hashes,
 model, platform settings and deployment revision before attributing differences.
 The UI model picker must offer the requested profile. Do not silently substitute.
+
+## Switch the local evaluation pod
+
+Store one `NAME=value` line per provider in `~/.config/fred/credentials.env`
+with permissions `0600`. Use the names in `connections`, such as
+`OPENROUTER_API_KEY`, `MISTRAL_API_KEY` and `OPENAI_API_KEY`. Only the
+launcher reads this file. Keep the usual service configuration, delegation
+and local tracing settings. Use absolute paths for `ENV_FILE` and `CONFIG_FILE`
+overrides. The launcher runs from `apps/fred-agents` with the production
+configuration by default.
+
+From `developer_tools/evals`, start the dedicated pod on loopback. The launcher
+uses the runner's `FRED_EVAL_POD_PORT` setting (default 8000). If using a
+different port, make sure the control plane can reach the same pod.
+Stop any previous evaluation pod first. Enable the selected model for the
+evaluation team, then use the same alias in a second terminal.
+
+```sh
+make pod MODEL=qwen-or
+# Second terminal
+FRED_EVAL_MODE=true make run TEAM="$TEAM" MODEL=qwen-or CASE=contractnli-4 LIBRARY=runs/nda.json OUT=runs/qwen
+```
+
+Restart the pod to switch aliases. It sets the chosen connection's key as
+`OPENAI_API_KEY` only in that process and supplies a temporary catalog with
+one default profile and discovery disabled. Existing configured deployments
+can still run the CLI directly.
+
+To add an OpenAI-compatible model, edit [models.yaml](models.yaml). Specify
+a connection and either a stock chat `profile` or a wire `model` ID. New
+wire IDs use profile `chat.eval.<alias>`. An OpenRouter `endpoint` pins one
+provider variant and disables fallback. The connection's optional
+`idle_timeout_s` sets both HTTP read and stream chunk timeouts. Optional
+`pricing` records input,
+cache read and output USD per million tokens with each attempt for offline
+regrading. The estimate covers the parent stream only.
 
 ## Read results
 

@@ -18,20 +18,22 @@ from .access import (
 from .catalog import benchmark_for, prepare
 from .contracts import Result
 from .download import digest
+from .models import MODEL_FILE, MODELS, catalog_for, matches_model
 from .template import selection
 
-PROFILES = {"small": "chat.mistral.small", "sol": "chat.openai.gpt-6.2-sol"}
 DATA = Path("runs/data")
 
 
 def runner_hashes():
     root = Path(__file__).resolve().parents[1]
-    return {
+    hashes = {
         path.relative_to(root).as_posix(): digest(path)
         for package in ("runner", "benchmarks")
         for path in (root / package).rglob("*")
         if path.suffix in {".py", ".yaml"} and not path.name.startswith("test_")
     }
+    hashes[MODEL_FILE.name] = digest(MODEL_FILE)
+    return hashes
 
 
 def save(path, value):
@@ -90,10 +92,8 @@ def grade_row(bench, case, answer, outputs, row):
     if "decisions_correct" in metrics:
         from .cost import cost
 
-        model = {"gpt-6.2-sol": "Sol", "mistral-small-latest": "Small"}.get(
-            (row.get("selected_model") or {}).get("name")
-        )
-        usd = cost(model, row.get("usage"))
+        name = (row.get("selected_model") or {}).get("name")
+        usd = cost(name, row.get("usage"), rates=row.get("pricing"))
         correct = metrics["decisions_correct"]
         metrics["estimated_parent_usd_per_correct"] = (
             usd / correct if usd is not None and correct else None
@@ -128,8 +128,10 @@ def run(args, client, session, selected, send=None):
         for k, (case, _) in selected.items()
         for a in (args.agent or list(TEMPLATES))
     ]
-    profile = PROFILES[args.model]
-    expected = {"small": "mistral-small-latest", "sol": "gpt-6.2-sol"}[args.model]
+    target = catalog_for(args.model)["profiles"][0]
+    profile = target["profile_id"]
+    expected = target["model"]["name"]
+    spec = MODELS[args.model]
     library = json.loads(args.library.read_text()) if args.library.exists() else None
     live_documents = verify_corpus(client, args.team, library)
     libraries = []
@@ -180,6 +182,10 @@ def run(args, client, session, selected, send=None):
             runner_hashes=runner_hashes(),
             team=args.team,
             profile=profile,
+            model_alias=args.model,
+            expected_model=expected,
+            connection=spec["connection"],
+            endpoint=spec.get("endpoint"),
             libraries=libraries,
             live_documents=live_documents,
             platform_word_templates=templates.get("active"),
@@ -195,6 +201,8 @@ def run(args, client, session, selected, send=None):
             team_docs = module.requirements.library
             folder = directory / f"{n:03}-{item['case']}-{item['agent']}"
             row = dict(item, path=folder.name, checks={})
+            if "pricing" in spec:
+                row["pricing"] = spec["pricing"]
             if case["metadata"].get("suffix") == ".docx" and not templates.get(
                 "active"
             ):
@@ -218,8 +226,8 @@ def run(args, client, session, selected, send=None):
                 answer = result.pop("answer")
                 row.update(result)
                 observed = result.get("model_name") or ""
-                if result["status"] == "completed" and not (
-                    observed == expected or observed.startswith(expected + "-")
+                if result["status"] == "completed" and not matches_model(
+                    expected, observed
                 ):
                     raise ValueError("Unexpected or unverified model: " + observed)
                 outputs = folder / "outputs"

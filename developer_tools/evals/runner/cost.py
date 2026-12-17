@@ -17,8 +17,14 @@ RATES = {
 }
 
 
-def cost(model, usage):
-    rates = RATES.get(model)
+def cost(model, usage, *, rates=None):
+    legacy = {
+        "gpt-6.2-sol": "Sol",
+        "mistral-small-latest": "Small",
+        "mistral-medium-latest": "Medium",
+    }
+    if rates is None:
+        rates = RATES.get(legacy.get(model, model))
     if not rates or not usage:
         return None
     reads = usage.get("cache_read_tokens", 0)
