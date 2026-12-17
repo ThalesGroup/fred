@@ -729,6 +729,17 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The chat shows a single activity line before the answer. It starts with
+Thinking, shows the latest tool started while the turn runs, and switches to
+Awaiting confirmation for an approval pause. The duration summary appears at
+completion. A different tool's name appears letter by letter and pulses gently.
+Retries keep the current label. Reduced motion displays the full label without
+animation.
+
+The timeline starts collapsed for each turn. The disclosure keeps its state
+while that turn streams, pauses or finishes. Explicit skill pins at the start
+of a turn stay visible. A search result can open its matching turn and group.
+
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
 inventory in chat and recorded sources or document search and tree results in
@@ -1247,17 +1258,12 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/AssistantMessage/AssistantMessage.tsx`
 **Status:** `Functional`
 
-#### Open UX issues
-
-_(none — streaming indicator resolved 2026-05-18)_
+Before any reply text arrives, the turn's [activity line](#thoughttrace) shows
+the current status. The message bubble appears as the text starts streaming.
 
 #### Resolved
 
 - **Markdown** — Phase CHAT-02: `AssistantMessage` now renders via `MarkdownRenderer` (2026-05-04).
-
-- **Thinking indicator replaced with `ThinkingDots` (2026-05-18)** — the bare blinking cursor shown
-  before the first chunk arrived was removed. `ThinkingDots` (three animated wave dots) is shown
-  instead. It communicates processing without visual noise.
 
 - **Inline streaming cursor removed (2026-05-18)** — the `StreamingCursor` rendered after the last
   markdown paragraph during streaming was removed. Text appearing continuously is the signal;

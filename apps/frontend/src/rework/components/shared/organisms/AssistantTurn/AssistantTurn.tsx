@@ -172,7 +172,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           can only ever match a combo entry that both shares one of these
           globally-unique call_ids AND still has no result, which a genuinely
           completed historical turn never does. */}
-      {traceMessages.length > 0 && (
+      {(traceMessages.length > 0 || isStreaming) && (
         <ThoughtTrace
           messages={traceMessages}
           done={!isStreaming}

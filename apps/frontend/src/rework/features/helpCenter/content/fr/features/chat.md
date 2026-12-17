@@ -79,12 +79,18 @@ Utilisez l'icône de déconnexion pour retirer le compte externe.
 
 Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
 
-## Examiner les tentatives d'un outil
+## Suivre l'activité d'une réponse
 
-Dépliez la trace d'exécution dans une réponse. Les appels consécutifs du même
-outil partagent une ligne. Sa pastille reste verte tant que le groupe est en
-cours. Quand l'agent passe à un autre outil ou termine son tour, la pastille
-passe au rouge si toutes les tentatives ont échoué.
+La ligne d'activité affiche **Réflexion en cours...**, puis le dernier outil
+lancé. Le nom reste affiché pendant les relances du même outil. La ligne
+indique **En attente de confirmation** lors d'une demande de validation, puis
+résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la trace
+d'exécution de cette réponse.
+
+Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
+verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
+termine son tour, la pastille passe au rouge si toutes les tentatives ont
+échoué.
 
 Le statut s'affiche à côté du nom de l'outil. Le dernier raisonnement du
 groupe apparaît au fil de l'exécution sur la ligne suivante de la chronologie.

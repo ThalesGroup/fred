@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Fragment, useId, useState } from "react";
+import { Fragment, useId } from "react";
 import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
+import { useTraceExpansion } from "@rework/core/hooks/useTraceExpansion";
 import { entryLabel, toolCallId, traceEntryKey } from "@rework/utils/traceUtils";
 import type { ToolEntry, TraceRow } from "@rework/utils/traceUtils";
 import { DotStatus } from "./TraceEntryRow/TraceEntryRow";
@@ -58,12 +59,11 @@ export function ToolCallGroupRow({
 }: ToolCallGroupRowProps) {
   const { t } = useTranslation();
   const listId = useId();
-  const [override, setOverride] = useState<{ expanded: boolean; revealKey?: string }>();
   const revealKey =
     searchMatchCall && group.attempts.some(({ entry }) => toolCallId(entry.call) === searchMatchCall.callId)
       ? searchMatchCall.key
       : undefined;
-  const expanded = (revealKey !== undefined && revealKey !== override?.revealKey) || (override?.expanded ?? false);
+  const { expanded, toggle } = useTraceExpansion(revealKey);
 
   const [{ entry: first, reasoningAfter: firstReasoning }] = group.attempts;
   const statuses = group.attempts.map(({ entry }) => toolAttemptStatus(entry, turnOpen, pendingToolCallIds));
@@ -86,7 +86,7 @@ export function ToolCallGroupRow({
           aria-expanded={expanded}
           aria-controls={listId}
           aria-label={[label, count, statusLabel].filter(Boolean).join(", ")}
-          onClick={() => setOverride({ expanded: !expanded, revealKey })}
+          onClick={toggle}
         >
           <span className={styles.marker} aria-hidden="true">
             <DotStatus status={dot} label={statusLabel} />

@@ -3806,7 +3806,7 @@
       "summaryReasoning": "Reasoning {{duration}}",
       "summaryTools_one": "{{count}} tool",
       "summaryTools_other": "{{count}} tools",
-      "thinking": "Thinking…",
+      "thinking": "Thinking...",
       "tabular": {
         "catalogForDocument": "Reading the summary of document “{{name}}”.",
         "catalogForWorkbook": "Reading the workbook summary.",
@@ -6802,7 +6802,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Expand this summary to see the tools used. A tool group shows its latest reasoning on the timeline as it arrives. Open the group to see all its attempts and reasoning. A call shown on its own opens its details directly."
+          "body": "During a reply, this line shows the latest tool started. Afterward, it shows the duration. Select it to see the timeline, then open a tool group to see its attempts and reasoning."
         },
         "title": {
           "title": "Rename the conversation",
@@ -7275,7 +7275,7 @@
         },
         "trace": {
           "title": "The agent's search",
-          "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
+          "body": "The activity line shows the latest tool during a reply and the duration at the end. After the tour, expand it to see the search and the passages it found in your documents."
         }
       }
     }

@@ -46,6 +46,8 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
+  inline-size: 1em;
+  block-size: 1em;
   font-size: 1rem;
 }
 
@@ -60,8 +62,47 @@
   white-space: nowrap;
 }
 
-.summaryStreaming {
-  animation: pulse 1.4s ease-in-out infinite;
+.toolActivity {
+  color: var(--on-surface);
+}
+
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .summaryStreaming {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  .toolActivity {
+    animation: activityPulse 2.8s ease-in-out infinite;
+  }
+
+  .activityLetter {
+    animation: revealLetter 60ms ease-out backwards;
+  }
+}
+
+@keyframes activityPulse {
+  0%,
+  100% {
+    color: var(--on-surface);
+  }
+  50% {
+    color: color-mix(in srgb, var(--on-surface) 70%, var(--primary));
+  }
+}
+
+@keyframes revealLetter {
+  from {
+    opacity: 0;
+  }
 }
 
 @keyframes pulse {
@@ -99,6 +140,10 @@
      line. Breathing room comes from the rows' own vertical padding instead. */
   gap: 0;
   padding-top: var(--spacing-2xs);
+}
+
+.body[hidden] {
+  display: none;
 }
 
 /* The rail starts at the first marker and stops at the last, instead of

@@ -24,9 +24,14 @@ Deploy the frontend through the normal upgrade procedure.
 
 ## Validation
 
-Open a conversation where an agent calls the same tool more than once.
-Check that the latest reasoning updates on the timeline while the group is
-collapsed. Expand the group to check the order of its attempts and reasoning.
+Start a turn where an agent calls the same tool more than once and then
+switches tools. Verify that its timeline starts collapsed and the activity
+label changes when the new tool starts. Open the timeline and check that it
+stays open when the turn ends. Start another turn and check that it starts
+collapsed. In a turn with an approval pause, verify the confirmation label.
+
+Check that the latest reasoning updates on the timeline while the attempt
+group is collapsed. Expand it to check the order of its attempts and reasoning.
 Check the inline outcomes and the reasoning between two different tools.
 Check that a completed group with all attempts failed has a red indicator.
 

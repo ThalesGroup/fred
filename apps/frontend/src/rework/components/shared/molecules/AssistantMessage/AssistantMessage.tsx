@@ -14,7 +14,6 @@
 
 import { forwardRef } from "react";
 import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
-import { ThinkingDots } from "@shared/atoms/ThinkingDots/ThinkingDots";
 import { MarkdownRenderer } from "../MarkdownRenderer/MarkdownRenderer";
 
 interface AssistantMessageProps {
@@ -28,27 +27,23 @@ interface AssistantMessageProps {
 
 // Forwards to MarkdownRenderer's root so a caller (AssistantTurn's copy
 // button) can read the rendered content directly instead of querying the DOM
-// for it. Stays null while only ThinkingDots is rendered — same as before.
+// for it. Progress before the first text is shown by the turn's activity line.
 export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps>(function AssistantMessage(
   { text, searchMatch, isStreaming, onSourceClick, hiddenCitations, omitResource },
   ref,
 ) {
-  if (!text && !isStreaming) return null;
+  if (!text) return null;
 
   return (
     <MessageBubble role="assistant" searchMatch={searchMatch}>
-      {text ? (
-        <MarkdownRenderer
-          ref={ref}
-          text={text}
-          onSourceClick={onSourceClick}
-          streaming={isStreaming}
-          hiddenCitations={hiddenCitations}
-          omitResource={omitResource}
-        />
-      ) : (
-        <ThinkingDots />
-      )}
+      <MarkdownRenderer
+        ref={ref}
+        text={text}
+        onSourceClick={onSourceClick}
+        streaming={isStreaming}
+        hiddenCitations={hiddenCitations}
+        omitResource={omitResource}
+      />
     </MessageBubble>
   );
 });

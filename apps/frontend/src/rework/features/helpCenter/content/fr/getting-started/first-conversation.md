@@ -31,9 +31,9 @@ Une réponse peut contenir plusieurs choses :
   a été construite. Quand il est disponible, le nom du fichier apparaît dans
   l'étape de lecture et dans le détail de la requête. Si un document est lu en
   plusieurs fois, les étapes indiquent si l'agent commence la lecture, lit un
-  autre passage ou revient sur un passage déjà lu. Dépliez les
-  [tentatives groupées](/help/fr/features/chat)
-  pour voir chaque étape.
+  autre passage ou revient sur un passage déjà lu. Dépliez la
+  [ligne d'activité](/help/fr/features/chat) pour voir toutes les étapes et
+  les tentatives.
 - **Les documents produits** : certains agents génèrent un fichier, que vous
   téléchargez.
 

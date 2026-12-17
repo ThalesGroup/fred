@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+/// <reference lib="es2022.intl" />
+
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
@@ -20,6 +22,7 @@ import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
 import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import type { TraceEntry, TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
+  entryLabel,
   formatLatencyMs,
   groupTraceEntries,
   reasoningPreviewForEntry,
@@ -34,7 +37,7 @@ import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
 import type { ToolStatusPresentation } from "./TraceEntryRow/TraceEntryRow";
 import { ToolCallGroupRow } from "./ToolCallGroupRow";
-import { groupToolCallRows } from "./toolCallGroups";
+import { groupToolCallRows, latestToolRunCall } from "./toolCallGroups";
 import type { GroupedTraceRow } from "./toolCallGroups";
 import styles from "./ThoughtTrace.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
@@ -53,18 +56,12 @@ interface ThoughtTraceProps {
   groupToolAttempts?: boolean;
 }
 
-/**
- * Header text: "Reasoning 16.4s · 4 tools".
- *
- * Built from {@link traceSummary} rather than the old `thoughtSummaryLabel`,
- * which announced "Thought for 856ms" — the sum of *tool* latencies — directly
- * above a reasoning row reading 16.4s (#2172).
- */
-function useSummaryLabel(summary: TraceSummary): string {
+function useSummaryLabel(summary: TraceSummary, running: boolean, activeTool?: ChatMessage): string {
   const { t } = useTranslation();
 
-  if (summary.awaitingConfirmation) return t("rework.chatTrace.awaitingConfirmation");
-  if (summary.running) return t("rework.chatTrace.thinking");
+  if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
+  if (activeTool) return entryLabel({ kind: "combo", call: activeTool }, (key) => t(key));
+  if (running) return t("rework.chatTrace.thinking");
 
   const parts: string[] = [];
   if (summary.reasoningMs !== null) {
@@ -77,6 +74,32 @@ function useSummaryLabel(summary: TraceSummary): string {
 
   return parts.length > 0 ? parts.join(" · ") : t("rework.chatTrace.details");
 }
+
+const activitySegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
+const MAX_ACTIVITY_LETTERS = 96;
+const MAX_STAGGER_MS = 432;
+
+const ToolActivityLabel = memo(function ToolActivityLabel({ label }: { label: string }) {
+  const letters = activitySegmenter
+    ? Array.from(activitySegmenter.segment(label), ({ segment }) => segment)
+    : Array.from(label);
+  const truncated = letters.length > MAX_ACTIVITY_LETTERS;
+  const displayed = truncated ? [...letters.slice(0, MAX_ACTIVITY_LETTERS - 1), "..."] : letters;
+  const staggerMs = Math.min(12, Math.floor(MAX_STAGGER_MS / Math.max(1, displayed.length - 1)));
+  return (
+    <span
+      className={`${styles.summary} ${styles.toolActivity}`}
+      aria-hidden="true"
+      title={truncated ? label : undefined}
+    >
+      {displayed.map((letter, index) => (
+        <span key={index} className={styles.activityLetter} style={{ animationDelay: `${index * staggerMs}ms` }}>
+          {letter}
+        </span>
+      ))}
+    </span>
+  );
+});
 
 /** Stable empty identity, so the collapsed memo never yields a new array. */
 const EMPTY_ROWS: TraceRow[] = [];
@@ -105,8 +128,14 @@ export function ThoughtTrace({
   }, [entries]);
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
-  const label = useSummaryLabel(summary);
-  const { expanded: userExpanded, toggle } = useTraceExpansion(done, searchMatchCall?.key);
+  const running = groupToolAttempts ? !done : summary.running;
+  const showLiveTool = groupToolAttempts && running && !summary.awaitingConfirmation;
+  const activeTool = useMemo(() => (showLiveTool ? latestToolRunCall(messages) : undefined), [messages, showLiveTool]);
+  const label = useSummaryLabel(summary, running, activeTool);
+  const traceId = useId();
+  const labelId = `${traceId}-label`;
+  const detailsId = `${traceId}-details`;
+  const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
   // Only when open. `toThreadMessages` rebuilds every exchange's traceMessages
   // array on each streamed frame, so this memo is invalidated for the WHOLE
@@ -122,6 +151,8 @@ export function ThoughtTrace({
     [entries, expanded, partialHistory],
   );
   const hasActivities = entries.length > initialSkillCount;
+  const showHeader = hasActivities || (groupToolAttempts && running);
+  const canExpand = hasActivities && !alwaysExpanded;
   const bodyRef = useRef<HTMLDivElement>(null);
   const detachedFocus = useRef<{ key: string; previewFor?: string } | undefined>(undefined);
   const rememberFocus = useCallback((row: HTMLElement) => {
@@ -149,7 +180,7 @@ export function ThoughtTrace({
     control?.focus({ preventScroll: true });
   }, [rows]);
 
-  if (entries.length === 0) return null;
+  if (entries.length === 0 && !showHeader) return null;
 
   const renderEntry = (entry: TraceEntry, index: number | null, toolStatus?: ToolStatusPresentation) => {
     const callId = entry.kind === "combo" ? toolCallId(entry.call) : undefined;
@@ -181,15 +212,32 @@ export function ThoughtTrace({
     />
   );
 
-  const summaryText = (
-    <span className={`${styles.summary} ${summary.running ? styles.summaryStreaming : ""}`}>{label}</span>
+  const summaryText = activeTool ? (
+    <ToolActivityLabel key={toolCallId(activeTool)} label={label} />
+  ) : (
+    <span
+      className={`${styles.summary} ${!groupToolAttempts && summary.running ? styles.summaryStreaming : ""}`}
+      aria-hidden={groupToolAttempts || undefined}
+    >
+      {label}
+    </span>
+  );
+  const headerContent = (
+    <>
+      {(canExpand || (groupToolAttempts && !alwaysExpanded)) && (
+        <span className={styles.chevron} aria-hidden="true">
+          {canExpand && <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />}
+        </span>
+      )}
+      {summaryText}
+    </>
   );
 
   return (
     <div
       className={styles.root}
       aria-label={t("rework.chatTrace.ariaLabel")}
-      data-tour={hasActivities && !alwaysExpanded ? TOUR_ANCHORS.chatTraceActivity : undefined}
+      data-tour={canExpand ? TOUR_ANCHORS.chatTraceActivity : undefined}
     >
       {initialSkills.length > 0 && (
         <div className={styles.body}>
@@ -203,28 +251,32 @@ export function ThoughtTrace({
           ))}
         </div>
       )}
-      {hasActivities &&
-        (alwaysExpanded ? (
-          <div className={styles.header}>{summaryText}</div>
-        ) : (
+      {showHeader &&
+        (canExpand ? (
           <button
             type="button"
             className={`${styles.header} ${styles.toggle}`}
             onClick={toggle}
             aria-expanded={expanded}
+            aria-controls={detailsId}
+            aria-labelledby={groupToolAttempts ? labelId : undefined}
             data-tour={TOUR_ANCHORS.chatTrace}
             title={t(expanded ? "rework.chatTrace.hide" : "rework.chatTrace.show")}
           >
-            <span className={styles.chevron} aria-hidden="true">
-              <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
-            </span>
-            {summaryText}
+            {headerContent}
           </button>
+        ) : (
+          <div className={styles.header}>{headerContent}</div>
         ))}
+      {showHeader && groupToolAttempts && (
+        <span id={labelId} className={styles.visuallyHidden} aria-live="polite" aria-atomic="true">
+          {label}
+        </span>
+      )}
 
       {/* Groups stay at their first call's position as the trace streams. */}
-      {expanded && hasActivities && (
-        <div className={styles.body} ref={bodyRef}>
+      {hasActivities && (
+        <div id={detailsId} className={styles.body} ref={bodyRef} hidden={!expanded}>
           {rows.map((row) => {
             const { entry, lane, index, toolGroup } = row;
             if (lane === "reasoning") return renderReasoning(row);

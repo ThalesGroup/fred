@@ -3806,7 +3806,7 @@
       "summaryReasoning": "Réflexion {{duration}}",
       "summaryTools_one": "{{count}} outil",
       "summaryTools_other": "{{count}} outils",
-      "thinking": "Réflexion en cours…",
+      "thinking": "Réflexion en cours...",
       "tabular": {
         "catalogForDocument": "Lecture du sommaire du document « {{name}} ».",
         "catalogForWorkbook": "Lecture du sommaire du classeur.",
@@ -6802,7 +6802,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Déployez ce résumé pour voir les outils utilisés. Le dernier raisonnement d'un groupe s'affiche au fil de l'exécution dans la chronologie. Dépliez le groupe pour retrouver toutes ses tentatives et tous ses raisonnements. Un appel affiché seul ouvre directement son détail."
+          "body": "Pendant la réponse, cette ligne affiche le dernier outil lancé. À la fin, elle indique la durée. Cliquez dessus pour voir la chronologie, puis dépliez un groupe pour retrouver ses tentatives et ses raisonnements."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -7275,7 +7275,7 @@
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
+          "body": "La ligne d'activité affiche le dernier outil lancé pendant la réponse, puis la durée. Après le parcours, dépliez-la pour voir la recherche et les extraits retrouvés dans vos documents."
         }
       }
     }

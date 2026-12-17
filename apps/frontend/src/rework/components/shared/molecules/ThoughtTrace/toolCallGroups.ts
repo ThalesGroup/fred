@@ -47,6 +47,24 @@ export type ToolCallStatus =
 
 export type GroupedTraceRow = TraceRow & { toolGroup?: ToolCallGroup; previewFor?: string };
 
+export function latestToolRunCall(messages: readonly ChatMessage[]): ChatMessage | undefined {
+  const seenCallIds = new Set<string>();
+  let latest: ChatMessage | undefined;
+  let latestName: string | undefined;
+  for (const message of messages) {
+    if (!isToolCall(message)) continue;
+    const id = toolCallId(message);
+    if (!id || seenCallIds.has(id)) continue;
+    seenCallIds.add(id);
+    const name = toolName(message);
+    // Keep the first call's label and animation through the whole run.
+    if (name && name === latestName) continue;
+    latest = message;
+    latestName = name;
+  }
+  return latest;
+}
+
 export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], stepIndex: number): GroupedTraceRow[] {
   // Raw call boundaries include hidden tools and leave transitions on the main timeline.
   const runAtMessage = new Map<ChatMessage, number>();

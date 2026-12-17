@@ -74,12 +74,17 @@ the external account.
 
 Servers listed under **Enterprise SSO** share one sign-in session.
 
-## Inspecting tool attempts
+## Following a reply's activity
 
-Expand the execution trace in a reply. Consecutive calls to the same tool
-share a row. Its indicator stays green while the group is in progress. When
-the agent moves to another tool or finishes the turn, the group can turn red
-once every attempt has reported a failure.
+The activity line starts with **Thinking...**, then shows the latest tool
+started. Retries of that tool keep the same label. The line shows **Awaiting
+confirmation** during an approval pause and summarizes the duration after the
+reply. Select the line to open the execution trace for that reply.
+
+Consecutive calls to the same tool share a row. Its indicator stays green
+while the group is in progress. When the agent moves to another tool or
+finishes the turn, the group can turn red once every attempt has reported a
+failure.
 
 A tool row shows its outcome next to its name. The group's latest reasoning
 appears on the timeline below it as the text arrives. Expand the group to see

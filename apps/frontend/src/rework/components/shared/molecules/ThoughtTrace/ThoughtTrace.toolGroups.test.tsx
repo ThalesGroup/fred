@@ -26,8 +26,13 @@ import { TraceDrawerProvider } from "./traceDrawerContext";
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, values?: { count?: number }) => {
-      const { toolAttempts_other: attempts, toolStatus: statuses } = en.rework.chatTrace;
+      const { toolAttempts_other: attempts, toolStatus: statuses, toolLabels } = en.rework.chatTrace;
+      const documents = toolLabels.capabilities.documents;
       if (key === "rework.chatTrace.toolAttempts") return attempts.replace("{{count}}", String(values?.count));
+      const documentPrefix = "rework.chatTrace.toolLabels.capabilities.documents.";
+      if (key.startsWith(documentPrefix)) {
+        return documents[key.slice(documentPrefix.length) as keyof typeof documents] ?? key;
+      }
       const status = key.slice("rework.chatTrace.toolStatus.".length) as keyof typeof statuses;
       return key.startsWith("rework.chatTrace.toolStatus.") ? (statuses[status] ?? key) : key;
     },
@@ -97,6 +102,64 @@ describe("chat tool groups", () => {
     if (!button) throw new Error("Missing tool group");
     return button;
   }
+
+  it("reveals the last tool started and keeps the same letters through retries and late results", () => {
+    const first = call("read-1", "read_document");
+    const retry = call("read-2", "read_document");
+    const overlap = call("summarize", "summarize_document");
+    const active = { alwaysExpanded: false };
+    const status = () => host.querySelector('[aria-live="polite"]')!;
+    const disclosure = () => host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
+    const letters = () => [...disclosure().querySelectorAll<HTMLSpanElement>('[class*="activityLetter"]')];
+
+    show([first], active);
+    const toggle = disclosure();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-labelledby")).toBe(status().id);
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)?.hidden).toBe(true);
+    expect(status().textContent).toBe("Reading a document");
+    const firstLetters = letters();
+    expect(firstLetters.map((letter) => letter.textContent)).toEqual(Array.from("Reading a document"));
+    toggle.focus();
+
+    const calls = [first, result("read-1", false), reasoning("retry", "Read the next page."), retry];
+    show(calls, active);
+    expect(letters()[0]).toBe(firstLetters[0]);
+    expect(status().textContent).toBe("Reading a document");
+
+    show([...calls, overlap], active);
+    const nextLetters = letters();
+    expect(nextLetters[0]).not.toBe(firstLetters[0]);
+    expect(status().textContent).toBe("Summarizing a document");
+    expect(document.activeElement).toBe(toggle);
+
+    show([...calls, overlap, result("read-2", true), first], active);
+    expect(letters()[0]).toBe(nextLetters[0]);
+    expect(status().textContent).toBe("Summarizing a document");
+
+    show([...calls, overlap, call("extract", "extract_from_document")], active);
+    const longLabel = letters();
+    expect(longLabel.map((letter) => letter.textContent)).toEqual(Array.from("Extracting information from a document"));
+    expect(Number.parseFloat(longLabel[longLabel.length - 1].style.animationDelay)).toBeLessThanOrEqual(432);
+  });
+
+  it("shows approval and completion summaries while an opened turn stays open", () => {
+    const approval = call("approval", "summarize_document");
+    const active = { alwaysExpanded: false };
+    show([approval], active);
+    const toggle = host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
+    act(() => toggle.click());
+
+    const status = host.querySelector('[aria-live="polite"]')!;
+    show([approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
+    expect(status.textContent).toBe("Awaiting confirmation");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toggle.querySelector('[class*="activityLetter"]')).toBeNull();
+
+    show([approval], { ...active, done: true });
+    expect(status.textContent).toBe("rework.chatTrace.summaryTools");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
 
   it("keeps a failed group green through reasoning and until its last parallel result arrives", () => {
     const retry = reasoning("retry", "Try a narrower query");
@@ -272,7 +335,7 @@ describe("chat tool groups", () => {
 
     show([call("approval", "save_record"), ...messages], { done: true, pendingToolCallIds: ["approval"] });
     expect(groupButton().querySelector('[class*="dot_active"]')).not.toBeNull();
-    expect(host.textContent).toContain("rework.chatTrace.awaitingConfirmation");
+    expect(host.textContent).toContain("Awaiting confirmation");
   });
 
   it("uses a skill load as a separate activity between calls to the same tool", () => {
@@ -310,6 +373,26 @@ describe("chat tool groups", () => {
     const preview = host.querySelector<HTMLButtonElement>('button[aria-label="I will look up the next record now."]')!;
     expect(preview).not.toBeNull();
     expect(preview.previousElementSibling?.querySelector('[class*="dot_error"]')).toBeTruthy();
+  });
+
+  it("keeps the active tool name when its result moves out of the timeline", () => {
+    const todo = message("tool_call", [
+      {
+        type: "tool_call",
+        call_id: "todo",
+        name: "write_todos",
+        args: { todos: [{ content: "Check data", status: "in_progress" }] },
+      },
+    ]);
+    const messages = [reasoning("plan", "List the next steps."), todo];
+    const active = { alwaysExpanded: false };
+    show(messages, active);
+    const status = host.querySelector('[aria-live="polite"]')!;
+    const label = status.textContent;
+    expect(label).toBeTruthy();
+    expect(label).not.toBe("rework.chatTrace.thinking");
+    show([...messages, result("todo", true)], active);
+    expect(status.textContent).toBe(label);
   });
 
   it("keeps keyboard focus on a call when the next attempt turns it into a group", () => {

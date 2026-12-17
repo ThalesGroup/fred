@@ -56,53 +56,16 @@ The following sections of this document are **superseded** by the mockup design:
 
 | Section                | Old spec                          | New direction                                                                                                 |
 | ---------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| §1 ThoughtTrace visual | Vertical timeline with dots       | Left-border accordion — see §0.4                                                                              |
+| §1 ThoughtTrace visual | Vertical timeline with dots       | Activity line with expandable timeline. See §1.4                                                              |
 | §7 SourcesPanel layout | Vertical card stack               | Horizontal scrollable row — see §0.5                                                                          |
 | §8 ChatInputBar        | TextArea + send IconButton        | Borderless textarea, no send button — see §0.6                                                                |
 | §6 UserMessage         | `background: --primary-container` | `background: --surface-container`, `border: 0.5px solid --outline-muted`, `border-radius: 16px 16px 4px 16px` |
 
 Behavioural specs (data model, SSE wiring, props) remain unchanged in §1–9.
 
-### 0.4 ThoughtTrace — Updated Visual
+### 0.4 ThoughtTrace activity line
 
-Replaces the "vertical timeline with dots" described in §1.4–1.8.
-
-```css
-.thoughtTrace {
-  border-left: 1.5px solid #9fe1cb;
-  padding: 5px 10px;
-  margin-bottom: var(--spacing-m);
-  cursor: pointer;
-}
-
-.thoughtHeader {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font: var(--font-label-small); /* 11px, weight 500 */
-  color: var(--on-surface-retreat);
-  letter-spacing: 0.04em;
-  user-select: none;
-}
-
-.chevron {
-  transition: transform 0.18s ease;
-}
-.chevron[data-open="true"] {
-  transform: rotate(180deg);
-}
-
-.thoughtBody {
-  font-size: 12px;
-  color: var(--on-surface-retreat);
-  line-height: 1.6;
-  padding-top: 4px;
-}
-```
-
-- Header label: `"Raisonnement"` while streaming, `"Raisonnement (Xms)"` after `final`.
-- Collapsed by default after `final`. Open by default while streaming.
-- `▾` chevron rotates to `▴` when expanded.
+The live activity line and expandable timeline are described in §1.
 
 ### 0.5 SourcesPanel — Updated Visual
 
@@ -204,13 +167,15 @@ Progressive-disclosure component that renders the agent's internal reasoning
 and tool usage. It sits at the top of an `AssistantTurn` and uses a
 **vertical timeline metaphor**.
 
-The component has two visual states driven by the streaming lifecycle:
+Each turn starts with the timeline collapsed. The activity line stays visible
+through the turn and shows its current status:
 
-| State         | When                                   | Appearance                             |
-| ------------- | -------------------------------------- | -------------------------------------- |
-| **Streaming** | After first trace step, before `final` | Expanded, steps animated               |
-| **Collapsed** | After `final` event                    | Single summary line with elapsed time  |
-| **Reopened**  | User clicks summary                    | Expanded again, static (no animations) |
+| State | Label |
+| --- | --- |
+| Before a tool starts | Thinking... |
+| Tool started | Latest tool started |
+| Approval pause | Awaiting confirmation |
+| Finished | Reasoning duration and tool count when available |
 
 ### 1.2 Entry Model
 
@@ -238,42 +203,20 @@ A different tool or the end of the turn closes the group.
 The [component UX](../ux/COMPONENT-UX.md#thoughttrace) defines its status
 indicator and attempt details.
 
-### 1.3 Timer Logic
+### 1.3 Duration summary
 
-ThoughtTrace records its own wall-clock elapsed time independently of backend
-latency fields:
+`traceSummary` adds recorded reasoning durations and counts tool executions.
+When reasoning durations are unavailable, it may show the observed tool time.
 
-```typescript
-// On first trace step received:
-const startTimeRef = useRef<number>(Date.now());
+### 1.4 Activity line
 
-// On final event:
-const elapsedMs = Date.now() - startTimeRef.current;
-const elapsedLabel =
-  elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(1)}s`;
-// → summary: "Thought for 1.4s"
-```
-
-The elapsed time is display-only. It is not sent to any API.
-
-### 1.4 Summary Line (Collapsed Header)
-
-```
-🧠  Thought for 1.4s                                          ›
-```
-
-| Element      | Spec                                                                                                           |
-| ------------ | -------------------------------------------------------------------------------------------------------------- |
-| Left icon    | 14 px "brain" or "sparkle" icon (`var(--on-surface-retreat)`)                                                  |
-| Text         | `"Thought for {elapsed}"` when collapsed; live status text while streaming (e.g. `"Searching documentation…"`) |
-| Right icon   | Chevron-down when collapsed, chevron-up when expanded                                                          |
-| Typography   | `var(--font-label-small)`, weight `500`, `var(--on-surface-retreat)`                                           |
-| Cursor       | `pointer`                                                                                                      |
-| Click target | Full width of the summary line                                                                                 |
-
-**Live status text while streaming:** use the `primaryText` of the last
-received `TraceEntry` as the running label. Fall back to `"Thinking…"` if no
-step has arrived yet.
+The chat uses the localized label for the latest tool start, including calls
+running in parallel and calls shown elsewhere in the chat. The label stays the
+same across consecutive starts of the same tool. At a tool change, the new
+label appears letter by letter within half a second and pulses gently in the
+current theme. Reduced motion presents the label immediately. Assistive
+technology receives the full label as a single update even when the visible
+text is truncated.
 
 ### 1.5 Timeline (Expanded View)
 
@@ -324,11 +267,10 @@ Each `TraceEntryRow` has an 8 px circle centred on the guideline.
 
 ### 1.7 Lifecycle
 
-1. `ThoughtTrace` renders `null` until the first trace step arrives.
-2. On first step: `startTimeRef.current = Date.now()`, `isOpen = true`.
-3. While streaming: `isOpen = true`, summary text = last step primary text.
-4. On `final`: calculate elapsed, `isOpen = false`, summary text = `"Thought for {elapsed}"`.
-5. User can click summary line to toggle `isOpen` at any time after `final`.
+The line becomes a disclosure once timeline details are available. Opening it
+keeps that turn expanded through streaming, approval pauses and completion.
+Conversation search can also reveal a matching tool. An explicitly requested
+skill load remains visible above the timeline when it is the first step.
 
 ### 1.8 CSS Module Blueprint
 
@@ -645,33 +587,10 @@ fred-doc-hr                          ← agent name label
 - **Phase CHAT-01:** plain text rendered in a `<p>` with `white-space: pre-wrap`
 - **Phase CHAT-02:** replaced by `<MarkdownRenderer>` — no structural change to `AssistantMessage`
 
-### 5.3 Streaming Cursor
+### 5.3 Streaming
 
-When `isStreaming === true`, append a `<StreamingCursor />` atom after the text.
-Remove it on `final`.
-
-```css
-/* StreamingCursor atom */
-.cursor {
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  background: currentColor;
-  margin-left: 1px;
-  vertical-align: text-bottom;
-  animation: blink 1s step-end infinite;
-}
-
-@keyframes blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0;
-  }
-}
-```
+The activity line is visible before the first answer text. The message bubble
+appears when the text starts streaming.
 
 ### 5.4 Error State
 
@@ -1190,9 +1109,8 @@ attachment count) stay attached to the composer:
   scrolls to bottom on every render only when the user is within 120px of
   the bottom. If the user scrolled up, auto-scroll suspends for the rest of
   that turn and resumes on the next.
-- **No blinking cursor during streaming.** The waiting state (before the
-  first chunk) uses `ThinkingDots`; once text is flowing, no cursor element
-  renders alongside or after it.
+- The turn's activity line shows progress before the first text. The streamed
+  answer appears in its message bubble.
 
 ### 12.4 No blocking modals
 
