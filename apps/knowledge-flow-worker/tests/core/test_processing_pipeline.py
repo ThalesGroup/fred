@@ -74,8 +74,11 @@ def test_process_input_raises_when_preview_is_missing(tmp_path: Path):
         output_processors={},
     )
 
-    with pytest.raises(InputConversionError, match="reported status='error'"):
+    with pytest.raises(InputConversionError, match="reported status='error'") as caught:
         pipeline.process_input(input_path=input_file, output_dir=output_dir, metadata=metadata)
+    assert input_file.name not in str(caught.value)
+    assert str(tmp_path) not in str(caught.value)
+    assert "simulated conversion failure" not in str(caught.value)
 
 
 def test_process_input_allows_tabular_processors_without_persisted_preview(tmp_path: Path):

@@ -156,7 +156,7 @@ class PptxMarkdownProcessor(BaseMarkdownProcessor):
             xml_bytes = pptx_zip.read(part_name)
             root = ET.fromstring(xml_bytes)
         except Exception as e:
-            logger.warning("Failed to parse %s: %s", part_name, e)
+            logger.warning("Failed to parse Office XML part: %s", type(e).__name__)
             return []
 
         lines: list[str] = []
@@ -180,7 +180,7 @@ class PptxMarkdownProcessor(BaseMarkdownProcessor):
                     elif part_name.startswith("ppt/slideLayouts/") and part_name.endswith(".xml"):
                         layout_lines.extend(self._extract_text_from_pptx_xml_part(pptx_zip, part_name))
         except Exception as e:
-            logger.warning("Failed to inspect PPTX xml parts for %s: %s", file_path, e)
+            logger.warning("Failed to inspect PPTX XML parts: %s", type(e).__name__)
 
         return master_lines, layout_lines
 
@@ -190,7 +190,7 @@ class PptxMarkdownProcessor(BaseMarkdownProcessor):
             Presentation(str(file_path))
             return True
         except Exception as e:
-            logger.error(f"Invalid or corrupted PPTX file: {file_path} - {e}")
+            logger.error("Invalid or corrupted PPTX document: %s", type(e).__name__)
             return False
 
     def extract_file_metadata(self, file_path: Path) -> dict[str, Any]:
@@ -200,7 +200,7 @@ class PptxMarkdownProcessor(BaseMarkdownProcessor):
             presentation = Presentation(str(file_path))
             metadata["num_slides"] = len(presentation.slides)
         except Exception as e:
-            logger.error(f"Error reading PPTX file: {e}")
+            logger.error("Error reading PPTX document: %s", type(e).__name__)
             metadata["error"] = str(e)
         return metadata
 
@@ -251,14 +251,13 @@ class PptxMarkdownProcessor(BaseMarkdownProcessor):
                 rendered_slides = vision_result.rendered_slides
 
             if processing_mode == PptxProcessingMode.VISION_TEXT_PLUS_ASSETS and rendered_slides:
-                manifest_path = write_slide_asset_manifest(
+                write_slide_asset_manifest(
                     output_dir=output_dir,
                     rendered_slides=rendered_slides,
                 )
                 logger.info(
-                    "Wrote slide asset manifest for %s slide(s): %s",
+                    "Wrote slide asset manifest for %s slide(s)",
                     len(rendered_slides),
-                    manifest_path,
                 )
 
             slide_markdowns = [
@@ -279,5 +278,5 @@ class PptxMarkdownProcessor(BaseMarkdownProcessor):
             }
 
         except Exception as exc:
-            logger.exception("Failed to convert PPTX to Markdown: %s", file_path)
-            raise InputConversionError(f"PptxMarkdownProcessor failed for '{file_path.name}': {exc}") from exc
+            logger.error("Failed to convert PPTX to Markdown: %s", type(exc).__name__)
+            raise InputConversionError("PPTX to Markdown conversion failed") from None

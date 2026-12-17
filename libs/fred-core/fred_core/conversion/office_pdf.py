@@ -46,6 +46,7 @@ import subprocess  # nosec B404 # LibreOffice runs with separate arguments and n
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from time import perf_counter
 
 logger = logging.getLogger(__name__)
 
@@ -132,8 +133,17 @@ def convert_office_file_to_pdf(
     synchronous callers (e.g. the Knowledge Flow slide renderer) that already own a
     temp directory.
     """
+    started = perf_counter()
+    file_type = (
+        source_path.suffix.lower().lstrip(".")
+        if source_path.suffix.lower() in _PDF_EXPORT_FILTERS
+        else "other"
+    )
     pdf_path = source_path.with_suffix(".pdf")
-    pdf_path.unlink(missing_ok=True)
+    try:
+        pdf_path.unlink(missing_ok=True)
+    except OSError:
+        raise OSError("Office PDF output could not be cleared") from None
     soffice_path = shutil.which("soffice")
     if not soffice_path:
         logger.error("LibreOffice (soffice) is not installed or not in PATH.")
@@ -170,16 +180,24 @@ def convert_office_file_to_pdf(
         return None
     except subprocess.CalledProcessError as exc:
         logger.error(
-            "LibreOffice conversion failed: %s",
-            exc.stderr.decode(errors="ignore") if exc.stderr else exc,
+            "LibreOffice conversion failed: exit_code=%s",
+            exc.returncode,
         )
         return None
+    except OSError:
+        raise OSError("Office PDF conversion filesystem operation failed") from None
 
     if pdf_path.exists():
-        logger.info("Converted %s to PDF: %s", source_path.name, pdf_path)
+        logger.info(
+            "Office PDF conversion completed",
+            extra={
+                "file_type": file_type,
+                "duration_ms": (perf_counter() - started) * 1000,
+            },
+        )
         return pdf_path
 
-    logger.warning("Conversion completed but PDF not found: %s", pdf_path)
+    logger.warning("Conversion completed but PDF not found")
     return None
 
 
@@ -229,7 +247,7 @@ async def convert_office_bytes_to_pdf(
     except (
         Exception
     ):  # pragma: no cover - defensive: never let conversion break the caller
-        logger.exception("Unexpected error during Office→PDF conversion.")
+        logger.error("Unexpected error during Office PDF conversion")
         if strict_cleanup:
-            raise
+            raise OSError("Office PDF conversion or cleanup failed") from None
         return None

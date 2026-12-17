@@ -107,10 +107,15 @@ pub async fn request_logging(request: Request, next: Next) -> Response {
 /// Routes the workers poll every few seconds, and the onboarding status the UI polls
 /// every minute. A successful poll is routine: DEBUG, so INFO keeps the requests that
 /// act. Failures keep WARN/ERROR; the work found is logged by its own handler and report.
-const POLLED_ROUTES: [&str; 3] = [
-    "/capability-preparations/cleanup",
-    "/document-processing/cleanup",
-    "/me/onboarding",
+const POLLED_ROUTES: [(&str, &str); 5] = [
+    ("GET", "/capability-preparations/cleanup"),
+    ("GET", "/document-processing/cleanup"),
+    ("GET", "/me/onboarding"),
+    ("GET", "/document-processing/vector-reindex/retired"),
+    (
+        "POST",
+        "/internal/runtimes/{runtime_id}/conversation-traces/cleanup",
+    ),
 ];
 
 fn standard_method(method: &str) -> &str {
@@ -190,7 +195,11 @@ impl Completion {
                 )
             };
         }
-        if successful && self.method == "GET" && POLLED_ROUTES.iter().any(|r| route.ends_with(r)) {
+        if successful
+            && POLLED_ROUTES
+                .iter()
+                .any(|(method, path)| self.method == *method && route.ends_with(path))
+        {
             completion!(Level::DEBUG);
         } else if successful {
             completion!(Level::INFO);
@@ -447,5 +456,61 @@ mod tests {
             .map(|l| serde_json::from_str::<Value>(l).unwrap()["severity"].to_string())
             .collect();
         assert_eq!(severities, ["\"DEBUG\"", "\"INFO\""], "{text}");
+    }
+    #[tokio::test]
+    async fn routine_polls_preserve_failure_severity() {
+        use axum::{
+            Router,
+            body::Body,
+            http::{Method, StatusCode},
+            routing::{get, post},
+        };
+        use tower::ServiceExt;
+        for (method, path) in [
+            (
+                Method::POST,
+                "/internal/runtimes/{runtime_id}/conversation-traces/cleanup",
+            ),
+            (Method::GET, "/document-processing/vector-reindex/retired"),
+        ] {
+            for (status, severity) in [
+                (StatusCode::OK, "DEBUG"),
+                (StatusCode::UNAUTHORIZED, "WARNING"),
+                (StatusCode::FORBIDDEN, "WARNING"),
+                (StatusCode::INTERNAL_SERVER_ERROR, "ERROR"),
+            ] {
+                let buffer = Buffer::default();
+                let sink = buffer.clone();
+                let subscriber = tracing_subscriber::registry().with(StdoutLayer::new(
+                    identity("api"),
+                    LogFormat::Json,
+                    false,
+                    move || sink,
+                ));
+                let _guard = tracing::subscriber::set_default(subscriber);
+                let handler = if method == Method::POST {
+                    post(move || async move { status })
+                } else {
+                    get(move || async move { status })
+                };
+                let app = Router::new()
+                    .route(path, handler)
+                    .route_layer(axum::middleware::from_fn(expose_route))
+                    .layer(axum::middleware::from_fn(request_logging));
+                let request = Request::builder()
+                    .method(method.clone())
+                    .uri(path.replace("{runtime_id}", "synthetic"))
+                    .body(Body::empty())
+                    .unwrap();
+                app.oneshot(request).await.unwrap();
+                let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+                let events: Vec<Value> = text
+                    .lines()
+                    .map(|l| serde_json::from_str(l).unwrap())
+                    .collect();
+                assert_eq!(events.len(), 1, "{text}");
+                assert_eq!(events[0]["severity"], severity, "{text}");
+            }
+        }
     }
 }

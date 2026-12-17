@@ -116,7 +116,7 @@ def _temporal_activity_file_type(*, metadata: Any | None, file: Any | None) -> s
         file_info = getattr(metadata, "file", None)
         file_type = getattr(file_info, "file_type", None)
         value = getattr(file_type, "value", file_type)
-        if value:
+        if value and value != "other":
             return str(value)
 
         document_name = getattr(metadata, "document_name", None)

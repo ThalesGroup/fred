@@ -902,6 +902,7 @@ class ConversationTraceClient:
         store = self.artifacts
         if store is None:
             return
+        failures = 0
         while True:
             more = False
             try:
@@ -917,8 +918,20 @@ class ConversationTraceClient:
                 if raw is not None:
                     work = TraceStorageCleanup.model_validate(raw)
                     more = await self._clean_storage_unit(store, work)
+                    if not more:
+                        raise RuntimeError("Trace storage cleanup failed")
             except Exception:
-                logger.debug("event=conversation_trace.storage_cleanup_unavailable")
+                failures = min(failures + 1, 3)
+                if failures == 1:
+                    logger.debug("event=conversation_trace.storage_cleanup_unavailable")
+                elif failures == 2:
+                    logger.warning(
+                        "event=conversation_trace.storage_cleanup_unavailable"
+                    )
+            else:
+                if failures >= 2:
+                    logger.info("event=conversation_trace.storage_cleanup_recovered")
+                failures = 0
             await asyncio.sleep(0.25 if more else 5)
 
     async def _clean_storage_unit(

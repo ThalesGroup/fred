@@ -87,7 +87,6 @@ class ProcessingPipeline:
     @staticmethod
     def _validate_markdown_processor_result(
         *,
-        input_path: pathlib.Path,
         processor_name: str,
         processor_result: object | None,
     ) -> None:
@@ -105,16 +104,12 @@ class ProcessingPipeline:
         if status not in {"error", "failed", "failure"}:
             return
 
-        message_raw = processor_result.get("message")
-        message = str(message_raw).strip() if message_raw is not None else ""
-        suffix = f": {message}" if message else ""
-        raise InputConversionError(f"Input processor '{processor_name}' reported status='{status}' for '{input_path.name}'{suffix}")
+        raise InputConversionError(f"Input processor '{processor_name}' reported status='{status}'")
 
     @staticmethod
     def _validate_preview_output(
         *,
         output_dir: pathlib.Path,
-        input_path: pathlib.Path,
         processor_name: str,
     ) -> None:
         """
@@ -126,13 +121,7 @@ class ProcessingPipeline:
             if candidate.exists() and candidate.is_file() and candidate.stat().st_size > 0:
                 return
 
-        details: list[str] = []
-        generated_files = sorted(item.name for item in output_dir.iterdir() if item.is_file()) if output_dir.exists() else []
-        if generated_files:
-            details.append(f"generated_files={generated_files}")
-
-        details_suffix = f" ({'; '.join(details)})" if details else ""
-        raise ValueError(f"Input processor '{processor_name}' failed to generate a non-empty preview for '{input_path.name}' in '{output_dir}'. Expected one of {preview_candidates}.{details_suffix}")
+        raise ValueError(f"Input processor '{processor_name}' failed to generate a non-empty preview")
 
     def _get_input_processor(self, suffix: str) -> BaseInputProcessor:
         suffix = suffix.lower()
@@ -202,17 +191,15 @@ class ProcessingPipeline:
         if isinstance(processor, BaseMarkdownProcessor):
             result = processor.convert_file_to_markdown(input_path, output_dir, metadata.document_uid)
             self._validate_markdown_processor_result(
-                input_path=input_path,
                 processor_name=processor.__class__.__name__,
                 processor_result=result,
             )
             self._validate_preview_output(
                 output_dir=output_dir,
-                input_path=input_path,
                 processor_name=processor.__class__.__name__,
             )
         elif not isinstance(processor, BaseTabularProcessor):
-            raise RuntimeError(f"Unknown input processor type for: {input_path}")
+            raise RuntimeError("Unknown input processor type")
 
     def process_output(self, input_file_name: str, output_dir: pathlib.Path, input_file_metadata: DocumentMetadata) -> DocumentMetadata:
         """

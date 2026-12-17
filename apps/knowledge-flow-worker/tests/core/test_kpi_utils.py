@@ -141,3 +141,10 @@ def test_emit_temporal_activity_result_kpis_emits_one_duration_per_outcome(monke
     assert emit_call["dims"]["source_type"] == "push"
     assert emit_call["dims"]["source_tag"] == "sharepoint"
     assert "quantities" not in emit_call
+
+
+def test_other_metadata_format_falls_back_to_original_extension():
+    from fred_core.documents.document_structures import DocumentMetadata, FileInfo, Identity, SourceInfo, SourceType
+
+    metadata = DocumentMetadata(identity=Identity(document_uid="synthetic", document_name="private-deck.PPTX"), source=SourceInfo(source_type=SourceType.PUSH, source_tag="manager"), file=FileInfo())
+    assert kpi_utils._temporal_activity_file_type(metadata=metadata, file=None) == "pptx"

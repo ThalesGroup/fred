@@ -128,3 +128,26 @@ def test_convert_odt_to_docx_raises_when_soffice_missing(tmp_path: Path, monkeyp
     monkeypatch.setattr(legacy_office.shutil, "which", lambda _: None)
     with pytest.raises(LegacyOfficeConversionError, match="soffice"):
         convert_odt_to_docx(tmp_path / "x.odt", tmp_path / "out")
+
+
+@pytest.mark.parametrize("failure", ["exit", "timeout"])
+def test_conversion_exception_has_no_filename_or_subprocess_payload(tmp_path, monkeypatch, caplog, failure):
+    import subprocess
+    import traceback
+
+    monkeypatch.setattr(legacy_office.shutil, "which", lambda _: "/usr/bin/soffice")
+    source = tmp_path / "private-customer-deal.doc"
+
+    def run(command, **kwargs):
+        if failure == "exit":
+            raise subprocess.CalledProcessError(1, command, stderr=b"private-customer-deal.doc")
+        raise subprocess.TimeoutExpired(command, 1, stderr=b"private-customer-deal.doc")
+
+    monkeypatch.setattr(legacy_office.subprocess, "run", run)
+    with pytest.raises(LegacyOfficeConversionError) as caught:
+        convert_doc_to_docx(source, tmp_path / "output")
+    rendered = "".join(traceback.format_exception(caught.value))
+    assert "private-customer-deal" not in str(caught.value)
+    assert str(source) not in rendered
+    assert caught.value.__suppress_context__
+    assert "private-customer-deal" not in caplog.text

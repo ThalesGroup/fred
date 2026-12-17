@@ -49,14 +49,14 @@ class DocMarkdownProcessor(DocxMarkdownProcessor):
         """
         try:
             if file_path.stat().st_size <= 0:
-                logger.warning("%s is empty.", file_path)
+                logger.warning("Empty DOC document")
                 return False
         except OSError as exc:
-            logger.error("Cannot stat %s: %s", file_path, exc)
+            logger.error("Cannot stat Office document: %s", type(exc).__name__)
             return False
 
         if not looks_like_ole_binary(file_path):
-            logger.error("%s is not a valid legacy OLE .doc file.", file_path)
+            logger.error("Invalid legacy OLE .doc file.")
             return False
         return True
 

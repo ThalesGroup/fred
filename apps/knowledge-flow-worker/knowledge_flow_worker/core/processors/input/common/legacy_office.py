@@ -38,6 +38,7 @@ import shutil
 import subprocess  # nosec
 import zipfile
 from pathlib import Path
+from time import perf_counter
 
 logger = logging.getLogger(__name__)
 
@@ -68,7 +69,7 @@ def looks_like_ole_binary(file_path: Path) -> bool:
         with file_path.open("rb") as handle:
             return handle.read(len(OLE2_MAGIC)) == OLE2_MAGIC
     except OSError as exc:
-        logger.warning("Failed to read header of %s: %s", file_path, exc)
+        logger.warning("Failed to read Office header: %s", type(exc).__name__)
         return False
 
 
@@ -89,7 +90,7 @@ def looks_like_odf(file_path: Path, expected_mimetype: str) -> bool:
                     return declared == expected_mimetype
             return "content.xml" in names
     except (zipfile.BadZipFile, OSError) as exc:
-        logger.warning("%s is not a valid ODF/zip package: %s", file_path, exc)
+        logger.warning("Invalid ODF package: %s", type(exc).__name__)
         return False
 
 
@@ -100,6 +101,7 @@ def _convert_with_libreoffice(src_path: Path, out_dir: Path, *, convert_to: str,
     :param target_suffix: expected output suffix, e.g. ``".docx"``.
     :raises LegacyOfficeConversionError: if LibreOffice is missing or conversion fails.
     """
+    started = perf_counter()
     soffice_path = shutil.which("soffice")
     if not soffice_path:
         raise LegacyOfficeConversionError("LibreOffice executable 'soffice' not found in PATH. Please ensure LibreOffice is installed and available.")
@@ -133,21 +135,25 @@ def _convert_with_libreoffice(src_path: Path, out_dir: Path, *, convert_to: str,
             stderr=subprocess.PIPE,
             timeout=LIBREOFFICE_TIMEOUT_SECONDS,
         )  # nosec B603 # controlled command arguments, shell=False
-    except subprocess.TimeoutExpired as exc:
-        raise LegacyOfficeConversionError(f"LibreOffice conversion of '{src_path.name}' exceeded {LIBREOFFICE_TIMEOUT_SECONDS}s.") from exc
+    except subprocess.TimeoutExpired:
+        raise LegacyOfficeConversionError(f"LibreOffice conversion exceeded {LIBREOFFICE_TIMEOUT_SECONDS}s.") from None
     except subprocess.CalledProcessError as exc:
-        detail = exc.stderr.decode(errors="ignore").strip() if exc.stderr else str(exc)
-        raise LegacyOfficeConversionError(f"LibreOffice conversion failed for '{src_path.name}': {detail}") from exc
+        raise LegacyOfficeConversionError(f"LibreOffice conversion failed: exit_code={exc.returncode}") from None
+    except OSError:
+        raise LegacyOfficeConversionError("LibreOffice conversion filesystem operation failed") from None
 
     if not expected_output.exists():
         # LibreOffice exited 0 but did not produce the expected artifact; fall back
         # to the first matching file it emitted, if any, otherwise fail loudly.
         produced = sorted(out_dir.glob(f"*{target_suffix}"))
         if not produced:
-            raise LegacyOfficeConversionError(f"LibreOffice conversion produced no '{target_suffix}' for '{src_path.name}'.")
+            raise LegacyOfficeConversionError(f"LibreOffice conversion produced no {target_suffix} output")
         expected_output = produced[0]
 
-    logger.info("Converted %s -> %s via LibreOffice", src_path.name, expected_output.name)
+    logger.info(
+        "Office conversion completed",
+        extra={"file_type": src_path.suffix.lower().lstrip(".") if src_path.suffix.lower() in {".doc", ".ppt", ".odt"} else "other", "duration_ms": (perf_counter() - started) * 1000},
+    )
     return expected_output
 
 

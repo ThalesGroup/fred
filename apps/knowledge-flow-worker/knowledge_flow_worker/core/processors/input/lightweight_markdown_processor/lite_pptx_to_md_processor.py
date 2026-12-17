@@ -104,7 +104,7 @@ class LitePptxToMdExtractor(BaseLiteMdProcessor):
                     logger.debug(
                         "shape export skipped on slide %s: %s",
                         s_idx,
-                        e,
+                        type(e).__name__,
                     )
 
             # has_notes_slide first: reading notes_slide would create an empty one.
@@ -291,11 +291,11 @@ class LitePptxMarkdownProcessor(BaseMarkdownProcessor):
         try:
             pres = Presentation(str(file_path))
             if len(pres.slides) == 0:
-                logger.warning("LitePptxMarkdownProcessor: PPTX %s has no slides.", file_path)
+                logger.warning("LitePptxMarkdownProcessor: PPTX document has no slides.")
                 return False
             return True
         except Exception as e:  # noqa: BLE001
-            logger.error("LitePptxMarkdownProcessor: invalid PPTX %s: %s", file_path, e)
+            logger.error("LitePptxMarkdownProcessor: invalid PPTX document: %s", type(e).__name__)
             return False
 
     def extract_file_metadata(self, file_path: Path) -> dict[str, Any]:
@@ -309,7 +309,7 @@ class LitePptxMarkdownProcessor(BaseMarkdownProcessor):
             }
             return metadata
         except Exception as e:  # noqa: BLE001
-            logger.error("LitePptxMarkdownProcessor: error extracting metadata from %s: %s", file_path, e)
+            logger.error("LitePptxMarkdownProcessor: error extracting metadata from document: %s", type(e).__name__)
             return {"document_name": file_path.name, "error": str(e)}
 
     def convert_file_to_markdown(self, file_path: Path, output_dir: Path, document_uid: str | None) -> dict:
@@ -323,8 +323,8 @@ class LitePptxMarkdownProcessor(BaseMarkdownProcessor):
             engine = (result.extras or {}).get("engine") if isinstance(result.extras, dict) else None
             message = f"Lite PPTX conversion succeeded (engine={engine})" if engine else "Lite PPTX conversion succeeded."
         except Exception as exc:  # noqa: BLE001
-            logger.exception("LitePptxMarkdownProcessor: conversion failed for %s", file_path)
-            raise InputConversionError(f"LitePptxMarkdownProcessor failed for '{file_path.name}': {exc}") from exc
+            logger.error("LitePptxMarkdownProcessor: conversion failed: %s", type(exc).__name__)
+            raise InputConversionError("LitePptxMarkdownProcessor conversion failed") from None
 
         return {
             "doc_dir": str(output_dir),

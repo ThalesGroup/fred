@@ -412,3 +412,34 @@ def test_llm_diagnostics_export_fixed_labels_and_long_buckets(monkeypatch):
     assert 'le="300000.0"' in text
     assert "private-" not in text
     assert "llm_first_chunk_ms_sum" in text
+
+
+def test_vectorization_quantities_do_not_claim_millisecond_units(monkeypatch):
+    from prometheus_client import CollectorRegistry, generate_latest
+
+    from fred_core.kpi import prometheus_kpi_store as module
+    from fred_core.kpi.kpi_writer_structures import Quantities
+
+    registry = CollectorRegistry()
+    monkeypatch.setattr(module, "REGISTRY", registry)
+    store = PrometheusKPIStore()
+    store.index_event(
+        KPIEvent(
+            metric=Metric(
+                name="vectorization.duration_ms", type="timer", value=12, unit="ms"
+            ),
+            quantities=Quantities(bytes_in=42, chunks=2, vectors=2),
+            dims={"file_type": "pptx"},
+        )
+    )
+    text = generate_latest(registry).decode()
+    labels = {"file_type": "pptx"}
+    assert registry.get_sample_value("vectorization_duration_ms_count", labels) == 1
+    assert (
+        registry.get_sample_value("vectorization_quantity_bytes_in_total", labels) == 42
+    )
+    assert registry.get_sample_value("vectorization_quantity_chunks_total", labels) == 2
+    assert (
+        registry.get_sample_value("vectorization_quantity_vectors_total", labels) == 2
+    )
+    assert "duration_ms_quantity" not in text

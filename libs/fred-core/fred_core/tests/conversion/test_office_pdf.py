@@ -332,8 +332,45 @@ async def test_lifecycle_conversion_does_not_hide_temp_cleanup_errors(monkeypatc
 
     monkeypatch.setattr(office_pdf.tempfile, "TemporaryDirectory", failed_cleanup)
     monkeypatch.setattr(office_pdf, "convert_office_file_to_pdf", lambda *a, **kw: None)
-    with pytest.raises(OSError, match="cleanup not confirmed"):
+    with pytest.raises(OSError, match="conversion or cleanup failed"):
         await convert_office_bytes_to_pdf(
             b"private", suffix=".pptx", strict_cleanup=True
         )
     assert await convert_office_bytes_to_pdf(b"private", suffix=".pptx") is None
+
+
+@pytest.mark.parametrize("outcome", ["ok", "missing", "failed", "timeout"])
+def test_conversion_logs_no_document_names_or_converter_output(
+    tmp_path, monkeypatch, caplog, outcome
+):
+    import logging
+
+    from fred_core.logs.context import operation_log_scope
+
+    source = tmp_path / "private-customer-deal.pptx"
+    source.write_bytes(b"synthetic")
+    monkeypatch.setattr(f"{_MODULE}.shutil.which", lambda _: "/usr/bin/soffice")
+
+    def run(command, **kwargs):
+        if outcome == "ok":
+            source.with_suffix(".pdf").write_bytes(b"%PDF")
+        elif outcome == "failed":
+            raise subprocess.CalledProcessError(
+                1, command, stderr=b"private-customer-deal.pptx"
+            )
+        elif outcome == "timeout":
+            raise subprocess.TimeoutExpired(
+                command, 1, stderr=b"private-customer-deal.pptx"
+            )
+
+    monkeypatch.setattr(f"{_MODULE}._run_soffice", run)
+    caplog.set_level(logging.INFO, logger=_MODULE)
+    with operation_log_scope(document_uid="synthetic-document"):
+        result = convert_office_file_to_pdf(source)
+    assert (result is not None) == (outcome == "ok")
+    assert "private-customer" not in caplog.text
+    assert str(tmp_path) not in caplog.text
+    if outcome == "ok":
+        record = next(r for r in caplog.records if r.name == _MODULE)
+        assert record.file_type == "pptx"
+        assert record.duration_ms >= 0

@@ -148,7 +148,7 @@ class ManagedIngestionService:
             raise ManagerError("capacity_exceeded", permanent=True)
         if needs_original:
             with ManagerClient(self.settings) as client:
-                client.original(d, target_dir / "input" / d.name)
+                client.original(d, target_dir / "input" / f"source{Path(d.name).suffix.lower()}")
         self.artifacts.restore(d, target_dir / "output", selected=selected)
         if d.stage == "indexing":
             self._read_email_facts(metadata, target_dir / "output")

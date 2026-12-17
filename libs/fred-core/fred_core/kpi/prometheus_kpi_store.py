@@ -369,12 +369,18 @@ class PrometheusKPIStore(BaseKPIStore):
                 self._emit_value(cost_name, "counter", float(value), label_values)
 
         if event.quantities:
+            # Quantities are counts/bytes, not milliseconds. Keep the timer name.
+            quantity_base = (
+                base_name.removesuffix("_duration_ms")
+                if event.metric.name == "vectorization.duration_ms"
+                else base_name
+            )
             quantities = event.quantities.model_dump(exclude_none=True)
             for key, value in quantities.items():
                 if value is None:
                     continue
                 qty_name = (
-                    f"{base_name}_quantity_{_sanitize_metric_name(str(key))}_total"
+                    f"{quantity_base}_quantity_{_sanitize_metric_name(str(key))}_total"
                 )
                 self._set_labeling(
                     qty_name, "counter", base_label_names, base_label_map

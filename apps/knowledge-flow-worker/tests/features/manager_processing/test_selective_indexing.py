@@ -347,3 +347,14 @@ def test_extraction_still_restores_original_and_every_predecessor_file(storage, 
     storage.worker().get_local_copy(SimpleNamespace(uid="writer"), metadata(descriptor), tmp_path)
     assert storage.originals == [descriptor.name]
     assert (tmp_path / "output/media/image.png").read_bytes() == b"image"
+
+
+@pytest.mark.parametrize("suffix", [".pptx", ".docx", ".doc", ".ppt", ".odt"])
+def test_original_workspace_path_does_not_contain_document_name(storage, descriptor, tmp_path, suffix):
+    descriptor.name = "private-customer-deal" + suffix
+    descriptor.stage = "extraction"
+    storage.seed({"policy.json": b"{}"})
+    worker = storage.worker()
+    worker.get_local_copy(SimpleNamespace(uid="writer"), metadata(descriptor), tmp_path)
+    files = list((tmp_path / "input").iterdir())
+    assert [file.name for file in files] == ["source" + suffix]
