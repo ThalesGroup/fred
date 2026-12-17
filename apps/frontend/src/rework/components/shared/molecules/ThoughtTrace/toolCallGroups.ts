@@ -35,6 +35,7 @@ interface ToolAttempt {
 export interface ToolCallGroup {
   attempts: [ToolAttempt, ...ToolAttempt[]];
   latestReasoning?: TraceRow;
+  runStart: ChatMessage;
   last: boolean;
 }
 
@@ -67,14 +68,14 @@ export function latestToolRunCall(messages: readonly ChatMessage[]): ChatMessage
 
 export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], stepIndex: number): GroupedTraceRow[] {
   // Raw call boundaries include hidden tools and leave transitions on the main timeline.
-  const runAtMessage = new Map<ChatMessage, number>();
+  const runAtMessage = new Map<ChatMessage, ChatMessage>();
   const seenCallIds = new Set<string>();
   const betweenCalls: ChatMessage[] = [];
-  let latestRun = 0;
+  let latestRun: ChatMessage | undefined;
   let previousTool = "";
   for (const message of messages) {
     if (!isToolCall(message)) {
-      if (latestRun > 0) betweenCalls.push(message);
+      if (latestRun) betweenCalls.push(message);
       continue;
     }
 
@@ -82,26 +83,27 @@ export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], ste
     if (!id || seenCallIds.has(id)) continue;
     seenCallIds.add(id);
     const name = toolName(message);
-    if (name && name === previousTool) {
+    if (latestRun && name && name === previousTool) {
       for (const entry of betweenCalls) runAtMessage.set(entry, latestRun);
     } else {
-      latestRun++;
+      latestRun = message;
     }
     betweenCalls.length = 0;
     previousTool = name;
     runAtMessage.set(message, latestRun);
   }
   // Pending reasoning belongs to the current group until another tool starts.
-  for (const entry of betweenCalls) runAtMessage.set(entry, latestRun);
+  if (latestRun) {
+    for (const entry of betweenCalls) runAtMessage.set(entry, latestRun);
+  }
 
   const grouped: GroupedTraceRow[] = [];
   let group: ToolCallGroup | undefined;
-  let groupRun: number | undefined;
   for (const row of rows) {
     const { entry } = row;
     const run = runAtMessage.get(entry.kind === "combo" ? entry.call : entry.message);
     if (entry.kind !== "combo") {
-      if (row.lane === "reasoning" && group && run !== undefined && run === groupRun) {
+      if (row.lane === "reasoning" && group && run === group.runStart) {
         group.attempts[group.attempts.length - 1].reasoningAfter.push(row);
         const { title, conclusion } = thoughtExtras(entry.message);
         const hasContent =
@@ -117,13 +119,16 @@ export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], ste
       }
       continue;
     }
-    if (group && run !== undefined && run === groupRun) {
+    if (group && run === group.runStart) {
       group.attempts.push({ entry, reasoningAfter: [] });
       continue;
     }
 
-    group = { attempts: [{ entry, reasoningAfter: [] }], last: run === latestRun };
-    groupRun = run;
+    group = {
+      attempts: [{ entry, reasoningAfter: [] }],
+      runStart: run ?? entry.call,
+      last: run !== undefined && run === latestRun,
+    };
     grouped.push({ ...row, index: ++stepIndex, toolGroup: group });
   }
   return grouped.flatMap((row) => {

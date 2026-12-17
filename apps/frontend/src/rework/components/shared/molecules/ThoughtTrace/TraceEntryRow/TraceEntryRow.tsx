@@ -27,6 +27,8 @@ import {
   traceEntryKey,
 } from "../../../../../utils/traceUtils";
 import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
+import { ToolActivityLabel } from "../ToolActivityLabel";
+import type { ToolActivityTiming } from "../ToolActivityLabel";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
 import type { HitlAnswerSummary as Summary } from "@rework/utils/hitlAnswerSummary";
 import { readDocumentTraceName, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
@@ -44,6 +46,7 @@ interface TraceEntryRowProps {
   searchMatch?: boolean;
   selected?: boolean;
   toolStatus?: ToolStatusPresentation;
+  toolActivity?: ToolActivityTiming;
   onRowDetached?: (row: HTMLDivElement) => void;
 }
 
@@ -52,6 +55,7 @@ type TraceDotStatus = TraceStatus | "active" | "muted";
 export interface ToolStatusPresentation {
   label: string;
   dot?: TraceDotStatus;
+  showInline: boolean;
 }
 
 export function DotStatus({ status, label = status }: { status: TraceDotStatus; label?: string }) {
@@ -67,6 +71,7 @@ export function TraceEntryRow({
   searchMatch,
   selected,
   toolStatus,
+  toolActivity,
   onRowDetached,
 }: TraceEntryRowProps) {
   const { t } = useTranslation();
@@ -131,7 +136,7 @@ export function TraceEntryRow({
   const rowText = inactive
     ? t(`rework.hitlPrompt.${inactive}`)
     : primary ||
-      (isAttempt
+      (isAttempt || toolStatus?.showInline
         ? ""
         : isCancelled
           ? t("rework.chatTrace.cancelledByUser")
@@ -153,8 +158,12 @@ export function TraceEntryRow({
     ? `${t(`rework.chatTrace.${discriminator.kind}`, { count: discriminator.count })}${discriminator.partial ? ` · ${t("rework.chatTrace.tabular.partialResult")}` : ""}`
     : readStepText;
   const showDocumentNameBelow = Boolean(documentReadStep && documentName);
-  const toolLabel = <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>;
-  const inlineStatus = toolStatus && (isAttempt || toolStatus.dot === "ok" || toolStatus.dot === "error") && (
+  const toolLabel = toolActivity ? (
+    <ToolActivityLabel label={label} className={styles.label} {...toolActivity} />
+  ) : (
+    <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
+  );
+  const inlineStatus = toolStatus?.showInline && (
     <span className={`${styles.discriminator} ${styles.toolStatus}`}>{toolStatus.label}</span>
   );
   const toolDetail = discriminatorText && (

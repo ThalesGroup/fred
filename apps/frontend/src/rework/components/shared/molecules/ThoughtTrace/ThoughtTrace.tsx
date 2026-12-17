@@ -12,9 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/// <reference lib="es2022.intl" />
-
-import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
@@ -37,6 +35,8 @@ import type { TraceExpansionChoice } from "../../../../core/hooks/useTraceExpans
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
 import type { ToolStatusPresentation } from "./TraceEntryRow/TraceEntryRow";
+import { ToolActivityLabel } from "./ToolActivityLabel";
+import type { ToolActivityTiming } from "./ToolActivityLabel";
 import { ToolCallGroupRow } from "./ToolCallGroupRow";
 import { groupToolCallRows, latestToolRunCall } from "./toolCallGroups";
 import type { GroupedTraceRow } from "./toolCallGroups";
@@ -75,32 +75,6 @@ function useSummaryLabel(summary: TraceSummary, running: boolean, activeTool?: C
 
   return parts.length > 0 ? parts.join(" · ") : t("rework.chatTrace.details");
 }
-
-const activitySegmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
-const MAX_ACTIVITY_LETTERS = 96;
-const MAX_STAGGER_MS = 432;
-
-const ToolActivityLabel = memo(function ToolActivityLabel({ label }: { label: string }) {
-  const letters = activitySegmenter
-    ? Array.from(activitySegmenter.segment(label), ({ segment }) => segment)
-    : Array.from(label);
-  const truncated = letters.length > MAX_ACTIVITY_LETTERS;
-  const displayed = truncated ? [...letters.slice(0, MAX_ACTIVITY_LETTERS - 1), "..."] : letters;
-  const staggerMs = Math.min(12, Math.floor(MAX_STAGGER_MS / Math.max(1, displayed.length - 1)));
-  return (
-    <span
-      className={`${styles.summary} ${styles.toolActivity}`}
-      aria-hidden="true"
-      title={truncated ? label : undefined}
-    >
-      {displayed.map((letter, index) => (
-        <span key={index} className={styles.activityLetter} style={{ animationDelay: `${index * staggerMs}ms` }}>
-          {letter}
-        </span>
-      ))}
-    </span>
-  );
-});
 
 /** Stable empty identity, so the collapsed memo never yields a new array. */
 const EMPTY_ROWS: TraceRow[] = [];
@@ -199,7 +173,12 @@ export function ThoughtTrace({
 
   if (entries.length === 0 && !showHeader) return null;
 
-  const renderEntry = (entry: TraceEntry, index: number | null, toolStatus?: ToolStatusPresentation) => {
+  const renderEntry = (
+    entry: TraceEntry,
+    index: number | null,
+    toolStatus?: ToolStatusPresentation,
+    toolActivity?: ToolActivityTiming,
+  ) => {
     const callId = entry.kind === "combo" ? toolCallId(entry.call) : undefined;
     return (
       <TraceEntryRow
@@ -212,6 +191,7 @@ export function ThoughtTrace({
         searchMatch={callId !== undefined && callId === searchMatchCall?.callId}
         hitlAnswerSummary={callId === undefined ? undefined : hitlAnswerSummariesByCallId?.[callId]}
         toolStatus={toolStatus}
+        toolActivity={toolActivity}
         onRowDetached={groupToolAttempts ? rememberFocus : undefined}
       />
     );
@@ -230,7 +210,13 @@ export function ThoughtTrace({
   );
 
   const summaryText = activeTool ? (
-    <ToolActivityLabel key={toolCallId(activeTool)} label={label} />
+    <ToolActivityLabel
+      key={toolCallId(activeTool)}
+      label={label}
+      className={styles.summary}
+      runStartedAt={activeTool.timestamp}
+      depth={0}
+    />
   ) : (
     <span
       className={`${styles.summary} ${!groupToolAttempts && summary.running ? styles.summaryStreaming : ""}`}
@@ -309,6 +295,7 @@ export function ThoughtTrace({
                 group={toolGroup}
                 index={index}
                 turnOpen={!done || summary.awaitingConfirmation}
+                animateTools={showLiveTool}
                 pendingToolCallIds={pendingToolCallIds}
                 expanded={expanded}
                 onToggle={() =>

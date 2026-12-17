@@ -30,6 +30,10 @@ label changes when the new tool starts. Open the timeline and check that it
 stays open when the turn ends. Start another turn and check that it starts
 collapsed. In a turn with an approval pause, verify the confirmation label.
 
+With animations enabled, verify that a new tool name appears letter by letter,
+followed by a color wave through its visible group and running attempt. With
+reduced motion enabled, verify that the name appears immediately.
+
 Check that the latest reasoning updates on the timeline while the attempt
 group is collapsed. Expand it to check that each reasoning block appears once
 in order among the attempts.

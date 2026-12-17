@@ -18,6 +18,8 @@ import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import { entryLabel, traceEntryKey } from "@rework/utils/traceUtils";
 import type { ToolEntry, TraceRow } from "@rework/utils/traceUtils";
+import { ToolActivityLabel } from "./ToolActivityLabel";
+import type { ToolActivityTiming } from "./ToolActivityLabel";
 import { DotStatus } from "./TraceEntryRow/TraceEntryRow";
 import type { ToolStatusPresentation } from "./TraceEntryRow/TraceEntryRow";
 import { toolAttemptStatus, toolGroupStatus } from "./toolCallGroups";
@@ -39,18 +41,25 @@ interface ToolCallGroupRowProps {
   group: ToolCallGroup;
   index: number | null;
   turnOpen: boolean;
+  animateTools: boolean;
   pendingToolCallIds?: readonly string[] | null;
   expanded: boolean;
   onToggle: () => void;
   toggleRef: Ref<HTMLButtonElement>;
   renderReasoning: (row: TraceRow) => ReactNode;
-  renderAttempt: (entry: ToolEntry, index: number | null, toolStatus: ToolStatusPresentation) => ReactNode;
+  renderAttempt: (
+    entry: ToolEntry,
+    index: number | null,
+    toolStatus: ToolStatusPresentation,
+    toolActivity?: ToolActivityTiming,
+  ) => ReactNode;
 }
 
 export function ToolCallGroupRow({
   group,
   index,
   turnOpen,
+  animateTools,
   pendingToolCallIds,
   expanded,
   onToggle,
@@ -64,12 +73,19 @@ export function ToolCallGroupRow({
   const [{ entry: first, reasoningAfter: firstReasoning }] = group.attempts;
   const statuses = group.attempts.map(({ entry }) => toolAttemptStatus(entry, turnOpen, pendingToolCallIds));
   const status = toolGroupStatus(statuses, group.last && turnOpen);
-  const { dot, label: statusKey } = TOOL_STATUS[status];
-  const statusLabel = t(`rework.chatTrace.toolStatus.${statusKey}`);
+  const { dot } = TOOL_STATUS[status];
+  const labelForStatus = (value: ToolCallStatus) => t(`rework.chatTrace.toolStatus.${TOOL_STATUS[value].label}`);
+  const statusLabel = labelForStatus(status);
+  const firstStatus = statuses[0];
   const hasMultipleAttempts = group.attempts.length > 1;
   const hasDetails = hasMultipleAttempts || firstReasoning.length > 0;
   const label = hasDetails ? entryLabel(first, (key) => t(key)) : "";
   const count = hasMultipleAttempts ? t("rework.chatTrace.toolAttempts", { count: group.attempts.length }) : "";
+  const runStartedAt = group.runStart.timestamp;
+  const attemptActivity = (entry: ToolEntry, attemptIndex: number): ToolActivityTiming | undefined =>
+    animateTools && statuses[attemptIndex] === "running"
+      ? { runStartedAt, attemptStartedAt: entry.call.timestamp, depth: hasDetails ? 2 : 1 }
+      : undefined;
 
   return (
     <div className={styles.group}>
@@ -87,7 +103,11 @@ export function ToolCallGroupRow({
           <span className={styles.marker} aria-hidden="true">
             <DotStatus status={dot} label={statusLabel} />
           </span>
-          <span className={styles.label}>{label}</span>
+          {animateTools && statuses.includes("running") ? (
+            <ToolActivityLabel label={label} className={styles.label} runStartedAt={runStartedAt} depth={1} />
+          ) : (
+            <span className={styles.label}>{label}</span>
+          )}
           {count && <span className={styles.discriminator}>{count}</span>}
           {dot !== "active" && <span className={`${styles.discriminator} ${styles.toolStatus}`}>{statusLabel}</span>}
           <span className={styles.groupChevron} aria-hidden="true">
@@ -95,16 +115,28 @@ export function ToolCallGroupRow({
           </span>
         </button>
       ) : (
-        renderAttempt(first, index, { label: statusLabel, dot })
+        renderAttempt(
+          first,
+          index,
+          {
+            label: labelForStatus(firstStatus),
+            dot,
+            showInline: firstStatus === "ok" || firstStatus === "error" || firstStatus === "cancelled",
+          },
+          attemptActivity(first, 0),
+        )
       )}
       {hasDetails && (
         <div id={listId} hidden={!expanded}>
           {expanded &&
             group.attempts.map(({ entry, reasoningAfter }, attemptIndex) => (
               <Fragment key={traceEntryKey(entry)}>
-                {renderAttempt(entry, attemptIndex + 1, {
-                  label: t(`rework.chatTrace.toolStatus.${TOOL_STATUS[statuses[attemptIndex]].label}`),
-                })}
+                {renderAttempt(
+                  entry,
+                  attemptIndex + 1,
+                  { label: labelForStatus(statuses[attemptIndex]), showInline: true },
+                  attemptActivity(entry, attemptIndex),
+                )}
                 {reasoningAfter.length > 0 && (
                   <div className={styles.groupReasoning}>{reasoningAfter.map(renderReasoning)}</div>
                 )}

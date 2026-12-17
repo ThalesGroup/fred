@@ -84,6 +84,7 @@ describe("chat tool groups", () => {
   afterEach(() => {
     act(() => root.unmount());
     host.remove();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
@@ -140,7 +141,57 @@ describe("chat tool groups", () => {
     show([...calls, overlap, call("extract", "extract_from_document")], active);
     const longLabel = letters();
     expect(longLabel.map((letter) => letter.textContent)).toEqual(Array.from("Extracting information from a document"));
-    expect(Number.parseFloat(longLabel[longLabel.length - 1].style.animationDelay)).toBeLessThanOrEqual(432);
+    const revealDelay = (letter: HTMLSpanElement) => Number.parseFloat(letter.style.animationDelay);
+    expect(revealDelay(longLabel[longLabel.length - 1]) - revealDelay(longLabel[0])).toBeLessThanOrEqual(432);
+  });
+
+  it("cascades the wave through the running attempt when details open late", () => {
+    const first = call("first");
+    const start = Date.parse(first.timestamp);
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const glyphs = '[class*="activityLetter"]';
+    const delays = (row: ParentNode) =>
+      row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",").map(Number.parseFloat);
+
+    show([first]);
+    const header = host.querySelector<HTMLElement>('[class*="header"]')!;
+    const standalone = host.querySelector<HTMLElement>('[role="button"]')!;
+    const [, headerWave] = delays(header);
+    expect(delays(standalone)[1] - headerWave).toBe(155);
+
+    const retry = { ...call("retry"), timestamp: new Date(start + 1200).toISOString() };
+    const messages = [first, result("first", false), retry];
+    now.mockReturnValue(start + 1200);
+    show(messages);
+    const group = groupButton();
+    expect(delays(group)[1] + 1200 - headerWave).toBe(155);
+
+    now.mockReturnValue(start + 1600);
+    act(() => group.click());
+    const [failed, running] = host.querySelectorAll<HTMLElement>('[role="button"]');
+    expect(failed.textContent).toContain("Failed");
+    expect(failed.querySelector(glyphs)).toBeNull();
+    const [reveal, wave] = delays(running);
+    expect(reveal).toBeLessThan(0);
+    expect(wave + 1600 - headerWave - 2200).toBe(310);
+
+    show([...messages, result("retry", true)]);
+    expect(group.querySelector(glyphs)).toBeNull();
+    expect(running.querySelector(glyphs)).toBeNull();
+    expect(header.querySelector(glyphs)).not.toBeNull();
+  });
+
+  it.each([
+    ["Failed", result("only", false)],
+    ["Success", result("only", true)],
+    ["Cancelled", { ...result("only", false), metadata: { extras: { cancelled_by_user: true } } }],
+  ])("shows %s on a settled standalone attempt while the tool can still retry", (status, toolResult) => {
+    show([call("only", "web_search"), toolResult]);
+    const row = host.querySelector<HTMLElement>('[role="button"]')!;
+    expect(row.getAttribute("aria-label")).toContain(status);
+    expect(row.textContent).toContain(status);
+    expect(row.querySelector('[class*="dot_active"]')).not.toBeNull();
+    expect(row.querySelector('[class*="activityLetter"]')).toBeNull();
   });
 
   it("shows approval and completion summaries while an opened turn stays open", () => {
@@ -154,7 +205,7 @@ describe("chat tool groups", () => {
     show([approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
     expect(status.textContent).toBe("Awaiting confirmation");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(toggle.querySelector('[class*="activityLetter"]')).toBeNull();
+    expect(host.querySelector('[class*="activityLetter"]')).toBeNull();
 
     show([approval], { ...active, done: true });
     expect(status.textContent).toBe("rework.chatTrace.summaryTools");

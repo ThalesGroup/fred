@@ -214,10 +214,14 @@ When reasoning durations are unavailable, it may show the observed tool time.
 The chat uses the localized label for the latest tool start, including calls
 running in parallel and calls shown elsewhere in the chat. The label stays the
 same across consecutive starts of the same tool. At a tool change, the new
-label appears letter by letter within half a second and pulses gently in the
-current theme. Reduced motion presents the label immediately. Assistive
-technology receives the full label as a single update even when the visible
-text is truncated.
+label appears letter by letter within half a second. A wave using the current
+theme's primary color then moves across the text. In the timeline, the same
+wave passes through the tool group and visible running attempts with a delay
+at each level. The first call of each tool run sets the phase, including when
+details open mid-call. Completed attempts and approval pauses use static
+labels. Reduced motion presents each label immediately. Assistive technology
+receives the full activity label as a single update even when the visible text
+is truncated.
 
 ### 1.5 Timeline (Expanded View)
 

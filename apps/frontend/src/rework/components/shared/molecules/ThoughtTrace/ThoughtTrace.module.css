@@ -62,10 +62,6 @@
   white-space: nowrap;
 }
 
-.toolActivity {
-  color: var(--on-surface);
-}
-
 .visuallyHidden {
   position: absolute;
   clip-path: inset(50%);
@@ -78,30 +74,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .summaryStreaming {
     animation: pulse 1.4s ease-in-out infinite;
-  }
-
-  .toolActivity {
-    animation: activityPulse 2.8s ease-in-out infinite;
-  }
-
-  .activityLetter {
-    animation: revealLetter 60ms ease-out backwards;
-  }
-}
-
-@keyframes activityPulse {
-  0%,
-  100% {
-    color: var(--on-surface);
-  }
-  50% {
-    color: color-mix(in srgb, var(--on-surface) 70%, var(--primary));
-  }
-}
-
-@keyframes revealLetter {
-  from {
-    opacity: 0;
   }
 }
 

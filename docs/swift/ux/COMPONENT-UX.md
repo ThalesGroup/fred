@@ -732,9 +732,10 @@ _(none)_
 The chat shows a single activity line before the answer. It starts with
 Thinking, shows the latest tool started while the turn runs, and switches to
 Awaiting confirmation for an approval pause. The duration summary appears at
-completion. A different tool's name appears letter by letter and pulses gently.
-Retries keep the current label. Reduced motion displays the full label without
-animation.
+completion. A different tool's name appears letter by letter, then a soft color
+wave travels across it. Retries keep the current label. Opening the timeline
+shows the wave on the tool group and any visible running attempts, staggered
+from one level to the next. Reduced motion displays the full label immediately.
 
 The timeline starts collapsed for each turn. The disclosure keeps its state
 while that turn streams, pauses or finishes. Explicit skill pins at the start
@@ -854,10 +855,9 @@ search expands the group containing the selected result.
   `traceMessages` array on each SSE frame, so an ungated memo re-flattened the markdown of the
   WHOLE conversation's collapsed history on every token (measured at ~0.036 ms per KB of
   reasoning text, so ~3.5 ms per frame on a long conversation — main-thread time competing with
-  React's own render). What survives that gate — a turn that streamed in this session stays
-  open, by design — is covered by a `WeakMap` cache of the flattened preview text keyed on the
-  message object: `upsertOne` rebuilds a streaming block as a new object each delta, so the live
-  block misses the cache and every settled one hits (measured 0.035 ms → 0.001 ms per block).
+  React's own render). Expanded turns benefit from a `WeakMap` cache of the flattened
+  preview text keyed on the message object. `upsertOne` rebuilds a streaming block
+  on each delta, so settled blocks continue to use their cached text.
 
   Three consequences worth knowing. The grouping card behind the tool rows is gone: rows of
   both kinds now sit directly in `.body` as one flat timeline, so the rail's end trimming
@@ -889,13 +889,9 @@ search expands the group containing the selected result.
   because one model-native block bracketed the tool calls; since 2026-09-04 the blocks are
   disjoint and it is their sum.
 
-- **Collapse behaviour (2026-07-30, #2172)** — `expanded` was initialised `true` and never
-  collapsed; `done` only drove the pulse animation, despite a comment claiming otherwise. The
-  block is now open while streaming, auto-collapsed once the turn is done, and an explicit
-  toggle is persisted in `localStorage` (`useTraceExpansion`, precedence rule unit-tested via
-  the pure `resolveTraceExpanded()`). The stored preference is snapshotted at mount so
-  toggling one turn does not retroactively flip every other trace on screen. This also settles
-  the history-load question: past turns follow the stored preference, defaulting to collapsed.
+- **Collapse behaviour (2026-07-30, #2172).** The trace used to open as soon as the
+  turn started and persist the last disclosure choice. The current trace starts
+  collapsed and keeps each disclosure choice local to its turn.
 
 - **Chevron legibility (2026-07-30)** — the `›` character is replaced by the `Icon` atom
   (`expand_more` / `expand_less`).
@@ -2162,13 +2158,9 @@ _(none)_
   presentation only now. Two owners on one scroll container cannot be reasoned about, and the hook
   is the one that also has to decide when _not_ to move.
 
-- **Trace no longer collapses under the reader (2026-09-04, #2566)** — `ThoughtTrace` collapsed
-  itself on `done`, contracting the layout by tens of pixels at the exact moment the reader started
-  on the answer, every turn. `resolveTraceExpanded` takes a fourth input: a block that watched its
-  own turn stream stays open. Captured at mount rather than latched over time — `done` briefly goes
-  false on the _previous_ turn during the pre-flight between `waitResponse` flipping and the new user
-  message landing, and a running latch would pin that history block open for good. History blocks
-  still mount collapsed, so opening a long conversation is unchanged.
+- **Trace no longer collapses under the reader (2026-09-04, #2566).** Automatic
+  collapse when an answer finished shifted the text the reader had just started
+  reading. Today a turn's disclosure keeps its state when that turn finishes.
 
 - **Streaming auto-scroll with user override (2026-05-18 — removed since, superseded 2026-09-04)** —
   described a `useLayoutEffect` scrolling to bottom on every render during streaming, suspended
