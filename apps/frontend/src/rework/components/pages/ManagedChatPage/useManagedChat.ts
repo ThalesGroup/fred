@@ -1572,7 +1572,6 @@ export function useManagedChat({
       sendAttemptRef.current ||
       pendingHitlsRef.current.length ||
       hitlResumeOwnerRef.current ||
-      hitlResumePreparingRef.current ||
       !sameSession ||
       !isHistorySettled ||
       isLoadingHistory ||

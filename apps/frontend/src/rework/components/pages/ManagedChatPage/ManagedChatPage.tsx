@@ -99,7 +99,12 @@ import {
   useGetSpaceContextChainQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
-import type { MySpace, PromptSummary, SpaceContextSection } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  ManagedAgentInstanceSummary,
+  MySpace,
+  PromptSummary,
+  SpaceContextSection,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { resolveAgentSpace } from "../TeamAgentsPage/weaverAgents";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { usePreviewSkillQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
