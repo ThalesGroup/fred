@@ -314,3 +314,71 @@ def test_unavailable_profile_never_creates_a_session_or_uploads(tmp_path):
                 chat_profile_id="missing",
             )
     assert not (tmp_path / "attempt").exists()
+
+
+def test_tool_approvals_resume_the_same_session_and_stop_at_questions():
+    from runner.session import _turn
+
+    initial = dict(
+        agent_instance_id="i",
+        session_id="s",
+        input="review",
+        runtime_context={"chat_profile_id": "m"},
+        turn_options={"document_access": {}},
+    )
+
+    def handle(request):
+        body = json.loads(request.content)
+        assert request.url.path == "/execute"
+        n = len(sent)
+        sent.append(body)
+        if n:
+            assert "input" not in body
+            assert body["session_id"] == "s" and body["agent_instance_id"] == "i"
+            assert body["runtime_context"] == initial["runtime_context"]
+            assert body["turn_options"] == initial["turn_options"]
+            assert body["interrupt_id"] == str(n - 1)
+            assert body.get("occurrence_id") == ("once" if n == 1 else None)
+            assert body["resume_payload"] == dict(answer="proceed", choice_id="proceed")
+        event = dict(
+            kind="awaiting_human" if n < 2 or question else "final",
+            token_usage=dict(input_tokens=2),
+        )
+        if event["kind"] == "awaiting_human":
+            event["request"] = dict(
+                stage="agent_question" if n == 2 else "tool_approval",
+                choices=[dict(id="proceed")],
+                interrupt_id=str(n),
+                pending_calls=[dict(tool_name="extract_from_document")],
+            )
+            if not n:
+                event["request"]["occurrence_id"] = "once"
+        else:
+            event.update(content="done", model_name="m")
+        return httpx.Response(200, text="data: " + json.dumps(event) + "\n")
+
+    for question in (True, False):
+        sent = []
+        with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+            events = list(_turn(client, "http://pod/execute", initial, 30))
+        result, _ = summarize(iter(events), "t", "i", "s")
+        assert len(sent) == 3
+        assert result["status"] == ("awaiting_human" if question else "completed")
+        assert result["tool_approvals"] == 2
+        assert result["usage"] == {"input_tokens": 6}
+
+
+def test_approval_excludes_ask_user_and_mixed_tools():
+    from runner.session import _approval
+
+    assert not _approval(
+        dict(
+            stage="tool_approval",
+            interrupt_id="id",
+            choices=[dict(id="proceed")],
+            pending_calls=[
+                dict(tool_name="extract_from_document"),
+                dict(tool_name="ask_user"),
+            ],
+        )
+    )

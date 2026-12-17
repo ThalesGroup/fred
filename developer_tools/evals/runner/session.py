@@ -14,6 +14,7 @@ import json
 import mimetypes
 import os
 import time
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,6 +34,60 @@ def _events(response: httpx.Response) -> Iterator[Json]:
             data = line[5:].strip()
             if data and data != "[DONE]":
                 yield json.loads(data)
+
+
+def _approval(request: Json) -> bool:
+    calls = request.get("pending_calls") or []
+    return (
+        request.get("stage") == "tool_approval"
+        and bool(request.get("interrupt_id"))
+        and any(c.get("id") == "proceed" for c in request.get("choices") or [])
+        and bool(calls)
+        and all(c.get("tool_name") not in (None, "", "ask_user") for c in calls)
+    )
+
+
+def _turn(client, endpoint, payload, timeout):
+    """Continue the same execution only for explicit tool approval gates."""
+    seen = set()
+    while True:
+        request = None
+        terminal = False
+        with client.stream(
+            "POST", endpoint, json=payload, timeout=timeout, follow_redirects=False
+        ) as response:
+            for event in _events(response):
+                yield event
+                kind = event["kind"]
+                if kind == "awaiting_human":
+                    if request is not None:
+                        terminal = True  # Never decide a mixed batch of prompts.
+                    request = event.get("request") or {}
+                elif kind in {
+                    "execution_error",
+                    "execution_interrupted",
+                    "node_error",
+                    "error",
+                    "final",
+                }:
+                    terminal = True
+        if terminal or not request or not _approval(request):
+            return
+        interrupt = request["interrupt_id"]
+        identity = (interrupt, request.get("occurrence_id"))
+        if identity in seen:
+            raise RuntimeError("Tool approval already submitted for this interrupt")
+        seen.add(identity)
+        payload = {
+            k: v for k, v in payload.items() if k not in {"input", "occurrence_id"}
+        }
+        payload.update(
+            interrupt_id=interrupt,
+            resume_payload={"answer": "proceed", "choice_id": "proceed"},
+        )
+        if request.get("occurrence_id"):
+            payload["occurrence_id"] = request["occurrence_id"]
+        yield {"kind": "eval_tool_approval", "interrupt_id": interrupt}
 
 
 def _preview(result: Json) -> str:
@@ -178,6 +233,8 @@ def summarize(
     links: dict[str, Json] = {}
     final = None
     pause = None
+    approved_usage = Counter()
+    approvals = 0
     error = None
     failure_category = None
     for event in events:
@@ -203,6 +260,10 @@ def summarize(
             failure_category = event.get("trace_failure_category") or failure_category
         elif kind in {"awaiting_human", "execution_interrupted"}:
             pause = pause or event
+        elif kind == "eval_tool_approval" and pause:
+            approvals += 1
+            approved_usage.update(pause.get("token_usage") or {})
+            pause = None
         elif kind == "final":
             final = event
         for part in event.get("ui_parts") or []:
@@ -219,6 +280,10 @@ def summarize(
     if final.get("finish_reason") == "error":
         error = error or "final_error"
     tools = [c["name"] for c in calls.values()]
+    usage = final.get("token_usage")
+    if approved_usage:
+        approved_usage.update(usage or {})
+        usage = dict(approved_usage)
     return {
         "status": "execution_error"
         if error
@@ -237,7 +302,8 @@ def summarize(
         ],
         "delegations": tools.count("task"),
         "peak_pending_delegations": peak,
-        "usage": final.get("token_usage"),
+        "usage": usage,
+        "tool_approvals": approvals,
         "model_name": final.get("model_name"),
         "finish_reason": final.get("finish_reason"),
     }, links
@@ -589,17 +655,9 @@ class FredSession:
         trace_path = directory / "events.jsonl"
         # A throttled provider can leave the event stream quiet for a long time.
         wait_for_capacity = os.getenv("FRED_EVAL_MODE", "").lower() == "true"
-        with (
-            self.client.stream(
-                "POST",
-                endpoint,
-                json=payload,
-                timeout=httpx.Timeout(900, read=None if wait_for_capacity else 900),
-                follow_redirects=False,
-            ) as response,
-            trace_path.open("x") as trace,
-        ):
-            for event in _events(response):
+        timeout = httpx.Timeout(900, read=None if wait_for_capacity else 900)
+        with trace_path.open("x") as trace:
+            for event in _turn(self.client, endpoint, payload, timeout):
                 print(json.dumps(event), file=trace, flush=True)
         elapsed = time.monotonic() - started
         with trace_path.open() as trace:

@@ -2,9 +2,12 @@
 
 Use this suite for product comparisons. It sends the same kind of requests as
 the English web chat to a real local deployment. It does not drive a browser.
-Rendering, clicking citations, follow-up messages and accepting approvals are
-outside this single-turn test. No evaluation tools or special system prompts
-are added. Leave Deep's filesystem separate to measure its current behavior.
+The runner accepts tool approval requests in the same execution. It never
+answers `ask_user` questions. Use an isolated evaluation team and enable
+only tools suitable for unattended execution. Rendering, clicking citations
+and follow-up messages are outside this single-turn test. No evaluation
+tools or special system prompts are added. Leave Deep's filesystem separate
+to measure its current behavior.
 
 ## Common commands
 
@@ -302,7 +305,10 @@ can contain model reasoning, user identifiers, reference answers and documents.
 Keep runs out of Git. Only trust local Python graders and reviewed input files.
 
 A pass means the automated checks passed. Review means a rubric, formula or
-artifact choice still needs inspection. An approval pause is awaiting_human.
+artifact choice still needs inspection. Tool approvals appear in `events.jsonl`
+with an `eval_tool_approval` marker and a count in `tool_approvals`. The
+runner resumes with `proceed` only for explicit tool approvals. Other
+human input, including mixed or ambiguous prompts, stays `awaiting_human`.
 Execution, setup and collection errors stay separate. Report all denominators.
 The command exits nonzero on infrastructure or execution errors. Task failures
 are data. Parent SSE usage, elapsed time, tool calls and pending task intervals
