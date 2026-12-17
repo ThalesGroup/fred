@@ -100,6 +100,12 @@ class ContextSummaryUsage:
 
 
 @dataclass(frozen=True)
+class SummaryInput:
+    text: str
+    through_message_id: str
+
+
+@dataclass(frozen=True)
 class Projection:
     messages: list[AnyMessage]
     before: int
@@ -107,8 +113,7 @@ class Projection:
     use_reader: bool = False
     leading_count: int = 0
     previous_summary: bool = False
-    summary_input: str = ""
-    through_message_id: str | None = None
+    summary_input: SummaryInput | None = None
     user_message_id: str | None = None
 
 
@@ -148,6 +153,16 @@ def _turn_starts(messages: Sequence[BaseMessage]) -> list[tuple[int, int]]:
             start -= 1
         starts.append((start, i))
     return starts
+
+
+def _completed_turns(
+    messages: Sequence[BaseMessage], starts: Sequence[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    return [
+        (start, end)
+        for (start, _), (end, _) in zip(starts, starts[1:])
+        if isinstance(final := messages[end - 1], AIMessage) and not final.tool_calls
+    ]
 
 
 def _active_tool_result(
@@ -232,6 +247,19 @@ def _summary_boundary(
     return None
 
 
+def _retained_history(
+    messages: list[AnyMessage],
+    summary: ConversationSummary | None,
+    thread_id: str | None,
+) -> tuple[list[AnyMessage], HumanMessage | None, list[AnyMessage]]:
+    leading = list(takewhile(lambda m: isinstance(m, SystemMessage), messages))
+    boundary = _summary_boundary(messages, summary, thread_id)
+    prior = (
+        _summary_message(summary["text"]) if boundary is not None and summary else None
+    )
+    return leading, prior, messages[boundary or len(leading) :]
+
+
 def _tool_preview(message: AnyMessage, reader_calls: set[str]) -> AnyMessage:
     if (
         not isinstance(message, ToolMessage)
@@ -264,10 +292,12 @@ def _summary_input(
     history: Sequence[BaseMessage],
     turns: Sequence[tuple[int, int]],
     prior: HumanMessage | None,
-    limit: int,
-) -> tuple[str, str | None]:
+    input_budget: int,
+) -> SummaryInput | None:
     parts: list[str] = [prior.text] if prior else []
-    remaining = limit - sum(len(part) + 2 for part in parts)
+    remaining = min(_SUMMARY_INPUT_CHARS, input_budget) - sum(
+        len(part) + 2 for part in parts
+    )
     through = None
     for start, end in turns:
         final = history[end - 1]
@@ -302,7 +332,7 @@ def _summary_input(
         parts.append(part)
         remaining -= len(part) + 2
         through = final.id
-    return "\n\n".join(parts), through
+    return SummaryInput("\n\n".join(parts), through) if through else None
 
 
 def _project(
@@ -315,14 +345,8 @@ def _project(
     force: bool = False,
     system_reserve: int = 0,
 ) -> Projection:
-    original = request.messages
-    leading = list(takewhile(lambda m: isinstance(m, SystemMessage), original))
-    boundary = _summary_boundary(original, summary, thread_id)
-    prior = (
-        _summary_message(summary["text"]) if boundary is not None and summary else None
-    )
+    leading, prior, tail = _retained_history(request.messages, summary, thread_id)
     prior_for_summary = prior
-    tail = original[boundary or len(leading) :]
     prefix: list[AnyMessage] = [*leading, *([prior] if prior else [])]
     fixed = _fixed_tokens(request, tools) + system_reserve
     before = fixed + _message_tokens([*prefix, *tail])
@@ -335,11 +359,7 @@ def _project(
 
     active_start, active_user = starts[-1]
     active = tail[active_start:]
-    completed: list[tuple[int, int]] = []
-    for (start, _), (end, _) in zip(starts, starts[1:]):
-        final = tail[end - 1]
-        if isinstance(final, AIMessage) and not final.tool_calls:
-            completed.append((start, end))
+    completed = _completed_turns(tail, starts)
 
     recent: list[AnyMessage] = []
     if completed:
@@ -351,12 +371,14 @@ def _project(
         ]
         recent.append(tail[end - 1])
     full_recent = recent
-    messages = [*prefix, *recent, *active]
-    after = fixed + _message_tokens(messages)
+
+    def projected_tokens() -> int:
+        return fixed + _message_tokens([*prefix, *recent, *active])
+
+    after = projected_tokens()
     if after > input_budget and recent:
         recent = [_recent_excerpt(message) for message in recent]
-        messages = [*prefix, *recent, *active]
-        after = fixed + _message_tokens(messages)
+        after = projected_tokens()
     use_reader = False
     if after > input_budget and read_context_tool_result in request.tools:
         reader_calls = {
@@ -372,39 +394,33 @@ def _project(
             active = previews
             use_reader = True
             fixed = _fixed_tokens(request, request.tools) + system_reserve
-            messages = [*prefix, *recent, *active]
-            after = fixed + _message_tokens(messages)
+            after = projected_tokens()
     if after > input_budget and prior is not None:
         prefix = leading
-        messages = [*prefix, *recent, *active]
-        after = fixed + _message_tokens(messages)
+        after = projected_tokens()
         prior = None
     if after > input_budget and recent:
-        messages = [*prefix, *active]
-        after = fixed + _message_tokens(messages)
+        recent = []
+        after = projected_tokens()
     if use_reader and full_recent:
-        candidate = [*prefix, *full_recent, *active]
-        candidate_tokens = fixed + _message_tokens(candidate)
+        candidate_tokens = fixed + _message_tokens([*prefix, *full_recent, *active])
         if candidate_tokens <= input_budget:
-            messages, after = candidate, candidate_tokens
+            recent, after = full_recent, candidate_tokens
 
-    through = None
-    details = ""
+    summary_input = None
     if len(completed) > 1 and not force and after < input_budget:
-        limit = min(_SUMMARY_INPUT_CHARS, input_budget)
-        details, through = _summary_input(
-            tail, completed[:-1], prior_for_summary, limit
+        summary_input = _summary_input(
+            tail, completed[:-1], prior_for_summary, input_budget
         )
 
     return Projection(
-        messages=messages,
+        messages=[*prefix, *recent, *active],
         before=before,
         after=after,
         use_reader=use_reader,
         leading_count=len(leading),
         previous_summary=prior is not None,
-        summary_input=details,
-        through_message_id=through,
+        summary_input=summary_input,
         user_message_id=tail[active_user].id,
     )
 
@@ -477,11 +493,11 @@ class ContextCompactionMiddleware(AgentMiddleware):
         messages = projection.messages
         input_tokens = projection.after
         image_retry = vision_request_retry.get()
+        summary_input = projection.summary_input
         if (
             thread_id
             and projection.user_message_id
-            and projection.through_message_id
-            and projection.summary_input
+            and summary_input
             and not (image_retry and image_retry.used)
         ):
             attempt = SummaryAttempt(
@@ -489,8 +505,12 @@ class ContextCompactionMiddleware(AgentMiddleware):
             )
             if attempt != state.get("context_summary_attempt"):
                 updates["context_summary_attempt"] = attempt
-                summarized = await self.summarize(
-                    request, handler, projection.summary_input, stream_usage=True
+                summarized = await summarize_history(
+                    request,
+                    handler,
+                    summary_input.text,
+                    kpi=self._kpi,
+                    stream_usage=True,
                 )
                 if summarized:
                     summary_message = _summary_message(summarized)
@@ -515,7 +535,7 @@ class ContextCompactionMiddleware(AgentMiddleware):
                         input_tokens = candidate_tokens
                         updates["context_summary"] = ConversationSummary(
                             thread_id=thread_id,
-                            through_message_id=projection.through_message_id,
+                            through_message_id=summary_input.through_message_id,
                             text=summarized,
                         )
 
@@ -571,56 +591,55 @@ class ContextCompactionMiddleware(AgentMiddleware):
             model_response=response, command=Command(update=updates)
         )
 
-    async def summarize(
-        self,
-        request: ModelRequest,
-        handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
-        history: str,
-        *,
-        stream_usage: bool = False,
-    ) -> str:
-        """Summarize bounded history with the same model policy for both triggers."""
-        summary_request = request.override(
-            system_message=_SUMMARY_PROMPT,
-            messages=[HumanMessage(history)],
-            tools=[],
-            tool_choice=None,
-            response_format=None,
+
+async def summarize_history(
+    request: ModelRequest,
+    handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
+    history: str,
+    *,
+    kpi: BaseKPIWriter | None,
+    stream_usage: bool = False,
+) -> str:
+    """Summarize bounded history with the same model policy for both triggers."""
+    summary_request = request.override(
+        system_message=_SUMMARY_PROMPT,
+        messages=[HumanMessage(history)],
+        tools=[],
+        tool_choice=None,
+        response_format=None,
+    )
+    config = merge_configs(ensure_config(), {"tags": [TAG_NOSTREAM]})
+
+    async def invoke_summary() -> ModelResponse:
+        return await handler(summary_request)
+
+    try:
+        async with asyncio.timeout(20):
+            with set_config_context(config) as context:
+                response = await asyncio.create_task(invoke_summary(), context=context)
+        message = response.result[-1] if response.result else None
+        if stream_usage and isinstance(message, AIMessage):
+            _, usage, _ = runtime_metadata_from_message(message)
+            if usage:
+                get_stream_writer()(ContextSummaryUsage(usage))
+        text = (
+            message.text.strip()[:_SUMMARY_CHARS]
+            if isinstance(message, AIMessage)
+            else ""
         )
-        config = merge_configs(ensure_config(), {"tags": [TAG_NOSTREAM]})
-
-        async def invoke_summary() -> ModelResponse:
-            return await handler(summary_request)
-
-        try:
-            async with asyncio.timeout(20):
-                with set_config_context(config) as context:
-                    response = await asyncio.create_task(
-                        invoke_summary(), context=context
-                    )
-            message = response.result[-1] if response.result else None
-            if stream_usage and isinstance(message, AIMessage):
-                _, usage, _ = runtime_metadata_from_message(message)
-                if usage:
-                    get_stream_writer()(ContextSummaryUsage(usage))
-            text = (
-                message.text.strip()[:_SUMMARY_CHARS]
-                if isinstance(message, AIMessage)
-                else ""
-            )
-        except (RunStopError, GraphBubbleUp):
-            raise
-        except Exception as exc:
-            logger.warning(
-                "event=react_context_summary_failed exception_type=%s",
-                type(exc).__name__,
-            )
-            text = ""
-        if self._kpi is not None:
-            self._kpi.count(
-                "agent.context_summary_total",
-                1,
-                dims={"status": "ok" if text else "error"},
-                actor=KPIActor(type="system"),
-            )
-        return text
+    except (RunStopError, GraphBubbleUp):
+        raise
+    except Exception as exc:
+        logger.warning(
+            "event=react_context_summary_failed exception_type=%s",
+            type(exc).__name__,
+        )
+        text = ""
+    if kpi is not None:
+        kpi.count(
+            "agent.context_summary_total",
+            1,
+            dims={"status": "ok" if text else "error"},
+            actor=KPIActor(type="system"),
+        )
+    return text

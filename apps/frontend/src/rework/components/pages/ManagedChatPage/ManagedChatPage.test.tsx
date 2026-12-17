@@ -790,9 +790,15 @@ describe("ManagedChatPage new conversation action", () => {
   it("updates the composer's context ring after compaction, a new reply and a model change", async () => {
     const handleSend = vi.fn();
     const markContextCompacted = vi.fn();
+    const oldUsage = { used_tokens: 3000, input_budget_tokens: 6000, outcome: "measured" };
+    let finishMeasurement!: (value: typeof oldUsage) => void;
+    const pendingMeasurement = new Promise<typeof oldUsage>((resolve) => {
+      finishMeasurement = resolve;
+    });
     const usage = vi
       .fn()
-      .mockResolvedValueOnce({ used_tokens: 3000, input_budget_tokens: 6000, outcome: "measured" })
+      .mockResolvedValueOnce(oldUsage)
+      .mockReturnValueOnce(pendingMeasurement)
       .mockResolvedValueOnce({
         used_tokens: 900,
         input_budget_tokens: 6000,
@@ -822,7 +828,11 @@ describe("ManagedChatPage new conversation action", () => {
       expect(tooltip?.textContent).toContain("3 k / 6 k (50% remaining)");
       expect(tooltip?.textContent).toContain("chatbot.contextUsage.hint");
 
+      act(() => window.dispatchEvent(new Event("focus")));
+      const previousMeasurement: AbortSignal = usage.mock.lastCall?.[3];
       await act(async () => composerKeys.send?.());
+      expect(previousMeasurement.aborted).toBe(true);
+      await act(async () => finishMeasurement(oldUsage));
       expect(usage).toHaveBeenCalledWith("session-1", null, true, expect.any(AbortSignal));
       expect(meter()?.getAttribute("aria-valuenow")).toBe("15");
       expect(meter()?.getAttribute("aria-valuetext")).toBe("0.9 k / 6 k (85% remaining)");

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ConversationContextUsage } from "../../../../slices/runtime/runtimeOpenApi";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -25,44 +25,38 @@ export function useConversationContext({
   onCompacted?: (afterRank: number) => void;
 }) {
   const { t } = useTranslation();
-  const { showError, showInfo, showSuccess } = useToast();
+  const { showError, showInfo } = useToast();
   const [sample, setSample] = useState<{ scope: string; usage: ConversationContextUsage | null }>();
   const [compactingSessions, setCompactingSessions] = useState<ReadonlySet<string>>(() => new Set());
   const [refreshEpoch, setRefreshEpoch] = useState(0);
-  const activeScope = useRef<{ scope: string; sessionId: string | null } | null>({ scope, sessionId });
-  activeScope.current = { scope, sessionId };
-  const onCompactedRef = useRef(onCompacted);
-  onCompactedRef.current = onCompacted;
-  const serial = useRef(0);
+  const activeView = useRef<{ scope: string; sessionId: string | null; onCompacted: typeof onCompacted } | null>(null);
+  const measurement = useRef<AbortController | null>(null);
   const mutations = useRef(new Set<string>());
 
-  useEffect(() => {
-    activeScope.current = { scope, sessionId };
+  useLayoutEffect(() => {
+    activeView.current = { scope, sessionId, onCompacted };
     return () => {
-      if (activeScope.current?.scope === scope) activeScope.current = null;
+      activeView.current = null;
     };
-  }, [scope, sessionId]);
+  }, [scope, sessionId, onCompacted]);
 
   useEffect(() => {
     if (!request || !enabled || busy) return;
-    let controller: AbortController | undefined;
     const refresh = () => {
       if (sessionId && mutations.current.has(sessionId)) return;
-      controller?.abort();
-      const current = new AbortController();
-      controller = current;
-      const issued = ++serial.current;
-      void request(sessionId, profileId, false, current.signal)
+      measurement.current?.abort();
+      const controller = new AbortController();
+      measurement.current = controller;
+      void request(sessionId, profileId, false, controller.signal)
         .then((usage) => {
-          if (!current.signal.aborted && serial.current === issued && activeScope.current?.scope === scope)
-            setSample({ scope, usage });
+          if (!controller.signal.aborted && activeView.current?.scope === scope) setSample({ scope, usage });
         })
         .catch(() => undefined);
     };
     refresh();
     window.addEventListener("focus", refresh);
     return () => {
-      controller?.abort();
+      measurement.current?.abort();
       window.removeEventListener("focus", refresh);
     };
   }, [scope, sessionId, profileId, revision, enabled, busy, request, refreshEpoch]);
@@ -82,20 +76,19 @@ export function useConversationContext({
       return;
     }
     mutations.current.add(sessionId);
-    ++serial.current;
+    measurement.current?.abort();
     setCompactingSessions(new Set(mutations.current));
     try {
       const result = await request(sessionId, profileId, true, AbortSignal.timeout(35_000));
-      const notice = onCompactedRef.current;
+      const view = activeView.current;
       const afterRank = result?.outcome === "compacted" ? result.compaction_after_rank : null;
-      if (afterRank != null && activeScope.current?.sessionId === sessionId) notice?.(afterRank);
-      if (activeScope.current?.scope !== scope) return;
+      if (afterRank != null && view?.sessionId === sessionId) view.onCompacted?.(afterRank);
+      if (view?.scope !== scope) return;
       if (!result) throw new ConversationContextError(404);
       setSample({ scope, usage: result });
       if (result.outcome !== "compacted") showInfo({ summary: t("chatbot.contextUsage.alreadyCompact") });
-      else if (!notice || afterRank == null) showSuccess({ summary: t("chatbot.contextUsage.compacted") });
     } catch (error) {
-      if (activeScope.current?.scope !== scope) return;
+      if (activeView.current?.scope !== scope) return;
       if (error instanceof ConversationContextError && error.status === 409) {
         showInfo({
           summary: t(
@@ -107,10 +100,10 @@ export function useConversationContext({
       } else showError({ summary: t("chatbot.contextUsage.failed") });
     } finally {
       mutations.current.delete(sessionId);
-      if (activeScope.current !== null) {
+      const view = activeView.current;
+      if (view) {
         setCompactingSessions(new Set(mutations.current));
-        if (activeScope.current.sessionId === sessionId && activeScope.current.scope !== scope)
-          setRefreshEpoch((epoch) => epoch + 1);
+        if (view.sessionId === sessionId && view.scope !== scope) setRefreshEpoch((epoch) => epoch + 1);
       }
     }
   };

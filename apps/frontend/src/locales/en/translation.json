@@ -996,7 +996,6 @@
       "label": "Context window",
       "detail": "{{used}} k used of {{budget}} k ({{remaining}} remaining)",
       "hint": "Estimated context available to reuse for the next reply. Compaction can reduce it.",
-      "compacted": "Conversation context compacted",
       "automaticNotice": "Context compacted automatically",
       "manualNotice": "Context compacted with /compact",
       "alreadyCompact": "There is no earlier context to compact",

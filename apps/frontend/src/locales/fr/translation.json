@@ -996,7 +996,6 @@
       "label": "Fenêtre de contexte",
       "detail": "{{used}} k utilisés sur {{budget}} k ({{remaining}} restant)",
       "hint": "Estimation du contexte réutilisable au prochain échange. La compaction peut le réduire.",
-      "compacted": "Contexte de conversation compacté",
       "automaticNotice": "Contexte compacté automatiquement",
       "manualNotice": "Contexte compacté avec /compact",
       "alreadyCompact": "Il n'y a pas d'échange plus ancien à compacter",

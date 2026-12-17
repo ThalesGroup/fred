@@ -1049,8 +1049,22 @@ export function useChatSse(
           break;
         }
 
-        case "status":
+        case "status": {
+          const load = event.skill_load;
+          let note: Pick<ChatMessage, "parts" | "metadata"> | undefined;
           if (event.status === "context_compacted") {
+            note = { parts: [], metadata: { context_compaction: "automatic" } };
+          } else if (
+            load &&
+            !readTurnMessages(turn).some(
+              (message) =>
+                message.exchange_id === exchangeId &&
+                (message.metadata?.extras?.skill_load as { load_id?: string } | undefined)?.load_id === load.load_id,
+            )
+          ) {
+            note = { parts: [{ type: "text", text: load.name }], metadata: { extras: { skill_load: load } } };
+          }
+          if (note)
             emit({
               session_id: sessionId,
               exchange_id: exchangeId,
@@ -1058,31 +1072,11 @@ export function useChatSse(
               timestamp: ts,
               role: "system",
               channel: "system_note",
-              parts: [],
-              metadata: { context_compaction: "automatic" },
+              ...note,
             });
-          } else if (event.skill_load) {
-            const alreadyLoaded = readTurnMessages(turn).some(
-              (message) =>
-                message.exchange_id === exchangeId &&
-                (message.metadata?.extras as Record<string, unknown> | undefined)?.skill_load &&
-                ((message.metadata?.extras as Record<string, unknown>).skill_load as { load_id?: string }).load_id ===
-                  event.skill_load?.load_id,
-            );
-            if (!alreadyLoaded)
-              emit({
-                session_id: sessionId,
-                exchange_id: exchangeId,
-                rank: takeRank(event.rank),
-                timestamp: ts,
-                role: "system",
-                channel: "system_note",
-                parts: [{ type: "text", text: event.skill_load.name }],
-                metadata: { extras: { skill_load: event.skill_load } },
-              });
-          }
           console.debug("[useChatSse] status:", event.status, event.detail);
           break;
+        }
       }
     },
     [i18n],

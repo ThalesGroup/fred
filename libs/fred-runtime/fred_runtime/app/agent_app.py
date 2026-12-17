@@ -97,6 +97,7 @@ from fred_core.history.history_schema import (
     ContentPolicyContext,
     HitlRequestPart,
     HitlResponsePart,
+    MessagePart,
     TextPart,
     TraceFailureCategory,
 )
@@ -3892,13 +3893,15 @@ class _HistoryRanker:
             if payload.get("message_id") == self.pending_message_id:
                 return _HistoryPositions(row=self.opening_rank)
             return _HistoryPositions(row=self._take())
-        if kind == "status" and isinstance(payload.get("skill_load"), dict):
-            load_id = payload["skill_load"].get("load_id")
-            if isinstance(load_id, str) and load_id not in self.skill_load_ids:
-                self.skill_load_ids.add(load_id)
+        if kind == "status":
+            if payload.get("status") == CONTEXT_COMPACTED_STATUS:
                 return _HistoryPositions(row=self._take())
-        if kind == "status" and payload.get("status") == CONTEXT_COMPACTED_STATUS:
-            return _HistoryPositions(row=self._take())
+            load = payload.get("skill_load")
+            if isinstance(load, dict):
+                load_id = load.get("load_id")
+                if isinstance(load_id, str) and load_id not in self.skill_load_ids:
+                    self.skill_load_ids.add(load_id)
+                    return _HistoryPositions(row=self._take())
         if kind in ("tool_call", "tool_result", "node_error") or (
             kind == "execution_error" and payload.get("support_error_ref")
         ):
@@ -4419,37 +4422,28 @@ async def _write_turn_history(
             if observe_saved_rank and isinstance(rank_value, int):
                 delivered_rank = max(delivered_rank or 0, rank_value)
             continue
-        elif kind == "status" and payload.get("status") == CONTEXT_COMPACTED_STATUS:
-            messages.append(
-                ChatMessage(
-                    session_id=session_id,
-                    exchange_id=exchange_id,
-                    rank=positions.require_row(),
-                    timestamp=datetime.now(timezone.utc),
-                    role=Role.system,
-                    channel=Channel.system_note,
-                    parts=[],
-                    metadata=ChatMetadata(context_compaction="automatic"),
-                )
-            )
-        elif kind == "status" and isinstance(payload.get("skill_load"), dict):
-            from fred_sdk.contracts.skills import SkillLoadAttribution
+        elif kind == "status" and positions.row is not None:
+            status_parts: list[MessagePart] = []
+            if payload.get("status") == CONTEXT_COMPACTED_STATUS:
+                status_metadata = ChatMetadata(context_compaction="automatic")
+            else:
+                from fred_sdk.contracts.skills import SkillLoadAttribution
 
-            attribution = SkillLoadAttribution.model_validate(payload["skill_load"])
-            if positions.row is None:
-                continue
+                attribution = SkillLoadAttribution.model_validate(payload["skill_load"])
+                status_parts.append(TextPart(text=attribution.name))
+                status_metadata = ChatMetadata.model_validate(
+                    {"extras": {"skill_load": attribution.model_dump(mode="json")}}
+                )
             messages.append(
                 ChatMessage(
                     session_id=session_id,
                     exchange_id=exchange_id,
-                    rank=positions.require_row(),
+                    rank=positions.row,
                     timestamp=datetime.now(timezone.utc),
                     role=Role.system,
                     channel=Channel.system_note,
-                    parts=[TextPart(text=attribution.name)],
-                    metadata=ChatMetadata.model_validate(
-                        {"extras": {"skill_load": attribution.model_dump(mode="json")}}
-                    ),
+                    parts=status_parts,
+                    metadata=status_metadata,
                 )
             )
         elif kind == "tool_call":

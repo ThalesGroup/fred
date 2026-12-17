@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from itertools import takewhile
 from typing import Literal, cast
 
 from fred_core.kpi import BaseKPIWriter
@@ -16,7 +15,7 @@ from fred_sdk.contracts.execution import RuntimeExecuteRequest
 from fred_sdk.contracts.runtime import TracerPort
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, AnyMessage
 from langgraph.checkpoint.base import (
     CheckpointMetadata,
     copy_checkpoint,
@@ -35,15 +34,15 @@ from fred_runtime.runtime_support.sql_checkpointer import (
 )
 
 from .middleware.context_compaction import (
-    _SUMMARY_INPUT_CHARS,
-    ContextCompactionMiddleware,
     ConversationSummary,
+    SummaryInput,
+    _completed_turns,
     _message_tokens,
-    _summary_boundary,
+    _retained_history,
     _summary_input,
-    _summary_message,
     _turn_starts,
     input_token_budget,
+    summarize_history,
 )
 from .middleware.shared import state_messages
 from .middleware.tracing_kpi import TracingKpiMiddleware
@@ -92,46 +91,23 @@ class ContextReplyUnavailable(ValueError):
     """The completed graph checkpoint has no published reply yet."""
 
 
-def _retained_history(
-    messages: list[BaseMessage],
-    summary: ConversationSummary | None,
-    session_id: str,
-) -> tuple[list[BaseMessage], list[BaseMessage], HumanMessage | None]:
-    leading = list(
-        takewhile(lambda message: isinstance(message, SystemMessage), messages)
-    )
-    boundary = _summary_boundary(messages, summary, session_id)
-    prior = (
-        _summary_message(summary["text"]) if boundary is not None and summary else None
-    )
-    return leading, messages[boundary or len(leading) :], prior
-
-
 def _inspect_history(
-    messages: list[BaseMessage],
+    messages: list[AnyMessage],
     summary: ConversationSummary | None,
     session_id: str,
     limit: int,
     *,
     compact: bool,
-) -> tuple[int, str, str | None]:
-    leading, tail, prior = _retained_history(messages, summary, session_id)
+) -> tuple[int, SummaryInput | None]:
+    leading, prior, tail = _retained_history(messages, summary, session_id)
     used = _message_tokens([*leading, *([prior] if prior else []), *tail])
     if not compact or not tail:
-        return used, "", None
+        return used, None
     # A model or tool round may still be pending in the last exchange.
     if not isinstance(tail[-1], AIMessage) or tail[-1].tool_calls:
         raise CheckpointHeadChanged()
-    starts = _turn_starts(tail)
-    completed = [
-        (start, end)
-        for (start, _), (end, _) in zip(starts, starts[1:])
-        if isinstance(final := tail[end - 1], AIMessage) and not final.tool_calls
-    ]
-    history, through = _summary_input(
-        tail, completed, prior, min(_SUMMARY_INPUT_CHARS, limit)
-    )
-    return used, history, through
+    completed = _completed_turns(tail, _turn_starts(tail))
+    return used, _summary_input(tail, completed, prior, limit)
 
 
 async def operate_conversation_context(
@@ -148,18 +124,15 @@ async def operate_conversation_context(
     """Measure retained context or write one bounded summary into an idle session."""
     limit = input_token_budget(model)
     session_id = binding.portable_context.session_id
-    if not session_id:
-        return ConversationContextUsage(
-            used_tokens=0,
-            input_budget_tokens=limit,
-            outcome="already_compact" if compact else "measured",
+    snapshot = (
+        await checkpointer.aget_tuple(
+            {"configurable": {"thread_id": session_id}},
+            channels={"messages", _SUMMARY_CHANNEL},
         )
-
-    snapshot = await checkpointer.aget_tuple(
-        {"configurable": {"thread_id": session_id}},
-        channels={"messages", _SUMMARY_CHANNEL},
+        if session_id
+        else None
     )
-    if snapshot is None:
+    if snapshot is None or session_id is None:
         return ConversationContextUsage(
             used_tokens=0,
             input_budget_tokens=limit,
@@ -173,20 +146,20 @@ async def operate_conversation_context(
     values = snapshot.checkpoint["channel_values"]
     messages = state_messages(values)
     prior = cast(ConversationSummary | None, values.get(_SUMMARY_CHANNEL))
-    used, history, through = await asyncio.to_thread(
+    used, summary_input = await asyncio.to_thread(
         _inspect_history, messages, prior, session_id, limit, compact=compact
     )
-    if not compact or not through:
-        return ConversationContextUsage(
-            used_tokens=used,
-            input_budget_tokens=limit,
-            outcome="already_compact" if compact else "measured",
-        )
+    usage = ConversationContextUsage(
+        used_tokens=used,
+        input_budget_tokens=limit,
+        outcome="already_compact" if compact else "measured",
+    )
+    if summary_input is None:
+        return usage
 
     # Allocate the new checkpoint ID before calling the model so a later chat wins ties.
     step = snapshot.metadata.get("step", 0) + 1
     checkpoint = create_checkpoint(copy_checkpoint(snapshot.checkpoint), None, step)
-    middleware = ContextCompactionMiddleware(binding=binding, kpi=kpi)
     tracing = TracingKpiMiddleware(binding=binding, kpi=kpi, tracer=tracer)
 
     async def invoke(request: ModelRequest) -> ModelResponse:
@@ -200,21 +173,21 @@ async def operate_conversation_context(
     async def summarize(request: ModelRequest) -> ModelResponse:
         return await tracing.awrap_model_call(request, invoke)
 
-    text = await middleware.summarize(
-        ModelRequest(model=model, messages=[]), summarize, history
+    text = await summarize_history(
+        ModelRequest(model=model, messages=[]), summarize, summary_input.text, kpi=kpi
     )
     if not text:
         raise ContextSummaryUnavailable()
     summary = ConversationSummary(
-        thread_id=session_id, through_message_id=through, text=text
+        thread_id=session_id,
+        through_message_id=summary_input.through_message_id,
+        text=text,
     )
-    after, _, _ = await asyncio.to_thread(
+    after, _ = await asyncio.to_thread(
         _inspect_history, messages, summary, session_id, limit, compact=False
     )
     if after >= used:
-        return ConversationContextUsage(
-            used_tokens=used, input_budget_tokens=limit, outcome="already_compact"
-        )
+        return usage
 
     versions = checkpoint["channel_versions"]
     version = checkpointer.get_next_version(
