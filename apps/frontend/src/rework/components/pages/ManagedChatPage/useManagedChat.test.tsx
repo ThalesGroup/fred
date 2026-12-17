@@ -3490,6 +3490,40 @@ describe("useManagedChat — session write reliability", () => {
       loadSnapshot(beforeAnswer);
       expect(latest.pendingHitl?.payload.occurrence_id).toBe("call-1");
     });
+
+    it("shows a new pause that reuses the answered occurrence under a new interrupt", async () => {
+      let resolveResume: (reached: boolean) => void = () => {};
+      sendHitlResumeMock.mockImplementationOnce(() => new Promise<boolean>((resolve) => (resolveResume = resolve)));
+      mount();
+      bindSession("session-1");
+      loadSnapshot(beforeAnswer);
+      act(() => latest.handleHitlAnswer("cancel"));
+      rerender();
+      expect(latest.pendingHitl).toBeNull();
+
+      // A node looping in the same exchange pauses again on the resumed stream.
+      const loopPart = { ...(hitlRequest.parts[0] as object), interrupt_id: "interrupt-b" };
+      act(() =>
+        capturedOnAwaitingHuman?.({
+          type: "awaiting_human",
+          session_id: "session-1",
+          exchange_id: "exch-1",
+          payload: loopPart,
+        }),
+      );
+      rerender();
+      expect(latest.pendingHitl?.payload.interrupt_id).toBe("interrupt-b");
+
+      await act(async () => {
+        resolveResume(true);
+        await Promise.resolve();
+      });
+      rerender();
+      // History pairs the first pause with the answer and keeps the second open.
+      const loopRequest = { ...hitlRequest, rank: 3, parts: [loopPart] } as unknown as ChatMessage;
+      loadSnapshot([hitlRequest, hitlResponse, loopRequest]);
+      expect(latest.pendingHitl?.payload.interrupt_id).toBe("interrupt-b");
+    });
   });
 
   it("does not resurrect the prompt over a new turn started in the same session", async () => {

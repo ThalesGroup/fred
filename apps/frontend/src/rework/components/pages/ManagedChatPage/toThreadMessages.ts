@@ -141,18 +141,23 @@ function pairHitlHistory(messages: ChatMessage[]): HitlHistoryPair[] {
   const requests = messages.filter((m) => (m.channel as string) === "hitl_request");
   const responses = messages.filter((m) => (m.channel as string) === "hitl_response");
   const legacyResponses = responses.filter((candidate) => !hitlResponsePart(candidate)?.occurrence_id);
-  const responsesByOccurrence = new Map<string, ChatMessage>();
+  // In order: a node looping in one exchange, or a reused tool call id, pauses again
+  // with the same occurrence, and its answer is the next one for that occurrence.
+  const responsesByOccurrence = new Map<string, ChatMessage[]>();
   for (const response of responses) {
     const occurrenceId = hitlResponsePart(response)?.occurrence_id;
-    if (occurrenceId && !responsesByOccurrence.has(occurrenceId)) {
-      responsesByOccurrence.set(occurrenceId, response);
-    }
+    if (!occurrenceId) continue;
+    const answers = responsesByOccurrence.get(occurrenceId);
+    if (answers) answers.push(response);
+    else responsesByOccurrence.set(occurrenceId, [response]);
   }
   let legacyResponseIndex = 0;
 
   return requests.map((request) => {
     const occurrenceId = hitlRequestPart(request)?.occurrence_id;
-    const response = occurrenceId ? responsesByOccurrence.get(occurrenceId) : legacyResponses[legacyResponseIndex++];
+    const response = occurrenceId
+      ? responsesByOccurrence.get(occurrenceId)?.shift()
+      : legacyResponses[legacyResponseIndex++];
     return { request, response };
   });
 }

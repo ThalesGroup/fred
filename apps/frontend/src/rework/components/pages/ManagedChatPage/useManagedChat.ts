@@ -82,11 +82,16 @@ type StagedHitlAnswer = {
   skipped: boolean;
 };
 
+// A pause is its interrupt and its occurrence, as the runtime claims its answer: a graph
+// node looping in one exchange, or a provider reusing a tool call id, pauses again with
+// the same occurrence under a new interrupt.
 function hitlKey(event: RuntimeAwaitingHumanEvent): string {
+  const { interrupt_id, occurrence_id, question } = event.payload;
   return [
     event.session_id,
     event.exchange_id,
-    event.payload.occurrence_id ?? event.payload.interrupt_id ?? event.payload.question,
+    interrupt_id ?? "",
+    occurrence_id ?? (interrupt_id ? "" : question),
   ].join(":");
 }
 
