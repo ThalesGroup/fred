@@ -200,7 +200,7 @@ export default function SearchPanel({ onNavigate }: { onNavigate?: () => void })
           {sources.isError ? (
             <ServiceNotice
               icon="cloud_off"
-              title={t("rework.weaverPrompts.catalogError")}
+              title={t("rework.home.search.loadError")}
               action={
                 <Button color="primary" variant="text" size="small" onClick={sources.retry}>
                   {t("rework.weaverPrompts.retry")}

@@ -4622,6 +4622,7 @@
       "search": {
         "placeholder": "Search agents, teams, prompts…",
         "empty": "No results.",
+        "loadError": "Search could not load everything.",
         "groups": {
           "agents": "Agents",
           "teams": "Teams",
