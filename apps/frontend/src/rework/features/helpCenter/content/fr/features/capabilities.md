@@ -210,10 +210,12 @@ consulter le projet, il vous dit où en est le processus mais ne range ni ne
 relie rien.
 
 **Comment l'activer** — dans l'onglet **Capacités** de l'agent, activez
-**Processus du projet**. Les agents créés en appliquant un processus à un
-projet l'ont déjà. Un agent de l'équipe qui l'a fonctionne dans chacun de ses
-projets qui suit un processus ; ailleurs, il indique qu'il n'y a pas de
-processus.
+**Processus du projet**, et aussi **Dossiers de documents** pour qu'il range
+des documents : avec **Processus du projet** seul, il lit le processus et vous
+demande d'enregistrer le fichier vous-même. Les agents créés en appliquant un
+processus à un projet ont déjà les deux. Un agent de l'équipe qui l'a
+fonctionne dans chacun de ses projets qui suit un processus ; ailleurs, il
+indique qu'il n'y a pas de processus.
 
 **Ses limites** — l'agent range une copie : l'original reste où il était. Il
 ne fait pas avancer les activités et ne prend aucune décision : terminer,

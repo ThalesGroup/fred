@@ -192,8 +192,10 @@ activities done upstream and every expected document already linked.
 project, it tells you where the process stands but files and links nothing.
 
 **How to turn it on** — in the agent's **Capabilities** tab, turn on
-**Project process**. Agents created by applying a process to a project
-already have it. A team agent that has it works in each of its projects that
+**Project process**, and **Document folders** too so that it can file
+documents: with **Project process** alone, it reads the process and asks you
+to save the file yourself. Agents created by applying a process to a project
+already have both. A team agent that has it works in each of its projects that
 follows a process; elsewhere, it says there is no process.
 
 **Its limits** — the agent files a copy: the original stays where it was. It
