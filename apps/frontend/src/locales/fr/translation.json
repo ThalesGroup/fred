@@ -8733,6 +8733,7 @@
         "linkConfirm": "Relier",
         "linkExpected": "Livrable attendu : {{name}}",
         "deletesDeliverable": "« {{name}} » est le livrable « {{deliverable}} » de l'activité {{activity}} : une fois supprimé, ce livrable n'a plus de document relié.",
+        "deletesPhaseDeliverable": "« {{name}} » est le livrable « {{deliverable}} » de la phase {{phase}} : une fois supprimé, ce livrable n'a plus de document relié.",
         "deletesCheckpointDeliverable": "« {{name}} » est le livrable « {{deliverable}} » du point de décision « {{checkpoint}} » : une fois supprimé, ce livrable n'a plus de document relié.",
         "deletesExpected": "« {{name}} » est le document attendu « {{deliverable}} » du processus : une fois supprimé, il n'a plus de document relié.",
         "linkSearch": "Rechercher un document",
@@ -9016,6 +9017,7 @@
           "question": "L'agent demande à relier un document à un livrable du processus du projet.",
           "accept": "Relier",
           "summary": "Relier « {{name}} » au livrable « {{deliverable}} » de l'activité {{activity}}",
+          "summaryPhase": "Relier « {{name}} » au livrable « {{deliverable}} » de la phase {{phase}}",
           "summaryCheckpoint": "Relier « {{name}} » au livrable « {{deliverable}} » du point de décision « {{checkpoint}} »",
           "replaces": "Remplace « {{name}} »"
         }

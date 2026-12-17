@@ -8733,6 +8733,7 @@
         "linkConfirm": "Link",
         "linkExpected": "Expected deliverable: {{name}}",
         "deletesDeliverable": "“{{name}}” is the deliverable “{{deliverable}}” of activity {{activity}}: once it is deleted, that deliverable has no linked document.",
+        "deletesPhaseDeliverable": "“{{name}}” is the deliverable “{{deliverable}}” of phase {{phase}}: once it is deleted, that deliverable has no linked document.",
         "deletesCheckpointDeliverable": "“{{name}}” is the deliverable “{{deliverable}}” of the decision point “{{checkpoint}}”: once it is deleted, that deliverable has no linked document.",
         "deletesExpected": "“{{name}}” is the expected document “{{deliverable}}” of the process: once it is deleted, it has no linked document.",
         "linkSearch": "Search documents",
@@ -9016,6 +9017,7 @@
           "question": "The agent asks to link a document to a deliverable of the project process.",
           "accept": "Link",
           "summary": "Link “{{name}}” to the deliverable “{{deliverable}}” of activity {{activity}}",
+          "summaryPhase": "Link “{{name}}” to the deliverable “{{deliverable}}” of phase {{phase}}",
           "summaryCheckpoint": "Link “{{name}}” to the deliverable “{{deliverable}}” of the decision point “{{checkpoint}}”",
           "replaces": "Replaces “{{name}}”"
         }

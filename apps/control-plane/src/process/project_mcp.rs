@@ -1100,7 +1100,7 @@ async fn propose(
         }
         _ => {
             return Err(AppError::Unprocessable(
-                "Designate the phase or activity (by its number) or the checkpoint (by its key) that produces the deliverable: one of them.".into(),
+                "Designate the phase or activity (by its number or key) or the checkpoint (by its key) that produces the deliverable: one of them.".into(),
             ));
         }
     };
@@ -1108,7 +1108,7 @@ async fn propose(
         && !target.work.is_leaf()
     {
         return Err(AppError::Unprocessable(format!(
-            "{} has activities: designate the activity that produces the deliverable, by its number.",
+            "{} has activities: designate the activity that produces the deliverable, by its number or key.",
             producer.said()
         )));
     }
@@ -1205,7 +1205,7 @@ async fn propose(
         document_id: Some(input.document_id.to_string()),
         decision: None,
     };
-    // A phase locked by a checkpoint refuses the link now, saying which decision it waits for.
+    // Work locked by a checkpoint refuses the link now, saying which decision it waits for.
     bp::check_action(&opened.def, &opened.row.state, &request).map_err(project::refusal)?;
     let path = crate::db::folder_path(&state.pool, opened.space.id, folder).await?;
     Ok(Proposal::Action(Box::new((
@@ -1327,7 +1327,7 @@ impl ServerHandler for Server {
                 )?,
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",
-                    "Link a project document to an expected deliverable of a phase or activity without activities, designated by its number (e.g. \"1.1\") or key, or of a checkpoint, designated by its key (such as its minutes). The person accepts or refuses it on a card first; the result says what they decided. A phase locked by a checkpoint not decided Go refuses it and says which. Call read_process_state first.",
+                    "Link a project document to an expected deliverable of a phase or activity without activities, designated by its number (e.g. \"1.1\") or key, or of a checkpoint, designated by its key (such as its minutes). The person accepts or refuses it on a card first; the result says what they decided. A phase or an activity locked by a checkpoint not decided Go refuses it and says which. Call read_process_state first.",
                 )?),
             ],
             ..Default::default()

@@ -856,7 +856,15 @@ impl Row {
                         filled
                             .activity_number
                             .as_ref()
-                            .map(|number| format!(" of activity {number}"))
+                            // A phase's number has no dot: `2`, an activity's has: `2.1`.
+                            .map(|number| {
+                                let kind = if number.contains('.') {
+                                    "activity"
+                                } else {
+                                    "phase"
+                                };
+                                format!(" of {kind} {number}")
+                            })
                             .unwrap_or_default()
                     ));
                 }

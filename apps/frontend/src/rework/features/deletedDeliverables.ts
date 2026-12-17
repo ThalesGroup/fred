@@ -8,6 +8,9 @@
 import type { TFunction } from "i18next";
 import type { FilledDeliverable } from "../../slices/controlPlane/controlPlaneOpenApi";
 
+/** Whether a work number is a phase's: `2` is a phase, `2.1` and `2.1.1` activities. */
+export const isPhaseNumber = (number: string) => !number.includes(".");
+
 /** One sentence per deliverable the document `name` fills; none when it fills none. */
 export function deletedDeliverables(name: string, filled: FilledDeliverable[] | undefined, t: TFunction): string[] {
   return (filled ?? []).map((deliverable) => {
@@ -17,12 +20,20 @@ export function deletedDeliverables(name: string, filled: FilledDeliverable[] | 
         deliverable: deliverable.deliverable_name,
         checkpoint: deliverable.checkpoint_name,
       });
-    if (deliverable.activity_number)
-      return t("rework.processes.project.deletesDeliverable", {
-        name,
-        deliverable: deliverable.deliverable_name,
-        activity: `${deliverable.activity_number} ${deliverable.activity_name ?? ""}`.trim(),
-      });
+    if (deliverable.activity_number) {
+      const work = `${deliverable.activity_number} ${deliverable.activity_name ?? ""}`.trim();
+      return isPhaseNumber(deliverable.activity_number)
+        ? t("rework.processes.project.deletesPhaseDeliverable", {
+            name,
+            deliverable: deliverable.deliverable_name,
+            phase: work,
+          })
+        : t("rework.processes.project.deletesDeliverable", {
+            name,
+            deliverable: deliverable.deliverable_name,
+            activity: work,
+          });
+    }
     return t("rework.processes.project.deletesExpected", { name, deliverable: deliverable.deliverable_name });
   });
 }

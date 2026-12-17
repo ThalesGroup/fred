@@ -139,6 +139,32 @@ it("names the deliverable a link fills, and its activity by number", async () =>
   expect(container.textContent).not.toContain("rework.agentActions.process.link_deliverable.replaces");
 });
 
+it("names a phase without activities as a phase on a link card", async () => {
+  await render({
+    ...copy,
+    kind: "process.link_deliverable",
+    preview: {
+      ...copy.preview,
+      name: "accuse.pdf",
+      numbered_name: null,
+      source: null,
+      processed: null,
+      link: {
+        activity_number: "2",
+        activity_name: "Déposer",
+        deliverable_key: "receipt",
+        deliverable_name: "Accusé de dépôt",
+      },
+    },
+  });
+  expect(container.textContent).toContain(
+    "rework.agentActions.process.link_deliverable.summaryPhase(accuse.pdf|Livrables / 2027|Offre|2 Déposer|Accusé de dépôt)",
+  );
+  for (const locale of [en, fr]) {
+    expect(locale.rework.agentActions.process.link_deliverable.summaryPhase).toContain("{{phase}}");
+  }
+});
+
 it("names the document a link replaces", async () => {
   await render({
     ...copy,
@@ -181,6 +207,7 @@ it("says which process deliverables a deletion leaves with no linked document", 
           deliverable_key: "open_points_register",
           deliverable_name: "Registre des points ouverts",
         },
+        { activity_number: "2", activity_name: "Déposer", deliverable_key: "receipt", deliverable_name: "Accusé" },
         { deliverable_key: "cahier_des_charges", deliverable_name: "Cahier des charges" },
       ],
     },
@@ -189,10 +216,12 @@ it("says which process deliverables a deletion leaves with no linked document", 
   expect(text).toContain(
     "rework.processes.project.deletesDeliverable(registre.xlsx|Registre des points ouverts|1.2 Relever les points ouverts)",
   );
+  expect(text).toContain("rework.processes.project.deletesPhaseDeliverable(registre.xlsx|Accusé|2 Déposer)");
   expect(text).toContain("rework.processes.project.deletesExpected(registre.xlsx|Cahier des charges)");
   for (const locale of [en, fr]) {
     expect(locale.rework.processes.project.deletesDeliverable).toContain("{{activity}}");
     expect(locale.rework.processes.project.deletesExpected).toContain("{{deliverable}}");
+    expect(locale.rework.processes.project.deletesPhaseDeliverable).toContain("{{phase}}");
   }
 });
 

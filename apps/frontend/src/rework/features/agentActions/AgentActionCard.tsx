@@ -20,9 +20,13 @@ import {
   useAgentActionQuery,
   useRefuseAgentActionMutation,
 } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { AgentActionKind, AgentActionView } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  AgentActionKind,
+  AgentActionLink,
+  AgentActionView,
+} from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { CapabilityHitlRendererProps } from "../capabilities/types";
-import { deletedDeliverables } from "../deletedDeliverables";
+import { deletedDeliverables, isPhaseNumber } from "../deletedDeliverables";
 import { writeFailure, writeRefusal } from "../writeFailure";
 import { AGENT_ACTION_KINDS, closable } from "./agentActionStage";
 import styles from "./AgentActionCard.module.css";
@@ -45,6 +49,13 @@ function statusNotice(action: AgentActionView, t: TFunction): string | null {
     default:
       return null;
   }
+}
+
+/** The summary of a card: a deliverable link names its checkpoint, phase or activity. */
+function summaryKey(link: AgentActionLink | null | undefined): string {
+  if (link?.checkpoint_name) return "summaryCheckpoint";
+  if (link?.activity_number && isPhaseNumber(link.activity_number)) return "summaryPhase";
+  return "summary";
 }
 
 const failureOptions = (kind: AgentActionKind) => ({ folder: AGENT_ACTION_KINDS[kind].folder, agent: true });
@@ -132,6 +143,9 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
   const place = (path: string) => (path ? path.split("/").join(" / ") : t("rework.resources.copyDialog.root"));
   const status = notice ?? (onDecide && action.status === "proposed" ? null : statusNotice(action, t));
   const kind = AGENT_ACTION_KINDS[action.kind];
+  // A deliverable link names the phase or activity producing it, by number and name.
+  const summary = summaryKey(preview.link);
+  const work = preview.link && `${preview.link.activity_number ?? ""} ${preview.link.activity_name ?? ""}`.trim();
   return (
     <div className={styles.review}>
       <span className={`${styles.icon} ${kind.destructive ? styles.destructive : ""}`} aria-hidden>
@@ -139,14 +153,13 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
       </span>
       <div className={styles.content}>
         <span id={summaryId} className={styles.question}>
-          {t(`rework.agentActions.${action.kind}.${preview.link?.checkpoint_name ? "summaryCheckpoint" : "summary"}`, {
+          {t(`rework.agentActions.${action.kind}.${summary}`, {
             name: preview.name,
             newName: preview.new_name,
             folder: place(preview.folder.path),
             destination: preview.destination && place(preview.destination.path),
             space,
-            activity:
-              preview.link && `${preview.link.activity_number ?? ""} ${preview.link.activity_name ?? ""}`.trim(),
+            [summary === "summaryPhase" ? "phase" : "activity"]: work,
             checkpoint: preview.link?.checkpoint_name,
             deliverable: preview.link?.deliverable_name,
           })}
