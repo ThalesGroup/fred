@@ -106,7 +106,8 @@ impl Draft {
     }
 
     /// The exported file's name: `wanted`, else the draft's own. A written document is
-    /// exported as Word for a `.docx` name, else as Markdown; the others keep their type.
+    /// exported as Word for a `.docx` name, as Markdown for a `.md` one, and refused
+    /// under any other; the others keep their type.
     pub(crate) fn file_name(&self, wanted: Option<&str>, what: &str) -> AppResult<String> {
         let default = match self {
             Self::WritableDocument { .. } => "document.md",
@@ -114,16 +115,21 @@ impl Draft {
             Self::WorkspaceFile { path, .. } => path.rsplit('/').next().unwrap_or(path),
         };
         let name = wanted.unwrap_or(default);
-        let allowed = match self {
+        match self {
+            // Its type follows the name: a refusal says which names, not that one is kept.
             Self::WritableDocument { .. } => {
-                matches!(names::extension(name).as_deref(), Some("md" | "docx"))
+                if matches!(names::extension(name).as_deref(), Some("md" | "docx")) {
+                    Ok(name.to_owned())
+                } else {
+                    Err(AppError::problem(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        "extension_changed",
+                        "A written document is saved as .md or .docx: name it so, or target a .md or .docx document",
+                    ))
+                }
             }
-            _ => names::same_extension(default, name),
-        };
-        if allowed {
-            Ok(name.to_owned())
-        } else {
-            Err(names::extension_changed(what))
+            _ if names::same_extension(default, name) => Ok(name.to_owned()),
+            _ => Err(names::extension_changed(what)),
         }
     }
 
@@ -335,7 +341,11 @@ mod tests {
         for name in ["Notes.MD", "Rapport.DOCX", "notes.md"] {
             assert_eq!(written.file_name(Some(name), "A copy").unwrap(), name);
         }
-        assert!(written.file_name(Some("notes.txt"), "A copy").is_err());
+        let refused = written
+            .file_name(Some("notes.txt"), "A version")
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains(".md or .docx"), "{refused}");
         assert!(is_docx("Rapport.DOCX") && !is_docx("notes.md"));
         let file = Draft::WorkspaceFile {
             path: "out/Report.PDF".into(),

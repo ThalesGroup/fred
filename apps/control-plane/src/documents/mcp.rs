@@ -121,9 +121,8 @@ struct SaveToFolder {
     #[serde(default)]
     #[schema(max_length = 4096)]
     workspace_path: Option<String>,
-    /// The saved document's name, with the source's extension; a written document is
-    /// saved as Word for a `.docx` name, else as Markdown (`.md`). Defaults to the
-    /// source's name.
+    /// The saved document's name, with the source's extension; a written document's
+    /// name ends in `.docx` (Word) or `.md` (Markdown). Defaults to the source's name.
     #[serde(default)]
     #[schema(max_length = 255)]
     name: Option<String>,
@@ -139,8 +138,8 @@ struct AddVersion {
     /// document of this space, with the same extension.
     #[serde(default)]
     source_document_id: Option<Uuid>,
-    /// Or a document written in this conversation, by its id; exported as Word for a
-    /// `.docx` document, else as Markdown.
+    /// Or a document written in this conversation, by its id: only for a `.docx` (Word)
+    /// or `.md` (Markdown) document.
     #[serde(default)]
     #[schema(max_length = 128)]
     writable_document_id: Option<String>,
