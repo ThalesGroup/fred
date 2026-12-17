@@ -10,6 +10,7 @@ import {
   useSpaceMembersQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { Role, SpaceMember, UserSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { ComponentSize } from "@shared/utils/Type";
 import styles from "./SpaceMemberPicker.module.scss";
 
 /** Roles added to membership; a person selected with none of them joins as a member. */
@@ -42,6 +43,7 @@ export default function SpaceMemberPicker({
   pending,
   onPendingChange,
   disabled,
+  size,
 }: {
   spaceId: string;
   /** Fixed for the picker's lifetime. */
@@ -51,6 +53,8 @@ export default function SpaceMemberPicker({
   pending: PendingMember[];
   onPendingChange: (pending: PendingMember[]) => void;
   disabled: boolean;
+  /** Search field height, to match the other fields of a compact form. */
+  size?: ComponentSize;
 }) {
   const { t } = useTranslation();
   const eligibilityId = useId();
@@ -126,6 +130,7 @@ export default function SpaceMemberPicker({
         <Autocomplete<UserSummary>
           textInput={{
             placeholder: t("rework.teamSettings.members.addMembersDialog.searchPlaceholder"),
+            size,
             icon: { category: "outlined", type: "search" },
             "aria-label": t("rework.teamSettings.members.addMembersDialog.searchPlaceholder"),
             "aria-describedby": eligibilityId,

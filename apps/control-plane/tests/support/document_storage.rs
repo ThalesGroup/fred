@@ -173,6 +173,27 @@ impl PreparationPod {
                 assert!(body["asset_files"]["template.pptx"].is_string());
                 axum::Json(json!({"schema_version":"1","config":{"use_vision":false},"notices":[]}))
             }));
+        // A written draft, exported only with the person's own bearer; `slow` outlasts
+        // the transfer deadline, `late` stays within it, `missing` was never written.
+        let app = app.route(
+            "/capabilities/writable_document/sessions/{session}/documents/{document}/export",
+            axum::routing::get(
+                |axum::extract::Path((_, document)): axum::extract::Path<(String, String)>,
+                 headers: axum::http::HeaderMap| async move {
+                    match document.as_str() {
+                        "slow" => tokio::time::sleep(std::time::Duration::from_secs(4)).await,
+                        "late" => tokio::time::sleep(std::time::Duration::from_millis(1500)).await,
+                        "missing" => return (axum::http::StatusCode::NOT_FOUND, ""),
+                        _ => {}
+                    }
+                    if headers.contains_key("authorization") {
+                        (axum::http::StatusCode::OK, "# Compte rendu\n")
+                    } else {
+                        (axum::http::StatusCode::UNAUTHORIZED, "")
+                    }
+                },
+            ),
+        );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let task = tokio::spawn(async move {
@@ -258,7 +279,6 @@ impl Documents {
         config.limits.s3_seconds = 5;
         config.limits.idle_seconds = 2;
         config.limits.transfer_seconds = 2;
-        config.limits.downloads = 1;
         config.temp_dir = spool.path().to_str().unwrap().into();
         config.limits.team_bytes = quota;
         config.limits.file_bytes = 1024 * 1024;
@@ -500,6 +520,7 @@ async fn document_contract_guards_and_shared_project_quota() {
         project.id,
         None,
         "Project folder".into(),
+        (),
     )
     .await
     .unwrap();
@@ -1199,7 +1220,13 @@ async fn document_lost_ack_and_unavailable_provider_keep_durable_outcomes() {
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn document_slow_consumer_cannot_hold_download_capacity() {
-    let d = Documents::start(1024 * 1024).await;
+    // One download at a time, so a slow consumer would hold all of it; only here, where
+    // concurrent saves elsewhere would otherwise compete for it.
+    let limits = control_plane::documents::config::Limits {
+        downloads: 1,
+        ..Default::default()
+    };
+    let d = Documents::start_with_limits(1024 * 1024, false, limits).await;
     let (status, receipt) = d
         .upload(
             "writer",
@@ -1258,9 +1285,9 @@ async fn document_cleanup_skips_a_contended_organization_without_starving_other_
         .unwrap();
     let id = Uuid::new_v4();
     let failed = Uuid::new_v4();
-    let pending_key:String=sqlx::query_scalar("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,'pending.txt',mime,size,sha256,replace(object_key,id::text,$1::text),'pending',clock_timestamp()-interval '1 second',size from document_upload where status='stored' returning object_key")
+    let pending_key:String=sqlx::query_scalar("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,kind) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,'pending.txt',mime,size,sha256,replace(object_key,id::text,$1::text),'pending',clock_timestamp()-interval '1 second',size,'upload' from document_upload where status='stored' returning object_key")
         .bind(id).fetch_one(&d.e.pool).await.unwrap();
-    let failed_key:String=sqlx::query_scalar("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at) select $1,$1,'peer-owner',$2,$2,folder_id,$2,'failed.txt',mime,size,sha256,replace(object_key,id::text,$1::text),'failed',clock_timestamp()-interval '1 second',clock_timestamp() from document_upload where status='stored' returning object_key")
+    let failed_key:String=sqlx::query_scalar("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,kind) select $1,$1,'peer-owner',$2,$2,folder_id,$2,'failed.txt',mime,size,sha256,replace(object_key,id::text,$1::text),'failed',clock_timestamp()-interval '1 second',clock_timestamp(),'upload' from document_upload where status='stored' returning object_key")
         .bind(failed).bind(peer.id).fetch_one(&d.e.pool).await.unwrap();
     let installation: Uuid = sqlx::query_scalar("select namespace from document_storage")
         .fetch_one(&d.e.pool)
@@ -1304,7 +1331,7 @@ async fn document_cleanup_skips_a_contended_organization_without_starving_other_
 }
 
 #[path = "document_processing.rs"]
-mod processing;
+pub(crate) mod processing;
 
 // Proves: I22, I25
 #[tokio::test]
@@ -1475,7 +1502,7 @@ async fn downloads_resolve_one_content_snapshot_after_authorization() {
         }).await.expect("download did not reach its authority check");
         sqlx::query("insert into document_content(id,document_id,kind,mime,size,sha256,object_key,published_at) values($1,$2,'primary','application/pdf',$3,$4,$5,clock_timestamp())")
             .bind(candidate).bind(document).bind(bytes.len() as i64).bind(&hash).bind(&key).execute(&mut *tx).await.unwrap();
-        sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,processing_profile,target_document_id,content_id,expected_content_id,reserved_bytes) select $1,$1,'writer',s.organization_id,d.space_id,d.folder_id,d.quota_owner,d.name,'application/pdf',$3,$4,$5,'stored',clock_timestamp()+interval '1 hour',clock_timestamp(),'fast',d.id,$1,d.current_content_id,greatest($3-d.size,0) from document_current d join space s on s.id=d.space_id where d.id=$2")
+        sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,processing_profile,target_document_id,content_id,expected_content_id,reserved_bytes,kind) select $1,$1,'writer',s.organization_id,d.space_id,d.folder_id,d.quota_owner,d.name,'application/pdf',$3,$4,$5,'stored',clock_timestamp()+interval '1 hour',clock_timestamp(),'fast',d.id,$1,d.current_content_id,greatest($3-d.size,0),'upload' from document_current d join space s on s.id=d.space_id where d.id=$2")
             .bind(candidate).bind(document).bind(bytes.len() as i64).bind(&hash).bind(&key).execute(&mut *tx).await.unwrap();
         sqlx::query("insert into document_processing(id,request_key,actor,document_id,content_id,expected_content_id,expected_generation_id,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds) select $1,$1,'writer',id,$3,current_content_id,published_generation,'fast',$1::text,'{}',clock_timestamp()+interval '1 hour','{}',60,60,60 from document where id=$2")
             .bind(attempt).bind(document).bind(candidate).execute(&mut *tx).await.unwrap();
@@ -1548,7 +1575,7 @@ async fn cleanup_preserves_active_source_candidate_then_reclaims_failed_bytes() 
     sqlx::query("insert into document_content(id,document_id,kind,mime,size,sha256,object_key,published_at) values($1,$2,'primary','text/plain',$3,$4,$5,clock_timestamp())")
         .bind(candidate).bind(document).bind(bytes.len() as i64).bind(&hash).bind(&key)
         .execute(&mut *tx).await.unwrap();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,processing_profile,target_document_id,content_id,expected_content_id,reserved_bytes) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,name,'text/plain',$3,$4,$5,'stored',clock_timestamp()+interval '1 hour',clock_timestamp(),'fast',$2,$1,$2,greatest($3-size,0) from document_upload where id=$2")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,processing_profile,target_document_id,content_id,expected_content_id,reserved_bytes,kind) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,name,'text/plain',$3,$4,$5,'stored',clock_timestamp()+interval '1 hour',clock_timestamp(),'fast',$2,$1,$2,greatest($3-size,0),'upload' from document_upload where id=$2")
         .bind(candidate).bind(document).bind(bytes.len() as i64).bind(&hash).bind(&key)
         .execute(&mut *tx).await.unwrap();
     sqlx::query("insert into document_processing(id,request_key,actor,document_id,content_id,expected_content_id,profile,workflow_id,submission,deadline_at,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds) values($1,$1,'writer',$2,$3,$2,'fast',$1::text,'{}',clock_timestamp()+interval '1 hour','{}',60,60,60)")
@@ -1609,7 +1636,7 @@ async fn cleanup_inaccessible_original_does_not_starve_other_objects() {
     let mut failed = Vec::new();
     for age in [2, 1] {
         let id = Uuid::new_v4();
-        let key: String = sqlx::query_scalar("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,cleanup_due_at) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,replace(object_key,id::text,$1::text),'failed',clock_timestamp()-interval '1 second',clock_timestamp(),clock_timestamp()-make_interval(secs=>$2) from document_upload where status='stored' returning object_key")
+        let key: String = sqlx::query_scalar("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,cleanup_due_at,kind) select $1,$1,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,replace(object_key,id::text,$1::text),'failed',clock_timestamp()-interval '1 second',clock_timestamp(),clock_timestamp()-make_interval(secs=>$2),'upload' from document_upload where status='stored' returning object_key")
             .bind(id).bind(age as f64).fetch_one(&d.e.pool).await.unwrap();
         d.bucket
             .client
@@ -1663,14 +1690,21 @@ impl Documents {
         .await
     }
     async fn ppt_agent(&self) -> Uuid {
-        let id = Uuid::new_v4();
         let org: Uuid = sqlx::query_scalar("select organization_id from space where id=$1")
             .bind(self.folder.space_id)
             .fetch_one(&self.e.pool)
             .await
             .unwrap();
-        sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,'fixture','assistant',$1::text,'{\"role\":\"Assistant\",\"usage_statement\":\"Test\",\"selected_capability_ids\":[\"ppt_builder\"],\"capability_config\":{\"ppt_builder\":{\"schema_version\":\"1\",\"config\":{\"use_vision\":false}}}}','writer',$1::text)")
-            .bind(id).bind(self.folder.space_id).bind(control_plane::agents::template_id(org,"fixture","assistant")).execute(&self.e.pool).await.unwrap();
+        let id = crate::reviewed_agent(
+            &self.e.pool,
+            self.folder.space_id,
+            Some(control_plane::agents::template_id(org, "fixture", "assistant")),
+            "fixture",
+            "writer",
+            json!({"role":"Assistant","usage_statement":"Test","selected_capability_ids":["ppt_builder"],
+                "capability_config":{"ppt_builder":{"schema_version":"1","config":{"use_vision":false}}}}),
+        )
+        .await;
         sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2) on conflict do nothing")
             .bind(org)
             .bind(control_plane::agents::template_id(org,"fixture","assistant"))
@@ -3373,11 +3407,11 @@ async fn folder_recreation_keeps_new_original_when_old_document_and_folder_are_p
             .await
             .unwrap();
     let document = lifecycle
-        .accept_document(&d.e.pool, "writer", old_doc, None, false)
+        .accept_document(&d.e.pool, "writer", old_doc, None, false, ())
         .await
         .unwrap();
     let folder = lifecycle
-        .accept_folder(&d.e.pool, "writer", d.folder.id, false)
+        .accept_folder(&d.e.pool, "writer", d.folder.id, false, ())
         .await
         .unwrap();
     assert_eq!(
@@ -3392,6 +3426,7 @@ async fn folder_recreation_keeps_new_original_when_old_document_and_folder_are_p
         d.folder.space_id,
         None,
         d.folder.name.clone(),
+        (),
     )
     .await
     .unwrap();
@@ -3415,7 +3450,7 @@ async fn folder_recreation_keeps_new_original_when_old_document_and_folder_are_p
     }
     assert_eq!(
         lifecycle
-            .accept_folder(&d.e.pool, "writer", folder.target_id, false)
+            .accept_folder(&d.e.pool, "writer", folder.target_id, false, ())
             .await
             .unwrap()
             .status,
@@ -3511,6 +3546,9 @@ async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selecti
     .await
     .unwrap();
     sqlx::query("insert into space_capability_policy(space_id,source_id,revision,restricted,updated_by) values($1,'fixture',1,true,'writer')").bind(project.id).execute(&d.e.pool).await.unwrap();
+    // A project runs only the team agents it added.
+    sqlx::query("insert into project_team_agent(project_space_id,team_space_id,agent_instance_id) values($1,$2,$3)")
+        .bind(project.id).bind(space).bind(agent).execute(&d.e.pool).await.unwrap();
     let inherited = d
         .json(
             "reader",

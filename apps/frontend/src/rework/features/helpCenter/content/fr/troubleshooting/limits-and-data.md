@@ -12,7 +12,7 @@ icon: shield
 Chaque équipe dispose d'un **espace de stockage** pour ses documents. À
 l'approche de la limite, un dépôt peut être refusé : allégez le corpus, ou
 demandez un ajustement à un Admin de l'équipe. La consommation est affichée sur
-la page Ressources.
+la page Documents.
 
 Il n'y a **pas de plafond strict par fichier** : l'indication affichée dans la
 fenêtre de dépôt est informative. Ce qui est appliqué, c'est le quota global de

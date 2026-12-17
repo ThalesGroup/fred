@@ -230,6 +230,8 @@ button.sectionHeader:focus-visible {
 
 .fieldValue {
   font: var(--font-body-medium);
+  /* The Engagement proposal is one labelled line per point. */
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 

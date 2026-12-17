@@ -2167,7 +2167,7 @@ async fn analytics_inventory_calendar_counts_retained_imports_and_keeps_stock_in
             .bind(id).bind(space).bind(id.to_string())
             .bind(date.parse::<chrono::NaiveDate>().unwrap()).execute(&f.pool).await.unwrap();
     }
-    let folder = spaces::create_folder(&f.pool, "alice", project.id, None, "Imports".into())
+    let folder = spaces::create_folder(&f.pool, "alice", project.id, None, "Imports".into(), ())
         .await
         .unwrap();
     // Four successful drive receipts, plus a failed upload and a conversation attachment.
@@ -2181,7 +2181,7 @@ async fn analytics_inventory_calendar_counts_retained_imports_and_keeps_stock_in
         (5, "2026-01-02", "stored", Some(f.session)),
     ] {
         let id = Uuid::new_v4();
-        sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at) values($1,$1,'alice',$2,$3,$4,$5,$6,$7,'text/plain',1,repeat('a',64),$8,$9,now(),$10::date)")
+        sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,kind) values($1,$1,'alice',$2,$3,$4,$5,$6,$7,'text/plain',1,repeat('a',64),$8,$9,now(),$10::date,'upload')")
             .bind(id).bind(f.organization)
             .bind(if session.is_some() { f.space } else { project.id })
             .bind(if session.is_some() { None } else { Some(folder.id) })

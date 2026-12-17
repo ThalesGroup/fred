@@ -78,6 +78,7 @@ const membership = (id: string, roles: MySpace["roles"] = ["organization_admin",
   description: null,
   personal_owner: null,
   path: [id],
+  has_process: false,
 });
 const preferenceKey = localStorageKey("admin.organization:fixture/owner");
 let working: ReturnType<typeof useWorkingOrganization>;

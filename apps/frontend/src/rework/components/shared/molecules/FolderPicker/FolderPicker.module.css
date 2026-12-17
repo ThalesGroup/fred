@@ -1,0 +1,255 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Fluid: the Dialog sets the width; the panes scroll on their own. */
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  width: 100%;
+  min-height: 0;
+}
+
+/* Edge to edge: dividers above and (through the action bar) below, no card. */
+.panes {
+  display: flex;
+  margin: 0 calc(-1 * var(--spacing-m)) calc(-1 * var(--spacing-m));
+  border-top: 1px solid var(--outline-variant);
+  height: min(360px, 55dvh);
+}
+
+/* Right under the title, whose divider already separates them: flush, no second line. */
+.panes:first-child {
+  margin-top: calc(-1 * var(--spacing-xs));
+  border-top: 0;
+}
+
+.paneRows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* Header and footer stay put; only the rows scroll. */
+.pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: var(--spacing-xs);
+  min-width: 0;
+  min-height: 0;
+}
+
+.paneRows {
+  flex: 1;
+}
+
+/* Its width comes from the resize handle; half the dialog at most. */
+.treePane {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  border-right: 1px solid var(--outline-variant);
+  max-width: 50%;
+  min-height: 0;
+}
+
+.tree {
+  flex: 1;
+}
+
+/* As the process assistant's handle: astride the divider, shown on hover, focus and drag. */
+.resizeHandle {
+  display: flex;
+  position: relative;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  z-index: 1;
+  cursor: col-resize;
+  margin: 0 calc(-1 * var(--spacing-s) / 2);
+  width: var(--spacing-s);
+  touch-action: none;
+}
+
+.resizeHandle::before {
+  transition:
+    opacity 0.15s,
+    background-color 0.15s,
+    height 0.15s;
+  border-radius: var(--radius-s);
+  background: var(--outline-variant);
+  width: 4px;
+  height: 40px;
+  content: "";
+}
+
+.resizeHandle:hover::before,
+.resizeHandle:focus-visible::before,
+.resizeHandle[data-dragging]::before {
+  background: var(--primary);
+  height: 56px;
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
+/* Touch has no hover: the bar stays, or nothing would say the tree resizes. */
+@media (hover: hover) {
+  .resizeHandle:not([data-dragging], :hover, :focus-visible)::before {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resizeHandle::before {
+    transition: none;
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--spacing-xs);
+  cursor: pointer;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: transparent;
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  color: inherit;
+  font: var(--font-body-medium);
+  text-align: left;
+}
+
+.row:hover:not(.selected) {
+  background: var(--surface-container-high);
+}
+
+.selected {
+  background: var(--secondary-container);
+  color: var(--on-secondary-container);
+}
+
+.row:disabled {
+  cursor: default;
+}
+
+.row:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  font-size: 18px;
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meta {
+  flex-shrink: 0;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selected .meta {
+  color: inherit;
+}
+
+/* One line: the breadcrumb ellipsizes before the detail does. */
+.paneHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  padding: 0 0 var(--spacing-2xs);
+  min-width: 0;
+}
+
+.headerText,
+.headerDetail {
+  display: block;
+  padding: var(--spacing-3xs) var(--spacing-xs);
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.headerDetail {
+  flex-shrink: 0;
+  padding-left: 0;
+}
+
+.hint {
+  display: block;
+  padding: var(--spacing-xs) var(--spacing-xs) 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.state {
+  display: block;
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+/* Stacked: the tree takes the full width above the rows, and no longer resizes. */
+@media (max-width: 640px) {
+  .panes {
+    flex-direction: column;
+  }
+
+  .treePane {
+    flex: 2 1 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--outline-variant);
+    min-width: 100%;
+    max-width: none;
+  }
+
+  .pane {
+    flex: 3 1 0;
+  }
+
+  .resizeHandle {
+    display: none;
+  }
+}

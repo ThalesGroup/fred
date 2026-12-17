@@ -6,13 +6,14 @@ use chrono::Utc;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use tokio::io::AsyncWriteExt;
-use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
 use super::{
     Storage, conflict, dependency_error, invalid,
-    models::{Destination, FileMetadata, UploadQuery, UploadReceipt, UploadRow, UploadStatus},
-    unavailable,
+    models::{
+        Destination, FileMetadata, UploadKind, UploadQuery, UploadReceipt, UploadRow, UploadStatus,
+    },
+    names, unavailable,
 };
 use crate::{
     auth::CurrentUser,
@@ -53,23 +54,12 @@ pub(crate) struct SourceUpload<'a> {
     pub retry_of: Option<Uuid>,
     pub target: Option<Uuid>,
     pub source: Option<(Uuid, &'a str, &'a str)>,
-}
-
-pub(crate) fn name(value: &str) -> AppResult<String> {
-    let name: String = value.nfc().collect();
-    if name.trim().is_empty()
-        || name.chars().count() > 255
-        || name == "."
-        || name == ".."
-        || name
-            .chars()
-            .any(|c| c.is_control() || c == '/' || c == '\\')
-    {
-        return Err(invalid(
-            "A filename must contain 1..255 characters without paths or control characters",
-        ));
-    }
-    Ok(name)
+    /// Identifies a copy request whose stored name may differ from the requested one.
+    pub fingerprint: Option<&'a str>,
+    pub kind: UploadKind,
+    pub provenance: Option<&'a super::copies::Provenance>,
+    /// How long a version keeps the content it replaces retrievable.
+    pub keep_replaced: Option<std::time::Duration>,
 }
 
 fn stalled() -> AppError {
@@ -116,6 +106,40 @@ pub(crate) fn replayed(status: UploadStatus) -> AppResult<()> {
         )),
     }
 }
+/// Marks the failed attempt `previous` replaced by its retry, whose key is `successor`.
+/// Only one retry wins; the database runs local and organization reservation accounting.
+pub(crate) async fn supersede(
+    tx: &mut Transaction<'_, Postgres>,
+    previous: Uuid,
+    successor: Uuid,
+) -> AppResult<()> {
+    let superseded = sqlx::query(
+        "update document_upload set successor_key=$2, acknowledged_at=clock_timestamp()
+         where id=$1 and status='failed' and successor_key is null",
+    )
+    .bind(previous)
+    .bind(successor)
+    .execute(&mut **tx)
+    .await?
+    .rows_affected();
+    if superseded != 1 {
+        return Err(conflict(
+            "retry_superseded",
+            "A retry already exists; consult the original receipt",
+        ));
+    }
+    Ok(())
+}
+
+/// The code a failed transfer or publication leaves on its upload receipt.
+pub(super) fn failure_code(error: &AppError) -> &'static str {
+    match error {
+        AppError::Forbidden | AppError::Denied(_) => "access_changed",
+        AppError::Problem { code, .. } => code,
+        _ => "upload_interrupted",
+    }
+}
+
 pub(crate) fn in_progress() -> AppError {
     conflict(
         "upload_in_progress",
@@ -148,7 +172,7 @@ impl Storage {
         if bytes.len() as u64 > self.config.limits.file_bytes || bytes.len() > 32 * 1024 * 1024 {
             return Err(invalid("Configuration file exceeds the upload limit"));
         }
-        let name = name(filename)?;
+        let name = names::canonical(filename)?;
         let mut file = self.spool_file().await?;
         file.write_all(bytes).await.map_err(|_| unavailable())?;
         file.flush().await.map_err(|_| unavailable())?;
@@ -239,18 +263,14 @@ impl Storage {
         // Boxed: inline, this future overflows a 2 MiB test-thread stack in debug builds.
         let outcome = Box::pin(async {
             self.transfer_upload(row.id, &row.object_key, spool).await?;
-            self.publish(user, destination, &row, processing).await
+            self.publish(&user.uid, user, destination, &row, processing)
+                .await
         })
         .await;
         match outcome {
             Ok(receipt) => Ok((true, receipt)),
             Err(error) => {
-                let code = match &error {
-                    AppError::Forbidden | AppError::Denied(_) => "access_changed",
-                    AppError::Problem { code, .. } => *code,
-                    _ => "upload_interrupted",
-                };
-                if self.fail(row.id, code).await.is_err() {
+                if self.fail(row.id, failure_code(&error)).await.is_err() {
                     tracing::warn!(operation_id=%row.id, outcome="uncertain", "upload outcome awaits reconciliation");
                 }
                 Err(error)
@@ -341,7 +361,7 @@ impl Storage {
         if field.name() != Some("file") {
             return Err(invalid("Exactly one file field is required"));
         }
-        let name = name(
+        let name = names::canonical(
             field
                 .file_name()
                 .ok_or_else(|| invalid("A filename is required"))?,
@@ -386,20 +406,22 @@ impl Storage {
         })
     }
 
-    /// A folder needs write access to its space; a conversation, only its live ownership.
-    async fn writer(
+    /// A folder needs write access to its space; a conversation, only its live ownership,
+    /// also through a workload acting for them. Only the person's own routes write into a
+    /// folder (`HumanActor`). `actor` is the person; `token` the authenticated caller.
+    pub(super) async fn writer(
         &self,
-        user: &CurrentUser,
+        actor: &str,
+        token: &CurrentUser,
         destination: Destination,
         space: Uuid,
     ) -> AppResult<Transaction<'static, Postgres>> {
-        token_current(user)?;
-        let mut tx =
-            super::authorized_mutation(&self.pool, &user.uid, space, destination.columns().1)
-                .await
-                .map_err(super::dependency_error)?;
-        onboarding::require_accepted(&mut *tx, self.terms.as_deref(), &user.uid).await?;
-        token_current(user)?;
+        token_current(token)?;
+        let mut tx = super::authorized_mutation(&self.pool, actor, space, destination.columns().1)
+            .await
+            .map_err(super::dependency_error)?;
+        onboarding::require_accepted(&mut *tx, self.terms.as_deref(), actor).await?;
+        token_current(token)?;
         Ok(tx)
     }
 
@@ -413,7 +435,7 @@ impl Storage {
         choices: UploadQuery,
     ) -> AppResult<(bool, UploadRow)> {
         let UploadQuery { retry_of, profile } = choices;
-        let mut tx = self.writer(user, destination, space.id).await?;
+        let mut tx = self.writer(&user.uid, user, destination, space.id).await?;
         if let Destination::Folder(id) = destination
             && db::folder(&mut *tx, id).await?.space_id != space.id
         {
@@ -428,7 +450,7 @@ impl Storage {
         };
         let digest = file.sha256();
         let existing: Option<UploadRow> =
-            sqlx::query_as("select *, case when status='stored' then id end as document_id from document_upload where actor=$1 and request_key=$2")
+            sqlx::query_as(concat!(receipt!(), " where actor=$1 and request_key=$2"))
                 .bind(&user.uid)
                 .bind(key)
                 .fetch_optional(&mut *tx)
@@ -449,9 +471,10 @@ impl Storage {
             return Ok((false, row));
         }
         let predecessor: Option<UploadRow> = if let Some(retry) = retry_of {
-            let previous: UploadRow = sqlx::query_as(
-                "select *, case when status='stored' then id end as document_id from document_upload where actor=$1 and request_key=$2 for update",
-            )
+            let previous: UploadRow = sqlx::query_as(concat!(
+                receipt!(),
+                " where actor=$1 and request_key=$2 for update"
+            ))
             .bind(&user.uid)
             .bind(retry)
             .fetch_one(&mut *tx)
@@ -478,29 +501,7 @@ impl Storage {
         } else {
             None
         };
-        // Names are unique per folder or per conversation; each predicate matches the unique indexes.
-        let (scope, target) = match destination {
-            Destination::Folder(id) => (
-                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id=$2 and session_id is null and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id=$2 and session_id is null and name=$3 and status='pending')",
-                id,
-            ),
-            Destination::Conversation { session_id, .. } => (
-                "select exists(select 1 from document where purpose='source' and deletion_id is null and space_id=$1 and folder_id is null and session_id=$2 and name=$3) or exists(select 1 from document_upload where purpose='source' and space_id=$1 and folder_id is null and session_id=$2 and name=$3 and status='pending')",
-                session_id,
-            ),
-        };
-        let name_taken: bool = sqlx::query_scalar(scope)
-            .bind(space.id)
-            .bind(target)
-            .bind(&file.name)
-            .fetch_one(&mut *tx)
-            .await?;
-        if name_taken {
-            return Err(conflict(
-                "name_conflict",
-                "A document with this name already exists or is being uploaded",
-            ));
-        }
+        names::require_free(&mut tx, space.id, destination, &file.name, None).await?;
         let row = self
             .reserve_source(
                 &mut tx,
@@ -514,13 +515,16 @@ impl Storage {
                     retry_of: predecessor.as_ref().map(|p| p.id),
                     target: None,
                     source: None,
+                    fingerprint: None,
+                    kind: UploadKind::Upload,
+                    provenance: None,
+                    keep_replaced: None,
                 },
             )
             .await?;
         let id = row.id;
         if let Some(previous) = predecessor {
-            // The database runs local and organization reservation accounting.
-            sqlx::query("update document_upload set successor_key=$2, acknowledged_at=clock_timestamp() where id=$1").bind(previous.id).bind(key).execute(&mut *tx).await?;
+            supersede(&mut tx, previous.id, key).await?;
         }
         tx.commit().await?;
         tracing::info!(operation_id=%id, space_id=%space.id, actor_uid=%user.uid, bytes=file.size, outcome="reserved", "document upload");
@@ -543,6 +547,10 @@ impl Storage {
             retry_of,
             target,
             source,
+            fingerprint,
+            kind,
+            provenance,
+            keep_replaced,
         } = upload;
         let (folder_id, session_id) = destination.columns();
         if let Some(session) = session_id {
@@ -592,26 +600,30 @@ impl Storage {
                 "The encoded document path exceeds the object-store key limit",
             ));
         }
-        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22) returning *, null::uuid as document_id")
+        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name,keep_replaced,kind) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,make_interval(secs=>$27),$28) returning *, null::uuid as document_id")
             .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(session_id).bind(owner)
             .bind(&file.name).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(retry_of).bind(profile)
             .bind((file.size-previous_size).max(0)).bind(target).bind(expected)
             .bind(source.map(|s| s.0)).bind(source.map(|s| s.1)).bind(source.map(|s| s.2))
+            .bind(fingerprint).bind(provenance.map(|p| p.session))
+            .bind(provenance.map(|p| p.agent_instance_id)).bind(provenance.map(|p| &p.agent_name))
+            .bind(keep_replaced.map(|keep| keep.as_secs_f64())).bind(kind)
             .fetch_one(&mut **tx).await?)
     }
 
-    async fn publish(
+    pub(super) async fn publish(
         &self,
-        user: &CurrentUser,
+        actor: &str,
+        token: &CurrentUser,
         destination: Destination,
         upload: &UploadRow,
         processing: Option<&crate::processing::Processing>,
     ) -> AppResult<UploadReceipt> {
         let mut tx = self
-            .writer(user, destination, upload.receipt.space_id)
+            .writer(actor, token, destination, upload.receipt.space_id)
             .await?;
-        let row: UploadRow = sqlx::query_as("select *, case when status='stored' then id end as document_id from document_upload where id=$1 for update")
+        let row: UploadRow = sqlx::query_as(concat!(receipt!(), " where id=$1 for update"))
             .bind(upload.id)
             .fetch_one(&mut *tx)
             .await?;
@@ -625,28 +637,21 @@ impl Storage {
             db::folder(&mut *tx, id).await?;
         }
         let receipt = self.store_upload(&mut tx, &row).await?;
-        if let Some(profile) = row.receipt.processing_profile {
+        if row.receipt.processing_profile.is_some() {
             processing
                 .ok_or_else(crate::processing::unavailable)?
-                .admit(
-                    &mut tx,
-                    &row.actor,
-                    row.receipt.request_key,
-                    row.id,
-                    &crate::processing::models::Start {
-                        profile,
-                        retry_of: None,
-                    },
-                )
+                .admit_upload(&mut tx, &row, None)
                 .await?;
         }
-        token_current(user)?;
+        token_current(token)?;
         tx.commit().await?;
-        tracing::info!(target:"fred.security.audit", audit_event="document.stored", operation_id=%row.id, actor_uid=%user.uid, space_id=%row.receipt.space_id, outcome="succeeded", "Document original stored");
+        tracing::info!(target:"fred.security.audit", audit_event="document.stored", operation_id=%row.id, actor_uid=%actor, space_id=%row.receipt.space_id, outcome="succeeded", "Document original stored");
         Ok(receipt)
     }
 
-    /// Publish verified original bytes, or retain a replacement candidate until processing commits.
+    /// Publish verified original bytes. A replacement is a version: stored only, it
+    /// becomes current at once if what it replaces still is; processed, it stays a
+    /// candidate until its processing publishes it.
     pub(crate) async fn store_upload(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -659,8 +664,14 @@ impl Storage {
             ));
         }
         let document = row.target_document_id.unwrap_or(row.id);
-        let receipt = sqlx::query_as("update document_upload set status='stored',completed_at=clock_timestamp() where id=$1 and status='pending' and not put_pending and expires_at>clock_timestamp() returning *, $2::uuid as document_id")
-            .bind(row.id).bind(document).fetch_one(&mut **tx).await?;
+        if let Some(replaced) = row.target_document_id {
+            super::lock_content(tx, replaced).await?;
+        }
+        let stored_version =
+            row.expected_content_id.is_some() && row.receipt.processing_profile.is_none();
+        // A stored version's growth is used, not reserved, once it is current below.
+        let mut receipt: UploadReceipt = sqlx::query_as("update document_upload set status='stored',completed_at=clock_timestamp(),reserved_bytes=case when $3 then 0 else reserved_bytes end where id=$1 and status='pending' and not put_pending and expires_at>clock_timestamp() returning *, $2::uuid as document_id")
+            .bind(row.id).bind(document).bind(stored_version).fetch_one(&mut **tx).await?;
         if row.target_document_id.is_none() {
             sqlx::query("insert into document (id,space_id,folder_id,session_id,name,created_by,quota_owner) values ($1,$2,$3,$4,$5,$6,$7)")
                 .bind(document).bind(row.receipt.space_id).bind(row.receipt.folder_id).bind(row.receipt.session_id).bind(&row.receipt.name).bind(&row.actor).bind(row.quota_owner).execute(&mut **tx).await?;
@@ -679,6 +690,16 @@ impl Storage {
             .bind(document)
             .execute(&mut **tx)
             .await?;
+        receipt.content_id = Some(row.id);
+        if stored_version {
+            // The database keeps the replaced version for the upload's `keep_replaced`.
+            let replaced = sqlx::query("update document set current_content_id=$2,updated_at=now() where id=$1 and current_content_id=$3 and published_generation is null and deletion_id is null")
+                .bind(document).bind(row.id).bind(row.expected_content_id)
+                .execute(&mut **tx).await?.rows_affected();
+            if replaced != 1 {
+                return Err(super::exports::content_changed());
+            }
+        }
         Ok(receipt)
     }
 
@@ -687,27 +708,5 @@ impl Storage {
         sqlx::query("update document_upload set status='failed',error_code=$2,completed_at=clock_timestamp() where id=$1 and status='pending'")
             .bind(id).bind(code).execute(&self.pool).await?;
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn filenames_have_one_safe_canonical_form() {
-        assert_eq!(name("re\u{301}sume\u{301}.txt").unwrap(), "résumé.txt");
-        for value in [
-            "",
-            " ",
-            ".",
-            "..",
-            "../secret",
-            "C:\\file",
-            "x\r\nheader",
-            "x\0",
-        ] {
-            assert!(name(value).is_err());
-        }
-        assert_ne!(name("A.txt").unwrap(), name("a.txt").unwrap());
     }
 }

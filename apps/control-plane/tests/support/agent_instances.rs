@@ -219,7 +219,7 @@ fn item(space: Uuid, instance: &Value) -> String {
     )
 }
 fn creation(template: Uuid, name: &str) -> Value {
-    json!({"template_id":template,"logical_name":Uuid::new_v4().to_string(),"display_name":name,"usage_statement":"Use me"})
+    json!({"template_id":template,"logical_name":Uuid::new_v4().to_string(),"display_name":name,"usage_statement":"Use me","usage_validated":true})
 }
 async fn saved(e: &Env, space: Uuid, instance: &Value) -> storage::AgentInstance {
     storage::get_for_space(
@@ -248,6 +248,108 @@ async fn create(
     .await;
     assert_eq!(status, 201, "{result}");
     result
+}
+
+/// Only an agent whose Engagement a person reviewed can be enabled; the server
+/// stamps the reviewer and its own time, and a changed text needs a new review.
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn engagement_review_gates_enabling() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    grant(&e, org.id, Role::Member, "bob").await;
+    grant(&e, team.id, Role::Member, "bob").await;
+    grant(&e, team.id, Role::Editor, "bob").await;
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let patch = |actor: &'static str, path: String, body: Value| {
+        let (app, identity) = (&app, &identity);
+        async move { request(app, identity, Some(actor), "PATCH", &path, body).await }
+    };
+
+    // Creation is never refused: an unreviewed agent waits disabled.
+    let mut body = creation(template, "Unreviewed");
+    body.as_object_mut().unwrap().remove("usage_validated");
+    let agent = create(&app, &identity, team.id, body).await;
+    assert_eq!(agent["status"], "disabled");
+    assert_eq!(agent["usage_validated_at"], Value::Null);
+    assert_eq!(agent["usage_validated_by"], Value::Null);
+    let path = item(team.id, &agent);
+    let refused = patch("alice", path.clone(), json!({"status":"enabled"})).await;
+    assert_eq!(refused.0, 409, "{refused:?}");
+    assert_eq!(refused.1["code"], "agent_engagement_not_validated");
+    assert!(!saved(&e, team.id, &agent).await.enabled);
+    // The stamp comes from the server, never from the client.
+    let forged = patch(
+        "alice",
+        path.clone(),
+        json!({"usage_validated_by":"mallory","usage_validated_at":"2020-01-01T00:00:00Z"}),
+    )
+    .await;
+    assert!(matches!(forged.0, 400 | 422), "{forged:?}");
+
+    // Bob reviews and enables in one save.
+    let before = chrono::Utc::now();
+    let reviewed = patch(
+        "bob",
+        path.clone(),
+        json!({"usage_validated":true,"status":"enabled"}),
+    )
+    .await;
+    assert_eq!(reviewed.0, 200, "{reviewed:?}");
+    assert_eq!(reviewed.1["status"], "enabled");
+    assert_eq!(reviewed.1["usage_validated_by"], "bob");
+    let stamp = saved(&e, team.id, &agent).await;
+    assert_eq!(stamp.usage_validated_by.as_deref(), Some("bob"));
+    let stamped_at = stamp.usage_validated_at.unwrap();
+    assert!(stamped_at >= before && stamped_at <= chrono::Utc::now());
+    // Reviewing an unchanged text again keeps the first review.
+    let again = patch("alice", path.clone(), json!({"usage_validated":true})).await;
+    assert_eq!(again.0, 200, "{again:?}");
+    let kept = saved(&e, team.id, &agent).await;
+    assert_eq!(kept.usage_validated_by.as_deref(), Some("bob"));
+    assert_eq!(kept.usage_validated_at, Some(stamped_at));
+
+    // A changed text clears the review and disables the agent.
+    let edited = patch("alice", path.clone(), json!({"usage_statement":"New use"})).await;
+    assert_eq!(edited.0, 200, "{edited:?}");
+    assert_eq!(edited.1["status"], "disabled");
+    assert_eq!(edited.1["usage_validated_at"], Value::Null);
+    assert_eq!(edited.1["usage_validated_by"], Value::Null);
+    // Changing and reviewing the text in one save keeps the agent enabled.
+    assert_eq!(
+        patch(
+            "bob",
+            path.clone(),
+            json!({"usage_validated":true,"status":"enabled"})
+        )
+        .await
+        .0,
+        200
+    );
+    let rewritten = patch(
+        "alice",
+        path.clone(),
+        json!({"usage_statement":"Newer use","usage_validated":true}),
+    )
+    .await;
+    assert_eq!(rewritten.0, 200, "{rewritten:?}");
+    assert_eq!(rewritten.1["status"], "enabled");
+    assert_eq!(rewritten.1["usage_validated_by"], "alice");
+    // Withdrawing the review disables the agent.
+    let withdrawn = patch("alice", path, json!({"usage_validated":false})).await;
+    assert_eq!(withdrawn.0, 200, "{withdrawn:?}");
+    assert_eq!(withdrawn.1["status"], "disabled");
+    assert_eq!(withdrawn.1["usage_validated_at"], Value::Null);
+
+    // Created reviewed: enabled, with its author as the reviewer.
+    let reviewed = create(&app, &identity, team.id, creation(template, "Reviewed")).await;
+    assert_eq!(reviewed["status"], "enabled");
+    assert_eq!(reviewed["usage_validated_by"], "alice");
+    assert!(reviewed["usage_validated_at"].is_string());
 }
 
 #[tokio::test]
@@ -1674,7 +1776,7 @@ async fn session_creation_rechecks_agent_after_concurrent_deletion() {
             loop {
                 let waiting: bool = sqlx::query_scalar(
                     "select exists(select 1 from pg_stat_activity where datname=current_database()
-                     and $1=any(pg_blocking_pids(pid)) and query like 'select space_id from agent_instance%for share')")
+                     and $1=any(pg_blocking_pids(pid)) and query like 'select space_id, platform_role is not null from agent_instance%for share')")
                     .bind(pid).fetch_one(&e.pool).await.unwrap();
                 if waiting { break; }
                 tokio::time::sleep(std::time::Duration::from_millis(10)).await;
@@ -1867,7 +1969,7 @@ async fn conversations_pin_configuration_and_keep_history_after_agent_edits() {
     for (index, patch) in [
         json!({"description":"Changed"}),
         json!({"role":"Another role"}),
-        json!({"usage_statement":"Another use"}),
+        json!({"usage_statement":"Another use","usage_validated":true}),
         json!({"tuning_field_values":{"count":2}}),
         json!({"status":"disabled"}),
         json!({"status":"enabled"}),
@@ -2416,6 +2518,23 @@ async fn inherited_listing_cascades_enabled_agents_of_readable_ancestors() {
             .await
         }
     };
+    // A project lists only the team agents it added.
+    assert_eq!(inherited(project.id, "alice").await.1, json!({"items":[]}));
+    for agent in [&shared, &off] {
+        let path = format!(
+            "{}/inherited/{}",
+            collection(project.id),
+            agent["agent_instance_id"].as_str().unwrap()
+        );
+        let added = request(&app, &identity, Some("alice"), "PUT", &path, Value::Null).await;
+        // A disabled agent cannot be added.
+        assert_eq!(
+            added.0,
+            if agent == &shared { 204 } else { 404 },
+            "{}",
+            added.1
+        );
+    }
     // Own agents stay on the regular listing; only enabled ancestor agents cascade.
     let (status, body) = inherited(project.id, "alice").await;
     assert_eq!(status, 200, "{body}");
@@ -3368,6 +3487,9 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
     grant(&e, project.id, Role::Editor, "alice").await;
     sqlx::query("insert into space_capability_policy(space_id,source_id,revision,restricted,updated_by) values($1,'fixture',1,true,'alice')")
         .bind(project.id).execute(&e.pool).await.unwrap();
+    // A project runs only the team agents it added.
+    sqlx::query("insert into project_team_agent(project_space_id,team_space_id,agent_instance_id) values($1,$2,$3)")
+        .bind(project.id).bind(team.id).bind(record.agent_instance_id).execute(&e.pool).await.unwrap();
     let inherited_path = format!(
         "/spaces/{}/agent-instances/{}/runtime",
         project.id, record.agent_instance_id
@@ -3795,4 +3917,192 @@ async fn organization_home_visibility_and_bounded_private_cleanup() {
     assert_eq!(status, 200, "{page}");
     assert_eq!(page["items"], json!([]));
     assert!(page["next_cursor"].is_null());
+}
+
+/// A project uses only the team agents it added: adding needs the right to create
+/// an agent in the project and names an enabled agent of its own team; listing,
+/// conversation start and removal follow the link, and removal keeps the agent.
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn projects_use_only_the_team_agents_they_added() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let project = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Project,
+        team.id,
+        "Project".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let other_team = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Team,
+        org.id,
+        "Other".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    grant(&e, other_team.id, Role::Member, "alice").await;
+    grant(&e, other_team.id, Role::Editor, "alice").await;
+    grant(&e, project.id, Role::Editor, "alice").await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let catalog = Catalog::start().await;
+    let identity = support::IdentityServer::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let shared = create(&app, &identity, team.id, creation(template, "Team agent")).await;
+    let foreign = create(
+        &app,
+        &identity,
+        other_team.id,
+        creation(template, "Foreign"),
+    )
+    .await;
+    let own = create(&app, &identity, project.id, creation(template, "Own agent")).await;
+    let id = |agent: &Value| Uuid::parse_str(agent["agent_instance_id"].as_str().unwrap()).unwrap();
+    let link = |space: Uuid, agent: &Value| {
+        format!(
+            "{}/inherited/{}",
+            collection(space),
+            agent["agent_instance_id"].as_str().unwrap()
+        )
+    };
+    let call = |user: &'static str, method: &'static str, path: String| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some(user), method, &path, Value::Null).await }
+    };
+    let ids = |body: &Value| -> Vec<Value> {
+        body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["agent_instance_id"].clone())
+            .collect()
+    };
+    let start = |agent: &Value| {
+        let app = app.clone();
+        let identity = &identity;
+        let body = json!({"session_id":Uuid::new_v4(),"agent_instance_id":agent["agent_instance_id"],"agent_configuration_revision":1});
+        async move {
+            request(
+                &app,
+                identity,
+                Some("alice"),
+                "POST",
+                &format!("/spaces/{}/sessions", project.id),
+                body,
+            )
+            .await
+        }
+    };
+    let candidates = format!("{}/inherited/candidates", collection(project.id));
+    let inherited = format!("{}/inherited", collection(project.id));
+
+    // Not added: absent from the project and not startable there.
+    let (status, body) = call("alice", "GET", candidates.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(ids(&body), [shared["agent_instance_id"].clone()]);
+    assert_eq!(
+        call("alice", "GET", inherited.clone()).await.1,
+        json!({"items":[]})
+    );
+    assert_eq!(start(&shared).await.0, 404);
+    assert_eq!(start(&own).await.0, 201);
+
+    // A member without the right to create an agent in the project cannot add one.
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member'),($2,'bob','member'),($3,'bob','member')")
+        .bind(org.id).bind(team.id).bind(project.id).execute(&e.pool).await.unwrap();
+    assert_eq!(call("bob", "PUT", link(project.id, &shared)).await.0, 403);
+    assert_eq!(call("bob", "GET", candidates.clone()).await.0, 403);
+    // Another team's agent, the project's own agent and a team space are refused.
+    assert_eq!(
+        call("alice", "PUT", link(project.id, &foreign)).await.0,
+        404
+    );
+    assert_eq!(call("alice", "PUT", link(project.id, &own)).await.0, 404);
+    assert_eq!(call("alice", "PUT", link(team.id, &shared)).await.0, 400);
+    // The schema itself refuses an agent outside the project's parent team.
+    let forged = sqlx::query("insert into project_team_agent(project_space_id,team_space_id,agent_instance_id) values($1,$2,$3)")
+        .bind(project.id).bind(other_team.id).bind(id(&foreign)).execute(&e.pool).await;
+    assert!(forged.is_err());
+
+    // Added (idempotently): listed, startable, no longer a candidate.
+    for _ in 0..2 {
+        let (status, body) = call("alice", "PUT", link(project.id, &shared)).await;
+        assert_eq!(status, 204, "{body}");
+    }
+    assert_eq!(
+        ids(&call("bob", "GET", inherited.clone()).await.1),
+        [shared["agent_instance_id"].clone()]
+    );
+    assert_eq!(
+        call("alice", "GET", candidates.clone()).await.1,
+        json!({"items":[]})
+    );
+    let (status, body) = start(&shared).await;
+    assert_eq!(status, 201, "{body}");
+    let callable = format!("{}/callable", collection(project.id));
+    let delegable = |body: &Value| {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["agent_instance_id"] == shared["agent_instance_id"])
+    };
+    assert!(delegable(&call("alice", "GET", callable.clone()).await.1));
+
+    // The project's process opens this agent: it cannot be removed meanwhile.
+    let process = format!(
+        "schema: 2\nkey: tender\nname: Tender\nroles:\n  - {{ key: lead, name: Lead }}\nphases:\n  - key: study\n    name: Study\n    activities:\n      - key: read\n        name: Read\n        agent: team/{}\n",
+        shared["logical_name"].as_str().unwrap()
+    );
+    sqlx::query("insert into process_instance(space_id, applied_yaml, draft_yaml, status, created_by, language) values($1,$2,$2,'running','alice','en')")
+        .bind(project.id)
+        .bind(&process)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let refused = call("alice", "DELETE", link(project.id, &shared)).await;
+    assert_eq!(refused.0, 409, "{}", refused.1);
+    assert_eq!(refused.1["code"], "team_agent_used_by_process");
+    sqlx::query("delete from process_instance where space_id=$1")
+        .bind(project.id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+
+    // Removed: gone from the project, kept in the team.
+    assert_eq!(
+        call("bob", "DELETE", link(project.id, &shared)).await.0,
+        403
+    );
+    assert_eq!(
+        call("alice", "DELETE", link(project.id, &shared)).await.0,
+        204
+    );
+    assert_eq!(
+        call("alice", "DELETE", link(project.id, &shared)).await.0,
+        404
+    );
+    assert_eq!(
+        call("alice", "GET", inherited.clone()).await.1,
+        json!({"items":[]})
+    );
+    assert_eq!(start(&shared).await.0, 404);
+    assert!(!delegable(&call("alice", "GET", callable.clone()).await.1));
+    assert_eq!(call("alice", "GET", item(team.id, &shared)).await.0, 200);
+
+    // Added again, then the agent is deleted: its links go with it.
+    assert_eq!(call("alice", "PUT", link(project.id, &shared)).await.0, 204);
+    assert_eq!(call("alice", "DELETE", item(team.id, &shared)).await.0, 204);
+    let left: i64 = sqlx::query_scalar("select count(*) from project_team_agent")
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
 }

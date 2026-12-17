@@ -38,7 +38,6 @@ import MarketplacePage from "@components/pages/marketplace/MarketplacePage";
 import PptFillerHelpPage from "@components/pages/PptFillerHelpPage/PptFillerHelpPage.tsx";
 import SkillsPage from "@components/pages/SkillsPage/SkillsPage";
 import PromptsPage from "@components/pages/PromptsPage/PromptsPage.tsx";
-import BusinessProcessesPage from "@components/pages/BusinessProcessesPage/BusinessProcessesPage";
 import TeamProjectsPage from "@components/pages/TeamProjectsPage/TeamProjectsPage.tsx";
 import TeamResourcesPage from "@components/pages/TeamResourcesPage/TeamResourcesPage.tsx";
 import TeamWikiPage from "@components/pages/TeamWikiPage/TeamWikiPage.tsx";
@@ -50,6 +49,9 @@ import TeamSettingsPage, { OrganizationObserversPage } from "@components/pages/T
 import TeamLandingPage from "@components/pages/TeamSettingsPage/TeamLandingPage";
 import TeamUsagePage from "@components/pages/TeamUsagePage/TeamUsagePage.tsx";
 import ReleaseNotesPage from "@components/pages/ReleaseNotesPage/ReleaseNotesPage.tsx";
+import TeamProcessesPage from "@components/pages/ProcessPages/TeamProcessesPage";
+import ProcessEditorPage from "@components/pages/ProcessPages/ProcessEditorPage";
+import ProjectOverviewPage from "@components/pages/ProcessPages/ProjectOverviewPage";
 import TeamAgentsPage from "@components/pages/TeamAgentsPage/TeamAgentsPage.tsx";
 import TeamApplicationHostPage from "@components/pages/TeamApplicationHostPage/TeamApplicationHostPage.tsx";
 import TeamApplicationsPage from "@components/pages/TeamApplicationsPage/TeamApplicationsPage.tsx";
@@ -196,7 +198,15 @@ const applicationRoutes: RouteObject[] = [
       },
       {
         path: "team/:teamId/processes",
-        element: <BusinessProcessesPage />,
+        element: <TeamProcessesPage />,
+      },
+      {
+        path: "team/:teamId/processes/:processId",
+        element: <ProcessEditorPage />,
+      },
+      {
+        path: "team/:teamId/overview",
+        element: <ProjectOverviewPage />,
       },
       {
         path: "team/:teamId/projects",

@@ -125,12 +125,16 @@ def test_maintenance_without_an_embedder_flags_verifies_and_deletes(store: PgVec
     assert maintenance.index_exists()
     assert not _maintenance(store, f"missing-{uuid.uuid4().hex}").index_exists()
     ids = ["doc-a::chunk::0", "doc-a::chunk::1"]
-    maintenance.set_chunks_retrievable(document_uid="doc-a", chunk_ids=ids, value=False)
-    maintenance.verify_chunks_retrievable(document_uid="doc-a", chunk_ids=ids, value=False)
+    moved = {"retrievable": False, "space_id": "space-b", "folder_path": "/f2/"}
+    maintenance.set_chunk_facts(document_uid="doc-a", chunk_ids=ids, facts=moved)
+    maintenance.verify_chunk_facts(document_uid="doc-a", chunk_ids=ids, facts=moved)
+    assert {c["metadata"]["folder_path"] for c in store.get_chunks_for_document("doc-a")} == {"/f2/"}
     with pytest.raises(RuntimeError, match="does not match"):
-        maintenance.verify_chunks_retrievable(document_uid="doc-a", chunk_ids=ids, value=True)
+        maintenance.verify_chunk_facts(document_uid="doc-a", chunk_ids=ids, facts={**moved, "retrievable": True})
+    with pytest.raises(RuntimeError, match="does not match"):
+        maintenance.verify_chunk_facts(document_uid="doc-a", chunk_ids=ids, facts={**moved, "folder_path": "/f1/"})
     with pytest.raises(RuntimeError, match="not fully applied"):
-        maintenance.set_chunks_retrievable(document_uid="doc-b", chunk_ids=ids, value=False)
+        maintenance.set_chunk_facts(document_uid="doc-b", chunk_ids=ids, facts=moved)
     assert _searchable_uids(store) == {"doc-b"}
     maintenance.delete_chunk("doc-b", "doc-b::chunk::0")
     assert "text" not in maintenance.get_chunk("doc-b", "doc-b::chunk::0")

@@ -21,7 +21,11 @@ export interface ManagerImport {
   receipt?: UploadReceipt;
   retryOf?: string;
   profile?: Profile;
+  /** The document this file becomes a new version of, instead of a new document. */
+  documentId?: string;
 }
+/** How an upload is processed for search unless the person picks another profile. */
+export const UPLOAD_PROFILE: Profile = "fast";
 const MAX_ENTRIES = 500;
 const TTL = 7 * 24 * 60 * 60 * 1000;
 const listeners = new Set<() => void>();
@@ -121,6 +125,9 @@ function record(actor: string, receipt: UploadReceipt) {
     receipt,
     error: receipt.processing?.error_code ?? receipt.error_code ?? undefined,
     profile: receipt.processing_profile ?? undefined,
+    // Named whatever the status for a version; for a new document only once stored,
+    // when the file is never sent again.
+    documentId: receipt.document_id ?? undefined,
   };
   const old = entries.find((e) => e.key === key);
   if (old?.receipt?.status === "stored" && receipt.status !== "stored") return;
@@ -231,14 +238,24 @@ async function send(dispatch: ManagerDispatch, actor: string, entry: ManagerImpo
   active.add(entry.key);
   patch(actor, entry.key, { phase: "uploading", error: undefined });
   try {
-    const receipt = await dispatch(
-      api.endpoints.upload.initiate({
-        id: entry.folderId,
-        "Idempotency-Key": entry.key,
-        retryOf: entry.retryOf,
-        profile: entry.profile,
-        fileUpload: { file },
-      }),
+    const receipt = await (
+      entry.documentId
+        ? dispatch(
+            api.endpoints.addVersion.initiate({
+              id: entry.documentId,
+              "Idempotency-Key": entry.key,
+              fileUpload: { file },
+            }),
+          )
+        : dispatch(
+            api.endpoints.upload.initiate({
+              id: entry.folderId,
+              "Idempotency-Key": entry.key,
+              retryOf: entry.retryOf,
+              profile: entry.profile,
+              fileUpload: { file },
+            }),
+          )
     ).unwrap();
     record(actor, receipt);
   } catch (error) {
@@ -259,13 +276,13 @@ async function send(dispatch: ManagerDispatch, actor: string, entry: ManagerImpo
 export function runManagerImport(
   dispatch: ManagerDispatch,
   spaceId: string,
-  selected: { file: File; folderId: string }[],
+  selected: { file: File; folderId: string; documentId?: string }[],
   profile?: Profile,
 ) {
   current();
   const actor = owner;
   if (entries.length + selected.length > MAX_ENTRIES) throw new Error("import_capacity");
-  const batch = selected.map(({ file, folderId }): ManagerImport => {
+  const batch = selected.map(({ file, folderId, documentId }): ManagerImport => {
     const key = crypto.randomUUID();
     files.set(key, file);
     return {
@@ -277,6 +294,7 @@ export function runManagerImport(
       createdAt: Date.now(),
       phase: "queued",
       profile,
+      documentId,
     };
   });
   changed(actor, [...entries, ...batch]);
@@ -293,6 +311,13 @@ export function managerCanRetryWithoutFile(key: string) {
     entries.some((e) => e.key === key && e.receipt?.status === "stored" && e.receipt.processing?.status === "failed")
   );
 }
+/** Whether only the person's device can send this file again: a file they sent, as a document
+ * or a version, that the browser no longer holds. A copy is made again from its source. */
+export function managerAwaitsFile(key: string) {
+  current();
+  const entry = entries.find((e) => e.key === key);
+  return (entry?.receipt?.kind ?? "upload") === "upload" && !managerCanRetryWithoutFile(key);
+}
 export function canCancelManagerImport(key: string) {
   current();
   return entries.find((e) => e.key === key)?.phase === "queued" && !active.has(key);
@@ -303,7 +328,7 @@ export function cancelManagerImport(key: string) {
   return true;
 }
 
-/** Resolve ambiguity before resending. A failed receipt gets exactly one successor. */
+/** Resolve ambiguity before resending. A failed new document gets exactly one successor. */
 export async function retryManagerImport(dispatch: ManagerDispatch, key: string, picked?: File) {
   current();
   const actor = owner;
@@ -327,10 +352,14 @@ export async function retryManagerImport(dispatch: ManagerDispatch, key: string,
     if (!file) throw new Error("reselect_file");
     if (file.name.normalize("NFC") !== entry.name || file.size !== entry.size) throw new Error("wrong_file");
     if (managerActor() !== actor) return;
+    // A failed version is sent again under its own key, which Control Plane replays as a
+    // new attempt; a failed new document gets a successor key that names it.
+    const successor = !!receipt && !receipt.document_id;
     const retry = {
       ...entry,
-      key: receipt ? crypto.randomUUID() : key,
-      retryOf: receipt ? key : entry.retryOf,
+      documentId: entry.documentId ?? receipt?.document_id ?? undefined,
+      key: successor ? crypto.randomUUID() : key,
+      retryOf: successor ? key : entry.retryOf,
       phase: "queued" as const,
       receipt: undefined,
       error: undefined,

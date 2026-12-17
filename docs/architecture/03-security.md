@@ -178,5 +178,10 @@ An editor's confirmation publishes immediately; a member's confirmation awaits
 an editor. It may remember, edit or forget notes only in its own memory, bound to
 Bob's live conversation with it. By default, note changes after the turn read
 external content wait for Bob's approval. If Bob is not an editor, a note
-change only becomes a proposal that an editor approves or rejects. The
+change only becomes a proposal that an editor approves or rejects. It may propose
+to create, rename, move or delete a folder, to save, rename, move or delete a
+document, or to add a new version of one in the conversation's space, or to link a
+project document to a deliverable of the project's process. Control Plane checks
+the proposal with Bob's rights and stores it; Bob's card carries it out with his
+own rights at that moment, or nothing happens. The
 [technical annex](A6-security.md#delegated-writes) lists the checks.

@@ -44,7 +44,7 @@ défini, l'effacement est immédiat.
 
 Vous pouvez joindre un fichier à un message : l'agent en tient compte **le
 temps de la conversation**, et n'y accède pas depuis une autre. Pour un document
-durable et partagé, passez par les [ressources](/help/fr/features/resources) de
+durable et partagé, passez par la page [Documents](/help/fr/features/resources) de
 l'équipe.
 
 Joindre un fichier suppose que l'agent dispose du pack **Pièces jointes** ;
@@ -108,7 +108,8 @@ champ de saisie, même s'il contient déjà du texte : voir
 ## Mentionner un agent
 
 Quand l'agent peut solliciter d'autres agents (de l'espace ou des espaces qui
-le contiennent, comme l'équipe et l'organisation d'un projet), tapez `@` dans le champ de saisie pour les lister, puis
+le contiennent ; dans un projet, seulement les agents de l'équipe qui y ont été
+ajoutés), tapez `@` dans le champ de saisie pour les lister, puis
 choisissez-en un : son nom apparaît en badge dans votre message. La mention
 indique à l'agent que vous voulez l'aide de cet agent ; c'est lui qui décide de
 le solliciter. Supprimez le badge pour annuler la mention. Survolez le badge
@@ -184,6 +185,40 @@ toute la largeur de la conversation. La barre latérale gauche reste visible
 si elle était ouverte. Cliquez sur **Rétablir la vue côte à côte** pour
 retrouver la largeur précédente. Dans une fenêtre étroite, le panneau occupe
 déjà tout l'écran.
+
+Pour garder un fichier avec les documents de l'espace, ouvrez le panneau
+**Fichiers** de la conversation, puis, dans les actions du fichier,
+**Enregistrer dans les ressources**. Choisissez le dossier : une copie y est
+rangée et analysée comme un document que vous auriez déposé. Cela marche pour
+une pièce jointe, un fichier produit ou un document encore en cours de
+rédaction. Tant que vous ne l'enregistrez pas, un brouillon reste dans la
+conversation.
+
+## Accepter ce que l'agent propose
+
+Un agent ne range rien dans l'espace sans vous. Quand il veut créer, renommer,
+déplacer ou supprimer un dossier, enregistrer, renommer, déplacer ou supprimer un document, ajouter
+une nouvelle version d'un document ou relier un document à un livrable du
+processus, une carte s'affiche dans la conversation. Elle nomme l'espace, le
+dossier, le nom que prendra le document ou le dossier, et l'agent qui le
+demande. Son bouton (**Créer**, **Enregistrer**, **Renommer**, **Déplacer**, **Supprimer**,
+**Ajouter la version** ou **Relier**) le fait avec vos droits du moment ;
+**Refuser** ne change rien, et l'agent en est informé.
+
+Sur une carte de suppression, le bouton **Supprimer** est en rouge : vérifiez
+le nom avant d'accepter. Un
+document supprimé disparaît de l'espace et de la recherche, comme si vous
+l'aviez supprimé vous-même.
+
+Si l'action échoue pour un moment, par exemple parce que le document est en
+cours d'analyse, la carte dit pourquoi et reste ouverte : **Réessayer** relance
+la même action. Si elle ne peut pas aboutir, par exemple parce que le dossier
+n'existe plus, que vous ne pouvez plus modifier l'espace ou que l'agent n'a
+jamais rédigé le document, la carte dit pourquoi et se ferme : l'agent en est
+informé et poursuit. Si le document ou le dossier a changé depuis la
+proposition de l'agent, rien n'est fait : redemandez à l'agent. Une carte sans réponse expire au bout de sept
+jours, sans rien changer. Une carte qui ne peut plus agir, parce qu'elle est
+faite, refusée, expirée ou en échec définitif, propose seulement **Fermer**.
 
 En cas de difficulté, voir
 [Problèmes courants](/help/fr/troubleshooting/common-problems).

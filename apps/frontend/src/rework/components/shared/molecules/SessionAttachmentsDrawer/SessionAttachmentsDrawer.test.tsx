@@ -57,11 +57,26 @@ import { sidePanelOpenRequestSlice } from "@rework/features/capabilities/sidePan
 vi.mock("../../../../../security/KeycloakService", () => ({
   KeyCloakService: { GetToken: () => "document-token", ensureFreshToken: async () => true },
 }));
-vi.mock("../Toast/ToastProvider", () => ({ useToast: () => ({ showError: vi.fn() }) }));
+const saving = vi.hoisted(() => ({ copy: vi.fn(), showSuccess: vi.fn() }));
+vi.mock("../Toast/ToastProvider", () => ({
+  useToast: () => ({ showError: vi.fn(), showSuccess: saving.showSuccess }),
+}));
 
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../../slices/controlPlane/controlPlaneApiEnhancements")>()),
   useMySpacesQuery: () => ({ currentData: [{ id: "space", kind: "team", name: "Cooking" }] }),
+  useCopyDocumentMutation: () => [saving.copy],
+}));
+vi.mock("@shared/organisms/FolderChoiceDialog/FolderChoiceDialog", () => ({
+  FolderChoiceDialog: ({ onChoose }: { onChoose: (destination: unknown) => void }) => (
+    <button
+      onClick={() =>
+        onChoose({ spaceId: "space", folderId: "folder", folderName: "Recettes", processingEnabled: true })
+      }
+    >
+      choose-folder
+    </button>
+  ),
 }));
 
 vi.mock("react-router-dom", async (importOriginal) => ({
@@ -351,6 +366,27 @@ describe("conversation files drawer", () => {
     expect(remove).toHaveBeenCalledWith("deck");
     expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   });
+  it("saves an attachment in a folder of the resources, processed as an upload, without agent provenance", async () => {
+    saving.copy.mockReturnValue({ unwrap: () => Promise.resolve({}) });
+    renderDrawer();
+    await selectAction("chatbot.sessionAttachments.save.action");
+    await click(button("choose-folder"));
+    expect(saving.copy).toHaveBeenCalledOnce();
+    expect(saving.copy.mock.calls[0][0]).toMatchObject({
+      id: "folder",
+      documentCopy: { source_document_id: "att-1", session_id: "session", profile: "fast" },
+    });
+    expect(saving.copy.mock.calls[0][0].documentCopy).not.toHaveProperty("tool_call_id");
+    expect(saving.showSuccess).toHaveBeenCalledOnce();
+    expect(button("choose-folder")).toBeUndefined();
+  });
+
+  it("offers no save to a reader", () => {
+    renderDrawer({ readOnly: true });
+    act(() => menuButton().dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(option("chatbot.sessionAttachments.save.action")).toBeUndefined();
+  });
+
   it("routes workspace deletion to its owner", async () => {
     const remove = vi.fn().mockResolvedValue(undefined);
     renderDrawer({

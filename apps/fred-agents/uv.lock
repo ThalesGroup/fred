@@ -931,6 +931,7 @@ source = { editable = "../../libs/capabilities/fred-capability-document-access" 
 dependencies = [
     { name = "fred-core" },
     { name = "fred-sdk", extra = ["agents"] },
+    { name = "langchain" },
     { name = "langchain-core" },
     { name = "pydantic" },
 ]
@@ -942,6 +943,7 @@ requires-dist = [
     { name = "detect-secrets", marker = "extra == 'dev'", specifier = ">=1.5.0" },
     { name = "fred-core", editable = "../../libs/fred-core" },
     { name = "fred-sdk", extras = ["agents"], editable = "../../libs/fred-sdk" },
+    { name = "langchain", specifier = ">=0.3.0" },
     { name = "langchain-core", specifier = ">=0.3.0" },
     { name = "pydantic", specifier = ">=2.7.0,<3.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.4.2" },
@@ -1388,6 +1390,7 @@ source = { editable = "../../libs/capabilities/fred-capability-writable-document
 dependencies = [
     { name = "fastapi" },
     { name = "fred-core" },
+    { name = "fred-runtime" },
     { name = "fred-sdk", extra = ["agents"] },
     { name = "langchain" },
     { name = "langchain-core" },
@@ -1403,6 +1406,7 @@ requires-dist = [
     { name = "detect-secrets", marker = "extra == 'dev'", specifier = ">=1.5.0" },
     { name = "fastapi", specifier = ">=0.110" },
     { name = "fred-core", editable = "../../libs/fred-core" },
+    { name = "fred-runtime", editable = "../../libs/fred-runtime" },
     { name = "fred-sdk", extras = ["agents"], editable = "../../libs/fred-sdk" },
     { name = "langchain", specifier = ">=0.3.0" },
     { name = "langchain-core", specifier = ">=0.3.0" },
@@ -1422,7 +1426,6 @@ dev = [
     { name = "bandit", specifier = ">=1.8.6" },
     { name = "basedpyright", specifier = "==1.31.0" },
     { name = "detect-secrets", specifier = ">=1.5.0" },
-    { name = "fred-runtime", editable = "../../libs/fred-runtime" },
     { name = "pytest", specifier = ">=8.4.2" },
     { name = "pytest-asyncio", specifier = ">=1.2.0" },
     { name = "pytest-cov", specifier = ">=6.2.1" },

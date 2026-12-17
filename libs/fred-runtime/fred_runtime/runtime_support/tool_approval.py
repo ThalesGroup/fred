@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -26,10 +26,12 @@ from fred_sdk.contracts.capability import CapabilityContext, HitlGateRequest, Hi
 from fred_sdk.contracts.context import BoundRuntimeContext, JsonScalar
 from fred_sdk.contracts.models import ToolApprovalPolicy
 from fred_sdk.contracts.runtime import (
+    AGENT_ACTION_STAGE,
     HumanChoiceOption,
     HumanInputRequest,
     PendingToolCall,
 )
+from langchain_core.tools import BaseTool
 
 from fred_runtime.execution_errors import localize
 
@@ -88,6 +90,77 @@ _APPROVAL = {
         "cancel_many": "Ne pas exécuter ces outils et terminer le tour.",
     },
 }
+
+
+# Declared by a native tool that proposes an agent action, in its MCP definition's
+# `_meta` and its bound metadata: it asks the person from inside its call, on a card
+# Control Plane owns. Where a person can approve, no gate asks before it; where nobody
+# can, the gate refuses it.
+PROPOSES_ACTION_META_KEY = "fred/proposes_action"
+
+# What a run that cannot reach a person reads when it calls a tool needing their
+# approval anyway (the tool is hidden from it, but a prompt or a result may still name it).
+DELEGATED_APPROVAL_REFUSAL = (
+    "This tool needs a person's approval, which an agent called by another "
+    "agent cannot get: it was not run, and nothing it would do was done. "
+    "In your answer, say what you prepared and that this step still needs "
+    "the user."
+)
+
+_AGENT_ACTION = {
+    "en": {
+        "title": "Confirm the agent's action",
+        "question": "The agent asks to make this change in your space.",
+    },
+    "fr": {
+        "title": "Confirmer l'action de l'agent",
+        "question": "L'agent demande à faire cette modification dans votre espace.",
+    },
+}
+
+
+def proposes_action(tool: object) -> bool:
+    metadata = getattr(tool, "metadata", None)
+    return isinstance(metadata, Mapping) and bool(
+        metadata.get(PROPOSES_ACTION_META_KEY)
+    )
+
+
+def proposing_tool_names(tools: Sequence[BaseTool]) -> frozenset[str]:
+    return frozenset(tool.name for tool in tools if proposes_action(tool))
+
+
+def build_agent_action_request(
+    *,
+    language: str | None,
+    action_id: str,
+    tool_call_id: str | None,
+    tool_name: str,
+    tool_args: Mapping[str, object],
+) -> HumanInputRequest:
+    """The pause for one proposed agent action: one card per proposal, whose
+    occurrence is the proposal's id, so it stays distinct even when a provider
+    reuses tool call ids."""
+
+    texts = localize(_AGENT_ACTION, language)
+    approval = localize(_APPROVAL, language)
+    return HumanInputRequest(
+        stage=AGENT_ACTION_STAGE,
+        title=texts["title"],
+        question=texts["question"],
+        choices=(
+            HumanChoiceOption(id="proceed", label=approval["proceed"], default=True),
+            HumanChoiceOption(id="cancel", label=approval["cancel"]),
+        ),
+        occurrence_id=action_id,
+        pending_calls=(
+            PendingToolCall(
+                tool_call_id=tool_call_id or "",
+                tool_name=tool_name,
+                args_preview=_truncate_for_human_review(dict(tool_args)),
+            ),
+        ),
+    )
 
 
 def tool_approval_refusal_message(language: str | None) -> str:
@@ -200,12 +273,14 @@ class ToolApproval:
         approval_policy: ToolApprovalPolicy,
         capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
         waive_required: bool = True,
+        proposing_tools: Collection[str] = (),
     ) -> None:
         self._approval_policy = approval_policy
         self.capability_hitl = dict(capability_hitl or {})
         # False where nobody can approve (a delegated or native child): a
         # required tool is then always stopped, whatever its predicate says.
         self._waive_required = waive_required
+        self.proposing_tools = frozenset(proposing_tools)
 
     def requires_human_approval(self, tool_name: str) -> bool:
         return self._approval_policy.enabled and tool_name in set(
@@ -219,6 +294,10 @@ class ToolApproval:
         *,
         messages: Sequence[Any] = (),
     ) -> tuple[bool, str | None]:
+        # A tool that proposes an agent action asks the person itself; where nobody
+        # can approve, the gate stops it.
+        if tool_name in self.proposing_tools:
+            return not self._waive_required, None
         bound = self.capability_hitl.get(tool_name)
         if bound is None:
             return self.requires_human_approval(tool_name), None

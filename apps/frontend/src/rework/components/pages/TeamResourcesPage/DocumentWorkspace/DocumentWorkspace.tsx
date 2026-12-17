@@ -15,13 +15,12 @@
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fromEvent } from "file-selector";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useDispatch, useSelector } from "react-redux";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select";
 import ResourceExplorer from "@shared/organisms/ResourceExplorer/ResourceExplorer.tsx";
-import ResourceTreeDrawer from "./ResourceTreeDrawer/ResourceTreeDrawer.tsx";
+import ResourceTreeDrawer, { type TreeAction } from "./ResourceTreeDrawer/ResourceTreeDrawer.tsx";
 import type { DataTableColumn, SortState } from "@shared/molecules/DataTable/DataTable.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu.tsx";
@@ -77,7 +76,8 @@ import {
   useGetTeamQuery,
   useUsersByIdsQuery,
 } from "../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements";
-import { normalizeApiError } from "@core/errors/normalizeApiError";
+import { writeRefusal } from "@rework/features/writeFailure";
+import { deletedDeliverables } from "@rework/features/deletedDeliverables";
 import { userDisplayName } from "@core/utils/userDisplayName.ts";
 import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { formatBytes } from "@shared/utils/formatBytes.ts";
@@ -85,6 +85,8 @@ import { formatDateTime } from "../../../../utils/formatDateTime.ts";
 import CreateFolderModal from "../CreateFolderModal/CreateFolderModal.tsx";
 import ManageLabelsModal from "../ManageLabelsModal/ManageLabelsModal.tsx";
 import RenameModal from "../RenameModal/RenameModal.tsx";
+import { DocumentVersionsDialog } from "../DocumentVersionsDialog/DocumentVersionsDialog";
+import { FolderChoiceDialog, type FolderDestination } from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
 import { StatusChip } from "@shared/molecules/StatusChip/StatusChip.tsx";
 import type { DocStatus } from "@shared/atoms/DocStatusBadge/DocStatusBadge.tsx";
 import BulkActionsBar from "../BulkActionsBar/BulkActionsBar.tsx";
@@ -116,7 +118,12 @@ import {
   useRenameFolderMutation,
   useDeleteFolderMutation,
   useDeleteDocumentMutation,
+  useRenameDocumentMutation,
+  useCopyDocumentMutation,
+  useMoveDocumentMutation,
+  useMoveFolderMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { Document as ManagerDocument, Folder } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   presentManagerDocument,
   managerProcessingErrors,
@@ -180,15 +187,15 @@ const isUserAssetsTag = (name: string, path?: string | null) => name === "User A
 
 type Row = { kind: "folder"; node: TagNode } | { kind: "document"; doc: ResourceDocument };
 
-type DocumentPatch = { retrievable?: boolean; labels?: string[] };
+/** Work in flight carries a drive document's content or placement: it cannot move yet. */
+const managerBusy = (doc: ResourceDocument) =>
+  doc.managerProcessing?.status === "pending" ||
+  doc.managerProcessing?.status === "running" ||
+  !!doc.managerDocument?.retrievable_pending;
 
-function managerDeletionDetail(error: unknown, t: TFunction): string | undefined {
-  const { kind, detail } = normalizeApiError(error);
-  if (kind === "conflict" && detail === "folder is not empty") {
-    return t("rework.resources.toast.deleteFolderNotEmpty");
-  }
-  return detail;
-}
+/** What holds a new version of a drive document: a search inclusion change under way.
+ * Processing does not: the version supersedes it. */
+const versionHeld = (doc: ResourceDocument) => !!doc.managerDocument?.retrievable_pending;
 
 const pathIsWithinFolder = (path: string | null, folder: string) =>
   path !== null && (path === folder || path.startsWith(`${folder}/`));
@@ -196,7 +203,7 @@ const pathIsWithinFolder = (path: string | null, folder: string) =>
 const renamedFolderPath = (path: string | null, oldFull: string, newFull: string) =>
   pathIsWithinFolder(path, oldFull) ? `${newFull}${path!.slice(oldFull.length)}` : path;
 
-type DocMenuAction = "copyName" | "rename" | "download" | "searchable" | "relaunch" | "delete" | "labels";
+type DocMenuAction = TreeAction;
 
 function rowKey(row: Row): string {
   return row.kind === "folder" ? `folder:${row.node.full}` : `doc:${row.doc.identity.document_uid}`;
@@ -305,6 +312,11 @@ function DocumentWorkspace({
   const [createManagerFolder] = useCreateFolderMutation();
   const [renameManagerFolder] = useRenameFolderMutation();
   const [deleteDocument] = useDeleteDocumentMutation();
+  const [renameManagerDocument] = useRenameDocumentMutation();
+  const [copyManagerDocument] = useCopyDocumentMutation();
+  const [moveManagerDocument] = useMoveDocumentMutation();
+  const [moveManagerFolder] = useMoveFolderMutation();
+  const [isCopying, setIsCopying] = useState(false);
   const [deleteManagerFolder] = useDeleteFolderMutation();
   const folderDeletions = useRef(new Map<string, Promise<unknown>>());
   const deleteManagerOnce = useCallback(
@@ -368,23 +380,9 @@ function DocumentWorkspace({
     };
   }, []);
 
-  const [treeRevision, setTreeRevision] = useState(0);
-  const [treeDocumentPatches, setTreeDocumentPatches] = useState<Record<string, DocumentPatch>>({});
   const refetchTags = useCallback(() => {
     onDocumentsChanged?.();
-    const request = refetchTagsQuery();
-    void Promise.resolve(request).then(
-      () => {
-        if (mounted.current) {
-          setTreeDocumentPatches({});
-          setTreeRevision((value) => value + 1);
-        }
-      },
-      () => {
-        if (mounted.current) setTreeRevision((value) => value + 1);
-      },
-    );
-    return request;
+    return refetchTagsQuery();
   }, [refetchTagsQuery, onDocumentsChanged]);
 
   // Has the library we were rooted at been found? Not yet loaded and deleted
@@ -447,13 +445,22 @@ function DocumentWorkspace({
     return () => document.removeEventListener("pointerdown", clearSelectedText, true);
   }, []);
   const [renameTarget, setRenameTarget] = useState<
-    { kind: "folder"; node: TagNode } | { kind: "document"; doc: DocumentMetadata; tagId?: string } | null
+    { kind: "folder"; node: TagNode } | { kind: "document"; doc: ResourceDocument; tagId?: string } | null
   >(null);
   // Document whose per-stage ingestion errors are being shown (#2315).
   // The vocabulary query itself lives inside ManageLabelsModal — it only
   // needs to be fetched while that dialog is open, which is exactly this
   // component's own mount lifetime (see the conditional render below).
   const [labelsTarget, setLabelsTarget] = useState<DocumentMetadata | null>(null);
+  const [copyTarget, setCopyTarget] = useState<ResourceDocument | null>(null);
+  const [moveTarget, setMoveTarget] = useState<
+    { kind: "folder"; folder: Folder } | { kind: "document"; document: ManagerDocument; name: string } | null
+  >(null);
+  const [isMoving, setIsMoving] = useState(false);
+  const [versionsTarget, setVersionsTarget] = useState<ResourceDocument | null>(null);
+  // One request key per destination while the copy dialog is open: copying again after a
+  // failure or a lost reply retries the same copy instead of adding another one.
+  const copyKeys = useRef(new Map<string, string>());
   const relaunchRequests = useRef(new Set<string>());
   const [pendingRelaunches, setPendingRelaunches] = useState(new Set<string>());
   const [profilePromptOpen, setProfilePromptOpen] = useState(false);
@@ -585,15 +592,6 @@ function DocumentWorkspace({
   // sorted folder. Same lifetime as rowsPerPage — one setting for the view.
 
   const [browseDocumentsByTag] = useBrowseDocumentsByTagKnowledgeFlowV1DocumentsMetadataBrowsePostMutation();
-  const browseTreeDocuments = useCallback(
-    async (tagId: string, offset: number, limit: number) => {
-      const result = await browseDocumentsByTag({
-        browseDocumentsByTagRequest: { tag_id: tagId, offset, limit, sort_by: "name", sort_order: "asc" },
-      }).unwrap();
-      return { documents: result.documents, total: result.total };
-    },
-    [browseDocumentsByTag],
-  );
   const latestPageRequest = useRef(new Map<string, symbol>());
   const [fetchTagSizes] = useTagSizesKnowledgeFlowV1DocumentsMetadataTagSizesPostMutation();
   const [processDocuments] = useProcessDocumentsKnowledgeFlowV1ProcessDocumentsPostMutation();
@@ -937,7 +935,7 @@ function DocumentWorkspace({
               if (mounted.current && locationRef.current === location)
                 showError?.({
                   summary: t("validation.error"),
-                  detail: managerDeletionDetail(e, t) ?? t("rework.resources.toast.deleteFolderError"),
+                  detail: writeRefusal(e, t, { folder: true }),
                 });
             }
           },
@@ -1409,7 +1407,7 @@ function DocumentWorkspace({
     if (managerSpaceId) {
       showConfirmationDialog({
         title: t("rework.resources.action.delete"),
-        message:
+        message: [
           selectedFolders.length === 0
             ? t("rework.resources.confirm.deleteManagerDocuments", { count: selectedDocs.length })
             : selectedDocs.length === 0
@@ -1418,6 +1416,10 @@ function DocumentWorkspace({
                   folderCount: selectedFolders.length,
                   docCount: selectedDocs.length,
                 }),
+          ...selectedDocs.flatMap((doc) =>
+            deletedDeliverables(documentDisplayName(doc), directory?.deliverables?.[doc.managerDocument!.id], t),
+          ),
+        ].join(" "),
         onConfirm: async () => {
           if (!mounted.current || locationRef.current !== location || managerBulkPending.current) return;
           managerBulkPending.current = true;
@@ -1433,7 +1435,10 @@ function DocumentWorkspace({
           const failures = outcomes.filter((result) => result.status === "rejected").length;
           if (failures) {
             const outcome = outcomes.length === 1 ? outcomes[0] : undefined;
-            const detail = outcome?.status === "rejected" ? managerDeletionDetail(outcome.reason, t) : undefined;
+            const detail =
+              outcome?.status === "rejected"
+                ? writeRefusal(outcome.reason, t, { folder: !selectedDocs.length })
+                : undefined;
             showError?.({
               summary: t("validation.error"),
               detail:
@@ -1521,10 +1526,6 @@ function DocumentWorkspace({
       }
       return next;
     });
-    setTreeDocumentPatches((previous) => ({
-      ...previous,
-      [documentUid]: { ...previous[documentUid], retrievable },
-    }));
   };
 
   const toggleSearchable = async (doc: DocumentMetadata) => {
@@ -1546,10 +1547,6 @@ function DocumentWorkspace({
       }
       return next;
     });
-    setTreeDocumentPatches((previous) => ({
-      ...previous,
-      [documentUid]: { ...previous[documentUid], labels },
-    }));
   };
 
   const bulkToggleSearchable = async () => {
@@ -1711,7 +1708,14 @@ function DocumentWorkspace({
         () => showError?.({ summary: t("rework.resources.toast.copyNameError") }),
       );
 
-  const moreOptionsForFolder = (node: TagNode): OptionModel<"copyName" | "rename" | "delete">[] => {
+  const moveToOption: OptionModel<"moveTo"> = {
+    value: "moveTo",
+    key: "moveTo",
+    label: t("rework.resources.action.moveTo"),
+    icon: { category: "outlined", type: "drive_file_move" },
+  };
+
+  const moreOptionsForFolder = (node: TagNode): OptionModel<"copyName" | "rename" | "moveTo" | "delete">[] => {
     if (!canCreateFolder || (!node.managerFolder && !node.tagsHere[0])) return [copyNameOption];
     return [
       copyNameOption,
@@ -1721,6 +1725,7 @@ function DocumentWorkspace({
         label: t("rework.resources.action.rename"),
         icon: { category: "outlined", type: "drive_file_rename_outline" },
       },
+      ...(node.managerFolder ? [moveToOption] : []),
       {
         value: "delete",
         key: "delete",
@@ -1747,13 +1752,31 @@ function DocumentWorkspace({
       });
     }
     // Download is read-only — offered regardless of canCreateFolder, unlike
-    // the three mutating actions around it.
+    // the mutating actions around it.
     options.push({
       value: "download",
       key: "download",
       label: t("rework.resources.action.download"),
       icon: { category: "outlined", type: "download" },
     });
+    // Copying reads this document: offered to every reader; the dialog picks a folder they can write.
+    if (doc.managerDocument && managerSpaceId) {
+      options.push({
+        value: "copyTo",
+        key: "copyTo",
+        label: t("rework.resources.action.copyTo"),
+        icon: { category: "outlined", type: "file_copy" },
+      });
+      // Moving sits under copying: both choose a folder, and moving also needs Write here.
+      if (canCreateFolder) options.push(moveToOption);
+      // Listing and downloading versions needs Read; adding one, Write (in the dialog).
+      options.push({
+        value: "versions",
+        key: "versions",
+        label: t("rework.resources.action.versions"),
+        icon: { category: "outlined", type: "history" },
+      });
+    }
     if (canCreateFolder) {
       // Labels are descriptive metadata, not resource management — only
       // checks the document's own UPDATE access server-side, same gate as
@@ -1801,28 +1824,104 @@ function DocumentWorkspace({
     }
     return doc.managerDocument
       ? options.map((option) =>
-          option.value === "delete" || option.value === "copyName"
+          option.value === "delete" ||
+          option.value === "copyName" ||
+          option.value === "copyTo" ||
+          option.value === "versions"
             ? option
-            : {
-                ...option,
-                disabled:
-                  option.value !== "download" &&
-                  option.value !== "searchable" &&
-                  !(option.value === "relaunch" && directory?.processing_enabled),
-                tooltip:
-                  option.value !== "download" &&
-                  option.value !== "searchable" &&
-                  !(option.value === "relaunch" && directory?.processing_enabled)
-                    ? t("rework.resources.documentsUnavailable")
-                    : undefined,
-              },
+            : option.value === "rename"
+              ? {
+                  ...option,
+                  // Work in flight carries the current name; the server refuses the rename too.
+                  disabled: !!activeTask,
+                  tooltip: activeTask ? t("rework.resources.action.renameDisabledWhileProcessing") : undefined,
+                }
+              : option.value === "moveTo"
+                ? {
+                    ...option,
+                    // Search follows a move once nothing else is changing it; the server refuses too.
+                    disabled: managerBusy(doc),
+                    tooltip: managerBusy(doc) ? t("rework.resources.action.moveDisabledWhileProcessing") : undefined,
+                  }
+                : {
+                    ...option,
+                    disabled:
+                      option.value !== "download" &&
+                      option.value !== "searchable" &&
+                      !(option.value === "relaunch" && directory?.processing_enabled),
+                    tooltip:
+                      option.value !== "download" &&
+                      option.value !== "searchable" &&
+                      !(option.value === "relaunch" && directory?.processing_enabled)
+                        ? t("rework.resources.documentsUnavailable")
+                        : undefined,
+                  },
         )
       : options;
+  };
+
+  // A replay of the dialog's key answers the same copy, or retries it after a failure.
+  const copyDocument = async (doc: ResourceDocument, destination: FolderDestination) => {
+    const source = doc.managerDocument;
+    if (!source) return;
+    const profile = directory?.processing_enabled ? doc.managerProcessing?.profile : undefined;
+    const copyKey = copyKeys.current.get(destination.folderId) ?? crypto.randomUUID();
+    copyKeys.current.set(destination.folderId, copyKey);
+    setIsCopying(true);
+    try {
+      const receipt = await copyManagerDocument({
+        id: destination.folderId,
+        "Idempotency-Key": copyKey,
+        documentCopy: { source_document_id: source.id, ...(profile ? { profile } : {}) },
+      }).unwrap();
+      if (!mounted.current || locationRef.current !== location) return;
+      setCopyTarget(null);
+      showSuccess?.({
+        summary:
+          receipt.name === source.name
+            ? t("rework.resources.copyDialog.copied", { folder: destination.folderName })
+            : t("rework.resources.copyDialog.copiedAs", { folder: destination.folderName, name: receipt.name }),
+      });
+    } catch (e) {
+      if (mounted.current && locationRef.current === location)
+        showError?.({ summary: t("validation.error"), detail: writeRefusal(e, t) });
+    } finally {
+      if (mounted.current) setIsCopying(false);
+    }
+  };
+
+  const moveItem = async (destination: FolderDestination) => {
+    if (!moveTarget) return;
+    setIsMoving(true);
+    try {
+      if (moveTarget.kind === "document")
+        await moveManagerDocument({
+          id: moveTarget.document.id,
+          documentFolder: { folder_id: destination.folderId },
+        }).unwrap();
+      else
+        await moveManagerFolder({
+          id: moveTarget.folder.id,
+          folderParent: { parent_id: destination.folderId || null },
+        }).unwrap();
+      if (!mounted.current || locationRef.current !== location) return;
+      setMoveTarget(null);
+      showSuccess?.({ summary: t("rework.resources.moveDialog.moved", { folder: destination.folderName }) });
+    } catch (e) {
+      if (mounted.current && locationRef.current === location)
+        showError?.({
+          summary: t("validation.error"),
+          detail: writeRefusal(e, t, { folder: moveTarget.kind === "folder" }),
+        });
+    } finally {
+      if (mounted.current) setIsMoving(false);
+    }
   };
 
   const handleFolderAction = (node: TagNode, value: DocMenuAction) => {
     if (value === "copyName") void copyName(node.name);
     if (value === "rename") setRenameTarget({ kind: "folder", node });
+    if (value === "moveTo" && node.managerFolder) setMoveTarget({ kind: "folder", folder: node.managerFolder });
     if (value === "delete") void confirmDeleteFolder(node);
   };
 
@@ -1830,6 +1929,13 @@ function DocumentWorkspace({
     const selectedTag = (tags ?? []).find((tag) => tag.id === tagId);
     if (value === "copyName") void copyName(doc.identity.document_name);
     if (value === "rename") setRenameTarget({ kind: "document", doc, tagId });
+    if (value === "versions" && doc.managerDocument) setVersionsTarget(doc);
+    if (value === "moveTo" && doc.managerDocument)
+      setMoveTarget({ kind: "document", document: doc.managerDocument, name: documentDisplayName(doc) });
+    if (value === "copyTo" && doc.managerDocument) {
+      copyKeys.current = new Map();
+      setCopyTarget(doc);
+    }
     if (value === "download") {
       if (doc.managerDocument)
         void downloadManagerDocument(doc.managerDocument).catch(() =>
@@ -1842,11 +1948,13 @@ function DocumentWorkspace({
     if (value === "relaunch" && (doc.managerDocument || tagId)) void relaunchIngestion([doc], tagId ?? "");
     if (value === "delete" && doc.managerDocument) {
       const id = doc.managerDocument.id;
+      const name = documentDisplayName(doc);
       showConfirmationDialog({
         title: t("rework.resources.action.delete"),
-        message: t("rework.resources.confirm.deleteManagerDocument", {
-          name: documentDisplayName(doc),
-        }),
+        message: [
+          t("rework.resources.confirm.deleteManagerDocument", { name }),
+          ...deletedDeliverables(name, directory?.deliverables?.[id], t),
+        ].join(" "),
         onConfirm: async () => {
           if (!mounted.current || locationRef.current !== location) return;
           try {
@@ -1857,7 +1965,7 @@ function DocumentWorkspace({
             if (mounted.current && locationRef.current === location)
               showError?.({
                 summary: t("validation.error"),
-                detail: managerDeletionDetail(e, t) ?? t("validation.error"),
+                detail: writeRefusal(e, t),
               });
           }
         },
@@ -2052,7 +2160,12 @@ function DocumentWorkspace({
         if (!uid) return <span className={styles.nowrapCell}>—</span>;
         // The manager listing resolves names itself, in the same response.
         const managerName = directory?.uploaders[uid];
-        if (managerName) return <span className={styles.nowrapCell}>{managerName}</span>;
+        const agent =
+          row.kind === "document" && row.doc.managerDocument && directory?.agents?.[row.doc.managerDocument.id];
+        if (managerName) {
+          const author = agent ? t("rework.resources.addedVia", { person: managerName, agent }) : managerName;
+          return <span className={styles.nowrapCell}>{author}</span>;
+        }
         const summary = uploaderById.get(uid);
         // A doc just uploaded this session adds a brand-new uid to
         // uploaderUids above, which re-keys the batched query and starts a
@@ -2339,24 +2452,15 @@ function DocumentWorkspace({
                 }
               : undefined
           }
-          refreshVersion={treeRevision}
-          sharedPages={perTag}
-          documentPatches={treeDocumentPatches}
-          reuseSharedPages={ordering.by === "name" && ordering.order === "asc"}
-          currentTagId={currentTagId}
           currentFull={currentFull}
           onNavigate={navigateTo}
-          onPreview={commands.preview}
           folderOptions={moreOptionsForFolder}
-          fileOptions={moreOptionsForDoc}
           // A Control Plane drop needs the folder itself: the tree root of a Knowledge
           // Base view is only an id, and dropping there would upload to the space root.
           getFolderDropProps={(node) =>
             node.full && (!managerSpaceId || node.managerFolder) ? folderDropProps(node, canCreateFolder, "tree") : {}
           }
           onFolderAction={handleFolderAction}
-          onFileAction={handleDocumentAction}
-          browseDocuments={browseTreeDocuments}
         />
         <ResourceExplorer<Row>
           resizableColumns
@@ -2614,6 +2718,39 @@ function DocumentWorkspace({
           if (!managerSpaceId) void refetchTags();
         }}
       />
+      {copyTarget?.managerDocument && managerSpaceId && (
+        <FolderChoiceDialog
+          key={location}
+          open
+          documentName={documentDisplayName(copyTarget)}
+          spaceId={managerSpaceId}
+          folderId={copyTarget.managerDocument.folder_id}
+          busy={isCopying}
+          onCancel={() => setCopyTarget(null)}
+          onChoose={(destination) => void copyDocument(copyTarget, destination)}
+        />
+      )}
+      {moveTarget && managerSpaceId && (
+        <FolderChoiceDialog
+          key={location}
+          open
+          documentName={moveTarget.kind === "document" ? moveTarget.name : moveTarget.folder.name}
+          spaceId={managerSpaceId}
+          folderId={moveTarget.kind === "document" ? moveTarget.document.folder_id : moveTarget.folder.parent_id}
+          choice={{ kind: "move", folderId: moveTarget.kind === "folder" ? moveTarget.folder.id : undefined }}
+          busy={isMoving}
+          onCancel={() => setMoveTarget(null)}
+          onChoose={(destination) => void moveItem(destination)}
+        />
+      )}
+      {versionsTarget?.managerDocument && (
+        <DocumentVersionsDialog
+          key={location}
+          document={versionsTarget.managerDocument}
+          canWrite={canCreateFolder && !versionHeld(versionsTarget)}
+          onClose={() => setVersionsTarget(null)}
+        />
+      )}
       {renameTarget && (
         <RenameModal
           key={managerSpaceId ? location : undefined}
@@ -2631,11 +2768,7 @@ function DocumentWorkspace({
                   }).unwrap();
                 } catch (e) {
                   if (mounted.current && locationRef.current === location)
-                    showError?.({
-                      summary: t("validation.error"),
-                      detail:
-                        (e as { data?: { detail?: string } }).data?.detail ?? t("rework.resources.folderModal.error"),
-                    });
+                    showError?.({ summary: t("validation.error"), detail: writeRefusal(e, t, { folder: true }) });
                   throw e;
                 }
               } else {
@@ -2645,6 +2778,17 @@ function DocumentWorkspace({
                 await commands.renameFolder(renameTarget.node, newName);
                 setCurrentFolderFull((path) => renamedFolderPath(path, oldFull, newFull));
                 setNavigationHistory((history) => history.map((path) => renamedFolderPath(path, oldFull, newFull)));
+              }
+            } else if (renameTarget.doc.managerDocument) {
+              try {
+                await renameManagerDocument({
+                  id: renameTarget.doc.managerDocument.id,
+                  documentRename: { name: newName },
+                }).unwrap();
+              } catch (e) {
+                if (mounted.current && locationRef.current === location)
+                  showError?.({ summary: t("validation.error"), detail: writeRefusal(e, t) });
+                throw e;
               }
             } else {
               await commands.renameDocument(renameTarget.doc, newName, renameTarget.tagId);

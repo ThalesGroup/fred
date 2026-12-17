@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
@@ -25,6 +25,13 @@ import { countUnicodeCodePoints } from "@core/utils/chatInput";
 import type { HitlRequestPart, HitlResponsePart } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { hitlRendererForTool } from "@rework/features/capabilities/hitlRendererRegistry";
+import { AgentActionCard } from "@rework/features/agentActions/AgentActionCard";
+import {
+  AGENT_ACTION_KINDS,
+  AGENT_ACTION_STAGE,
+  closable as agentActionClosable,
+} from "@rework/features/agentActions/agentActionStage";
+import { useAgentActionQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import styles from "./HitlPrompt.module.css";
 
 /** Where each grouped question stands, shown as the icon of its tab. */
@@ -102,8 +109,23 @@ export function HitlPrompt({
   const { t } = useTranslation();
   const payload = event.payload;
   const pendingCalls = payload.pending_calls ?? [];
-  const declaredPresentation =
-    payload.stage === "tool_approval" && pendingCalls.length === 1
+  // An agent action's card reads its proposal, by the occurrence id, from Control Plane.
+  const agentActionId = payload.stage === AGENT_ACTION_STAGE ? payload.occurrence_id : undefined;
+  const agentAction = useAgentActionQuery({ id: agentActionId ?? "" }, { skip: !agentActionId }).currentData;
+  const actionKeys = agentAction && `rework.agentActions.${agentAction.kind}`;
+  // A deletion de-emphasizes accepting and emphasizes keeping, like a critical dialog.
+  const destructive = !!agentAction && !!AGENT_ACTION_KINDS[agentAction.kind].destructive;
+  const closable = !!agentAction && agentActionClosable(agentAction);
+  const declaredPresentation = actionKeys
+    ? {
+        titleKey: `${actionKeys}.title`,
+        questionKey: `${actionKeys}.question`,
+        choiceLabelKeys: {
+          proceed: agentAction.can_retry ? "rework.agentActions.retry" : `${actionKeys}.accept`,
+          cancel: closable ? "common.close" : "rework.agentActions.refuse",
+        },
+      }
+    : payload.stage === "tool_approval" && pendingCalls.length === 1
       ? hitlRendererForTool(pendingCalls[0].tool_name)?.presentation
       : undefined;
   const presentation =
@@ -128,6 +150,14 @@ export function HitlPrompt({
   // What capability renderers do with the choice, keyed by gated call.
   const decisions = useRef(new Map<string, (choiceId: string, preflight?: boolean) => Promise<boolean>>());
   const [deciding, setDeciding] = useState(false);
+  const registerAgentAction = useCallback(
+    (decide?: (choiceId: string, preflight?: boolean) => Promise<boolean>) => {
+      if (!agentActionId) return;
+      if (decide) decisions.current.set(agentActionId, decide);
+      else decisions.current.delete(agentActionId);
+    },
+    [agentActionId],
+  );
   const busy = resuming || deciding;
   const questionTabsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -153,6 +183,8 @@ export function HitlPrompt({
   }, [hasQuestionTabs]);
   const freeText = freeTextValue ?? localFreeText;
   const characterInfoId = useId();
+  // The card's summary names what a choice acts on; each choice is described by it.
+  const summaryId = useId();
   const characterCount = countUnicodeCodePoints(freeText);
   const isOverLimit = maxChatInputChars !== undefined && characterCount > maxChatInputChars;
   const answerQuestion = (answer: string | boolean | undefined, text?: string, skipped = false) => {
@@ -177,21 +209,29 @@ export function HitlPrompt({
     }
   };
   // In a grouped card a choice replaces any typed "Other" answer, so the field is cleared.
+  const approval = payload.stage === "tool_approval" || !!agentActionId;
   const chooseChoice = (id: string) => {
-    if (payload.stage === "tool_approval" && decisions.current.size > 0) void decideThenAnswer(id);
+    // An agent action's choice is the card's decision; the run never resumes without it.
+    if (agentActionId) {
+      if (decisions.current.has(agentActionId)) void decideThenAnswer(id);
+    } else if (approval && decisions.current.size > 0) void decideThenAnswer(id);
     else if (collectingAnswers) {
       if (freeText) setFreeText("");
       answerQuestion(id);
     } else answerQuestion(id, freeText.trim() ? freeText : undefined);
   };
   const cardRef = useRef<HTMLDivElement>(null);
+  // Keeping comes first on a deletion, so the first number key never deletes.
   const choices = readonly
     ? []
-    : (payload.choices ?? []).map((choice) =>
-        presentation
-          ? { ...choice, label: t(presentation.choiceLabelKeys[choice.id]), description: undefined }
-          : choice,
-      );
+    : (payload.choices ?? [])
+        .filter((choice) => !closable || choice.id !== "proceed")
+        .sort((a, b) => (destructive ? Number(a.id === "proceed") - Number(b.id === "proceed") : 0))
+        .map((choice) =>
+          presentation
+            ? { ...choice, label: t(presentation.choiceLabelKeys[choice.id]), description: undefined }
+            : choice,
+        );
   const approveForConversation =
     payload.stage === "tool_approval" &&
     (payload.pending_calls?.length ?? 0) > 0 &&
@@ -351,7 +391,14 @@ export function HitlPrompt({
           preview — enough to say WHICH call, never enough to judge it. A
           capability whose approval needs real context contributes a renderer
           keyed by tool name; everything else shows nothing extra, as before. */}
-      {(readonly && decision === "cancel" ? [] : pendingCalls).map((call) => {
+      {agentActionId && (
+        <AgentActionCard
+          actionId={agentActionId}
+          summaryId={summaryId}
+          onDecide={readonly ? undefined : registerAgentAction}
+        />
+      )}
+      {(readonly && decision === "cancel" ? [] : agentActionId ? [] : pendingCalls).map((call) => {
         const Renderer = hitlRendererForTool(call.tool_name)?.Component;
         const key = call.tool_call_id || call.tool_name;
         return Renderer ? (
@@ -391,8 +438,8 @@ export function HitlPrompt({
                 key={c.id}
                 className={[
                   styles.choice,
-                  payload.stage === "tool_approval" && c.id === "proceed" && styles.acceptChoice,
-                  payload.stage === "tool_approval" && c.id === "cancel" && styles.refuseChoice,
+                  approval && c.id === "proceed" && (destructive ? styles.destructiveChoice : styles.acceptChoice),
+                  approval && c.id === "cancel" && (destructive ? styles.keepChoice : styles.refuseChoice),
                   selected && styles.selectedChoice,
                 ]
                   .filter(Boolean)
@@ -403,6 +450,7 @@ export function HitlPrompt({
                 disabled={isOverLimit || busy}
                 aria-pressed={collectingAnswers ? selected : undefined}
                 aria-keyshortcuts={index < 9 ? String(index + 1) : undefined}
+                aria-describedby={agentActionId ? summaryId : undefined}
                 onClick={() => chooseChoice(c.id)}
               >
                 {index < 9 && <ChoiceBadge label={String(index + 1)} />}

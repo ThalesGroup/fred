@@ -1,0 +1,662 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The page's content, and beside it the selected item's panel from top to bottom. */
+.view {
+  display: flex;
+  flex: 1 0 auto;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+/* The process card, then the graph filling what is left of the page. */
+.main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+.meta {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.lockNotice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.description {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+/* Kicker and name on the left, the actions at the top right beside them, and the
+   roles below on a line of their own across the whole card. */
+.summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--spacing-2xs) var(--spacing-m);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container-low);
+  padding: var(--spacing-m);
+}
+
+.summaryMain {
+  display: contents;
+}
+
+.summaryMain > .kicker {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.summaryMain > .summaryTitle {
+  grid-row: 2;
+  grid-column: 1;
+}
+
+.summaryMain > .rolesLine {
+  grid-row: 3;
+  grid-column: 1 / -1;
+}
+
+.summaryTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.processName {
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-title-large);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Roles as small labels on one line: the card keeps its height. The list wraps those
+   that do not fit whole onto lines cut out of sight, and the way to all of them follows
+   it, pushed to the end of the card when the roles fill it. */
+.rolesLine {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  margin-top: var(--spacing-xs);
+  min-width: 0;
+}
+
+.roles {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  gap: 0 var(--spacing-m);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.rolesMore {
+  flex: none;
+}
+
+/* Role on top, holder below, on the card's own surface: narrow enough for every
+ * role to fit on one line. */
+.roleTag {
+  display: inline-flex;
+  flex: none;
+  flex-direction: column;
+  color: var(--on-surface);
+  font: var(--font-label-medium);
+  white-space: nowrap;
+}
+
+.roleTagName {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-3xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+
+.roleTag[data-hidden] {
+  visibility: hidden;
+}
+
+.roleTag[data-unassigned="true"] {
+  color: var(--warning);
+}
+
+.roleTag[data-unassigned="true"] .roleTagName {
+  color: inherit;
+}
+
+.summaryActions {
+  display: flex;
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-items: center;
+  align-self: start;
+  gap: var(--spacing-xs);
+}
+
+/* The roles dialog: one dropdown per role, stacked. */
+.roleForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  width: 100%;
+}
+
+.roleLine {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  width: 100%;
+  min-width: 0;
+}
+
+/* The dropdown, and its guidance button at the end of the line, level with the field. */
+.roleRow {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.roleSelect {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.roleGuidance {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+/* A deciding role without a member: its decisions wait, so it stands out. */
+.unassigned {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  color: var(--error);
+  font: var(--font-label-medium);
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+/* The graph, scrolling the selected card into sight. */
+/* Right under what sits above it, without the column's gap, and out to the page's
+   left, right and bottom edges, over the page's own insets: scrolled, the graph runs
+   up to every edge. The strip's own padding keeps the room at rest. */
+.stage {
+  position: relative;
+  flex: 1 0 320px;
+  margin: calc(-1 * var(--spacing-m));
+  min-width: 0;
+}
+
+/* Left to right, centred, with room around the graph; scrolls both ways when the
+   process is larger than the page. Its auto margins centre it while it fits and never
+   cut its start once it does not. */
+.strip {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  padding: var(--spacing-2xl) var(--spacing-xl);
+  overflow: auto;
+  /* Hidden until the pointer is over the strip or it holds the focus. */
+  scrollbar-color: transparent transparent;
+  scrollbar-width: thin;
+}
+
+.strip > * {
+  margin: auto;
+}
+
+.strip:hover,
+.strip:focus-within {
+  scrollbar-color: var(--outline-variant) transparent;
+}
+
+/* A checkpoint, between phases or between activities: one card holding its diamond
+   and its short name. The empty first row matches the name's row, so the diamond stays
+   on the line of the links. */
+.checkpointNode {
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  flex: none;
+  justify-items: center;
+  gap: var(--spacing-2xs);
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  padding: var(--spacing-3xs) 0;
+  min-width: var(--spacing-3xl);
+  max-width: 120px;
+  color: var(--on-surface);
+}
+
+.checkpointNode:hover {
+  background-color: var(--state-on-surface-hover);
+}
+
+.checkpointNode:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+.checkpointMark {
+  display: flex;
+  grid-row: 2;
+  align-items: center;
+  justify-self: stretch;
+}
+
+/* The links run on through the card, edge to edge, up to the diamond. */
+.checkpointMark::before,
+.checkpointMark::after {
+  flex: 1;
+  background-color: var(--outline-variant);
+  height: 1px;
+  content: "";
+}
+
+/* A diamond opening or closing its flow has nothing to link on that side. */
+[data-flow-start] > .checkpointNode > .checkpointMark::before,
+[data-flow-end] > .checkpointNode > .checkpointMark::after {
+  background-color: transparent;
+}
+
+/* The selected checkpoint: a ring around its diamond, a little away from it. */
+.checkpointNode.selected {
+  box-shadow: none;
+}
+
+.checkpointNode.selected .checkpointMark > * {
+  outline: 2px solid var(--primary);
+  outline-offset: var(--spacing-2xs);
+}
+
+/* The ring stands clear of the links. */
+.checkpointNode.selected .checkpointMark {
+  gap: var(--spacing-xs);
+}
+
+.checkpointName {
+  grid-row: 3;
+  align-self: start;
+  box-sizing: border-box;
+  padding-inline: var(--spacing-2xs);
+  max-width: 100%;
+  overflow: hidden;
+  font: var(--font-label-medium);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A phase card, without a fill, as wide as its content: its head selects the phase,
+   its own flow of activities follows. */
+.phaseCard {
+  display: flex;
+  position: relative;
+  flex: none;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  box-sizing: border-box;
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-m);
+  isolation: isolate;
+  padding: var(--spacing-s) var(--spacing-m);
+  color: var(--on-surface);
+}
+
+.phaseMain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+}
+
+.phaseMain::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: var(--radius-m);
+  content: "";
+}
+
+.phaseMain:hover::before {
+  background-color: var(--state-on-surface-hover);
+}
+
+.phaseMain:focus-visible {
+  outline: none;
+}
+
+.phaseMain:focus-visible::before {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.selected {
+  box-shadow: inset 0 0 0 1px var(--primary);
+  border-color: var(--primary);
+}
+
+.endNode {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  box-sizing: border-box;
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-full);
+  background-color: var(--surface-container);
+  padding: 0;
+  width: var(--spacing-3xl);
+  height: var(--spacing-3xl);
+  color: var(--on-surface);
+  font: var(--font-label-medium);
+  text-transform: uppercase;
+}
+
+.endNode:hover {
+  background-color: var(--surface-container-high);
+}
+
+/* `.endNode` comes after `.selected` and resets the border: restore it so the
+   selection ring is as thick as on the phase cards. */
+.endNode.selected {
+  border-color: var(--primary);
+}
+
+.endNode:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+.end_done {
+  background-color: var(--success-container);
+  color: var(--on-success-container);
+}
+
+.end_no_go {
+  background-color: var(--error-container);
+  color: var(--on-error-container);
+}
+
+.cardHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+/* A locked phase is dimmed, as disabled text is; it still opens. */
+.phaseCard[data-locked] > .phaseMain,
+.phaseCard[data-locked] > .phaseMain .cardKicker {
+  color: var(--state-text-disabled);
+}
+
+/* A phase in progress is named in its status's colour, as its activities are. */
+.cardKicker[data-status="in_progress"] {
+  color: var(--info);
+}
+
+.cardKicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium-emphasized);
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.cardName {
+  font: var(--font-title-medium);
+  white-space: nowrap;
+}
+
+/* The panel's column: its width comes from the resize handle on its left edge; its
+   height is the page's, whatever the panel holds. It stands over the graph's end. */
+.side {
+  position: relative;
+  flex: none;
+  z-index: 1;
+  max-width: 100%;
+}
+
+/* The selected item's work: its header stays, its body scrolls. */
+.panel {
+  display: flex;
+  position: absolute;
+  flex-direction: column;
+  box-sizing: border-box;
+  inset: 0;
+  box-shadow: var(--shadow-m);
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container);
+  padding-top: var(--spacing-m);
+  max-width: 100%;
+  overflow: hidden;
+}
+
+/* The scroll area owns the bottom padding. */
+.panelBody {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  /* Its own padding keeps focus rings inside what it clips; the header's own bottom
+     padding already parts the two. */
+  padding: var(--spacing-2xs) var(--spacing-m) var(--spacing-m);
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* The wiki page and close buttons, pinned to the panel's top right corner. */
+.panelActions {
+  display: flex;
+  position: absolute;
+  top: var(--spacing-xs);
+  right: var(--spacing-xs);
+  align-items: center;
+}
+
+/* The header, its body scrolled under it, gets a divider. */
+.panelActions + * {
+  border-bottom: 1px solid transparent;
+  padding: 0 var(--spacing-m) var(--spacing-s);
+}
+
+.panel[data-scrolled] > .panelActions + * {
+  border-bottom-color: var(--outline-variant);
+}
+
+/* A narrow screen keeps the graph short and puts the panel under it, its first card in
+   sight without scrolling. */
+@media (max-width: 1100px) {
+  .view {
+    flex-direction: column;
+  }
+
+  .main,
+  .stage {
+    flex: none;
+  }
+
+  /* The panel follows the graph: the graph stops above it. */
+  .view:has(.side) .stage {
+    margin-bottom: 0;
+  }
+
+  .strip {
+    position: static;
+    max-height: 55vh;
+  }
+
+  .panel {
+    position: static;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .panelBody {
+    overflow-y: visible;
+  }
+}
+
+/* On the panel's left edge, as the process assistant's handle: shown on hover, focus
+   and drag. */
+.resizeHandle {
+  display: flex;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  justify-content: center;
+  align-items: center;
+  transform: translateX(-50%);
+  z-index: 1;
+  cursor: col-resize;
+  width: var(--spacing-s);
+  touch-action: none;
+}
+
+.resizeHandle::before {
+  transition:
+    opacity 0.15s,
+    background-color 0.15s,
+    height 0.15s;
+  border-radius: var(--radius-s);
+  background: var(--outline-variant);
+  width: 4px;
+  height: 40px;
+  content: "";
+}
+
+.resizeHandle:hover::before,
+.resizeHandle:focus-visible::before,
+.resizeHandle[data-dragging]::before {
+  background: var(--primary);
+  height: 56px;
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
+/* Touch has no hover: the bar stays, or nothing would say the panel resizes. */
+@media (hover: hover) {
+  .resizeHandle:not([data-dragging], :hover, :focus-visible)::before {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resizeHandle::before {
+    transition: none;
+  }
+}
+
+/* The item's header, numbered like the editor's phases, its wiki page and the close
+   button at the end. */
+.detailHead {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+}
+
+.phaseNumber {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  box-sizing: border-box;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  padding-inline: var(--spacing-2xs);
+  min-width: var(--spacing-l);
+  height: var(--spacing-l);
+  color: var(--on-primary);
+  font: var(--font-label-medium-emphasized);
+}
+
+.detailTitle {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.phaseName {
+  margin: 0;
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+/* The item's kicker, then its status. */
+.phaseTitleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs) var(--spacing-xs);
+  /* Clear of the panel's corner buttons, which sit over this line only. */
+  margin-right: calc(var(--spacing-3xl) + var(--spacing-xs));
+  min-width: 0;
+}
+
+/* A panel opened from the keyboard takes the focus on its title. */
+.phaseName:focus-visible {
+  outline: 2px solid var(--primary);
+  border-radius: var(--radius-xs);
+}
+
+.resources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--spacing-s);
+}
+
+.textAction {
+  align-self: flex-start;
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: var(--font-label-medium);
+}
+
+.textAction:hover {
+  text-decoration: underline;
+}
+
+.textAction:focus-visible {
+  outline: 2px solid var(--primary);
+}

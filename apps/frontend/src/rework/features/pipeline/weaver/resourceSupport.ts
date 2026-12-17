@@ -219,6 +219,8 @@ export async function provisionDisposableAgent(
           template_id: template.template_id,
           display_name: `Self-test ${label} ${crypto.randomUUID()}`,
           usage_statement: "Disposable self-test instance.",
+          // The self-test reviews its own Engagement: only a reviewed agent can be enabled.
+          usage_validated: true,
           ...(capabilityIds ? { capability_ids: capabilityIds } : {}),
         },
       }),

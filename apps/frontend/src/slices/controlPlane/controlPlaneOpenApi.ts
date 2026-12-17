@@ -158,6 +158,15 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    agentAction: build.query<AgentActionApiResponse, AgentActionApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/agent-actions/${queryArg.id}` }),
+    }),
+    acceptAgentAction: build.mutation<AcceptAgentActionApiResponse, AcceptAgentActionApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/agent-actions/${queryArg.id}/acceptance`, method: "POST" }),
+    }),
+    refuseAgentAction: build.mutation<RefuseAgentActionApiResponse, RefuseAgentActionApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/agent-actions/${queryArg.id}/refusal`, method: "POST" }),
+    }),
     executeStream: build.mutation<ExecuteStreamApiResponse, ExecuteStreamApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/agents/execute/stream`,
@@ -311,6 +320,13 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.retrievalConfirmation,
       }),
     }),
+    abandonRetrieval: build.mutation<AbandonRetrievalApiResponse, AbandonRetrievalApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/document-processing/retrievable/${queryArg.id}/abandon`,
+        method: "POST",
+        body: queryArg.retrievalAbandon,
+      }),
+    }),
     retiredCorpora: build.query<RetiredCorporaApiResponse, RetiredCorporaApiArg>({
       query: () => ({ url: `/control-plane/v1/document-processing/vector-reindex/retired` }),
     }),
@@ -396,8 +412,22 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    renameDocument: build.mutation<RenameDocumentApiResponse, RenameDocumentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}`,
+        method: "PATCH",
+        body: queryArg.documentRename,
+      }),
+    }),
     content: build.query<ContentApiResponse, ContentApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/documents/${queryArg.id}/content` }),
+    }),
+    moveDocument: build.mutation<MoveDocumentApiResponse, MoveDocumentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/folder`,
+        method: "PUT",
+        body: queryArg.documentFolder,
+      }),
     }),
     preview: build.query<PreviewApiResponse, PreviewApiArg>({
       query: (queryArg) => ({
@@ -433,6 +463,34 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.setRetrievable,
       }),
     }),
+    versions: build.query<VersionsApiResponse, VersionsApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/documents/${queryArg.id}/versions` }),
+    }),
+    addVersion: build.mutation<AddVersionApiResponse, AddVersionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/versions`,
+        method: "POST",
+        body: queryArg.fileUpload,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+      }),
+    }),
+    copyVersion: build.mutation<CopyVersionApiResponse, CopyVersionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/versions/copies`,
+        method: "POST",
+        body: queryArg.newVersion,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+      }),
+    }),
+    versionContent: build.query<VersionContentApiResponse, VersionContentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/documents/${queryArg.id}/versions/${queryArg.versionId}/content`,
+      }),
+    }),
     createFolder: build.mutation<CreateFolderApiResponse, CreateFolderApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/folders`, method: "POST", body: queryArg.createFolder }),
     }),
@@ -466,11 +524,28 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    copyDocument: build.mutation<CopyDocumentApiResponse, CopyDocumentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/folders/${queryArg.id}/documents/copies`,
+        method: "POST",
+        body: queryArg.documentCopy,
+        headers: {
+          "Idempotency-Key": queryArg["Idempotency-Key"],
+        },
+      }),
+    }),
     preflight: build.mutation<PreflightApiResponse, PreflightApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/folders/${queryArg.id}/documents/preflight`,
         method: "POST",
         body: queryArg.preflight,
+      }),
+    }),
+    moveFolder: build.mutation<MoveFolderApiResponse, MoveFolderApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/folders/${queryArg.id}/parent`,
+        method: "PUT",
+        body: queryArg.folderParent,
       }),
     }),
     frontendConfig: build.query<FrontendConfigApiResponse, FrontendConfigApiArg>({
@@ -1394,31 +1469,22 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.setCommonPrompt,
       }),
     }),
-    getCreationAssistantSettings: build.query<
-      GetCreationAssistantSettingsApiResponse,
-      GetCreationAssistantSettingsApiArg
-    >({
+    getAssistantSettings: build.query<GetAssistantSettingsApiResponse, GetAssistantSettingsApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/creation-assistant`,
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/${queryArg.assistant}`,
       }),
     }),
-    resetCreationAssistantPrompt: build.mutation<
-      ResetCreationAssistantPromptApiResponse,
-      ResetCreationAssistantPromptApiArg
-    >({
+    resetAssistantPrompt: build.mutation<ResetAssistantPromptApiResponse, ResetAssistantPromptApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/creation-assistant`,
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/${queryArg.assistant}`,
         method: "DELETE",
       }),
     }),
-    patchCreationAssistantSettings: build.mutation<
-      PatchCreationAssistantSettingsApiResponse,
-      PatchCreationAssistantSettingsApiArg
-    >({
+    patchAssistantSettings: build.mutation<PatchAssistantSettingsApiResponse, PatchAssistantSettingsApiArg>({
       query: (queryArg) => ({
-        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/creation-assistant`,
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/${queryArg.assistant}`,
         method: "PATCH",
-        body: queryArg.patchCreationAssistant,
+        body: queryArg.patchAssistantSettings,
       }),
     }),
     listAgentInstances: build.query<ListAgentInstancesApiResponse, ListAgentInstancesApiArg>({
@@ -1444,6 +1510,23 @@ const injectedRtkApi = api.injectEndpoints({
         query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited` }),
       },
     ),
+    listTeamAgentCandidates: build.query<ListTeamAgentCandidatesApiResponse, ListTeamAgentCandidatesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited/candidates`,
+      }),
+    }),
+    addTeamAgent: build.mutation<AddTeamAgentApiResponse, AddTeamAgentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited/${queryArg.agentInstanceId}`,
+        method: "PUT",
+      }),
+    }),
+    removeTeamAgent: build.mutation<RemoveTeamAgentApiResponse, RemoveTeamAgentApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/inherited/${queryArg.agentInstanceId}`,
+        method: "DELETE",
+      }),
+    }),
     agentProfiles: build.mutation<AgentProfilesApiResponse, AgentProfilesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/agent-instances/profiles`,
@@ -1856,6 +1939,117 @@ const injectedRtkApi = api.injectEndpoints({
           agent_instance_id: queryArg.agentInstanceId,
           runtime_id: queryArg.runtimeId,
         },
+      }),
+    }),
+    processGetProject: build.query<ProcessGetProjectApiResponse, ProcessGetProjectApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/process` }),
+    }),
+    processAssociate: build.mutation<ProcessAssociateApiResponse, ProcessAssociateApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process`,
+        method: "POST",
+        body: queryArg.associateProcessRequest,
+      }),
+    }),
+    processAssistantGet: build.query<ProcessAssistantGetApiResponse, ProcessAssistantGetApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process-assistant`,
+        params: {
+          process_id: queryArg.processId,
+        },
+      }),
+    }),
+    processAssistantCreateConversation: build.mutation<
+      ProcessAssistantCreateConversationApiResponse,
+      ProcessAssistantCreateConversationApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process-assistant/conversations`,
+        method: "POST",
+        body: queryArg.createProcessConversationRequest,
+      }),
+    }),
+    processAct: build.mutation<ProcessActApiResponse, ProcessActApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/actions`,
+        method: "POST",
+        body: queryArg.processActionRequest,
+      }),
+    }),
+    processOpenActivityPage: build.mutation<ProcessOpenActivityPageApiResponse, ProcessOpenActivityPageApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/activities/${queryArg.activityKey}/page`,
+        method: "POST",
+      }),
+    }),
+    processApply: build.mutation<ProcessApplyApiResponse, ProcessApplyApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/apply`,
+        method: "POST",
+        body: queryArg.applyProcessRequest,
+      }),
+    }),
+    processPreviewApply: build.mutation<ProcessPreviewApplyApiResponse, ProcessPreviewApplyApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/apply/preview`,
+        method: "POST",
+      }),
+    }),
+    processAvailable: build.query<ProcessAvailableApiResponse, ProcessAvailableApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/available` }),
+    }),
+    processSaveProjectDraft: build.mutation<ProcessSaveProjectDraftApiResponse, ProcessSaveProjectDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/draft`,
+        method: "PUT",
+        body: queryArg.saveProcessDraftRequest,
+      }),
+    }),
+    processAssignRoles: build.mutation<ProcessAssignRolesApiResponse, ProcessAssignRolesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/process/roles`,
+        method: "PUT",
+        body: queryArg.assignProcessRolesRequest,
+      }),
+    }),
+    processList: build.query<ProcessListApiResponse, ProcessListApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes` }),
+    }),
+    processCreate: build.mutation<ProcessCreateApiResponse, ProcessCreateApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes`,
+        method: "POST",
+        body: queryArg.createProcessRequest,
+      }),
+    }),
+    processValidate: build.mutation<ProcessValidateApiResponse, ProcessValidateApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/validate`,
+        method: "POST",
+        body: queryArg.validateProcessRequest,
+      }),
+    }),
+    processGet: build.query<ProcessGetApiResponse, ProcessGetApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}` }),
+    }),
+    processArchive: build.mutation<ProcessArchiveApiResponse, ProcessArchiveApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}`,
+        method: "DELETE",
+      }),
+    }),
+    processSaveDraft: build.mutation<ProcessSaveDraftApiResponse, ProcessSaveDraftApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}/draft`,
+        method: "PUT",
+        body: queryArg.saveProcessDraftRequest,
+      }),
+    }),
+    processPublish: build.mutation<ProcessPublishApiResponse, ProcessPublishApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/processes/${queryArg.processId}/publish`,
+        method: "POST",
+        body: queryArg.publishProcessRequest,
       }),
     }),
     listPromptCategories: build.query<ListPromptCategoriesApiResponse, ListPromptCategoriesApiArg>({
@@ -2582,6 +2776,18 @@ export type TeamRegistryApiArg = {
   /** Exclusive UUID cursor; at most 100 non-personal teams, ordered by ID. */
   after?: string;
 };
+export type AgentActionApiResponse = /** status 200 undefined */ AgentActionView;
+export type AgentActionApiArg = {
+  id: string;
+};
+export type AcceptAgentActionApiResponse = /** status 200 undefined */ AgentActionView;
+export type AcceptAgentActionApiArg = {
+  id: string;
+};
+export type RefuseAgentActionApiResponse = /** status 200 undefined */ AgentActionView;
+export type RefuseAgentActionApiArg = {
+  id: string;
+};
 export type ExecuteStreamApiResponse =
   /** status 200 SSE data frames containing RuntimeEvent JSON; final closes the stream without a sentinel */ RuntimeEvent;
 export type ExecuteStreamApiArg = {
@@ -2682,6 +2888,11 @@ export type ConfirmRetrievableApiArg = {
   id: string;
   retrievalConfirmation: RetrievalConfirmation;
 };
+export type AbandonRetrievalApiResponse = unknown;
+export type AbandonRetrievalApiArg = {
+  id: string;
+  retrievalAbandon: RetrievalAbandon;
+};
 export type RetiredCorporaApiResponse = /** status 200 undefined */ RetiredCorpus[];
 export type RetiredCorporaApiArg = void;
 export type RetiredCorpusProgressApiResponse = unknown;
@@ -2748,9 +2959,19 @@ export type DeleteDocumentApiArg = {
   /** Request immediate purge for an eligible resource as a platform administrator. */
   immediate?: boolean;
 };
+export type RenameDocumentApiResponse = unknown;
+export type RenameDocumentApiArg = {
+  id: string;
+  documentRename: DocumentRename;
+};
 export type ContentApiResponse = /** status 200 undefined */ string;
 export type ContentApiArg = {
   id: string;
+};
+export type MoveDocumentApiResponse = unknown;
+export type MoveDocumentApiArg = {
+  id: string;
+  documentFolder: DocumentFolder;
 };
 export type PreviewApiResponse = /** status 200 undefined */ MetadataPreview | /** status 206 undefined */ string;
 export type PreviewApiArg = {
@@ -2779,6 +3000,33 @@ export type SetRetrievableApiArg = {
   id: string;
   setRetrievable: SetRetrievable;
 };
+export type VersionsApiResponse = /** status 200 undefined */ DocumentVersion[];
+export type VersionsApiArg = {
+  id: string;
+};
+export type AddVersionApiResponse = /** status 200 Replay of a stored request key */
+  | UploadReceipt
+  | /** status 201 Stored */ UploadReceipt;
+export type AddVersionApiArg = {
+  id: string;
+  /** Caller-chosen request UUID; replaying it is safe */
+  "Idempotency-Key": string;
+  fileUpload: FileUpload;
+};
+export type CopyVersionApiResponse = /** status 200 Replay of a stored request key */
+  | UploadReceipt
+  | /** status 201 Stored */ UploadReceipt;
+export type CopyVersionApiArg = {
+  id: string;
+  /** Caller-chosen request UUID; replaying it is safe */
+  "Idempotency-Key": string;
+  newVersion: NewVersion;
+};
+export type VersionContentApiResponse = /** status 200 undefined */ string;
+export type VersionContentApiArg = {
+  id: string;
+  versionId: string;
+};
 export type CreateFolderApiResponse = /** status 201 Success */ Folder;
 export type CreateFolderApiArg = {
   createFolder: CreateFolder;
@@ -2796,7 +3044,7 @@ export type RenameFolderApiArg = {
   id: string;
   rename: Rename;
 };
-export type UploadApiResponse = /** status 200 Replay of a stored request key */
+export type UploadApiResponse = /** status 200 Replay of a stored request key; the receipt is its last attempt's */
   | UploadReceipt
   | /** status 201 Stored */ UploadReceipt;
 export type UploadApiArg = {
@@ -2810,11 +3058,27 @@ export type UploadApiArg = {
   profile?: Profile;
   fileUpload: FileUpload;
 };
+export type CopyDocumentApiResponse =
+  /** status 200 Replay of a stored request key; the receipt is its last attempt's */
+    | UploadReceipt
+    | /** status 201 Copied */ UploadReceipt;
+export type CopyDocumentApiArg = {
+  /** Destination folder */
+  id: string;
+  /** Caller-chosen request UUID; replaying it is safe */
+  "Idempotency-Key": string;
+  documentCopy: DocumentCopy;
+};
 export type PreflightApiResponse = /** status 200 undefined */ PreflightResult;
 export type PreflightApiArg = {
   /** Destination folder */
   id: string;
   preflight: Preflight;
+};
+export type MoveFolderApiResponse = unknown;
+export type MoveFolderApiArg = {
+  id: string;
+  folderParent: FolderParent;
 };
 export type FrontendConfigApiResponse = /** status 200 undefined */ FrontendConfig;
 export type FrontendConfigApiArg = void;
@@ -3545,18 +3809,21 @@ export type PutCommonPromptSettingsApiArg = {
   organizationId: string;
   setCommonPrompt: SetCommonPrompt;
 };
-export type GetCreationAssistantSettingsApiResponse = /** status 200 undefined */ CreationAssistantSettings;
-export type GetCreationAssistantSettingsApiArg = {
+export type GetAssistantSettingsApiResponse = /** status 200 undefined */ AssistantSettings;
+export type GetAssistantSettingsApiArg = {
   organizationId: string;
+  assistant: "creation-assistant" | "process-assistant";
 };
-export type ResetCreationAssistantPromptApiResponse = unknown;
-export type ResetCreationAssistantPromptApiArg = {
+export type ResetAssistantPromptApiResponse = unknown;
+export type ResetAssistantPromptApiArg = {
   organizationId: string;
+  assistant: "creation-assistant" | "process-assistant";
 };
-export type PatchCreationAssistantSettingsApiResponse = unknown;
-export type PatchCreationAssistantSettingsApiArg = {
+export type PatchAssistantSettingsApiResponse = unknown;
+export type PatchAssistantSettingsApiArg = {
   organizationId: string;
-  patchCreationAssistant: PatchCreationAssistant;
+  assistant: "creation-assistant" | "process-assistant";
+  patchAssistantSettings: PatchAssistantSettings;
 };
 export type ListAgentInstancesApiResponse = /** status 200 undefined */ AgentInstancePage;
 export type ListAgentInstancesApiArg = {
@@ -3576,6 +3843,20 @@ export type ListCallableAgentsApiArg = {
 export type ListInheritedAgentInstancesApiResponse = /** status 200 undefined */ InheritedAgentInstances;
 export type ListInheritedAgentInstancesApiArg = {
   spaceId: string;
+};
+export type ListTeamAgentCandidatesApiResponse = /** status 200 undefined */ InheritedAgentInstances;
+export type ListTeamAgentCandidatesApiArg = {
+  spaceId: string;
+};
+export type AddTeamAgentApiResponse = unknown;
+export type AddTeamAgentApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
+};
+export type RemoveTeamAgentApiResponse = unknown;
+export type RemoveTeamAgentApiArg = {
+  spaceId: string;
+  agentInstanceId: string;
 };
 export type AgentProfilesApiResponse = /** status 200 undefined */ AgentProfile[];
 export type AgentProfilesApiArg = {
@@ -3928,6 +4209,97 @@ export type DownloadPowerpointTemplateApiArg = {
   fileId: string;
   agentInstanceId?: string;
   runtimeId?: string;
+};
+export type ProcessGetProjectApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessGetProjectApiArg = {
+  spaceId: string;
+};
+export type ProcessAssociateApiResponse = /** status 201 undefined */ ProjectProcess;
+export type ProcessAssociateApiArg = {
+  spaceId: string;
+  associateProcessRequest: AssociateProcessRequest;
+};
+export type ProcessAssistantGetApiResponse = /** status 200 undefined */ ProcessAssistant;
+export type ProcessAssistantGetApiArg = {
+  spaceId: string;
+  /** The team process; omitted in a project, or for a team process not created yet. */
+  processId?: string;
+};
+export type ProcessAssistantCreateConversationApiResponse = /** status 200 undefined */
+  | ProcessConversation
+  | /** status 201 undefined */ ProcessConversation;
+export type ProcessAssistantCreateConversationApiArg = {
+  spaceId: string;
+  createProcessConversationRequest: CreateProcessConversationRequest;
+};
+export type ProcessActApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessActApiArg = {
+  spaceId: string;
+  processActionRequest: ProcessActionRequest;
+};
+export type ProcessOpenActivityPageApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessOpenActivityPageApiArg = {
+  spaceId: string;
+  activityKey: string;
+};
+export type ProcessApplyApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessApplyApiArg = {
+  spaceId: string;
+  applyProcessRequest: ApplyProcessRequest;
+};
+export type ProcessPreviewApplyApiResponse = /** status 200 undefined */ ProcessApplyPreview;
+export type ProcessPreviewApplyApiArg = {
+  spaceId: string;
+};
+export type ProcessAvailableApiResponse = /** status 200 undefined */ AvailableProcess[];
+export type ProcessAvailableApiArg = {
+  spaceId: string;
+};
+export type ProcessSaveProjectDraftApiResponse = /** status 200 undefined */ ProcessDraftSaved;
+export type ProcessSaveProjectDraftApiArg = {
+  spaceId: string;
+  saveProcessDraftRequest: SaveProcessDraftRequest;
+};
+export type ProcessAssignRolesApiResponse = /** status 200 undefined */ ProjectProcess;
+export type ProcessAssignRolesApiArg = {
+  spaceId: string;
+  assignProcessRolesRequest: AssignProcessRolesRequest;
+};
+export type ProcessListApiResponse = /** status 200 undefined */ ProcessSummary[];
+export type ProcessListApiArg = {
+  spaceId: string;
+};
+export type ProcessCreateApiResponse = /** status 201 undefined */ ProcessDetail;
+export type ProcessCreateApiArg = {
+  spaceId: string;
+  createProcessRequest: CreateProcessRequest;
+};
+export type ProcessValidateApiResponse = /** status 200 undefined */ ProcessValidation;
+export type ProcessValidateApiArg = {
+  spaceId: string;
+  validateProcessRequest: ValidateProcessRequest;
+};
+export type ProcessGetApiResponse = /** status 200 undefined */ ProcessDetail;
+export type ProcessGetApiArg = {
+  spaceId: string;
+  processId: string;
+};
+export type ProcessArchiveApiResponse = unknown;
+export type ProcessArchiveApiArg = {
+  spaceId: string;
+  processId: string;
+};
+export type ProcessSaveDraftApiResponse = /** status 200 undefined */ ProcessDraftSaved;
+export type ProcessSaveDraftApiArg = {
+  spaceId: string;
+  processId: string;
+  saveProcessDraftRequest: SaveProcessDraftRequest;
+};
+export type ProcessPublishApiResponse = /** status 200 undefined */ ProcessDetail;
+export type ProcessPublishApiArg = {
+  spaceId: string;
+  processId: string;
+  publishProcessRequest: PublishProcessRequest;
 };
 export type ListPromptCategoriesApiResponse = /** status 200 undefined */ PromptCategoryPage;
 export type ListPromptCategoriesApiArg = {
@@ -4586,6 +4958,124 @@ export type SetPlatformUiSettingsRequest = {
   hidden_themes?: string[] | null;
   onboarding_tour_enabled?: boolean | null;
 };
+export type AgentActionFailure = {
+  /** `forbidden`, `not_found`, `invalid`, `quota_exceeded`, `name_conflict`, `conflict`,
+    `knowledge_base_managed`, `content_changed`, `draft_not_found`, `extension_changed`,
+    `file_too_large`, `upload_timeout`, `interrupted`, `process_refused`,
+    `processing_active`, `retrieval_pending`, `version_pending`, `folder_not_empty`,
+    `upload_pending`, or
+    another error code of the operation. */
+  code: string;
+  message: string;
+};
+export type AgentActionKind =
+  | "folder.create"
+  | "document.copy"
+  | "document.version"
+  | "document.rename"
+  | "folder.rename"
+  | "document.move"
+  | "folder.move"
+  | "document.delete"
+  | "folder.delete"
+  | "process.link_deliverable";
+export type FilledDeliverable = {
+  activity_name?: string | null;
+  /** The number of the phase or activity that produces it, e.g. `1.2`: the second
+    activity of phase 1. None for a checkpoint's deliverable or a document the
+    project brings. */
+  activity_number?: string | null;
+  /** The checkpoint that produces it, such as its minutes. */
+  checkpoint_name?: string | null;
+  deliverable_key: string;
+  deliverable_name: string;
+};
+export type AgentActionFolder = {
+  /** None for the top level. */
+  id?: string | null;
+  /** From the top level, e.g. `Réunions/2027`; empty for the top level. */
+  path: string;
+};
+export type AgentActionLink = {
+  activity_name?: string | null;
+  /** The activity's number, e.g. `1.2`: the second activity of phase 1. */
+  activity_number?: string | null;
+  /** The checkpoint producing it, such as its minutes. */
+  checkpoint_name?: string | null;
+  deliverable_key: string;
+  deliverable_name: string;
+  /** The document linked to the deliverable when proposed, which the link replaces. */
+  replaces?: string | null;
+};
+export type AgentActionSourceKind =
+  | "document"
+  | "attachment"
+  | "produced"
+  | "written"
+  | "word_template"
+  | "workspace_file";
+export type AgentActionSource = {
+  kind: AgentActionSourceKind;
+  name: string;
+  size?: number | null;
+};
+export type AgentActionSpace = {
+  id: string;
+  kind: SpaceKind;
+  name: string;
+};
+export type AgentActionPreview = {
+  /** The project process deliverables a deleted document fills: once it is deleted,
+    they are no longer linked. */
+  deliverables?: FilledDeliverable[];
+  destination?: AgentActionFolder | null;
+  /** The parent of a new, renamed, moved or deleted folder, a copy's destination, or
+    the folder of the document the action is about. */
+  folder: AgentActionFolder;
+  link?: AgentActionLink | null;
+  /** The new folder's name, the copy's, or the current name of the document or folder
+    the action is about. */
+  name: string;
+  /** The name a rename gives. */
+  new_name?: string | null;
+  /** The name a copy gets because `name` was taken when proposed. */
+  numbered_name?: string | null;
+  /** Whether a copy or a version is processed for search. */
+  processed?: boolean | null;
+  source?: AgentActionSource | null;
+  /** The conversation's space, where the action writes. */
+  space: AgentActionSpace;
+  /** The subfolders a folder's deletion removes with it. */
+  subfolders?: number | null;
+  /** The current version of the document a deletion or a version replaces. */
+  version?: string | null;
+};
+export type AgentActionResult = {
+  /** The copy, or the versioned document. */
+  document_id?: string | null;
+  /** The created or moved folder, or the copy's, versioned or moved document's folder. */
+  folder_id?: string | null;
+  /** The created folder's or the document's final name. */
+  name?: string | null;
+  /** That folder's path from the top level. */
+  path?: string | null;
+};
+export type AgentActionStatus = "proposed" | "executing" | "done" | "failed" | "refused" | "abandoned" | "expired";
+export type AgentActionView = {
+  /** The agent that proposed it, named as it was then. */
+  agent_name: string;
+  /** Whether accepting again retries a failed execution: only after a transient failure
+    (work under way, a transfer cut short); any other failure is final. */
+  can_retry: boolean;
+  /** After it, an undecided proposal is expired and a failed one cannot be retried. */
+  expires_at: string;
+  failure?: AgentActionFailure | null;
+  id: string;
+  kind: AgentActionKind;
+  preview: AgentActionPreview;
+  result?: AgentActionResult | null;
+  status: AgentActionStatus;
+};
 export type ToolFailureCode = "unexpected";
 export type ToolFailure = {
   code: ToolFailureCode;
@@ -5102,23 +5592,30 @@ export type Manifest = {
   vector_ordinals: number[];
   vectors: number;
 };
-export type ProjectionPhase = "ready" | "writing" | "applied";
+export type ProjectionPhase = "ready" | "writing" | "applied" | "failed";
 export type RetrievalWork = {
   confirmed: boolean;
   corpus_generation?: string | null;
   document_id: string;
+  folder_path: string;
   manifest: Manifest;
   operation_id: string;
   /** The document's organization, whose corpus holds its vectors. */
   organization_id: string;
   phase: ProjectionPhase;
   retrievable: boolean;
+  /** The document's current space and folder path (`/<id>/…/`, empty for an
+    attachment), which its chunks carry for search to narrow candidates. */
+  space_id: string;
 };
 export type RetrievalStep = "claim" | "applied" | "confirm";
 export type RetrievalConfirmation = {
   operation_id: string;
   retrievable: boolean;
   step: RetrievalStep;
+};
+export type RetrievalAbandon = {
+  operation_id: string;
 };
 export type RetiredCorpus = {
   corpus_generation?: string | null;
@@ -5195,7 +5692,8 @@ export type FailureCode =
   | "capacity_exceeded"
   | "worker_failed"
   | "deadline_exceeded"
-  | "delivery_unknown";
+  | "delivery_unknown"
+  | "superseded";
 export type Failure = {
   code: FailureCode;
   generation?: string | null;
@@ -5260,19 +5758,24 @@ export type WriteReceipt = {
   workspace?: boolean;
   write_id: string;
 };
+export type UploadKind = "upload" | "copy";
 export type UploadStatus = "pending" | "stored" | "failed";
 export type UploadReceipt = {
   /** When the receipt was dismissed or superseded. */
   acknowledged_at?: string | null;
   /** When the upload became `stored` or `failed`. */
   completed_at?: string | null;
+  /** Set once `stored`: the stored bytes, the document's first version or a new one. */
+  content_id?: string | null;
   created_at: string;
-  /** Set once `stored`. */
+  /** The new document once `stored`; for a version, the document it targets, whatever
+    its status. */
   document_id?: string | null;
   /** Failure code when `failed`. */
   error_code?: string | null;
   /** Destination folder; null for a conversation attachment. */
   folder_id: string | null;
+  kind: UploadKind;
   /** MIME type reported by the client; metadata, not verified. */
   mime: string;
   /** NFC-normalized filename. */
@@ -5291,6 +5794,14 @@ export type UploadReceipt = {
   status: UploadStatus;
   /** Request key of the retry that replaced this failed upload. */
   successor_key?: string | null;
+};
+export type DocumentRename = {
+  /** The new filename, with the same extension; a name equal to the current one changes nothing. */
+  name: string;
+};
+export type DocumentFolder = {
+  /** A folder of the document's space; its current folder changes nothing. */
+  folder_id: string;
 };
 export type EmailHeaders = {
   cc: string[];
@@ -5331,6 +5842,58 @@ export type Document = {
 export type SetRetrievable = {
   retrievable: boolean;
 };
+export type DocumentVersion = {
+  /** When it was stored. */
+  added_at: string;
+  /** The person who added it. */
+  added_by: string;
+  /** Their display name, when the directory knows them. */
+  added_by_name?: string | null;
+  /** The agent whose action the person accepted to add it, named as it was then. */
+  agent_name?: string | null;
+  current: boolean;
+  /** Names the version to download or restore. */
+  id: string;
+  /** Until when a previous version stays retrievable; none for the current one. */
+  kept_until?: string | null;
+  mime: string;
+  sha256: string;
+  size: number;
+};
+export type FileUpload = {
+  /** The file; its multipart filename becomes the document name. */
+  file: Blob;
+};
+export type Draft =
+  | {
+      document_id: string;
+      kind: "writable_document";
+      /** SHA-256 of the saved Markdown the person saw; the export must still match it. */
+      sha256?: string | null;
+    }
+  | {
+      kind: "word_template";
+    }
+  | {
+      kind: "workspace_file";
+      path: string;
+      /** SHA-256 of the bytes the person saw; the file must still match it. */
+      sha256?: string | null;
+    };
+export type NewVersion = {
+  draft?: Draft | null;
+  /** The version this one replaces, as the caller saw it current: the request is
+    refused with `content_changed` when the document has another current version. */
+  replaces?: string | null;
+  /** One of the caller's conversations, holding the attachment, produced file or draft. */
+  session_id?: string | null;
+  /** A drive document the caller can read in the document's organization or, with
+    `session_id`, an attachment or produced file of that conversation. The document
+    itself, and only it, with `version_id`, restores one of its previous versions. */
+  source_document_id?: string | null;
+  /** One of the source document's kept versions; defaults to its current one. */
+  version_id?: string | null;
+};
 export type Folder = {
   created_at: string;
   id: string;
@@ -5347,9 +5910,17 @@ export type CreateFolder = {
 export type Rename = {
   name: string;
 };
-export type FileUpload = {
-  /** The file; its multipart filename becomes the document name. */
-  file: Blob;
+export type DocumentCopy = {
+  draft?: Draft | null;
+  /** The copy's name, with the source's extension; defaults to the source's name.
+    A name taken in the folder gets the first free number: `name (2).ext`. */
+  name?: string | null;
+  profile?: Profile | null;
+  /** One of the caller's conversations, holding the attachment, produced file or draft. */
+  session_id?: string | null;
+  /** The document to copy: a drive document the caller can read in the destination's
+    organization or, with `session_id`, an attachment or produced file of that conversation. */
+  source_document_id?: string | null;
 };
 export type TypeUsage = {
   bytes: number;
@@ -5390,6 +5961,11 @@ export type Candidate = {
 export type Preflight = {
   /** 1..200 files to check. */
   files: Candidate[];
+};
+export type FolderParent = {
+  /** A folder of the same space, or null for its top level; the current parent changes
+    nothing. */
+  parent_id?: string | null;
 };
 export type PublicUiSettings = {
   default_theme?: string | null;
@@ -5791,6 +6367,9 @@ export type CreatePersonalSpace = {
 };
 export type Role = "member" | "editor" | "owner" | "analyst" | "organization_admin" | "organization_observer";
 export type MySpace = Space & {
+  /** A project following a business process: its overview shows it and is its
+    landing page. Always false for other kinds. */
+  has_process: boolean;
   organization_id: string;
   /** Roles held directly on this space. */
   roles: Role[];
@@ -6778,8 +7357,17 @@ export type Entry =
       kind: "document";
     };
 export type Directory = {
+  /** For listed documents added from a conversation: its agent's name at that time. */
+  agents: {
+    [key: string]: string;
+  };
   ancestors: Folder[];
   can_write: boolean;
+  /** For listed documents linked to the project's process: the deliverables they fill,
+    which deleting them leaves not linked. */
+  deliverables: {
+    [key: string]: FilledDeliverable[];
+  };
   items: Entry[];
   limit: number;
   offset: number;
@@ -6792,6 +7380,8 @@ export type Directory = {
   uploaders: {
     [key: string]: string;
   };
+  /** The listed folders that hold at least one folder, so a tree opens only those. */
+  with_subfolders: string[];
 };
 export type EntryOrder = "name_asc" | "name_desc" | "created_asc" | "created_desc" | "size_asc" | "size_desc";
 export type TeamJoinLink = {
@@ -6800,6 +7390,8 @@ export type TeamJoinLink = {
 };
 export type RemovalBlocked = "forbidden" | "last_owner" | "child_roles";
 export type SpaceMember = {
+  /** When the person joined the managed space; absent for a candidate who has not. */
+  joined_at?: string | null;
   removal_blocked?: RemovalBlocked | null;
   /** Roles on the managed space, also for candidates from its parent. */
   roles: Role[];
@@ -7117,7 +7709,10 @@ export type RuntimeModels = {
   reasoning_default_on: ModelOfferKey[];
   recommendation?: ModelOfferKey | null;
 };
-export type CreationAssistantSettings = {
+export type AssistantSettings = {
+  builtin_revised_at: string | null;
+  /** Instructions shipped by the platform itself, when the runtimes do not own them. */
+  builtin_text: string | null;
   defaults: RuntimePromptDefaults[];
   missing_language_placeholder: boolean;
   model: ModelOfferKey | null;
@@ -7129,7 +7724,7 @@ export type CreationAssistantSettings = {
   updated_at?: string | null;
   updated_by?: string | null;
 };
-export type PatchCreationAssistant = {
+export type PatchAssistantSettings = {
   model?: ModelOfferKey | null;
   reasoning?: boolean | null;
   /** Omitted: preserve; null: runtime default; string: save verbatim and date the text. */
@@ -7177,6 +7772,12 @@ export type ManagedAgentInstanceSummary = {
   updated_by: string;
   updated_by_name?: string | null;
   usage_statement: string;
+  /** Null until a person reviews the Engagement; the agent cannot be enabled before. */
+  usage_validated_at: string | null;
+  /** The person who reviewed the Engagement; null with a review time means the
+    agent predates the review. */
+  usage_validated_by: string | null;
+  usage_validated_by_name?: string | null;
 };
 export type AgentInstancePage = {
   /** Authorized instances in immutable logical-name order; at most 100 rows. */
@@ -7248,6 +7849,9 @@ export type CreateAgentInstanceRequest = {
         [key: string]: TuningValue;
       };
   usage_statement: string;
+  /** True when the author reviewed the Engagement text: the agent is created enabled
+    and the author recorded as its reviewer. Otherwise it is created disabled. */
+  usage_validated?: boolean | null;
   word_template?: LibraryChange | null;
 };
 export type AgentProfile = {
@@ -7266,7 +7870,8 @@ export type AgentProfile = {
   space_name: string;
 };
 export type InheritedAgentInstances = {
-  /** Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows. */
+  /** Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows.
+    A project lists only the team agents it added. */
   items: ManagedAgentInstanceSummary[];
 };
 export type AgentProfilesRequest = {
@@ -7313,6 +7918,11 @@ export type UpdateAgentInstanceRequest = {
         [key: string]: TuningValue;
       };
   usage_statement?: string | null;
+  /** True records the caller as the Engagement's reviewer, at the server time;
+    false withdraws the review and disables the agent. A changed
+    `usage_statement` without true clears the review and disables the agent.
+    Enabling an agent whose Engagement is not reviewed is refused with 409. */
+  usage_validated?: boolean | null;
   word_template?: LibraryChange | null;
 };
 export type AgentMemoryNote = {
@@ -7653,6 +8263,8 @@ export type AgentDraftResult = {
   name?: string | null;
   role?: string | null;
   system_prompt: string;
+  /** Proposed Engagement text (`usage_statement`), for the agent's security review. */
+  usage_statement?: string | null;
 };
 export type AgentDraftCapabilityCandidate = {
   description?: string;
@@ -8114,6 +8726,402 @@ export type PowerPointSettingsChange = {
   config: object;
   expected_file_id?: string | null;
 };
+export type AgentOrigin = "organization" | "team" | "project" | "process";
+export type ResolvedAgent = {
+  agent_instance_id: string | null;
+  /** The agent exists but waits, disabled, for its Engagement to be
+    validated; `missing` is also true and the id points to its page. */
+  awaiting_validation: boolean;
+  description: string | null;
+  display_name: string | null;
+  /** Not usable here now (unknown, disabled, unreadable or awaiting its
+    Engagement review); the activity stays doable without it. */
+  missing: boolean;
+  origin: AgentOrigin | null;
+  /** As written in the YAML, e.g. `team/analyste-ao`. */
+  reference: string;
+  /** The agent's short role line, as on its card; none for an agent still to create. */
+  role: string | null;
+  /** The space holding the agent, whose Agents page shows it. */
+  space_id: string | null;
+};
+export type Severity = "error" | "warning";
+export type ProcessDiagnostic = {
+  /** 1-based line of the path in the YAML text, when it exists there. */
+  line: number | null;
+  message: string;
+  /** Key path such as `phases[1].activities[0].inputs[0]`; `.` for the document. */
+  path: string;
+  rule: string;
+  severity: Severity;
+  /** Closest valid values, for an unknown reference. */
+  suggestions: string[];
+};
+export type WorkFolders = {
+  /** A leaf's deliverables folder: `Livrables` or `Deliverables`. None for a parent. */
+  deliverables_folder_id: string | null;
+  folder_id: string;
+  /** A leaf's inputs folder: `Entrants` or `Inputs`. None for a parent. */
+  inputs_folder_id: string | null;
+};
+export type ProcessFolders = {
+  /** Checkpoint key -> the folder of its deliverables. */
+  checkpoints?: {
+    [key: string]: string;
+  };
+  /** The folder holding the checkpoints' folders, once one has deliverables. */
+  decisions_folder_id: string | null;
+  /** Phase or activity key -> its folders; keys are unique across the process. */
+  work?: {
+    [key: string]: WorkFolders;
+  };
+};
+export type ProcessEventEntry = {
+  actor: string;
+  at: string;
+  comment: string | null;
+  id: string;
+  kind: string;
+  target: string | null;
+};
+export type LinkedDocument = {
+  id: string;
+  name: string;
+};
+export type ProcessStatus = "running" | "done" | "no_go";
+export type ActionKind =
+  | "start_activity"
+  | "finish_activity"
+  | "skip_activity"
+  | "reopen_activity"
+  | "decide_go"
+  | "decide_go_with_conditions"
+  | "decide_no_go"
+  | "reopen_checkpoint"
+  | "link_deliverable";
+export type DenialReason = "role_required" | "decider_required";
+export type ActionDenial = {
+  reason: DenialReason;
+  /** The deciding role keys. */
+  roles: string[];
+};
+export type DeniedAction = {
+  action: ActionKind;
+  denial: ActionDenial;
+};
+export type CheckpointRecord = {
+  comment: string | null;
+  /** What a Go with conditions asks for. */
+  conditions: string | null;
+  /** The day the committee decided, `YYYY-MM-DD`. */
+  decided_on: string;
+  /** The person who recorded the decision. */
+  recorded_by: string;
+};
+export type CheckpointStatus = "pending" | "go" | "go_with_conditions" | "no_go";
+export type CheckpointView = {
+  actions: ActionKind[];
+  denied: DeniedAction[];
+  key: string;
+  /** Checkpoints not decided Go that hold its decision, in process order: those
+    locking the work holding it, and those it comes after through `needs`. */
+  locked_by: string[];
+  /** Its `requires` not linked yet, except those of a skipped leaf: shown to the
+    committee, never in its way. */
+  missing: string[];
+  record: CheckpointRecord | null;
+  status: CheckpointStatus;
+};
+export type DeliverableView = {
+  document_id: string | null;
+  /** True for an expected document coming from outside. */
+  expected: boolean;
+  /** Listed in `completion.deliverables`, or every deliverable without completion. */
+  is_final: boolean;
+  key: string;
+};
+export type InputView = {
+  /** It can be worked from now: an expected document linked, a deliverable linked
+    and its leaf done or its checkpoint decided. A `document:` input is available while it lives. */
+  available: boolean;
+  document_id: string | null;
+  /** `expected:<key>`, `deliverable:<key>` or `document:<id>`. */
+  reference: string;
+};
+export type ProcessWorkStatus = "todo" | "in_progress" | "done" | "skipped";
+export type WorkView = {
+  /** What the person can do on a leaf now: any member who can write can. A parent
+    has none: its status comes from its activities. */
+  actions: ActionKind[];
+  /** The numbers of the activities beside it it comes after (its `needs`): the
+    order the work is meant to follow, never a lock. */
+  after: string[];
+  /** The documents a leaf works from: its declared `inputs`, available or not, else
+    every available one (see `work_inputs`). None for a parent. */
+  inputs: InputView[];
+  key: string;
+  /** Checkpoints it is behind, not decided Go nor Go with conditions, in process
+    order: between phases before its phase, and between activities before it or a
+    work above it. While any is listed it is locked with all the work below it. */
+  locked_by: string[];
+  /** `1`, `1.2`, `1.2.1`: its place in the process, in YAML order. */
+  number: string;
+  /** Its required activities done or skipped and its checkpoints decided, and how
+    many it has of both; 0 and 0 for a leaf. */
+  required_done: number;
+  required_total: number;
+  status: ProcessWorkStatus;
+};
+export type ProcessView = {
+  /** Every checkpoint: between phases first, then between activities in process order. */
+  checkpoints: CheckpointView[];
+  /** First phase in progress, else the first phase to do that comes after work done. */
+  current_phase: string | null;
+  deliverables: DeliverableView[];
+  /** Phases done or skipped. */
+  phases_done: number;
+  /** Phases owed: an optional phase nobody started is not. */
+  phases_total: number;
+  status: ProcessStatus;
+  /** Every phase and activity, depth first in process order. */
+  work: WorkView[];
+};
+export type ProcessWikiPages = {
+  root_page_id: string | null;
+  /** Phase or activity key -> its page. */
+  work?: {
+    [key: string]: string;
+  };
+};
+export type ProjectProcess = {
+  /** Agents advised by the applied revision. */
+  agents: ResolvedAgent[];
+  applied_revision: number;
+  applied_yaml: string;
+  /** Validation of the draft, plus warnings for unavailable agents and deciding
+    roles without a member. */
+  draft_diagnostics: ProcessDiagnostic[];
+  /** The draft text differs from the applied revision. */
+  draft_differs: boolean;
+  draft_revision: number;
+  draft_valid: boolean;
+  draft_yaml: string;
+  /** The process's Resources folders that still exist, by phase or activity key and
+    by checkpoint key. */
+  folders: ProcessFolders;
+  /** Latest 50 events, newest first. */
+  journal: ProcessEventEntry[];
+  /** Names of the documents linked to deliverables that still exist here. */
+  linked_documents: LinkedDocument[];
+  role_assignments: {
+    [key: string]: string[];
+  };
+  source_definition_id: string | null;
+  source_version: number | null;
+  state_revision: number;
+  status: ProcessStatus;
+  /** Statuses derived from the applied revision and the stored facts. */
+  view: ProcessView;
+  /** The process's Wiki pages that still exist, by phase or activity key. */
+  wiki_pages: ProcessWikiPages;
+};
+export type ProcessSource = {
+  /** A published team version: give `definition_id` and `version`. */
+  definition_id?: string | null;
+  version?: number | null;
+  /** Or the project's own process text, valid in project scope. */
+  yaml?: string | null;
+};
+export type AssociateProcessRequest = {
+  /** Keys of `agents` to create as project agents; the others are dropped. */
+  create_agents?: string[];
+  role_assignments?: {
+    [key: string]: string[];
+  };
+  source: ProcessSource;
+};
+export type ProcessAssistant = {
+  /** The organization's process assistant; its instructions are not shown. */
+  agent: ManagedAgentInstanceSummary;
+  /** The person's latest conversation about this draft, to resume. */
+  session_id: string | null;
+};
+export type ProcessConversation = {
+  session_id: string;
+};
+export type CreateProcessConversationRequest = {
+  /** The team process; omitted in a project. */
+  process_id?: string | null;
+  /** Chosen by the chat before its first turn, like any conversation; a retry
+    with the same identifier returns the same conversation. */
+  session_id: string;
+};
+export type CheckpointDecisionRequest = {
+  /** Required for `decide_go_with_conditions`. */
+  conditions?: string | null;
+  /** The day the committee decided; never after today. */
+  decided_on: string;
+};
+export type ProcessActionRequest = {
+  action: ActionKind;
+  /** Required for `decide_no_go` and `reopen_checkpoint`. */
+  comment?: string | null;
+  decision?: CheckpointDecisionRequest | null;
+  /** For `link_deliverable`, a document of this project; omitted removes the link. */
+  document_id?: string | null;
+  expected_state_revision: number;
+  /** Idempotency key: a retry with the same id returns the current process. */
+  request_id: string;
+  /** Leaf (an activity, or a phase without activities), checkpoint or deliverable key. */
+  target?: string | null;
+};
+export type ApplyProcessRequest = {
+  base_revision: number;
+  /** Keys of `agents` to create as project agents; the others are dropped. */
+  create_agents?: string[];
+};
+export type ProcessCorpusPlan = {
+  folders_created: number;
+  folders_renamed: number;
+  pages_created: number;
+  pages_renamed: number;
+};
+export type AgentSpec = {
+  /** One paragraph saying precisely what the process expects from this agent: its
+    role and phases, its inputs, its deliverables and their form, tone and
+    constraints, who uses it and the main risks. Process apply writes the agent's
+    instructions, description and Engagement from it. */
+  brief?: string | null;
+  /** Explicit instructions; they win over the ones written from `brief`. */
+  instructions?: string | null;
+  key: string;
+  knowledge?: string | null;
+  /** One sentence, shown when a person confirms the creation. */
+  mission: string;
+  name: string;
+  skills?: string[];
+  /** Logical name of an existing agent of the team, used instead of creating one:
+    process apply adds that agent to the project. Never with `brief`. */
+  team_agent?: string | null;
+};
+export type ApplyChange = {
+  message: string;
+  /** Stable change kind, e.g. `activity_added` or `decided_checkpoint_changed`. */
+  rule: string;
+  /** Phase, activity, deliverable or agent key; `.` for the process itself. */
+  target: string;
+};
+export type ApplyPlan = {
+  /** Agents the process specifies; each is created unless the person removes it. */
+  agents_to_create: AgentSpec[];
+  /** Applied without consequence on the work in progress. */
+  direct: ApplyChange[];
+  /** Existing team agents the process names (`team_agent`); each is added to the project. */
+  team_agents?: AgentSpec[];
+  /** Listed in the confirmation dialog with their consequences. Nothing blocks an
+    application: a process guides its project, the work done stays. */
+  to_confirm: ApplyChange[];
+};
+export type ProcessApplyPreview = {
+  /** What the application does to the project's Resources folders and Wiki pages. */
+  corpus: ProcessCorpusPlan;
+  draft_revision: number;
+  plan: ApplyPlan;
+};
+export type ProcessRole = {
+  description?: string | null;
+  /** What the role does and answers for, in Markdown: see `Work::guidance`. */
+  guidance?: string | null;
+  key: string;
+  name: string;
+};
+export type AvailableProcess = {
+  /** Agents the process specifies, proposed for creation in the project. */
+  agents: AgentSpec[];
+  /** Roles that decide at a checkpoint; one left without a member waits for an assignee. */
+  deciding_roles: string[];
+  definition_id: string;
+  description: string | null;
+  key: string;
+  name: string;
+  phases_count: number;
+  roles: ProcessRole[];
+  team_id: string;
+  team_name: string;
+  /** Latest published version. */
+  version: number;
+  yaml: string;
+};
+export type ProcessDraftSaved = {
+  diagnostics: ProcessDiagnostic[];
+  draft_revision: number;
+  draft_valid: boolean;
+};
+export type SaveProcessDraftRequest = {
+  /** The revision this text was based on; a stale one returns 409. */
+  base_revision: number;
+  yaml: string;
+};
+export type AssignProcessRolesRequest = {
+  role_assignments: {
+    [key: string]: string[];
+  };
+};
+export type ProcessSummary = {
+  /** Distinct agents advised by activities. */
+  agents_count: number;
+  description: string | null;
+  /** The draft text differs from the latest published version (true before any). */
+  draft_changed_since_publish: boolean;
+  draft_valid: boolean;
+  id: string;
+  /** From the last valid draft. */
+  key: string | null;
+  latest_version: number | null;
+  name: string;
+  phases_count: number;
+  /** Projects associated with one of its versions. */
+  projects_count: number;
+  updated_at: string;
+};
+export type ProcessVersionSummary = {
+  published_at: string;
+  published_by: string;
+  version: number;
+};
+export type ProcessDetail = {
+  /** Agents advised by the draft, resolved in the team. */
+  agents: ResolvedAgent[];
+  description: string | null;
+  /** Validation of the draft, plus a warning per advised agent unavailable here. */
+  diagnostics: ProcessDiagnostic[];
+  draft_revision: number;
+  draft_valid: boolean;
+  draft_yaml: string;
+  id: string;
+  key: string | null;
+  name: string;
+  published_yaml: string | null;
+  updated_at: string;
+  /** Newest first. */
+  versions: ProcessVersionSummary[];
+};
+export type CreateProcessRequest = {
+  /** Omitted: an empty draft. */
+  yaml?: string | null;
+};
+export type ProcessValidation = {
+  diagnostics: ProcessDiagnostic[];
+  valid: boolean;
+};
+export type ProcessScope = "team" | "project";
+export type ValidateProcessRequest = {
+  scope: ProcessScope;
+  yaml: string;
+};
+export type PublishProcessRequest = {
+  base_revision: number;
+};
 export type PromptCategory = {
   id: string;
   name: string;
@@ -8536,32 +9544,19 @@ export type ProposeWikiEditRequest = {
   content_md: string;
   slug: string;
 };
-export type WorkspaceWikiSource = {
-  path: string;
-  /** SHA-256 of the selected bytes, checked against the authenticated source. */
-  sha256: string;
-};
-export type WritableWikiFormat = "md" | "docx";
-export type WritableWikiSource = {
-  document_id: string;
-  format?: WritableWikiFormat | null;
-  /** SHA-256 of the saved Markdown at preparation (UTF-8), before export. */
-  sha256: string;
-};
 export type ProposeWikiFileRequest = {
   base_revision_id?: string | null;
   /** Create or use a page with this name under parent_slug, on confirmation.
     Editors only. The page and the first successful file appear together. */
   destination_title?: string | null;
-  /** Exactly one source: catalogue document, editable document, or workspace file. */
+  /** Exactly one source: a conversation's attachment or output, or a draft. */
   document_id?: string | null;
+  draft?: Draft | null;
   /** The content the person read; without it, the content current at the request. */
   expected_content_id?: string | null;
   parent_slug?: string | null;
   slug?: string | null;
   title?: string | null;
-  workspace_file?: WorkspaceWikiSource | null;
-  writable_document?: WritableWikiSource | null;
 };
 export type ProposeWikiPageRequest = {
   content_md: string;
@@ -8692,6 +9687,10 @@ export const {
   useSetPlatformUiSettingsMutation,
   useTeamRegistryQuery,
   useLazyTeamRegistryQuery,
+  useAgentActionQuery,
+  useLazyAgentActionQuery,
+  useAcceptAgentActionMutation,
+  useRefuseAgentActionMutation,
   useExecuteStreamMutation,
   useMessagesQuery,
   useLazyMessagesQuery,
@@ -8722,6 +9721,7 @@ export const {
   useRetrievalWorkQuery,
   useLazyRetrievalWorkQuery,
   useConfirmRetrievableMutation,
+  useAbandonRetrievalMutation,
   useRetiredCorporaQuery,
   useLazyRetiredCorporaQuery,
   useRetiredCorpusProgressMutation,
@@ -8740,19 +9740,29 @@ export const {
   useLazyReceiptQuery,
   useAcknowledgeMutation,
   useDeleteDocumentMutation,
+  useRenameDocumentMutation,
   useContentQuery,
   useLazyContentQuery,
+  useMoveDocumentMutation,
   usePreviewQuery,
   useLazyPreviewQuery,
   useHistoryQuery,
   useLazyHistoryQuery,
   useStartMutation,
   useSetRetrievableMutation,
+  useVersionsQuery,
+  useLazyVersionsQuery,
+  useAddVersionMutation,
+  useCopyVersionMutation,
+  useVersionContentQuery,
+  useLazyVersionContentQuery,
   useCreateFolderMutation,
   useDeleteFolderMutation,
   useRenameFolderMutation,
   useUploadMutation,
+  useCopyDocumentMutation,
   usePreflightMutation,
+  useMoveFolderMutation,
   useFrontendConfigQuery,
   useLazyFrontendConfigQuery,
   useAcceptTermsMutation,
@@ -8950,10 +9960,10 @@ export const {
   useGetCommonPromptSettingsQuery,
   useLazyGetCommonPromptSettingsQuery,
   usePutCommonPromptSettingsMutation,
-  useGetCreationAssistantSettingsQuery,
-  useLazyGetCreationAssistantSettingsQuery,
-  useResetCreationAssistantPromptMutation,
-  usePatchCreationAssistantSettingsMutation,
+  useGetAssistantSettingsQuery,
+  useLazyGetAssistantSettingsQuery,
+  useResetAssistantPromptMutation,
+  usePatchAssistantSettingsMutation,
   useListAgentInstancesQuery,
   useLazyListAgentInstancesQuery,
   useCreateAgentInstanceMutation,
@@ -8961,6 +9971,10 @@ export const {
   useLazyListCallableAgentsQuery,
   useListInheritedAgentInstancesQuery,
   useLazyListInheritedAgentInstancesQuery,
+  useListTeamAgentCandidatesQuery,
+  useLazyListTeamAgentCandidatesQuery,
+  useAddTeamAgentMutation,
+  useRemoveTeamAgentMutation,
   useAgentProfilesMutation,
   useGetAgentInstanceQuery,
   useLazyGetAgentInstanceQuery,
@@ -9034,6 +10048,29 @@ export const {
   usePutPowerpointSettingsMutation,
   useDownloadPowerpointTemplateQuery,
   useLazyDownloadPowerpointTemplateQuery,
+  useProcessGetProjectQuery,
+  useLazyProcessGetProjectQuery,
+  useProcessAssociateMutation,
+  useProcessAssistantGetQuery,
+  useLazyProcessAssistantGetQuery,
+  useProcessAssistantCreateConversationMutation,
+  useProcessActMutation,
+  useProcessOpenActivityPageMutation,
+  useProcessApplyMutation,
+  useProcessPreviewApplyMutation,
+  useProcessAvailableQuery,
+  useLazyProcessAvailableQuery,
+  useProcessSaveProjectDraftMutation,
+  useProcessAssignRolesMutation,
+  useProcessListQuery,
+  useLazyProcessListQuery,
+  useProcessCreateMutation,
+  useProcessValidateMutation,
+  useProcessGetQuery,
+  useLazyProcessGetQuery,
+  useProcessArchiveMutation,
+  useProcessSaveDraftMutation,
+  useProcessPublishMutation,
   useListPromptCategoriesQuery,
   useLazyListPromptCategoriesQuery,
   useCreatePromptCategoryMutation,

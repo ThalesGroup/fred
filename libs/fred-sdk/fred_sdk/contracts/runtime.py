@@ -346,6 +346,13 @@ class PendingToolCall(FrozenModel):
     args_preview: str = ""
 
 
+# The stage of a pause raised by a tool that proposed an agent action (a folder to
+# create, a copy to save, a deliverable to link): `occurrence_id` is the proposal's
+# id. The person decides on the proposal through Control Plane with their own token;
+# the answer only resumes the run, and the tool then reads the proposal's outcome.
+AGENT_ACTION_STAGE = "agent_action"
+
+
 class HumanInputRequest(FrozenModel):
     """
     Structured question shown to the user when runtime needs input.

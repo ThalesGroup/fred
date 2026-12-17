@@ -13,7 +13,7 @@ import {
 } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { ProposeWikiFileRequest, WikiProposal } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import { WikiDestinationPicker } from "./WikiDestinationPicker";
-import { sha256, type WikiShareFile } from "./wikiFileShare";
+import { sha256, type CopyableConversationFile } from "../conversationFileSource";
 import { ancestorsOf, MAX_PAGE_DEPTH, moveTargets } from "./wikiTree";
 import styles from "./ConversationFilesWikiDialog.module.css";
 
@@ -36,7 +36,7 @@ export function ConversationFilesWikiDialog({
   spaceId: string;
   spaceName: string;
   wikiUrl: string;
-  files: WikiShareFile[];
+  files: CopyableConversationFile[];
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -96,12 +96,12 @@ export function ConversationFilesWikiDialog({
         let attempt: Attempt;
         if (previous) attempt = JSON.parse(previous) as Attempt;
         else {
-          const source = await file.prepareWikiShare();
+          const source = await file.prepareSource();
           if (!live.current) break;
           attempt = {
             key: crypto.randomUUID(),
             body: {
-              ...source,
+              ...("draft" in source ? { draft: source.draft, title: source.name } : source),
               parent_slug: destination || undefined,
               destination_title: newPage ? pageTitle.trim() : undefined,
             },

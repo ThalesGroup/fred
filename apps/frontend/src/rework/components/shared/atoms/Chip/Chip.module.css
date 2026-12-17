@@ -60,6 +60,12 @@
   color: var(--on-tertiary-container);
 }
 
+.chip[data-color="success"] {
+  border-color: transparent;
+  background: var(--success-container);
+  color: var(--on-success-container);
+}
+
 .chip[data-appearance="tonal"] .leading {
   color: var(--on-secondary-container);
 }
@@ -111,6 +117,14 @@
 
 .chip[data-size="large"] .label {
   font: var(--font-label-large);
+}
+
+.chip[data-size="small"] {
+  padding: 0 var(--spacing-2xs);
+}
+
+.chip[data-size="small"] .label {
+  font: var(--font-label-small);
 }
 
 .secondary {

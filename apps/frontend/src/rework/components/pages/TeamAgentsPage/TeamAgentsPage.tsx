@@ -21,6 +21,7 @@ import AgentCard from "@shared/organisms/AgentCard/AgentCard";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import FilterChips from "@shared/molecules/FilterChips/FilterChips";
 import Select from "@shared/molecules/Select/Select";
+import SplitButton from "@shared/molecules/SplitButton/SplitButton";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
@@ -36,6 +37,7 @@ import {
   useCreateAgentInstanceMutation,
   useUpdateAgentInstanceMutation,
   useDeleteAgentInstanceMutation,
+  useRemoveTeamAgentMutation,
   useUploadPowerpointTemplateMutation,
   useResolvePowerpointTemplateQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -46,6 +48,7 @@ import type {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import AgentFormModal, { type AgentFormPayload } from "./AgentFormModal/AgentFormModal";
 import TeamAgentEmptyState from "./TeamAgentEmptyState/TeamAgentEmptyState";
+import AddTeamAgentsDialog from "./AddTeamAgentsDialog/AddTeamAgentsDialog";
 import { filterAgents } from "./agentFilter";
 import { sortAgents, storeAgentSort, type AgentSortValue } from "./agentSort";
 import { isAgentNameConflict, normalizeAgentName, takenAgentNames } from "./agentNames";
@@ -60,19 +63,13 @@ import {
   useSuggestStarterPrompts,
 } from "./AgentFormModal/StarterPromptsField/starterPromptsSuggestion";
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
+import { AGENT_ORIGIN_COLORS } from "./agentOrigin";
 import styles from "./TeamAgentsPage.module.css";
 
 // Title and subtitle per space kind; teams use the default ones.
 const PAGE_TEXT: Partial<Record<MySpace["kind"], { title: string; subtitle: string }>> = {
   personal: { title: "rework.teams.agents.titlePersonal", subtitle: "rework.teams.agents.subtitlePersonal" },
   project: { title: "rework.teams.agents.title", subtitle: "rework.teams.agents.subtitleProject" },
-};
-
-// One container role per space kind, shared by the origin chip on cards and the active filter.
-const ORIGIN_COLORS: Partial<Record<MySpace["kind"], "primary" | "secondary" | "tertiary">> = {
-  organization: "primary",
-  team: "tertiary",
-  project: "secondary",
 };
 
 export default function TeamAgentsPage() {
@@ -146,6 +143,10 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
   const [create, creating] = useCreateAgentInstanceMutation();
   const [update, updating] = useUpdateAgentInstanceMutation();
   const [remove, removing] = useDeleteAgentInstanceMutation();
+  // A project uses only the team agents added to it.
+  const isProject = space.kind === "project";
+  const [addingTeamAgents, setAddingTeamAgents] = useState(false);
+  const [removeFromProject, removingFromProject] = useRemoveTeamAgentMutation();
   const detail = useGetAgentInstanceQuery(
     { spaceId, agentInstanceId: editingId ?? "" },
     {
@@ -176,7 +177,12 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       wordSnapshot.current = { id: editingId, library: wordLibrary.currentData };
   }, [editingId, wordLibrary.currentData]);
   const busy =
-    creating.isLoading || updating.isLoading || removing.isLoading || uploadingTemplate.isLoading || savingTemplate;
+    creating.isLoading ||
+    updating.isLoading ||
+    removing.isLoading ||
+    removingFromProject.isLoading ||
+    uploadingTemplate.isLoading ||
+    savingTemplate;
   const unavailable = t("rework.weaverAgents.notConnected");
   const notifyError = (error: unknown) => {
     if (!live.current) return;
@@ -330,6 +336,22 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       },
     });
   };
+  // Never deletes the agent: it stays in its team, and can be added again.
+  const handleRemoveFromProject = async (instance: ManagedAgentInstanceSummary) => {
+    if (!canManageAgents || busy) return;
+    try {
+      await removeFromProject({ spaceId, agentInstanceId: instance.agent_instance_id }).unwrap();
+      if (!live.current) return;
+      showSuccess({ summary: t("rework.teams.agents.removeFromProjectSuccess", { name: instance.display_name }) });
+    } catch (error) {
+      // The project's process opens this agent: say why it stays.
+      if ((error as { data?: { code?: string } } | null)?.data?.code === "team_agent_used_by_process") {
+        if (live.current) showError({ summary: t("rework.teams.agents.removeFromProjectUsedByProcess") });
+        return;
+      }
+      notifyError(error);
+    }
+  };
   const canCreate = offersManagement && !catalog.isFetching && !catalog.isError && templates.length > 0;
   const disabledReason =
     !catalog.isFetching && !catalog.isError && catalog.currentData?.length === 0
@@ -347,7 +369,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       id: item.id,
       label: t(`rework.teams.agents.originKind.${item.kind}`),
       count: originCounts.get(item.id),
-      color: ORIGIN_COLORS[item.kind],
+      color: AGENT_ORIGIN_COLORS[item.kind],
     }));
   const activeOrigin = origin && originCounts.has(origin) ? origin : null;
   const searched = sortAgents(
@@ -365,7 +387,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       ? {
           label: t(`rework.teams.agents.originKind.${owner.kind}`),
           hint: t(`rework.teams.agents.originHint.${owner.kind}`),
-          color: ORIGIN_COLORS[owner.kind],
+          color: AGENT_ORIGIN_COLORS[owner.kind],
         }
       : undefined;
   };
@@ -380,20 +402,45 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
         })}
         actions={
           <>
-            {offersManagement && (
-              <Button
-                color="primary"
-                variant="filled"
-                size="small"
-                icon={{ category: "outlined", type: "add" }}
-                disabled={!canCreate}
-                disabledReason={disabledReason}
-                data-tour={TOUR_ANCHORS.agentCreate}
-                onClick={() => setIsEnrollOpen(true)}
-              >
-                {t("rework.teams.agents.create", { agentsNicknameSingular })}
-              </Button>
-            )}
+            {offersManagement &&
+              (isProject ? (
+                <SplitButton<"team">
+                  color="primary"
+                  variant="filled"
+                  size="small"
+                  icon={{ category: "outlined", type: "add" }}
+                  disabled={!canCreate}
+                  disabledReason={disabledReason}
+                  data-tour={TOUR_ANCHORS.agentCreate}
+                  onClick={() => setIsEnrollOpen(true)}
+                  menuLabel={t("rework.teams.agents.addMenu")}
+                  menuDisabled={!canManageAgents || busy}
+                  options={[
+                    {
+                      value: "team",
+                      key: "team",
+                      label: t("rework.teams.agents.addTeamAgent"),
+                      icon: { category: "outlined", type: "groups" },
+                    },
+                  ]}
+                  onSelect={() => setAddingTeamAgents(true)}
+                >
+                  {t("rework.teams.agents.create", { agentsNicknameSingular })}
+                </SplitButton>
+              ) : (
+                <Button
+                  color="primary"
+                  variant="filled"
+                  size="small"
+                  icon={{ category: "outlined", type: "add" }}
+                  disabled={!canCreate}
+                  disabledReason={disabledReason}
+                  data-tour={TOUR_ANCHORS.agentCreate}
+                  onClick={() => setIsEnrollOpen(true)}
+                >
+                  {t("rework.teams.agents.create", { agentsNicknameSingular })}
+                </Button>
+              ))}
             <div className={styles.searchBar}>
               <SearchInput
                 value={search}
@@ -447,6 +494,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
           templatesUnavailable={!canCreate}
           disabledReason={disabledReason}
           onCreateAgent={() => setIsEnrollOpen(true)}
+          onAddTeamAgent={isProject ? () => setAddingTeamAgents(true) : undefined}
         />
       ) : searched.length === 0 ? (
         <div className={styles.emptySearch}>{t("rework.teams.agents.emptySearch")}</div>
@@ -480,6 +528,9 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                   onDuplicate={() => {}}
                   onCopyTo={() => {}}
                   onPropose={own && canManageAgents && !busy ? () => setProposing(instance) : undefined}
+                  onRemoveFromProject={
+                    isProject && !own && canManageAgents ? () => void handleRemoveFromProject(instance) : undefined
+                  }
                 />
               );
             })}
@@ -496,6 +547,18 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
             expected_revision: String(proposing.configuration_revision),
           }}
           onClose={() => setProposing(undefined)}
+        />
+      )}
+      {addingTeamAgents && canManageAgents && (
+        <AddTeamAgentsDialog
+          projectId={spaceId}
+          onAdded={(count) => {
+            if (!live.current) return;
+            setAddingTeamAgents(false);
+            showSuccess({ summary: t("rework.teams.agents.addTeamAgentSuccess", { count }) });
+          }}
+          onError={notifyError}
+          onClose={() => setAddingTeamAgents(false)}
         />
       )}
       {editingId && offersManagement && detail.isFetching && <Spinner size={20} />}

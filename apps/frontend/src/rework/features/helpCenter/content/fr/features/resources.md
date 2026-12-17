@@ -1,32 +1,31 @@
 ---
-title: Les ressources
+title: Les documents
 order: 30
 description: Déposer les documents de l'équipe, les organiser, comprendre comment un agent les lit.
 icon: folder
 ---
 
-# Les ressources
+# Les documents
 
-Les **ressources** sont les documents de votre équipe. C'est ce qui permet à un
+La page **Documents** réunit les documents de votre équipe. Ce sont eux qui permettent à un
 agent de parler de _vos_ contenus et de vous montrer les passages sur lesquels
 il s'appuie.
 
-> Déposer, renommer ou supprimer un document demande le rôle **Éditeur**. Tout
+> Déposer, renommer, déplacer ou supprimer un document demande le rôle **Éditeur**. Tout
 > membre peut en revanche les consulter et interroger un agent qui les utilise.
 
 ## Le corpus d'équipe
 
-La page **Ressources** présente le **corpus d'équipe** : la base documentaire
+La page **Documents** présente le **corpus d'équipe** : la base documentaire
 partagée entre ses membres.
 
 Les documents se rangent dans des **bibliothèques**, comme des dossiers. Créez
 d'abord une bibliothèque, puis déposez vos documents dedans.
 
-Le panneau **Corpus** montre toute l'arborescence : ouvrez-le depuis son bouton,
-à gauche de la liste. Cliquez
-sur un dossier pour l'afficher dans la liste, double-cliquez pour le déplier ou
-le replier, et double-cliquez sur un fichier pour l'ouvrir. Vous pouvez replier
-le panneau et l'élargir en tirant son bord.
+Le panneau **Corpus** montre l'arborescence des dossiers : ouvrez-le depuis son
+bouton, à gauche de la liste. Cliquez sur un dossier pour l'afficher dans la
+liste, avec ses fichiers, et double-cliquez pour le déplier ou le replier. Vous
+pouvez replier le panneau et l'élargir en tirant son bord.
 
 > **Un document déposé hors d'une bibliothèque ne sera jamais utilisé par un
 > agent.** C'est le premier point à vérifier lorsqu'un document semble ignoré.
@@ -81,9 +80,9 @@ retirez ses pièces jointes les plus lourdes et enregistrez-le à nouveau.
 Si un document porte déjà le même nom dans la bibliothèque visée, la plateforme vous le
 dit **avant** d'envoyer quoi que ce soit, et vous laisse choisir :
 
-- **Remplacer** : le document existant garde sa place et ses liens, seul son
-  contenu change. Tout ce qui le citait continue de fonctionner et renvoie
-  désormais vers la nouvelle version.
+- **Remplacer** : votre fichier devient une nouvelle version du document déjà
+  présent, qui garde son nom, son dossier et ses liens ; la version précédente
+  reste disponible un temps (voir plus bas).
 - **Ignorer** : votre fichier est écarté de l'import, le document déjà présent
   ne bouge pas.
 
@@ -161,7 +160,7 @@ origine : **Déposé**, **Généré** par un agent, ou **Partagé**.
 
 ## Gérer ses documents
 
-Depuis le corpus : **renommer**, **prévisualiser**, **supprimer**, ou **exclure
+Depuis le corpus : **renommer**, **déplacer**, **prévisualiser**, **supprimer**, ou **exclure
 de la recherche** — l'agent cesse alors d'en tenir compte sans que le document
 disparaisse, et vous pouvez l'inclure à nouveau.
 
@@ -171,6 +170,83 @@ y place son nom exact dans le presse-papiers.
 Chaque équipe dispose d'un **espace de stockage**, dont la page montre la
 consommation. En approchant de la limite, un dépôt peut être refusé : faites du
 ménage, ou demandez un ajustement à un administrateur de l'équipe.
+
+### Renommer un document
+
+Ouvrez les actions du document, puis **Renommer**. Le document reste le même :
+ce qui le citait (un processus, une conversation, une page du wiki) le retrouve
+toujours, et les agents le citent désormais sous son nouveau nom.
+
+- L'extension du fichier (**.pdf**, **.docx**…) ne change pas.
+- Deux documents d'un même dossier ne peuvent pas porter le même nom :
+  choisissez-en un autre.
+- Un document en cours de traitement se renomme une fois le traitement terminé.
+
+### Déplacer un document ou un dossier
+
+Ouvrez les actions du document ou du dossier, puis **Déplacer vers…**, et
+choisissez le dossier qui le recevra ; un dossier peut aussi aller à la racine.
+Un dossier part avec tout ce qu'il contient. Le document reste le même : ce qui
+le citait (un processus, une conversation, une page du wiki) le retrouve
+toujours.
+
+- Le déplacement se fait dans le même espace. Pour un autre espace, utilisez
+  **Copier vers…**.
+- Le dossier de destination ne doit pas déjà contenir un élément du même nom :
+  renommez-le d'abord.
+- Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers.
+- Un document en cours d'analyse, ou en train d'entrer dans la recherche ou d'en
+  sortir, se déplace une fois l'opération terminée.
+- Un document utilisé par la recherche en sort quelques instants, le temps que
+  la recherche le range à sa nouvelle place, puis l'agent le retrouve.
+- Les dossiers remplis par une base de connaissances ne se déplacent pas et
+  n'en reçoivent pas.
+
+### Copier un document dans un autre dossier
+
+Ouvrez les actions du document, puis **Copier vers…**. Choisissez le dossier qui
+recevra la copie : dans le même espace, ou dans un autre espace de votre
+organisation (un projet, votre espace personnel…) si vous y avez le rôle
+**Éditeur**. Il suffit de pouvoir lire le document d'origine : un membre peut donc
+copier un document de l'équipe dans son propre espace.
+
+- La copie est un nouveau document. L'original ne bouge pas, et modifier ou
+  supprimer l'un ne touche pas l'autre.
+- Si le dossier contient déjà un document du même nom, la copie reçoit un numéro,
+  par exemple **Rapport (2).pdf**. Le message de confirmation indique le nom retenu.
+- La copie est analysée comme un document que vous auriez déposé, avec le même
+  réglage que l'original. Elle devient utilisable par un agent une fois
+  l'analyse terminée.
+- Elle compte dans l'espace de stockage du dossier qui la reçoit.
+
+### Ajouter une nouvelle version d'un document
+
+Ouvrez les actions du document, puis **Gérer les versions**. Déposez le nouveau fichier :
+il remplace le contenu du document, qui reste le même document. Son nom, son
+dossier et ce qui le citait (un processus, une conversation, une page du wiki)
+ne changent pas.
+
+- La nouvelle version garde le type du fichier (**.pdf**, **.docx**…).
+- Elle est analysée comme un document que vous auriez déposé. Tant que
+  l'analyse n'est pas terminée, les agents utilisent la version précédente ; si
+  l'analyse échoue, rien ne change.
+- Les versions précédentes restent dans la liste pendant la durée de
+  conservation de l'espace (une semaine, sauf réglage différent) : vous pouvez
+  les **télécharger** ou les **rétablir**. Rétablir une version l'ajoute comme
+  nouvelle version : rien n'est effacé.
+- Seule la version actuelle compte dans l'espace de stockage.
+- Vous pouvez ajouter une version pendant que le document est encore analysé,
+  par exemple pour corriger un fichier tout juste déposé : l'analyse en cours
+  s'arrête et c'est la nouvelle version qui est analysée. La recherche ne montre
+  jamais l'ancien contenu.
+- Si l'analyse du document a échoué, ajoutez une version corrigée : elle est
+  analysée de la même façon, sans rien d'autre à lancer.
+- On ajoute une version à la fois. Un document alimenté par une base de
+  connaissances se met à jour depuis sa source.
+
+La colonne **Ajouté par** indique qui a ajouté chaque document. Quand un agent l'a
+rangé avec l'accord d'une personne, elle le précise : par exemple
+**Alice via Assistant juridique**.
 
 ## Comment un agent lit vos documents
 

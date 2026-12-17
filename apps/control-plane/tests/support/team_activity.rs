@@ -157,13 +157,13 @@ async fn team_activity_keeps_acknowledged_uploads_and_every_processing_attempt()
     let e = env().await;
     let (_, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
-    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Reports".into())
+    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Reports".into(), ())
         .await
         .unwrap();
     let doc = document(team.id, Some(folder.id), "report.txt");
     environment::insert_document(&e.pool, &doc).await.unwrap();
     let upload = Uuid::new_v4();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,acknowledged_at,target_document_id) values($1,$1,'alice',$2,$3,$4,$3,'report.txt','text/plain',1,$5,$6,'stored',now(),now(),now(),$7)")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,completed_at,acknowledged_at,target_document_id,kind) values($1,$1,'alice',$2,$3,$4,$3,'report.txt','text/plain',1,$5,$6,'stored',now(),now(),now(),$7,'upload')")
         .bind(upload).bind(team.organization).bind(team.id).bind(folder.id).bind("a".repeat(64))
         .bind(format!("upload/{upload}")).bind(doc.id).execute(&e.pool).await.unwrap();
     let failed = Uuid::new_v4();
@@ -210,4 +210,58 @@ async fn team_activity_keeps_acknowledged_uploads_and_every_processing_attempt()
             .any(|r| r.id == retry && r.status == ActivityStatus::Failed)
     );
     assert_eq!(poll.items.len(), 3);
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn members_carry_the_time_they_joined_and_keep_it_across_role_changes() {
+    let e = env().await;
+    let (_, team) = org_and_team(&e).await;
+    let mut conn = e.pool.acquire().await.unwrap();
+    for (subject, role) in [("bruno", Role::Member), ("chloe", Role::Editor)] {
+        control_plane::authorization::write_role(&mut conn, None, subject, role, team.id, true)
+            .await
+            .unwrap();
+    }
+    // Promoting a member keeps the date of their membership.
+    sqlx::query("update space_role_grant set granted_at = granted_at - interval '1 day' where space_id=$1 and subject='bruno'")
+        .bind(team.id).execute(&mut *conn).await.unwrap();
+    control_plane::authorization::write_role(&mut conn, None, "bruno", Role::Editor, team.id, true)
+        .await
+        .unwrap();
+    drop(conn);
+    let grants: Vec<(String, String, chrono::DateTime<Utc>)> = sqlx::query_as(
+        "select subject, role, granted_at from space_role_grant where space_id=$1 and subject in ('bruno','chloe')",
+    )
+    .bind(team.id)
+    .fetch_all(&e.pool)
+    .await
+    .unwrap();
+    let at = |subject: &str, role: &str| {
+        grants
+            .iter()
+            .find(|g| g.0 == subject && g.1 == role)
+            .unwrap()
+            .2
+    };
+    assert!(at("bruno", "member") < at("bruno", "editor"));
+    let page = control_plane::space_members::list(
+        &e.pool,
+        &control_plane::users::Directory::Keycloak(None),
+        "alice",
+        team.id,
+        None,
+        false,
+    )
+    .await
+    .unwrap();
+    let joined = |subject: &str| {
+        page.items
+            .iter()
+            .find(|m| m.user.id == subject)
+            .unwrap()
+            .joined_at
+    };
+    assert_eq!(joined("bruno"), Some(at("bruno", "member")));
+    assert_eq!(joined("chloe"), Some(at("chloe", "member")));
 }

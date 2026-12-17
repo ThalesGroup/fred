@@ -177,6 +177,8 @@ beforeEach(() => {
       if (target === "catalog") return json(catalogEmpty ? [] : [TEMPLATE]);
       if (path.endsWith("/prompts") || path.endsWith("/prompt-categories"))
         return json({ items: [], next_cursor: null });
+      if (path.endsWith("/agent-instances/inherited/candidates")) return json({ items: [] });
+      if (/\/agent-instances\/inherited\/[^/]+$/.test(path)) return new Response(null, { status: 204 });
       const inheritedFor = path.match(/\/spaces\/([^/]+)\/agent-instances\/inherited$/)?.[1];
       if (inheritedFor) {
         if (inheritedFails) return json({ detail: "Unavailable", code: "refused" }, 503);
@@ -680,8 +682,8 @@ describe("Agents inherited from readable ancestor spaces", () => {
     expect(host.textContent).toContain("Saved Agent");
     expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.team/g)).toHaveLength(2); // card + filter
     expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.project/g)).toHaveLength(2); // card + filter
-    // Only the own agent carries management actions; the inherited one runs in the project.
-    expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(1);
+    // The own agent carries management actions; the team agent only its removal from the project.
+    expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(2);
     expect(
       document.querySelector(`a[href="/team/${PROJECT}/managed-chat/${INSTANCE.agent_instance_id}"]`),
     ).not.toBeNull();
@@ -699,7 +701,32 @@ describe("Agents inherited from readable ancestor spaces", () => {
     await mount(PROJECT);
     expect(host.textContent).toContain("Saved Agent");
     expect(host.textContent).not.toContain("rework.teams.agents.noAgent");
-    expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(0);
+    expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(1);
+  });
+
+  it("removes a team agent from the project without deleting it", async () => {
+    rows = [structuredClone(INSTANCE)];
+    await mount(PROJECT);
+    await click("rework.agentCard.moreMenu");
+    const options = [...document.querySelectorAll("[role=option]")].map((item) => item.textContent);
+    expect(options).toHaveLength(1);
+    await click("rework.agentCard.removeFromProject");
+    const removal = `/spaces/${PROJECT}/agent-instances/inherited/${INSTANCE.agent_instance_id}`;
+    expect(calls.some((call) => call.method === "DELETE" && call.path.endsWith(removal))).toBe(true);
+    expect(
+      calls.some(
+        (call) => call.method === "DELETE" && call.path.endsWith(`/agent-instances/${INSTANCE.agent_instance_id}`),
+      ),
+    ).toBe(false);
+  });
+
+  it("points an empty project to creating an agent and to adding a team agent", async () => {
+    rows = [];
+    await mount(PROJECT);
+    expect(host.textContent).toContain("rework.teams.agents.noAgentProject");
+    await click("rework.teams.agents.addTeamAgent");
+    expect(calls.some((call) => call.path.endsWith("/agent-instances/inherited/candidates"))).toBe(true);
+    expect(document.body.textContent).toContain("rework.teams.agents.addTeamAgentDialog.empty");
   });
 
   it.each(["ready", "failed"] as const)("refreshes an inherited pending agent until %s", async (terminal) => {

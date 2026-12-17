@@ -26,10 +26,12 @@ export interface FileDropzoneProps {
   onFile: (file: File) => void;
   /** Error message to display below the zone. */
   error?: string;
+  /** Refuses files, clicked or dropped, and shows it. */
+  disabled?: boolean;
 }
 
 /** Drag-and-drop (or click-to-browse) file selector. Design-tokens only. */
-export default function FileDropzone({ accept, hint, subHint, onFile, error }: FileDropzoneProps) {
+export default function FileDropzone({ accept, hint, subHint, onFile, error, disabled = false }: FileDropzoneProps) {
   const [dragging, setDragging] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const errorId = useId();
@@ -40,19 +42,20 @@ export default function FileDropzone({ accept, hint, subHint, onFile, error }: F
         type="button"
         className={styles.zone}
         data-dragging={dragging}
+        disabled={disabled}
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         onClick={() => inputRef.current?.click()}
         onDragOver={(e) => {
           e.preventDefault();
-          setDragging(true);
+          setDragging(!disabled);
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={(e) => {
           e.preventDefault();
           setDragging(false);
           const file = e.dataTransfer.files[0];
-          if (file) onFile(file);
+          if (file && !disabled) onFile(file);
         }}
       >
         <Icon type="attach_file" />

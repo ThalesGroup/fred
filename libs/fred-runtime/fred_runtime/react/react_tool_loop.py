@@ -42,6 +42,8 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langgraph.types import Checkpointer
 
+from fred_runtime.runtime_support.tool_approval import proposing_tool_names
+
 from .middleware import CapabilityHitlBinding, build_react_platform_middleware_frame
 
 logger = logging.getLogger(__name__)
@@ -138,6 +140,7 @@ def build_tool_loop_compiled_react_agent(
         capability_middleware=capability_middleware,
         skills_middleware=skills_middleware,
         capability_hitl=capability_hitl,
+        proposing_tools=proposing_tool_names(tools),
     )
     # Names, per middleware, exactly what tools reach `create_agent` — the
     # boundary past which tool binding is LangChain's own responsibility, not

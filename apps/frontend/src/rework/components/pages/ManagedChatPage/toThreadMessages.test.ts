@@ -717,6 +717,43 @@ describe("toThreadMessages — open HITL gate rendering", () => {
     expect(batch?.answerKey).toBe("rework.hitlPrompt.refused");
   });
 
+  it("never invents a cancellation for a refused agent action: the tool returns its own result", () => {
+    const failures = (stage: string) =>
+      toThreadMessages(
+        [
+          hitlRequestMsg("e1", { stage, occurrence_id: "action-1" }, 1),
+          hitlResponseMsg("e1", { choice_id: "cancel", occurrence_id: "action-1" }, 2),
+          msg({
+            exchange_id: "e1",
+            rank: 3,
+            role: "assistant",
+            channel: "final",
+            parts: [{ type: "text", text: "ok" }],
+          }),
+        ],
+        false,
+      ).flatMap((row) => [
+        ...row.traceMessages.flatMap((message) =>
+          message.parts.flatMap((part) => (part.type === "tool_result" && part.failure ? [part.failure.code] : [])),
+        ),
+        ...(row.hitlAnswerSummary?.answerKey ? [row.hitlAnswerSummary.answerKey] : []),
+      ]);
+    expect(failures("tool_approval").sort()).toEqual(["not_approved", "rework.hitlPrompt.refused"]);
+    expect(failures("agent_action")).toEqual([]);
+  });
+
+  it("leaves an agent action's outcome to its past card, never to the person's choice", () => {
+    const rows = toThreadMessages(
+      [
+        hitlRequestMsg("e1", { stage: "agent_action", occurrence_id: "action-1" }, 1),
+        hitlResponseMsg("e1", { choice_id: "proceed", occurrence_id: "action-1" }, 2),
+      ],
+      false,
+    );
+    expect(rows.map((row) => row.role)).toContain("hitl_request");
+    expect(rows.some((row) => row.role === "hitl_response")).toBe(false);
+  });
+
   it("omits the trailing UNANSWERED gate's readonly card (the live prompt renders it instead)", () => {
     const messages = [hitlRequestMsg("e1"), hitlResponseMsg("e1"), hitlRequestMsg("e2")];
     const rows = toThreadMessages(messages, false);

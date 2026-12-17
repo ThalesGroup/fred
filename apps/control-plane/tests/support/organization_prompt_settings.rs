@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use control_plane::{
     api::{AppState, routes},
-    organization_prompt_settings::{self as settings, PatchCreationAssistant},
+    organization_prompt_settings::{self as settings, PatchAssistantSettings},
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -207,17 +207,114 @@ async fn organization_prompt_settings_permissions_isolation_and_atomic_writes() 
             422
         );
     }
+    // The process assistant has its own text, model and reasoning, beside the
+    // creation assistant's, and shows the built-in default it replaces.
+    let process = format!("/spaces/{org}/prompt-settings/process-assistant");
+    let (status, body) =
+        super::support::request(&app, &identity, Some("owner"), "GET", &process, Value::Null).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body["text"].is_null());
+    assert!(
+        body["builtin_text"]
+            .as_str()
+            .unwrap()
+            .contains("edit_process")
+    );
+    assert!(body["builtin_revised_at"].is_string());
+    assert_eq!(body["missing_language_placeholder"], false);
+    let (status, creation_view) = super::support::request(
+        &app,
+        &identity,
+        Some("owner"),
+        "GET",
+        &creation,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{creation_view}");
+    assert!(creation_view["builtin_text"].is_null());
+    assert_eq!(
+        super::support::request(
+            &app,
+            &identity,
+            Some("owner"),
+            "PATCH",
+            &process,
+            json!({"text":"Process rules","reasoning":true,
+                "model":{"source_id":"fixture","upstream_model_id":"chat"}})
+        )
+        .await
+        .0,
+        204
+    );
+    let saved = settings::read(&pool, org).await.unwrap();
+    let (text, chosen, reasoning) = saved.assistant(settings::Assistant::ProcessAssistant);
+    assert_eq!(text, Some("Process rules"));
+    assert_eq!(chosen.map(|m| m.upstream_model_id.as_str()), Some("chat"));
+    assert!(reasoning);
+    assert_eq!(saved.creation_text.as_deref(), Some("Write {language}"));
+    for actor in ["admin", "editor", "team-owner"] {
+        assert!(
+            [403, 404].contains(
+                &super::support::request(
+                    &app,
+                    &identity,
+                    Some(actor),
+                    "PATCH",
+                    &process,
+                    json!({"reasoning":false})
+                )
+                .await
+                .0
+            )
+        );
+    }
+    assert_eq!(
+        super::support::request(
+            &app,
+            &identity,
+            Some("owner"),
+            "DELETE",
+            &process,
+            Value::Null
+        )
+        .await
+        .0,
+        204
+    );
+    let saved = settings::read(&pool, org).await.unwrap();
+    assert!(saved.process_text.is_none());
+    assert_eq!(saved.creation_text.as_deref(), Some("Write {language}"));
+    assert_eq!(
+        super::support::request(
+            &app,
+            &identity,
+            Some("owner"),
+            "GET",
+            &format!("/spaces/{org}/prompt-settings/other-assistant"),
+            Value::Null
+        )
+        .await
+        .0 / 100,
+        4
+    );
     // Two connections race without the HTTP lock: row updates preserve the other tab.
     let mut first = pool.acquire().await.unwrap();
     let mut second = pool.acquire().await.unwrap();
-    let patch = PatchCreationAssistant {
+    let patch = PatchAssistantSettings {
         text: Some(Some("new draft".into())),
         reasoning: Some(true),
         ..Default::default()
     };
     let (a, b) = tokio::join!(
         settings::save_common(&mut first, org, "owner", "common"),
-        settings::save_creation(&mut second, org, "owner", &patch)
+        settings::save_assistant(
+            &mut second,
+            org,
+            "owner",
+            settings::Assistant::CreationAssistant,
+            &patch
+        )
     );
     a.unwrap();
     b.unwrap();

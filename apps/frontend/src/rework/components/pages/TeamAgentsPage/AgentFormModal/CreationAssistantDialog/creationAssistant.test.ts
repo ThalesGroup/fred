@@ -162,6 +162,7 @@ const EMPTY = {
   name: "",
   role: "",
   description: "",
+  usageStatement: "",
   capabilityIds: [],
   capabilityConfigValues: {},
 };
@@ -179,6 +180,16 @@ describe("draft selection", () => {
       systemPrompt: "You answer HR questions.",
     });
     expect(selectedDraft(DRAFT, new Set(["description"]), ["team_wiki"])).toEqual({ capabilityIds: ["team_wiki"] });
+  });
+
+  it("offers, applies and guards the drafted Engagement text like the other fields", () => {
+    const withUsage = { ...DRAFT, usage_statement: "Purpose: HR answers.\nUsers: employees." };
+    expect(offeredDraftItems(withUsage, true)).toEqual(["systemPrompt", "name", "role", "usageStatement"]);
+    expect(offeredDraftItems({ ...DRAFT, usage_statement: "  " }, true)).not.toContain("usageStatement");
+    const draft = selectedDraft(withUsage, new Set(["usageStatement"]), []);
+    expect(draft).toEqual({ usageStatement: "Purpose: HR answers.\nUsers: employees." });
+    expect(overwrittenItems(draft, EMPTY, AVAILABLE)).toEqual([]);
+    expect(overwrittenItems(draft, { ...EMPTY, usageStatement: "Mine" }, AVAILABLE)).toEqual(["usageStatement"]);
   });
 
   it("lists only ticked items that replace a different, non-empty value", () => {

@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Storage, conflict, dependency_error, invalid, models::*, unavailable, upload};
+use super::{Storage, conflict, dependency_error, invalid, models::*, unavailable};
 use crate::{
     authorization, db,
     domain::{Document, Folder, Permission, Space},
@@ -19,7 +19,7 @@ use uuid::Uuid;
 impl Storage {
     pub async fn receipt(&self, actor: &str, key: Uuid) -> AppResult<UploadReceipt> {
         let mut row: UploadReceipt =
-            sqlx::query_as("select *, case when status='stored' then id end as document_id from document_upload where actor=$1 and request_key=$2")
+            sqlx::query_as(concat!(receipt!(), " where actor=$1 and request_key=$2"))
                 .bind(actor)
                 .bind(key)
                 .fetch_one(&self.pool)
@@ -27,8 +27,8 @@ impl Storage {
         authorization::authorize(&self.pool, actor, row.space_id, Permission::Read)
             .await
             .map_err(dependency_error)?;
-        if let Some(id) = row.document_id {
-            row.processing = crate::processing::store::summaries(&self.pool, &[id])
+        if let Some(id) = row.content_id {
+            row.processing = crate::processing::store::content_summaries(&self.pool, &[id])
                 .await?
                 .remove(&id);
         }
@@ -47,12 +47,13 @@ impl Storage {
         if query.before.is_some() != query.before_key.is_some() {
             return Err(invalid("Both receipt cursor fields are required"));
         }
-        let mut receipts:Vec<UploadReceipt>=sqlx::query_as("select *, case when status='stored' then id end as document_id from document_upload u where actor=$1 and space_id=$2 and session_id is null and purpose='source' and (acknowledged_at is null or exists(select 1 from document_processing p where p.document_id=u.id and p.status in ('pending','running'))) and successor_key is null and ($3::timestamptz is null or (created_at,request_key)<($3,$4)) order by created_at desc,request_key desc limit $5")
+        // An agent action's failed attempt is retried from its card, not from this list.
+        let mut receipts:Vec<UploadReceipt>=sqlx::query_as(concat!(receipt!(), " u where actor=$1 and space_id=$2 and session_id is null and purpose='source' and (acknowledged_at is null or exists(select 1 from document_processing p where p.content_id=u.id and p.status in ('pending','running'))) and successor_key is null and not (status='failed' and agent_instance_id is not null) and ($3::timestamptz is null or (created_at,request_key)<($3,$4)) order by created_at desc,request_key desc limit $5"))
             .bind(actor).bind(space).bind(query.before).bind(query.before_key).bind(query.limit.unwrap_or(50).clamp(1,200)).fetch_all(&self.pool).await?;
-        let ids: Vec<Uuid> = receipts.iter().filter_map(|r| r.document_id).collect();
-        let mut summaries = crate::processing::store::summaries(&self.pool, &ids).await?;
+        let ids: Vec<Uuid> = receipts.iter().filter_map(|r| r.content_id).collect();
+        let mut summaries = crate::processing::store::content_summaries(&self.pool, &ids).await?;
         for receipt in &mut receipts {
-            receipt.processing = receipt.document_id.and_then(|id| summaries.remove(&id));
+            receipt.processing = receipt.content_id.and_then(|id| summaries.remove(&id));
         }
         Ok(receipts)
     }
@@ -66,7 +67,7 @@ impl Storage {
             ));
         }
         let mut tx = self.pool.begin().await?;
-        if let Some(id) = row.document_id {
+        if let (UploadStatus::Stored, Some(id)) = (row.status, row.document_id) {
             sqlx::query("select pg_advisory_xact_lock(991,hashtext($1))")
                 .bind(id.to_string())
                 .execute(&mut *tx)
@@ -132,7 +133,7 @@ impl Storage {
         }
         let mut names = Vec::with_capacity(input.files.len());
         for file in input.files {
-            names.push(upload::name(&file.name)?);
+            names.push(super::names::canonical(&file.name)?);
             if file.size > self.config.limits.file_bytes {
                 return Err(AppError::problem(
                     StatusCode::PAYLOAD_TOO_LARGE,
@@ -141,8 +142,15 @@ impl Storage {
                 ));
             }
         }
-        let conflicts = sqlx::query_scalar("select name from document_current where space_id=$1 and deletion_id is null and folder_id=$2 and name=any($3) union select name from document_upload where space_id=$1 and folder_id=$2 and name=any($3) and status='pending' order by name")
-            .bind(space.id).bind(id).bind(&names).fetch_all(&self.pool).await?;
+        let mut conflicts = super::names::taken(
+            &mut *self.pool.acquire().await?,
+            space.id,
+            super::models::Destination::Folder(id),
+            &names,
+            None,
+        )
+        .await?;
+        conflicts.sort();
         Ok(PreflightResult {
             conflicts,
             storage: self.usage(&space).await?,
@@ -172,6 +180,7 @@ impl Storage {
             .execute(&mut *tx)
             .await?;
         let ancestors = db::folder_ancestors(&mut *tx, space, query.parent_id).await?;
+        // A managed folder holds no folder (`folder_immutable`): only its own flag counts.
         if let Some(id) = query.parent_id {
             let managed: bool =
                 sqlx::query_scalar("select exists(select 1 from kb_instance where folder_id=$1)")
@@ -235,6 +244,20 @@ impl Storage {
             })
             .collect::<AppResult<Vec<_>>>()?;
         let processing = crate::processing::store::summaries(&mut *tx, &documents).await?;
+        // A document's ID is the ID of the upload that created it, which holds its provenance.
+        let agents: Vec<(Uuid, String)> = sqlx::query_as(
+            "select id, agent_name from document_upload where id=any($1) and agent_name is not null",
+        )
+        .bind(&documents)
+        .fetch_all(&mut *tx)
+        .await?;
+        let deliverables = crate::process::filled_by(&mut tx, space, &documents).await?;
+        let with_subfolders: Vec<Uuid> = sqlx::query_scalar(
+            "select distinct parent_id from folder where parent_id=any($1) and deletion_id is null",
+        )
+        .bind(&folders)
+        .fetch_all(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Directory {
             items,
@@ -246,6 +269,9 @@ impl Storage {
             processing_enabled: false,
             processing,
             uploaders: Default::default(),
+            agents: agents.into_iter().collect(),
+            deliverables,
+            with_subfolders,
         })
     }
 

@@ -73,3 +73,22 @@ it("keeps trace expansion in browser storage across a remount", () => {
   container.remove();
   localStorage.clear();
 });
+
+it("folds a trace while it streams and never stores a folded trace's toggle", () => {
+  localStorage.clear();
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  let current: ReturnType<typeof useTraceExpansion>;
+  const Host = () => {
+    current = useTraceExpansion(false, undefined, true);
+    return null;
+  };
+  const root = createRoot(container);
+  act(() => root.render(createElement(Host)));
+  expect(current!.expanded).toBe(false);
+  act(() => current!.toggle());
+  expect(current!.expanded).toBe(true);
+  expect(localStorage.getItem(localStorageKey(TRACE_EXPANDED_PREFERENCE_KEY))).toBeNull();
+  act(() => root.unmount());
+  container.remove();
+});

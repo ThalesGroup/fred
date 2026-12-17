@@ -529,3 +529,26 @@
   font: var(--font-body-medium);
   overflow-wrap: anywhere;
 }
+
+/* The chat inside another page's side panel: it fills the panel, takes the
+   panel's surface and gives the composer its whole width. */
+.embedded {
+  --composer-max-width: 100%;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
+.embedded .leftStack {
+  background: none;
+}
+
+/* Composer notices line up with the narrower composer inset. */
+.embedded .modelPreparationNotice,
+.embedded .agentChangedBar {
+  padding-inline: var(--spacing-s);
+}
+
+.embedded .conversationNotice {
+  width: calc(100% - 2 * var(--spacing-s));
+}

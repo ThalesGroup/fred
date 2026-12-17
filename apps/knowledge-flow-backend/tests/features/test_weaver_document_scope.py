@@ -4,12 +4,12 @@
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
-from uuid import UUID
+from uuid import UUID, uuid5
 
 import pytest
 from fastapi import APIRouter, FastAPI, HTTPException
 from fastapi.testclient import TestClient
-from fred_core.documents.access import SearchScope
+from fred_core.documents.access import Candidate, SearchScope, filter_candidates
 from fred_core.documents.selection import DocumentScope
 from fred_core.documents.transport import DOCUMENT_CONTEXT_HEADER, DocumentAccessContext
 from fred_core.security.delegation import AssertedUser
@@ -93,6 +93,34 @@ def test_index_filters_preserve_union_intersection_and_direct_folder_semantics()
     assert clauses[1]["bool"]["should"] == [{"terms": {"metadata.document_uid": [str(DOC)]}}]
     assert "prefix" not in str(clauses)
     assert os._to_filter_clause(SearchFilter(metadata_any=({},))) == [{"match_none": {}}]
+
+
+def test_a_moved_document_is_kept_only_where_control_plane_places_it_now():
+    # The index still holds the chunk under its old folder and space; only the current
+    # catalogue row decides. A reader of the old place gets nothing of it.
+    old_space, new_folder, generation = UUID(int=7), UUID(int=8), UUID(int=9)
+    chunk = Candidate(document_uid=str(DOC), chunk_uid=str(uuid5(generation, "0")))
+    moved = {
+        "id": DOC,
+        "folder_id": new_folder,
+        "space_id": SPACE,
+        "session_id": None,
+        "session_user_id": None,
+        "visible": True,
+        "generation_id": generation,
+        "vector_ordinals": [0],
+        "name": "moved.pdf",
+    }
+
+    def kept(space_ids, scope=DocumentScope(), row=moved):
+        return filter_candidates(SearchScope(space_ids[0], space_ids, scope), [chunk], [row])
+
+    assert kept((SPACE,)) == [chunk]
+    assert kept((SPACE,), DocumentScope.from_ids([str(new_folder)])) == [chunk]
+    assert kept((SPACE,), DocumentScope.from_ids([str(FOLDER)])) == []
+    assert kept((old_space,), row={**moved, "space_id": SPACE}) == []
+    # While its chunks get the new placement, the document is out of search.
+    assert kept((SPACE,), row={**moved, "visible": False}) == []
 
 
 @pytest.mark.asyncio

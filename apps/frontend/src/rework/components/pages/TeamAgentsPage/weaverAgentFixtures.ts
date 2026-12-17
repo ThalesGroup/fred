@@ -46,6 +46,8 @@ export const INSTANCE: ManagedAgentInstanceSummary = {
   role: "Analyst",
   description: "Saved description",
   usage_statement: "Internal use",
+  usage_validated_at: "2026-10-25T10:00:00Z",
+  usage_validated_by: "author",
   starter_prompts: [],
   starter_prompts_auto: true,
   status: "enabled",
@@ -67,4 +69,5 @@ export const SPACES: MySpace[] = [SPACE_A, SPACE_B].map((id, index) => ({
   personal_owner: index ? "reader" : null,
   organization_id: "org",
   roles: ["member"],
+  has_process: false,
 }));

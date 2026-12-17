@@ -52,6 +52,8 @@ function baseProps(): Omit<
     role: "",
     description: "",
     usageStatement: "",
+    usageValidated: false,
+    onUsageValidatedChange: vi.fn(),
     starterPrompts: {
       value: [],
       onChange: vi.fn(),
@@ -241,5 +243,48 @@ it("shows incomplete organization tools while keeping selected guidance removabl
       .click(),
   );
   expect(container.querySelector('[aria-label="Beta"]')).not.toBeNull();
+  act(() => root.unmount());
+});
+
+it("shows who reviewed the Engagement, a legacy review, or why the agent waits", () => {
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  const onUsageValidatedChange = vi.fn();
+  const saved = {
+    usage_statement: "Use",
+    usage_validated_at: "2026-12-01T10:05:00",
+    usage_validated_by: "bob",
+    usage_validated_by_name: "Bob Martin",
+  } as ComponentProps<typeof AgentFormBody>["editInstance"];
+  const render = (usageValidated: boolean, editInstance = saved, usageStatement = "Use") =>
+    act(() =>
+      root.render(
+        <MemoryRouter>
+          <AgentFormBody
+            {...baseProps()}
+            activeSection="commitments"
+            usageStatement={usageStatement}
+            usageValidated={usageValidated}
+            onUsageValidatedChange={onUsageValidatedChange}
+            editInstance={editInstance}
+            capabilityConfigValues={{}}
+            onCapabilityConfigChange={vi.fn()}
+          />
+        </MemoryRouter>,
+      ),
+    );
+  const review = "rework.teams.formAgent.fields.usageStatement.review";
+  render(true);
+  expect(container.textContent).toContain(`${review}.validatedBy`);
+  render(true, { ...saved!, usage_validated_by: null });
+  expect(container.textContent).toContain(`${review}.legacy`);
+  // An edited text no longer carries the saved review: checked again, it shows the coming stamp.
+  render(true, saved, "Edited");
+  expect(container.textContent).toContain(`${review}.validatedBy`);
+  render(false);
+  expect(container.textContent).toContain(`${review}.pending`);
+  const checkbox = container.querySelector('input[type="checkbox"]') as HTMLInputElement;
+  act(() => checkbox.click());
+  expect(onUsageValidatedChange).toHaveBeenCalledWith(true);
   act(() => root.unmount());
 });

@@ -645,3 +645,19 @@ capability declares it (the team wiki's proposal submission, a structural edit, 
 or requested undo of a Word template document, a document summary or extraction while
 its confirmation setting is on, the default) or when the agent's approval policy lists
 the tool; no capability declares approval for the tools of external MCP connections.
+
+A native Control Plane tool whose definition carries `_meta.fred/proposes_action`
+pauses from inside the call instead: its result names a stored agent action, and the
+run interrupts on the `agent_action` stage with the proposal's id as occurrence id,
+one card per proposal. The call carries `fred/graph_task` (the LangGraph task
+namespace, stable while the call is replayed) and `fred/tool_call_id` in its
+`_meta`; when the run resumes, the same call is replayed with `fred/agent_action_id`
+and Control Plane reads that proposal by id. A call of a tool declaring
+`fred/reads_drafts` (`save_to_folder`, `add_version`) also carries `fred/drafts`: per draft
+kind reported (a written document, the Word document from a template, a workspace
+file), the drafts the conversation holds in the pod, from the agent's capabilities'
+`conversation_drafts` hook and the workspace listing. A kind past 32 KiB, or any
+failure, leaves it unreported. One rule of the approval gate covers
+these tools: where a person can approve, no gate asks before them; where nobody can
+(a Deep child or a delegated callee), the gate refuses the call, and the tool is
+hidden from that run.

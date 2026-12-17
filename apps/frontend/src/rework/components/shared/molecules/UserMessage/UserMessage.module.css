@@ -119,3 +119,9 @@
   height: auto;
   overflow-wrap: anywhere;
 }
+
+/* A narrow side panel fits more text per line. */
+:global([data-chat-layout="panel"]) .text,
+:global([data-chat-layout="panel"]) .skillTurn {
+  font: var(--font-body-medium);
+}

@@ -44,11 +44,14 @@ The second entry point registers `open_writable_document` independently.
 
 The served router is mounted by `create_agent_app` under
 `/capabilities/writable_document` with the pod's terms-admission guard. Handlers
-use `fred_core.security.oidc.authenticate_request` to bind the effective person,
-then filter lists by owner or check the document owner after lookup (404 missing,
-403 foreign). Standalone router consumers must supply their own admission guard;
-the capability does not import the runtime. The OpenAPI dumper only describes
-the router and does not serve requests.
+use `fred_core.security.oidc.authenticate_request` and accept only the person's
+own bearer. Through the runtime's conversation-read check, Control Plane confirms
+the person can still read the conversation (the history's 404 otherwise); a list
+with none of the person's drafts answers empty without asking. Handlers then
+filter lists by owner or check the document owner after lookup (404 missing,
+403 foreign). Standalone router consumers must supply their own admission guard
+and a runtime context. The OpenAPI dumper only describes the router and does not
+serve requests.
 
 The owner can delete a saved document through the same resource route (`DELETE`,
 204). User updates require an existing row, so a late autosave cannot recreate a

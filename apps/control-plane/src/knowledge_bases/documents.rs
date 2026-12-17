@@ -9,7 +9,7 @@ use crate::{
     db,
     documents::{
         self, SourceUpload, Spool,
-        models::{Destination, UploadRow, UploadStatus},
+        models::{Destination, UploadKind, UploadRow, UploadStatus},
     },
     domain::Space,
     error::{AppError, AppResult},
@@ -49,7 +49,7 @@ pub(crate) async fn require_manual_folder<'e>(
         .fetch_one(ex)
         .await?
     {
-        return Err(conflict("knowledge_base_managed"));
+        return Err(managed("folder"));
     }
     Ok(())
 }
@@ -64,9 +64,17 @@ pub(crate) async fn require_manual_document<'e>(
     .fetch_one(ex)
     .await?
     {
-        return Err(conflict("knowledge_base_managed"));
+        return Err(managed("document"));
     }
     Ok(())
+}
+
+/// A person's change to what a knowledge base fills from its source.
+pub(crate) fn managed(what: &str) -> AppError {
+    documents::conflict(
+        "knowledge_base_managed",
+        format!("A knowledge base fills this {what} from its source; it changes only there."),
+    )
 }
 
 async fn writer(pool: &PgPool, run: &Run) -> AppResult<(Transaction<'static, Postgres>, Space)> {
@@ -233,6 +241,10 @@ async fn reserve(
                 retry_of: None,
                 target: document,
                 source: Some((run.id, &source.source_key, &source.source_version)),
+                fingerprint: None,
+                kind: UploadKind::Upload,
+                provenance: None,
+                keep_replaced: None,
             },
         )
         .await?;
@@ -290,7 +302,7 @@ async fn upload_knowledge_base_document(
         documents::token_current(&user)?;
         let row:UploadRow=sqlx::query_as("select *,target_document_id as document_id from document_upload where id=$1 for update").bind(row.id).fetch_one(&mut *tx).await?;
         let receipt=storage.store_upload(&mut tx,&row).await?;
-        let summary=processing.admit_kb(&mut tx,&user.uid,&row,&run).await?;
+        let summary=processing.admit_upload(&mut tx,&row,Some(run.id)).await?;
         sqlx::query("update kb_source_document set document_id=$3,pending_processing_id=$4 where instance_id=$1 and source_key=$2 and pending_upload_id=$5")
             .bind(run.instance_id).bind(&source.source_key).bind(receipt.document_id).bind(summary.id).bind(row.id).execute(&mut *tx).await?;
         tx.commit().await?;

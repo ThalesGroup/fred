@@ -125,6 +125,7 @@ const SELECT: &str = "select s.session_id, s.user_id, s.space_id, s.agent_instan
     on a.agent_instance_id = s.agent_instance_id and a.space_id = s.agent_space_id
     where s.space_id = $1 and s.user_id = $2 and ($3::uuid is null or s.session_id = $3)
       and s.deletion_id is null and ($4 or s.parent_session_id is null)
+      and ($4 or a.platform_role is null)
     order by s.updated_at desc, s.session_id";
 
 fn validate_title(title: Option<&str>) -> AppResult<()> {

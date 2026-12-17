@@ -1,6 +1,13 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 //! SQL owns inclusion; the existing KF worker confirms the published vector projection.
+//!
+//! An inclusion command projects a document's current search facts onto its chunks: its
+//! inclusion and the placement search narrows candidates with. A person's toggle starts
+//! one in their name; a move starts one in nobody's that keeps the inclusion, so the
+//! worker rewrites the placement (`reproject`). Every command ends: confirmed, failed
+//! when the worker abandons it (the document then stays out of search until included
+//! again), or superseded by the document's deletion before a writer claims it.
 use super::{Processing, conflict, models::*, store};
 use crate::{
     db,
@@ -21,7 +28,9 @@ pub struct SetRetrievable {
 /// The document's last inclusion command, stored in its `retrieval_*` columns.
 struct Command {
     id: Uuid,
-    actor: String,
+    /// The person whose request it is, authorized until a writer applies it; none for a
+    /// move's re-projection, which carries out a move already authorized.
+    actor: Option<String>,
     target: bool,
     phase: ProjectionPhase,
     confirmed: bool,
@@ -35,7 +44,7 @@ type Columns = (
 );
 const COMMAND: &str = "select retrieval_id, retrieval_actor, retrieval_target, retrieval_phase, retrieval_confirmed from document where id=$1";
 fn command(columns: Columns) -> Option<Command> {
-    let (Some(id), Some(actor), Some(target), Some(phase), Some(confirmed)) = columns else {
+    let (Some(id), actor, Some(target), Some(phase), Some(confirmed)) = columns else {
         return None;
     };
     Some(Command {
@@ -53,6 +62,8 @@ pub enum ProjectionPhase {
     Ready,
     Writing,
     Applied,
+    /// Ended without being applied: the document is out of search.
+    Failed,
 }
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -70,8 +81,18 @@ pub struct RetrievalWork {
     pub operation_id: Uuid,
     pub manifest: Manifest,
     pub retrievable: bool,
+    /// The document's current space and folder path (`/<id>/…/`, empty for an
+    /// attachment), which its chunks carry for search to narrow candidates.
+    pub space_id: Uuid,
+    pub folder_path: String,
     pub confirmed: bool,
     pub phase: ProjectionPhase,
+}
+/// The worker gives up a command it can never apply.
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RetrievalAbandon {
+    pub operation_id: Uuid,
 }
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -196,38 +217,38 @@ impl Processing {
             return Ok(updated);
         }
         let previous: Columns = sqlx::query_as(COMMAND).bind(id).fetch_one(&mut *tx).await?;
-        let command = match command(previous) {
+        let operation = match command(previous) {
+            // The same inclusion requested again delivers the same command. One no writer
+            // claimed yet goes on in the requester's name, so it is never stranded by an
+            // author who lost Write; a move's re-projection needs nobody's.
             Some(c) if !c.confirmed => {
-                if c.target != input.retrievable || c.actor != actor {
+                if c.target != input.retrievable {
                     return Err(conflict("retrieval_pending"));
                 }
-                c
+                sqlx::query("update document set retrieval_actor=$2 where id=$1 and retrieval_phase='ready' and retrieval_actor is not null")
+                    .bind(id).bind(actor).execute(&mut *tx).await?;
+                c.id
             }
             // Publication and confirmation both record verified projection state.
             _ if document.retrievable == input.retrievable => return Ok(document),
-            _ => {
-                let c = Command {
-                    id: Uuid::new_v4(),
-                    actor: actor.to_owned(),
-                    target: input.retrievable,
-                    phase: ProjectionPhase::Ready,
-                    confirmed: false,
-                };
-                // The database runs local and organization used-byte accounting.
-                sqlx::query("update document set retrieval_id=$2,retrieval_actor=$3,retrieval_target=$4,retrieval_phase=$5,retrieval_confirmed=false where id=$1")
-                    .bind(id).bind(c.id).bind(&c.actor).bind(c.target).bind(c.phase).execute(&mut *tx).await?;
-                c
-            }
+            _ => start(&mut tx, &[id], Some(actor), Some(input.retrievable))
+                .await?
+                .first()
+                .copied()
+                .ok_or(AppError::NotFound)?,
         };
         tx.commit().await?;
-        super::dispatch::deliver_retrieval(&self.config, self.installation, id, command.id)
+        super::dispatch::deliver_retrieval(&self.config, self.installation, id, operation)
             .await
             .map_err(|_| pending())?;
         // No connection or authorization lock is held while KF applies the projection.
         for _ in 0..50 {
             let current = self.retrieval_command(id).await?;
-            if current.id != command.id {
+            if current.id != operation {
                 return Err(conflict("retrieval_changed"));
+            }
+            if current.phase == ProjectionPhase::Failed {
+                return Err(conflict("retrieval_failed"));
             }
             if current.confirmed {
                 return Ok(db::document(&self.pool, document.id).await?);
@@ -242,16 +263,16 @@ impl Processing {
         if c.id != operation {
             return Err(conflict("retrieval_changed"));
         }
-        if c.phase == ProjectionPhase::Ready {
+        if let (ProjectionPhase::Ready, Some(actor)) = (c.phase, &c.actor) {
             let document = db::pipeline_document(&self.pool, id).await?;
             crate::authorization::authorize(
                 &self.pool,
-                &c.actor,
+                actor,
                 document.space_id,
                 Permission::Write,
             )
             .await?;
-            onboarding::require_accepted(&self.pool, self.terms.as_deref(), &c.actor).await?;
+            onboarding::require_accepted(&self.pool, self.terms.as_deref(), actor).await?;
         }
         // An admitted worker must still acknowledge its write after retirement.
         // This worker-only descriptor grants no new write; Claim checks retirement.
@@ -263,8 +284,10 @@ impl Processing {
         .fetch_optional(&self.pool)
         .await?
         .ok_or(AppError::NotFound)?;
-        let organization_id: Uuid = sqlx::query_scalar(
-            "select s.organization_id from document d join space s on s.id=d.space_id where d.id=$1",
+        // A move waits for this command's confirmation: the placement read here holds.
+        let (organization_id, space_id, folder_path): (Uuid, Uuid, String) = sqlx::query_as(
+            "select s.organization_id, d.space_id, coalesce(f.path, '') from document d
+             join space s on s.id=d.space_id left join folder f on f.id=d.folder_id where d.id=$1",
         )
         .bind(id)
         .fetch_one(&self.pool)
@@ -282,6 +305,8 @@ impl Processing {
             operation_id: operation,
             manifest: store::manifest(&self.pool, &published).await?,
             retrievable: c.target,
+            space_id,
+            folder_path,
             confirmed: c.confirmed,
             phase: c.phase,
         })
@@ -308,10 +333,20 @@ impl Processing {
         }
         let document = db::pipeline_document(&self.pool, id).await?;
         let c = self.retrieval_command(id).await?;
-        let (mut tx, _) =
-            spaces::authorized_mutation(&self.pool, &c.actor, document.space_id, Permission::Write)
+        let mut tx = match &c.actor {
+            Some(actor) => {
+                let (mut tx, _) = spaces::authorized_mutation(
+                    &self.pool,
+                    actor,
+                    document.space_id,
+                    Permission::Write,
+                )
                 .await?;
-        onboarding::require_accepted(&mut *tx, self.terms.as_deref(), &c.actor).await?;
+                onboarding::require_accepted(&mut *tx, self.terms.as_deref(), actor).await?;
+                tx
+            }
+            None => self.pool.begin().await?,
+        };
         // The atomic phase fence survives worker/API restarts and Temporal history expiry.
         let changed = match input.step {
             // The database runs local and organization used-byte accounting.
@@ -329,7 +364,67 @@ impl Processing {
         tracing::info!(document_id=%id,operation_id=%input.operation_id,retrievable=input.retrievable,"Document search inclusion callback persisted");
         Ok(())
     }
+
+    /// The worker abandons a command it can never apply: it ends failed, and the document
+    /// stays out of search until included again, whatever its chunks carry. Needs no
+    /// authorization of the command's actor, whose lost access may be the reason. A
+    /// command that already ended or changed stays as it is.
+    pub async fn abandon_retrieval(&self, id: Uuid, input: RetrievalAbandon) -> AppResult<()> {
+        // The database runs local and organization used-byte accounting.
+        let abandoned = sqlx::query("update document set retrievable=false,retrieval_phase='failed',retrieval_confirmed=true where id=$1 and retrieval_id=$2 and not retrieval_confirmed")
+            .bind(id).bind(input.operation_id).execute(&self.pool).await?.rows_affected();
+        if abandoned == 1 {
+            tracing::warn!(document_id=%id, operation_id=%input.operation_id,
+                error_code="retrieval_failed", "Search inclusion failed; the document is out of search");
+        }
+        Ok(())
+    }
 }
+/// Starts a new inclusion command, in `actor`'s name or nobody's, on each of `documents`
+/// that has published vectors and no unconfirmed command, in the caller's transaction,
+/// and wakes the processing dispatcher, which delivers it once committed. `target` is the
+/// inclusion to apply; none keeps each document's own, and only those in search get one.
+/// Returns the commands' operations.
+async fn start(
+    conn: &mut sqlx::PgConnection,
+    documents: &[Uuid],
+    actor: Option<&str>,
+    target: Option<bool>,
+) -> AppResult<Vec<Uuid>> {
+    // The database runs local and organization used-byte accounting.
+    let started: Vec<Uuid> = sqlx::query_scalar(
+        "update document d set retrieval_id=gen_random_uuid(), retrieval_actor=$2,
+            retrieval_target=coalesce($3, d.retrievable), retrieval_phase='ready', retrieval_confirmed=false
+         from generation g
+         where d.id=any($1) and g.id=d.published_generation and cardinality(g.vector_ordinals)>0
+            and not d.retrievable_pending and ($3 is not null or d.retrievable)
+         returning d.retrieval_id",
+    )
+    .bind(documents)
+    .bind(actor)
+    .bind(target)
+    .fetch_all(&mut *conn)
+    .await?;
+    if !started.is_empty() {
+        sqlx::query("select pg_notify($1, '')")
+            .bind(super::dispatch::WAKE_CHANNEL)
+            .execute(conn)
+            .await?;
+    }
+    Ok(started)
+}
+
+/// After a move of `documents`, in the move's transaction: each one in search leaves it
+/// until its chunks carry the new placement, then comes back. The re-projection is in
+/// nobody's name: it does not depend on the mover keeping Write. Returns whether any
+/// was in search.
+pub(crate) async fn reproject(
+    conn: &mut sqlx::PgConnection,
+    documents: &[Uuid],
+) -> AppResult<bool> {
+    Ok(!start(conn, documents, None, None).await?.is_empty())
+}
+
 /// Tabular inclusion requires descriptors pointing only to verified manifest objects.
 fn published_tabular(metadata: &serde_json::Value, manifest: &Manifest) -> AppResult<bool> {
     let extensions = &metadata["extensions"];

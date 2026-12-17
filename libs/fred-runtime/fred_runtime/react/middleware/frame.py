@@ -61,6 +61,7 @@ def build_react_platform_middleware_frame(
     capability_middleware: Sequence[AgentMiddleware] = (),
     skills_middleware: Sequence[AgentMiddleware] = (),
     capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+    proposing_tools: Collection[str] = (),
 ) -> list[AgentMiddleware]:
     """
     Assemble the fixed platform middleware frame for one ReAct agent.
@@ -149,6 +150,7 @@ def build_react_platform_middleware_frame(
             approval_policy=approval_policy,
             available_tool_names=available_tool_names,
             capability_hitl=capability_hitl,
+            proposing_tools=proposing_tools,
         ),
     ]
     if max_tool_calls_per_turn is not None:

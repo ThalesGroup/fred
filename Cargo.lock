@@ -784,6 +784,7 @@ dependencies = [
  "futures",
  "image",
  "jsonwebtoken",
+ "mime_guess",
  "opentelemetry",
  "opentelemetry_sdk",
  "percent-encoding",
@@ -1455,6 +1456,7 @@ dependencies = [
 name = "fred-business-process"
 version = "5.0.0"
 dependencies = [
+ "oneyaml",
  "serde",
  "serde_json",
  "utoipa",

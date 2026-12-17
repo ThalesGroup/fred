@@ -11,6 +11,7 @@ dependencies = [
   "fred-sdk[agents]>=5.0.0,<6",
   "pydantic>=2.7.0,<3.0.0",
   "langchain-core>=0.3.0",
+  "langchain>=0.3.0",
 ]
 classifiers = [
   "License :: OSI Approved :: Apache Software License",
@@ -26,6 +27,7 @@ urls = { Homepage = "https://site.fredlab.dev", Repository = "https://github.com
 # admin gate, so shipping it registered makes it immediately available.
 [project.entry-points."fred.capabilities"]
 document_access = "fred_capability_document_access.capability:DocumentAccessCapability"
+document_organization = "fred_capability_document_access.organization:DocumentOrganizationCapability"
 
 [project.optional-dependencies]
 dev = [

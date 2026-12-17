@@ -24,7 +24,7 @@ peut en porter plusieurs, accordés séparément.
 
 | Rôle            | Membre, et en plus                                                         | Ne peut pas, sans autre rôle                           |
 | --------------- | -------------------------------------------------------------------------- | ------------------------------------------------------ |
-| **Éditeur**     | Créer et modifier agents, prompts et ressources                            | Gérer les membres ou les réglages de l'équipe          |
+| **Éditeur**     | Créer et modifier agents, prompts et documents                             | Gérer les membres ou les réglages de l'équipe          |
 | **Analyste**    | Créer et lancer des campagnes d'évaluation, gérer les corpus d'évaluation  | Toucher au corpus général, aux membres, aux réglages   |
 | **Responsable** | Gérer les membres et leurs rôles, les réglages et la politique de l'équipe | **Créer ou modifier un agent, un prompt, un document** |
 
@@ -186,6 +186,10 @@ projet, ces deux derniers réglages concernent les membres de l'équipe :
   Responsable ajoute lui-même les membres.
 
 Un projet caché ne peut pas être rejoint librement, même s'il est ouvert.
+
+Un projet qui suit un processus s'ouvre sur son **Avancement**, qui montre
+ce processus ; un projet sans processus n'a pas d'Avancement et s'ouvre
+sur ses agents. Voir [Le processus d'un projet](/help/fr/features/project-process).
 
 Tant qu'un projet n'a pas son propre délai de rétention, il suit celui de son
 équipe, puis, si l'équipe n'en a pas fixé, celui de la plateforme.

@@ -5,7 +5,11 @@
 mod tours;
 pub(crate) mod ui_settings;
 
-use axum::{Json, extract::State};
+use axum::{
+    Json,
+    extract::State,
+    http::{HeaderMap, header},
+};
 use serde::{Deserialize, Deserializer, Serialize};
 use sqlx::PgPool;
 use utoipa::ToSchema;
@@ -28,12 +32,59 @@ pub enum ThemeMode {
     System,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub enum Language {
     En,
     Fr,
+}
+
+impl Language {
+    pub(crate) fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Fr => "fr",
+        }
+    }
+
+    /// The interface's rule without a saved preference: French when the browser's
+    /// first language is French, English otherwise (`Accept-Language` lists the
+    /// browser's languages by preference, like `navigator.language` gives the first).
+    fn from_accept_language(headers: &HeaderMap) -> Self {
+        let first = headers
+            .get(header::ACCEPT_LANGUAGE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split([',', ';']).next())
+            .unwrap_or_default();
+        let primary = first.trim().split('-').next().unwrap_or_default();
+        if primary.eq_ignore_ascii_case("fr") {
+            Self::Fr
+        } else {
+            Self::En
+        }
+    }
+}
+
+/// The language to write in for a person: their saved preference, else the one
+/// the interface shows them, from their browser's first language.
+fn resolve_language(saved: Option<Language>, headers: &HeaderMap) -> Language {
+    saved.unwrap_or_else(|| Language::from_accept_language(headers))
+}
+
+/// The person's language for content the platform writes on their behalf.
+pub(crate) async fn person_language(
+    pool: &PgPool,
+    uid: &str,
+    headers: &HeaderMap,
+) -> AppResult<Language> {
+    let saved: Option<Language> =
+        sqlx::query_scalar("SELECT language FROM users_preferences WHERE user_id = $1")
+            .bind(uid)
+            .fetch_optional(pool)
+            .await?
+            .flatten();
+    Ok(resolve_language(saved, headers))
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, ToSchema, sqlx::Type)]
@@ -229,4 +280,59 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(get_my_preferences, patch_my_preferences))
         .merge(tours::routes())
         .merge(ui_settings::routes())
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{HeaderMap, header};
+
+    use super::{Language, resolve_language};
+
+    fn accepting(value: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(header::ACCEPT_LANGUAGE, value.parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn the_saved_preference_beats_the_browser() {
+        let french_browser = accepting("fr-FR,fr;q=0.9,en;q=0.8");
+        assert_eq!(
+            resolve_language(Some(Language::En), &french_browser),
+            Language::En
+        );
+        assert_eq!(
+            resolve_language(Some(Language::Fr), &accepting("en-US")),
+            Language::Fr
+        );
+    }
+
+    #[test]
+    fn without_a_preference_the_browser_decides() {
+        assert_eq!(
+            resolve_language(None, &accepting("fr-FR,fr;q=0.9,en;q=0.8")),
+            Language::Fr
+        );
+        assert_eq!(
+            resolve_language(None, &accepting("en-US,fr;q=0.5")),
+            Language::En
+        );
+        // Only the first language counts, as in the interface.
+        assert_eq!(
+            resolve_language(None, &accepting("de-DE, FR;q=0.8, en;q=0.5")),
+            Language::En
+        );
+        assert_eq!(
+            resolve_language(None, &accepting(" FR-ca;q=0.9, en")),
+            Language::Fr
+        );
+        // `fry` (Frisian) is not French.
+        assert_eq!(resolve_language(None, &accepting("fry")), Language::En);
+    }
+
+    #[test]
+    fn english_by_default() {
+        assert_eq!(resolve_language(None, &HeaderMap::new()), Language::En);
+        assert_eq!(resolve_language(None, &accepting("de, *")), Language::En);
+    }
 }

@@ -43,7 +43,7 @@
   padding: var(--spacing-xs);
 }
 
-/* Collapsed from the chat header; stays mounted so its state survives. */
+/* Collapsed from the chat or process editor header; stays mounted so its state survives. */
 .nav-panel-card[hidden] {
   display: none;
 }

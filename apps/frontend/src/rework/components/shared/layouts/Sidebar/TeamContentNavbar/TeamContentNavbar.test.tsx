@@ -392,7 +392,7 @@ describe("TeamContentNavbar — knowledge bases and beta badges", () => {
     h.wikiEnabled = true;
   });
 
-  it("shows enabled definitions even before any instance is created, with beta only on the wiki", () => {
+  it("shows enabled definitions even before any instance is created, with no beta badge", () => {
     h.memberships = [{ id: "team-1", kind: "team", name: "Team One", roles: ["member"] }];
     h.knowledgeBases.currentData = [{ definition_id: "source", name: "Source", description: "" }];
     const html = renderToStaticMarkup(<TeamContentNavbar />);
@@ -402,7 +402,7 @@ describe("TeamContentNavbar — knowledge bases and beta badges", () => {
     expect(knowledgeBases).not.toContain("aria-label=");
     const wiki = entry("wiki");
     expect(wiki).toBeDefined();
-    expect(wiki!.indexOf("aria-label=")).toBeGreaterThan(wiki!.indexOf("rework.sidebar.team.menu.wiki"));
+    expect(wiki).not.toContain("aria-label=");
   });
 
   it.each([
@@ -776,5 +776,3 @@ it("offers an authorized evaluation application to an analyst without content re
   expect(h.applications).toHaveBeenLastCalledWith("team-1", false);
   expect(html).toContain('href="/team/team-1/apps"');
 });
-
-vi.mock("../../../../pages/BusinessProcessesPage/WorkspacePanel", () => ({ ProjectOrganization: () => null }));

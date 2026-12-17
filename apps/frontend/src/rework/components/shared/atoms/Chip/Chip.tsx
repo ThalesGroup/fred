@@ -24,8 +24,9 @@ export interface ChipProps {
   title?: string;
   /** Muted secondary line under the label (e.g. a file status). */
   secondary?: string;
-  /** "large" uses the larger label role, for a chip that stands alone in a bar. */
-  size?: "medium" | "large";
+  /** "large" uses the larger label role, for a chip that stands alone in a bar;
+   * "small", a tighter chip on the small label role, for a chip under a name. */
+  size?: "small" | "medium" | "large";
   /**
    * Leading visual. A bare `Icon` inherits the chip's muted (and tone) color;
    * a self-styled badge sets its own color and overrides it.
@@ -48,7 +49,7 @@ export interface ChipProps {
    *  sitting on a secondary-container surface such as a user message bubble. */
   appearance?: "outlined" | "tonal";
   /** Fills the chip with a container role, e.g. to tell categories apart. */
-  color?: "primary" | "secondary" | "tertiary";
+  color?: "primary" | "secondary" | "tertiary" | "success";
 }
 
 /**

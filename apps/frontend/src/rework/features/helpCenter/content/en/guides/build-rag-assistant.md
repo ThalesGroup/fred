@@ -15,7 +15,7 @@ used. Three steps, followed by continuous adjustment.
 
 ## 1. Gather the documents
 
-On the [Resources](/help/en/features/resources) page, create a **library**, then
+On the [Documents](/help/en/features/resources) page, create a **library**, then
 upload your documents into it. Wait for the **Processing** tag to clear.
 
 The decisive factors, in order of importance:

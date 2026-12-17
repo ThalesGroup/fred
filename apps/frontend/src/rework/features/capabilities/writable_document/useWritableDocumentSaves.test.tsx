@@ -127,11 +127,14 @@ describe("editor saves before Wiki sharing", () => {
   });
   it("prepares the saved human correction through the owner, never the stale row snapshot", async () => {
     await render();
-    const body = await files.items[0].prepareWikiShare!();
-    expect(body.writable_document).toEqual({
-      document_id: "recipe",
-      format: "md",
-      sha256: createHash("sha256").update("Saved human correction").digest("hex"),
+    const source = await files.items[0].prepareSource!();
+    expect(source).toEqual({
+      draft: {
+        kind: "writable_document",
+        document_id: "recipe",
+        sha256: createHash("sha256").update("Saved human correction").digest("hex"),
+      },
+      name: expect.stringMatching(/\.md$/),
     });
     expect(state.read).toHaveBeenCalledWith({ sessionId: "session", documentId: "recipe" }, false);
   });
@@ -144,7 +147,7 @@ describe("editor saves before Wiki sharing", () => {
           finish = resolve;
         }),
     });
-    const preparation = files.items[0].prepareWikiShare!();
+    const preparation = files.items[0].prepareSource!();
     await edit("New correction");
     finish(state.docs[0]);
     await expect(preparation).rejects.toMatchObject({ data: { code: "save_pending" } });
@@ -154,7 +157,7 @@ describe("editor saves before Wiki sharing", () => {
       },
     });
     await tick();
-    await expect(files.items[0].prepareWikiShare!()).rejects.toMatchObject({ data: { code: "save_failed" } });
+    await expect(files.items[0].prepareSource!()).rejects.toMatchObject({ data: { code: "save_failed" } });
     expect(state.read).toHaveBeenCalledTimes(1);
   });
   it("flushes the old session on navigation without contaminating the new editor", async () => {

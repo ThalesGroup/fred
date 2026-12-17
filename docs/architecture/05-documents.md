@@ -18,6 +18,51 @@ unchanged. The [coordination overview](01-system-overview.md#13-coordinating-doc
 explains how Control Plane protects these reservations and publications when
 several editors write concurrently.
 
+A document can be copied into a folder the person can write, in its space or in
+another space of the same organization; reading the original is enough. The copy
+is a new document, stored, counted and processed like an upload of the same
+bytes, so the original never changes place. A name already used in the folder
+gets a number. From the conversation's Files panel, a person saves an attachment,
+a produced file or a draft still being written into a folder the same way; drafts
+stay in the conversation until then.
+
+An editor can add a new version of a document, from a file, another document, or
+a conversation's file or draft. The document stays the same document: its name,
+folder and links from processes, conversations and the Wiki do not change, and the
+version keeps its file extension. The new version is stored, counted and processed
+like an upload. A document never processed takes it at once; a processed one keeps
+its current version, and search keeps its index, until the new version's
+processing succeeds, so a failed processing changes nothing. The version replaced
+stays listed and downloadable for the space's deletion retention period, and
+restoring it adds it again as the newest version. Previous versions count in no
+quota. One version is added at a time, never while the document is being
+processed.
+
+An agent with the document folders capability can browse the folders of its
+conversation's space, create a folder, save a document there, add a new
+version of one of its documents, or rename, move or delete a document or a folder.
+Every write stops
+on an approval card: the person reads the action, the name, the folder and the
+space, and the write runs only if they accept, with their own rights at that
+moment. A write that fails can be tried again from the card; an unanswered card
+expires after seven days. Only these
+accepted agent actions record the conversation's agent, shown next to the person
+who added the document or version. An agent never writes outside its
+conversation's space. Its version replaces the version current when it proposed
+it: if the person changed the document meanwhile, accepting changes nothing.
+A draft of the conversation is copied from its pod with the person's own credential
+when they accept, never with the agent's run. So that no card offers a draft the pod
+does not hold, the runtime lists the conversation's drafts with each proposal, and
+Control Plane refuses one of a listed kind that is not there; this list grants nothing,
+and a kind it does not list is checked only at acceptance. Tools of one model step run
+together, so a draft written in the same step as its proposal may not be listed yet: the
+refusal tells the agent to propose again. A listed written document's id given where a
+document of the space is expected is answered with the argument that takes it
+(`writable_document_id`), not as an unknown id.
+A deletion card shows the critical style; accepting it deletes as the person
+would, with the same retention, and a folder that still holds documents is
+refused before any card.
+
 ## 5.2. Process the content
 
 ```mermaid
@@ -47,11 +92,23 @@ authorized at the start of their turn. An upload alone, or the presence of index
 vectors, does not make a document available to agent search. The
 [document journey](02.2-document-journey.md) illustrates import and preview with a PDF.
 
-## 5.4. Remove folders and clean up failures
+## 5.4. Rename, move, remove and clean up
 
-Folders can be renamed. A folder subtree can be deleted only when it contains
-neither documents nor pending uploads; space retirement has the same restriction.
-Document replacement and deletion are unavailable in this path.
+Folders and documents can be renamed. A renamed document stays the same
+document: links from processes, conversations and the Wiki remain valid, and
+search results show its new name.
+
+An editor can move a document to another folder of its space, or a folder, with
+everything it holds, under another folder or to the top level. The document stays
+the same document, as for a rename. A move stays inside the space: another space
+has its own quota, processes and Wiki, so a document goes there as a copy. A move
+waits for processing, or a search inclusion, under way; it is refused onto a name
+already used there, into the moved folder itself, and for knowledge-base folders.
+A document in search leaves it for the moment its index takes its new place, then
+search finds it there; search never shows it from where it was. Editors can delete a document: it leaves the
+drive at once and is purged after the retention period. A folder subtree can be
+deleted only when it contains neither documents nor pending uploads; space
+retirement has the same restriction.
 
 Automatic cleanup removes abandoned upload data and obsolete processing outputs,
 while preserving stored originals and published results. Cancelling a queued

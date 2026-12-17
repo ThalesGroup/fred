@@ -72,6 +72,7 @@ import { parseSseFrames } from "../utils/runtimeStream";
 import { countUnicodeCodePoints } from "../utils/chatInput";
 import { normalizeApiError } from "../errors/normalizeApiError";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { AGENT_ACTION_STAGE } from "@rework/features/agentActions/agentActionStage";
 
 // ── Turn-start token preflight ────────────────────────────────────────────────
 // The runtime pod forwards this turn's bearer to Knowledge Flow for the WHOLE
@@ -1761,8 +1762,9 @@ export function useChatSse(
           turn,
           () => {
             acceptedByRuntime = true;
-            // A refused answer must not leave tool calls falsely marked cancelled.
-            if (answer === "cancel") {
+            // A refused answer must not leave tool calls falsely marked cancelled. A refused
+            // agent action is the tool's own result, which the resumed call returns.
+            if (answer === "cancel" && hitlPayload?.stage !== AGENT_ACTION_STAGE) {
               let next = readTurnMessages(turn);
               const cancelTs = new Date().toISOString();
               const rankBase = Date.now();
@@ -1796,7 +1798,7 @@ export function useChatSse(
               });
               writeTurnMessages(turn, next);
             }
-            if (agentQuestion || hitlPayload?.stage === "tool_approval") {
+            if (agentQuestion || hitlPayload?.stage === "tool_approval" || hitlPayload?.stage === AGENT_ACTION_STAGE) {
               // The SSE resume does not emit HITL history rows. Mirror the accepted
               // answer now; a later history load replaces these with persisted rows.
               let next = readTurnMessages(turn);

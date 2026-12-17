@@ -1,0 +1,275 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.rolesLabel,
+.hint,
+.parallelLabel,
+.after {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+/* The level labels (Activité, Phase) step back behind the names. */
+.levelKicker {
+  color: var(--on-surface-muted);
+}
+
+/* The thin line joining one phase (or parallel group) to the next. */
+.link {
+  align-self: flex-start;
+  margin: calc(-1 * var(--spacing-s)) 0 calc(-1 * var(--spacing-s)) var(--spacing-xl);
+  background-color: var(--outline-variant);
+  width: 1px;
+  height: var(--spacing-xl);
+}
+
+.parallel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.parallelLabel {
+  padding-left: var(--spacing-s);
+}
+
+.parallelRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+}
+
+.parallelRow > .phase,
+.parallelRow > .checkpointStep {
+  flex: 1 1 320px;
+}
+
+.phase {
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.phaseHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs) var(--spacing-s);
+  border-bottom: 1px solid var(--outline-muted);
+  padding: var(--spacing-s) var(--spacing-m);
+}
+
+/* Numbered badge: makes each phase start easy to spot while scrolling. */
+.phaseNumber {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  width: var(--spacing-xl);
+  height: var(--spacing-xl);
+  color: var(--on-primary);
+  font: var(--font-label-large-emphasized);
+}
+
+.phaseTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.phaseName {
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+.after {
+  flex: 1;
+  min-width: 120px;
+  text-align: right;
+}
+
+.phaseDescription {
+  flex-basis: 100%;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.phaseBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-s);
+}
+
+/* Straight accent line on the left, as in the mockup. */
+.activity {
+  display: flex;
+  position: relative;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  border-radius: var(--radius-m);
+  background-color: var(--surface-container-high);
+  padding: var(--spacing-s) var(--spacing-m) var(--spacing-m) var(--spacing-l);
+}
+
+.activity::before {
+  position: absolute;
+  top: var(--spacing-m);
+  bottom: var(--spacing-m);
+  left: var(--spacing-xs);
+  border-radius: var(--radius-full);
+  background-color: var(--primary);
+  width: 3px;
+  content: "";
+}
+
+.activityHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--spacing-xs) var(--spacing-m);
+}
+
+.activityTitle {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.activityName {
+  color: var(--primary);
+  font: var(--font-title-small);
+}
+
+.description {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.activityDescription {
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.smallSelect {
+  min-width: 160px;
+}
+
+.activityBody {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--spacing-s) var(--spacing-l);
+}
+
+/* The phase's exit: its checkpoint, or a way to add one. */
+.checkpoint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-s);
+  border: 1px dashed var(--outline-variant);
+  border-radius: var(--radius-m);
+  padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-s);
+}
+
+/* A checkpoint between phases, a step of the flow like a phase. */
+.checkpointStep {
+  background-color: var(--surface-container);
+  padding: var(--spacing-s);
+}
+
+.checkpointTitle {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.checkpointName {
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}
+
+.checkpointHint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+/* Deciders, criteria and required deliverables under the title, full width. */
+.checkpointBody {
+  display: flex;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.deciders {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  margin: 0;
+  padding-left: var(--spacing-m);
+  color: var(--on-surface);
+  font: var(--font-body-small);
+}
+
+/* A phase's or a parent activity's own activities and checkpoints, drawn as a flow
+   left to right; it scrolls horizontally when wider than its card. */
+.children {
+  display: flex;
+  overflow-x: auto;
+}
+
+.children:focus-visible {
+  outline: 2px solid var(--primary);
+  border-radius: var(--radius-s);
+}
+
+/* In a flow, a card keeps a readable width rather than its content's. */
+.leaf,
+.children .checkpointStep {
+  flex: none;
+  width: 300px;
+}
+
+/* Activities inside an activity: a border to set them apart from it. */
+.activity .activity {
+  border: 1px solid var(--outline-variant);
+}

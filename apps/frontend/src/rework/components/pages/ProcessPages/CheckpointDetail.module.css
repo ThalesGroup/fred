@@ -1,0 +1,165 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* The checkpoint's mark: a diamond whose colour carries the decision. On the band it
+   is a little larger than the links' spacing, to read at a glance. */
+.diamond {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  transform: rotate(45deg);
+  box-sizing: border-box;
+  border: 1px solid var(--outline);
+  border-radius: var(--radius-xs);
+  background-color: var(--surface-container);
+  width: calc(var(--spacing-m) + var(--spacing-2xs));
+  height: calc(var(--spacing-m) + var(--spacing-2xs));
+  color: var(--on-surface);
+  font-size: 0.875rem;
+}
+
+/* The mark inside stays upright. */
+.diamond > * {
+  transform: rotate(-45deg);
+  font-size: inherit;
+}
+
+.diamond[data-state="go"],
+.diamond[data-state="go_with_conditions"] {
+  border-color: var(--success);
+  background-color: var(--success-container);
+  color: var(--on-success-container);
+}
+
+.diamond[data-state="no_go"] {
+  border-color: var(--error);
+  background-color: var(--error-container);
+  color: var(--on-error-container);
+}
+
+/* The header, laid out like a phase's: the diamond in place of the number, the panel's
+   close button at the end of the line. */
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+}
+
+.mark {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  width: var(--spacing-l);
+  height: var(--spacing-l);
+}
+
+/* In the header, the diamond spans the mark as a phase's number spans its badge:
+   turned, a side of the badge's size over the square root of two reaches its edges. */
+.mark > .diamond {
+  width: calc(var(--spacing-l) * 0.7071);
+  height: calc(var(--spacing-l) * 0.7071);
+  font-size: 0.875rem;
+}
+
+.title {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.titleLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  /* Clear of the panel's corner buttons, which sit over this line only. */
+  margin-right: calc(var(--spacing-3xl) + var(--spacing-xs));
+}
+
+.name {
+  margin: 0;
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+.name:focus-visible {
+  outline: 2px solid var(--primary);
+  border-radius: var(--radius-xs);
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+/* What it decides on, then the decision, one under the other in the panel. */
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-l);
+  background-color: var(--surface-container-high);
+  padding: var(--spacing-m);
+  min-width: 0;
+}
+
+.cardTitle {
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+.resources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--spacing-s) var(--spacing-m);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+/* A label and its value on one line, wrapping under it when long. */
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3xs) var(--spacing-xs);
+}
+
+.label {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.text {
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.meta {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.criteria {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  margin: 0;
+  padding-left: var(--spacing-m);
+}

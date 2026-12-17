@@ -41,7 +41,7 @@ contracts; they do not establish acceptance of a service's business workflows.
 <!-- generated: openapi-index apps/control-plane/openapi.json -->
 Paths are relative to `/control-plane/v1`.
 
-Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analytics`](#analytics-routes) · [`/authorize`](#authorize-routes) · [`/bootstrap`](#bootstrap-routes) · [`/capability-preparations`](#capability-preparations-routes) · [`/deletions`](#deletions-routes) · [`/document-processing`](#document-processing-routes) · [`/document-uploads`](#document-uploads-routes) · [`/documents`](#documents-routes) · [`/folders`](#folders-routes) · [`/frontend`](#frontend-routes) · [`/gcu`](#gcu-routes) · [`/healthz`](#healthz-routes) · [`/import-export`](#import-export-routes) · [`/internal`](#internal-routes) · [`/knowledge-base-definitions`](#knowledge-base-definitions-routes) · [`/knowledge-base-runs`](#knowledge-base-runs-routes) · [`/knowledge-bases`](#knowledge-bases-routes) · [`/mcp-oauth`](#mcp-oauth-routes) · [`/me`](#me-routes) · [`/organizations`](#organizations-routes) · [`/powerpoint-uploads`](#powerpoint-uploads-routes) · [`/session-forks`](#session-forks-routes) · [`/spaces`](#spaces-routes) · [`/team-join-links`](#team-join-links-routes) · [`/users`](#users-routes).
+Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-routes) · [`/agents`](#agents-routes) · [`/analytics`](#analytics-routes) · [`/authorize`](#authorize-routes) · [`/bootstrap`](#bootstrap-routes) · [`/capability-preparations`](#capability-preparations-routes) · [`/deletions`](#deletions-routes) · [`/document-processing`](#document-processing-routes) · [`/document-uploads`](#document-uploads-routes) · [`/documents`](#documents-routes) · [`/folders`](#folders-routes) · [`/frontend`](#frontend-routes) · [`/gcu`](#gcu-routes) · [`/healthz`](#healthz-routes) · [`/import-export`](#import-export-routes) · [`/internal`](#internal-routes) · [`/knowledge-base-definitions`](#knowledge-base-definitions-routes) · [`/knowledge-base-runs`](#knowledge-base-runs-routes) · [`/knowledge-bases`](#knowledge-bases-routes) · [`/mcp-oauth`](#mcp-oauth-routes) · [`/me`](#me-routes) · [`/organizations`](#organizations-routes) · [`/powerpoint-uploads`](#powerpoint-uploads-routes) · [`/session-forks`](#session-forks-routes) · [`/spaces`](#spaces-routes) · [`/team-join-links`](#team-join-links-routes) · [`/users`](#users-routes).
 
 ## /admin routes
 
@@ -62,6 +62,14 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/admin/platform/ui-settings` | `platform_ui_settings` | Required |
 | PUT | `/admin/platform/ui-settings` | `set_platform_ui_settings` | Required |
 | GET | `/admin/teams` | `team_registry` | Required |
+
+## /agent-actions routes
+
+| Method | Path | Operation | Authentication |
+| --- | --- | --- | --- |
+| GET | `/agent-actions/{id}` | `agent_action` | Required |
+| POST | `/agent-actions/{id}/acceptance` | `accept_agent_action` | Required |
+| POST | `/agent-actions/{id}/refusal` | `refuse_agent_action` | Required |
 
 ## /agents routes
 
@@ -117,6 +125,7 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | POST | `/document-processing/cleanup` | `cleaned` | Required |
 | GET | `/document-processing/retrievable/{id}` | `retrieval_work` | Required |
 | POST | `/document-processing/retrievable/{id}` | `confirm_retrievable` | Required |
+| POST | `/document-processing/retrievable/{id}/abandon` | `abandon_retrieval` | Required |
 | GET | `/document-processing/vector-reindex/retired` | `retired_corpora` | Required |
 | POST | `/document-processing/vector-reindex/retired` | `retired_corpus_progress` | Required |
 | POST | `/document-processing/vector-reindex/{id}` | `vector_reindex_progress` | Required |
@@ -140,12 +149,18 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 
 | Method | Path | Operation | Authentication |
 | --- | --- | --- | --- |
+| PATCH | `/documents/{id}` | `rename_document` | Required |
 | DELETE | `/documents/{id}` | `delete_document` | Required |
 | GET | `/documents/{id}/content` | `content` | Required |
+| PUT | `/documents/{id}/folder` | `move_document` | Required |
 | GET | `/documents/{id}/preview` | `preview` | Required |
 | GET | `/documents/{id}/processing` | `history` | Required |
 | POST | `/documents/{id}/processing` | `start` | Required |
 | PUT | `/documents/{id}/retrievable` | `set_retrievable` | Required |
+| GET | `/documents/{id}/versions` | `versions` | Required |
+| POST | `/documents/{id}/versions` | `add_version` | Required |
+| POST | `/documents/{id}/versions/copies` | `copy_version` | Required |
+| GET | `/documents/{id}/versions/{version_id}/content` | `version_content` | Required |
 
 ## /folders routes
 
@@ -155,7 +170,9 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | PATCH | `/folders/{id}` | `rename_folder` | Required |
 | DELETE | `/folders/{id}` | `delete_folder` | Required |
 | POST | `/folders/{id}/documents` | `upload` | Required |
+| POST | `/folders/{id}/documents/copies` | `copy_document` | Required |
 | POST | `/folders/{id}/documents/preflight` | `preflight` | Required |
+| PUT | `/folders/{id}/parent` | `move_folder` | Required |
 
 ## /frontend routes
 
@@ -355,13 +372,16 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{organization_id}/inactive-sessions` | `inactive_sessions` | Required |
 | GET | `/spaces/{organization_id}/prompt-settings/common` | `get_common_prompt_settings` | Required |
 | PUT | `/spaces/{organization_id}/prompt-settings/common` | `put_common_prompt_settings` | Required |
-| GET | `/spaces/{organization_id}/prompt-settings/creation-assistant` | `get_creation_assistant_settings` | Required |
-| PATCH | `/spaces/{organization_id}/prompt-settings/creation-assistant` | `patch_creation_assistant_settings` | Required |
-| DELETE | `/spaces/{organization_id}/prompt-settings/creation-assistant` | `reset_creation_assistant_prompt` | Required |
+| GET | `/spaces/{organization_id}/prompt-settings/{assistant}` | `get_assistant_settings` | Required |
+| PATCH | `/spaces/{organization_id}/prompt-settings/{assistant}` | `patch_assistant_settings` | Required |
+| DELETE | `/spaces/{organization_id}/prompt-settings/{assistant}` | `reset_assistant_prompt` | Required |
 | GET | `/spaces/{space_id}/agent-instances` | `list_agent_instances` | Required |
 | POST | `/spaces/{space_id}/agent-instances` | `create_agent_instance` | Required |
 | GET | `/spaces/{space_id}/agent-instances/callable` | `list_callable_agents` | Required |
 | GET | `/spaces/{space_id}/agent-instances/inherited` | `list_inherited_agent_instances` | Required |
+| GET | `/spaces/{space_id}/agent-instances/inherited/candidates` | `list_team_agent_candidates` | Required |
+| PUT | `/spaces/{space_id}/agent-instances/inherited/{agent_instance_id}` | `add_team_agent` | Required |
+| DELETE | `/spaces/{space_id}/agent-instances/inherited/{agent_instance_id}` | `remove_team_agent` | Required |
 | POST | `/spaces/{space_id}/agent-instances/profiles` | `agent_profiles` | Required |
 | GET | `/spaces/{space_id}/agent-instances/{agent_instance_id}` | `get_agent_instance` | Required |
 | PATCH | `/spaces/{space_id}/agent-instances/{agent_instance_id}` | `update_agent_instance` | Required |
@@ -415,6 +435,24 @@ Operations: [`/admin`](#admin-routes) · [`/agents`](#agents-routes) · [`/analy
 | GET | `/spaces/{space_id}/powerpoint-template/settings` | `get_powerpoint_settings` | Required |
 | PUT | `/spaces/{space_id}/powerpoint-template/settings` | `put_powerpoint_settings` | Required |
 | GET | `/spaces/{space_id}/powerpoint-template/{file_id}/content` | `download_powerpoint_template` | Required |
+| GET | `/spaces/{space_id}/process` | `process_get_project` | Required |
+| POST | `/spaces/{space_id}/process` | `process_associate` | Required |
+| GET | `/spaces/{space_id}/process-assistant` | `process_assistant_get` | Required |
+| POST | `/spaces/{space_id}/process-assistant/conversations` | `process_assistant_create_conversation` | Required |
+| POST | `/spaces/{space_id}/process/actions` | `process_act` | Required |
+| POST | `/spaces/{space_id}/process/activities/{activity_key}/page` | `process_open_activity_page` | Required |
+| POST | `/spaces/{space_id}/process/apply` | `process_apply` | Required |
+| POST | `/spaces/{space_id}/process/apply/preview` | `process_preview_apply` | Required |
+| GET | `/spaces/{space_id}/process/available` | `process_available` | Required |
+| PUT | `/spaces/{space_id}/process/draft` | `process_save_project_draft` | Required |
+| PUT | `/spaces/{space_id}/process/roles` | `process_assign_roles` | Required |
+| GET | `/spaces/{space_id}/processes` | `process_list` | Required |
+| POST | `/spaces/{space_id}/processes` | `process_create` | Required |
+| POST | `/spaces/{space_id}/processes/validate` | `process_validate` | Required |
+| GET | `/spaces/{space_id}/processes/{process_id}` | `process_get` | Required |
+| DELETE | `/spaces/{space_id}/processes/{process_id}` | `process_archive` | Required |
+| PUT | `/spaces/{space_id}/processes/{process_id}/draft` | `process_save_draft` | Required |
+| POST | `/spaces/{space_id}/processes/{process_id}/publish` | `process_publish` | Required |
 | GET | `/spaces/{space_id}/prompt-categories` | `list_prompt_categories` | Required |
 | POST | `/spaces/{space_id}/prompt-categories` | `create_prompt_category` | Required |
 | PATCH | `/spaces/{space_id}/prompt-categories/{category_id}` | `rename_prompt_category` | Required |

@@ -5,7 +5,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { MySpace } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useSpaceContentItems } from "./useSpaceContentItems";
 
-const state = vi.hoisted(() => ({ enabled: true, error: false, query: vi.fn() }));
+const state = vi.hoisted(() => ({
+  enabled: true,
+  error: false,
+  query: vi.fn(),
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useWikiAvailabilityQuery: (args: unknown, options: { skip: boolean }) => {
@@ -18,10 +22,18 @@ vi.mock("@rework/features/applications/useTeamApplications.ts", () => ({ useTeam
 vi.mock("../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy", agentsNicknamePlural: "Agents" }),
 }));
-function Menu({ kind, canRead = true }: { kind: MySpace["kind"]; canRead?: boolean }) {
+function Menu({
+  kind,
+  canRead = true,
+  hasProcess = true,
+}: {
+  kind: MySpace["kind"];
+  canRead?: boolean;
+  hasProcess?: boolean;
+}) {
   const items = useSpaceContentItems({
     teamId: "selected-space",
-    space: { id: "selected-space", kind } as MySpace,
+    space: { id: "selected-space", kind, has_process: hasProcess } as MySpace,
     canReadContent: canRead,
     isPersonalTeam: kind === "personal",
   });
@@ -55,4 +67,12 @@ it("does not offer Wiki without read rights, enablement or a successful availabi
 it("does not extend the Wiki journey to organizations", () => {
   expect(renderToStaticMarkup(<Menu kind="organization" />)).not.toContain("rework.sidebar.team.menu.wiki");
   expect(state.query).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ skip: true }));
+});
+
+it("offers a project's overview only when it follows a process", () => {
+  expect(renderToStaticMarkup(<Menu kind="project" />)).toContain("rework.processes.nav.progress");
+  expect(renderToStaticMarkup(<Menu kind="project" hasProcess={false} />)).not.toContain(
+    "rework.processes.nav.progress",
+  );
+  expect(renderToStaticMarkup(<Menu kind="project" canRead={false} />)).not.toContain("rework.processes.nav.progress");
 });

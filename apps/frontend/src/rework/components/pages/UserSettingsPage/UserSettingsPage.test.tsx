@@ -310,6 +310,7 @@ it.each(["member", "owner", "organization_admin"] as const)(
         description: null,
         personal_owner: null,
         roles: [role],
+        has_process: false,
       },
     ];
     render();

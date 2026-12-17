@@ -16,9 +16,10 @@
 
 Auto-mounted by the pod under `/capabilities/writable_document` with the same
 bearer the pod validates for `/agents/*`. The pod applies its explicit admission
-guard (including terms); handlers bind the common authenticated identity with
-`Depends(authenticate_request)` and authorize `row.user_id == user.uid` — a
-document is only reachable by the chat user who owns its session (404 on missing,
+guard (including terms). Like the conversation's other drafts, handlers accept
+only the person's own credential, never a delegated run or a workload, and check
+with Control Plane that the person can still read the conversation (the same
+404 as its history), then authorize `row.user_id == user.uid` (404 on missing,
 403 on a foreign user). Typed request/response models so the per-capability
 OpenAPI dump generates a fully-typed RTK Query slice.
 
@@ -33,13 +34,17 @@ import hashlib
 import re
 from datetime import datetime
 from enum import Enum
-from typing import List, Optional
+from typing import Annotated, List, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response, StreamingResponse
 from fred_core import AssertedUser, KeycloakUser
 from fred_core.security.oidc import authenticate_request
+from fred_runtime.app.history_access import (
+    authorize_history_read,
+    require_history_person,
+)
 from pydantic import BaseModel, Field
 
 from fred_capability_writable_document.docx_export import markdown_to_docx_bytes
@@ -97,8 +102,31 @@ def _sanitize_filename(name: str) -> str:
     return cleaned or "document"
 
 
+Caller = Annotated[KeycloakUser | AssertedUser, Depends(authenticate_request)]
+
+
+def _person(request: Request, caller: Caller) -> KeycloakUser:
+    """A draft's content is the person's own: a delegated run or a workload never
+    reads or changes it, so it cannot reach the person's other conversations."""
+    return require_history_person(caller, request.headers.get("Authorization"))
+
+
+async def _reader(session_id: str, request: Request, caller: Caller) -> KeycloakUser:
+    """The person, while Control Plane still lets them read the conversation.
+
+    A draft exists only after a turn, which binds the conversation: no space is
+    needed to locate it."""
+    return await authorize_history_read(
+        session_id, caller, request.headers.get("Authorization")
+    )
+
+
+Person = Annotated[KeycloakUser, Depends(_person)]
+Reader = Annotated[KeycloakUser, Depends(_reader)]
+
+
 async def _authorized_record(
-    session_id: str, document_id: str, user: KeycloakUser | AssertedUser
+    session_id: str, document_id: str, user: KeycloakUser
 ) -> WritableDocumentRecord:
     """Fetch one document and authorize the caller (404 missing / 403 foreign)."""
     record = await get_writable_document_store().get(session_id, document_id)
@@ -129,15 +157,19 @@ def build_router() -> APIRouter:
     )
     async def list_writable_documents(
         session_id: str,
-        user: KeycloakUser | AssertedUser = Depends(authenticate_request),
+        request: Request,
+        user: Person,
     ) -> List[WritableDocumentResponse]:
         records = await get_writable_document_store().list_for_session(session_id)
         # A session belongs to one user; still scope by user_id defensively.
-        return [
-            WritableDocumentResponse.from_record(r)
-            for r in records
-            if r.user_id == user.uid
-        ]
+        mine = [r for r in records if r.user_id == user.uid]
+        # No draft yet (as before the first turn binds the conversation): nothing
+        # to protect, so no Control Plane round trip.
+        if mine:
+            await authorize_history_read(
+                session_id, user, request.headers.get("Authorization")
+            )
+        return [WritableDocumentResponse.from_record(r) for r in mine]
 
     @router.get(
         "/sessions/{session_id}/documents/{document_id}",
@@ -148,7 +180,7 @@ def build_router() -> APIRouter:
     async def get_writable_document(
         session_id: str,
         document_id: str,
-        user: KeycloakUser | AssertedUser = Depends(authenticate_request),
+        user: Reader,
     ) -> WritableDocumentResponse:
         record = await _authorized_record(session_id, document_id, user)
         return WritableDocumentResponse.from_record(record)
@@ -163,7 +195,7 @@ def build_router() -> APIRouter:
         session_id: str,
         document_id: str,
         payload: WritableDocumentUpdate,
-        user: KeycloakUser | AssertedUser = Depends(authenticate_request),
+        user: Reader,
     ) -> WritableDocumentResponse:
         existing = await _authorized_record(session_id, document_id, user)
         # A user edit: mark authorship user, CLEAR agent_notified_at so the
@@ -197,7 +229,7 @@ def build_router() -> APIRouter:
     async def delete_writable_document(
         session_id: str,
         document_id: str,
-        user: KeycloakUser | AssertedUser = Depends(authenticate_request),
+        user: Reader,
     ) -> Response:
         await _authorized_record(session_id, document_id, user)
         await get_writable_document_store().delete(session_id, document_id, user.uid)
@@ -211,9 +243,9 @@ def build_router() -> APIRouter:
     async def export_writable_document(
         session_id: str,
         document_id: str,
+        user: Reader,
         format: WritableDocumentExportFormat = Query(WritableDocumentExportFormat.docx),
         expected_sha256: str | None = Query(default=None, pattern=r"^[0-9a-f]{64}$"),
-        user: KeycloakUser | AssertedUser = Depends(authenticate_request),
     ) -> StreamingResponse:
         record = await _authorized_record(session_id, document_id, user)
         source_digest = hashlib.sha256(record.content_md.encode("utf-8")).hexdigest()
@@ -228,7 +260,7 @@ def build_router() -> APIRouter:
             data = markdown_to_docx_bytes(
                 record.content_md,
                 title=record.title,
-                author=user if isinstance(user, KeycloakUser) else "",
+                author=user,
             )
             media_type = _DOCX_MIME
 

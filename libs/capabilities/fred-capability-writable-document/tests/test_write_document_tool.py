@@ -69,7 +69,8 @@ async def test_create_new_document_emits_part(fake_store: FakeWritableDocumentSt
         title="Weekly report", content_markdown="# Report\n\nBody"
     )
 
-    assert "saved (id=" in content
+    assert "(document_id=" in content
+    assert "writable_document_id" in content
     assert len(artifact.ui_parts) == 1
     part = artifact.ui_parts[0]
     assert isinstance(part, WritableDocumentPart)
@@ -103,6 +104,33 @@ async def test_revise_in_place_reuses_document_id(
     rows = await fake_store.list_for_session("s-1")
     assert len(rows) == 1
     assert rows[0].content_md == "v2 revised"
+
+
+@pytest.mark.asyncio
+async def test_an_id_this_editor_never_issued_saves_nothing(
+    fake_store: FakeWritableDocumentStore,
+):
+    # A space document's id is not an editor document: writing under it must
+    # not report a save the agent would mistake for a change to that document.
+    message = await _tool().ainvoke(
+        {
+            "type": "tool_call",
+            "name": "write_document",
+            "id": "write-under-space-id",
+            "args": {
+                "title": "Report",
+                "content_markdown": "v2",
+                "document_id": "space-doc-1",
+            },
+        }
+    )
+    content, artifact = message.content, message.artifact
+
+    assert content.startswith("Nothing was saved")
+    assert "new version" in content
+    assert artifact.failure == ToolFailure(code=ToolFailureCode.invalid_arguments)
+    assert artifact.ui_parts == ()
+    assert await fake_store.list_for_session("s-1") == []
 
 
 @pytest.mark.asyncio
@@ -169,7 +197,7 @@ async def test_nul_write_saves_cleaned_text_and_revises_existing_document(
 
     assert result.tool_call_id == "invalid-write"
     assert not result.artifact.is_error
-    assert "saved (id=" in result.content
+    assert "(document_id=" in result.content
     assert f"{field}: {count}" in result.content
     assert result.artifact.blocks[0].text == result.content
     part = result.artifact.ui_parts[0]

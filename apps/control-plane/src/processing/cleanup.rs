@@ -31,7 +31,7 @@ macro_rules! generation_due {
 /// may reclaim it without waiting out its lease once all admitted writes have acknowledged.
 macro_rules! purge_due {
     () => {
-        "d.retrieval_phase is distinct from 'writing' and d.deletion_id is not null and d.purged_at is null
+        "d.deletion_id is not null and d.purged_at is null
          and not exists (select 1 from document_processing a where a.document_id = d.id and a.status in ('pending', 'running'))
          and not exists (
            select 1 from organization_vector_reindex r join space s on s.organization_id=r.organization_id

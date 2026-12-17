@@ -11,7 +11,7 @@ icon: shield
 
 Each team has a **storage allowance** for its documents. Near the limit, an
 upload can be refused: tidy the corpus, or ask a team Admin for an increase.
-Usage is shown on the Resources page.
+Usage is shown on the Documents page.
 
 There is **no strict per-file cap**: the figure shown in the upload dialog is
 informative. What is enforced is the team's overall allowance — a large file

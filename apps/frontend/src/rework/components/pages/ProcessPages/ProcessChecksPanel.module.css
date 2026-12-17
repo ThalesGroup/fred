@@ -1,0 +1,98 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.title {
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Baselines line up the message and the line label; the symbol centres on the first line. */
+.row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+/* One message line high (1lh of the body font), so the symbol sits centred on it. */
+.icon {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  align-self: flex-start;
+  height: 1lh;
+  font: var(--font-body-medium);
+}
+
+.icon > * {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.ok {
+  color: var(--success);
+}
+
+.error {
+  color: var(--error);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+.message {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--on-surface);
+}
+
+.suggestions {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+/* A quiet label; as a button it moves the editor's cursor to that line. */
+.line {
+  flex: none;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: none;
+  padding: 0;
+  color: var(--on-surface-muted);
+  font: var(--font-label-small);
+}
+
+button.line {
+  cursor: pointer;
+}
+
+button.line:hover {
+  color: var(--on-surface);
+  text-decoration: underline;
+}
+
+button.line:focus-visible {
+  outline: 2px solid var(--primary);
+}

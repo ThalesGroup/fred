@@ -34,6 +34,7 @@ from fred_sdk.contracts.runtime import unwrap_run_stop_error
 from fred_sdk.contracts.services import FredService
 from fred_sdk.support.mcp_utils import normalize_mcp_content
 from langchain_core.tools import BaseTool, ToolException
+from langgraph.errors import GraphBubbleUp
 from pydantic import Field
 
 from fred_runtime.common.kf_base_client import reported_failure
@@ -205,6 +206,10 @@ def _envelope_detail(body: dict[str, Any]) -> str | None:
     return detail if isinstance(detail, str) and detail else None
 
 
+# Native Control Plane statuses whose message says why a call was refused.
+_NATIVE_REFUSAL_STATUSES = frozenset({403, 404, 409, 422})
+
+
 def _native_cp_error(exc: BaseException, service: object) -> dict[str, Any] | None:
     """Only the configured native CP transport owns this bounded error envelope."""
     if service is not FredService.CONTROL_PLANE or not isinstance(exc, ToolException):
@@ -266,8 +271,10 @@ def _build_tool_error_artifact(
 
     Raw provider text stays out of generic user-facing errors. Curated diagnostics
     are Knowledge Flow's tabular 400 detail (a SQL diagnostic, or the uids naming
-    no readable dataset) and native Control Plane's argument 422 message. Both are
-    client-facing contracts owned by the configured service. For a query, the SQL
+    no readable dataset) and native Control Plane's refusal message for 403, 404,
+    409 and 422: why the call was refused (read-only access, an unknown id, a busy
+    document, invalid input). Both are client-facing contracts owned by the
+    configured service; Control Plane never puts an internal error there. For a query, the SQL
     remains in the paired tool-call arguments; the frontend joins those two trusted
     fields only for its dedicated ``query_tabular_documents`` failure view.
     """
@@ -291,7 +298,7 @@ def _build_tool_error_artifact(
 
     failure = _tool_failure(exc, inner, tool_name=tool_name, service=service)
     native = _native_cp_error(exc, service)
-    if native is not None and native["status"] == 422:
+    if native is not None and native["status"] in _NATIVE_REFUSAL_STATUSES:
         message = native.get("message")
         if isinstance(message, str) and message.strip():
             detail = message[:4096]
@@ -422,7 +429,13 @@ class ContextAwareTool(BaseTool):
         origin = (self.base_tool.metadata or {}).get(MCP_SERVER_ID_METADATA_KEY)
         if (
             (self.base_tool.metadata or {}).get("mcp_trusted_service")
-            in ("knowledge_flow_tabular", "business_process")
+            in (
+                "knowledge_flow_tabular",
+                "business_process",
+                "process_authoring",
+                "project_process",
+                "document_organization",
+            )
             or (self.base_tool.metadata or {}).get("mcp_connection_id")
             or (isinstance(origin, str) and origin.startswith("managed-mcp:"))
         ):
@@ -699,6 +712,10 @@ class ContextAwareTool(BaseTool):
             # Never swallow cancellation — re-raise so asyncio's cancellation
             # semantics stay intact. `ToolObservabilityMiddleware` records the
             # "cancelled" outcome around the whole call, including this one.
+            raise
+        except GraphBubbleUp:
+            # A pause for the person (a tool asking them to decide) is graph
+            # control flow, never a tool failure.
             raise
         except Exception as e:
             run_stop = unwrap_run_stop_error(e)

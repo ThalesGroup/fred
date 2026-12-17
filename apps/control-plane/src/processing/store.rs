@@ -171,6 +171,9 @@ pub async fn summary<'e>(ex: impl sqlx::PgExecutor<'e>, id: Uuid) -> AppResult<S
             .await?,
     )
 }
+/// What each document's processing is now: the latest of its current version, or a
+/// processing still running, a new version's included. A failed version leaves the
+/// current one's state.
 pub async fn summaries<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     ids: &[Uuid],
@@ -178,12 +181,39 @@ pub async fn summaries<'e>(
     let rows: Vec<Summary> = sqlx::query_as(concat!(
         "select distinct on (p.document_id) ",
         summary_from!(),
-        " where p.document_id = any($1) order by p.document_id, p.created_at desc, p.id desc"
+        " join document d on d.id = p.document_id",
+        " where p.document_id = any($1)",
+        " and (p.content_id = d.current_content_id or p.status in ('pending', 'running'))",
+        " order by p.document_id, p.created_at desc, p.id desc"
     ))
     .bind(ids)
     .fetch_all(ex)
     .await?;
     Ok(rows.into_iter().map(|s| (s.document_id, s)).collect())
+}
+/// The latest processing of each of these contents: what became of an upload's bytes.
+pub async fn content_summaries<'e>(
+    ex: impl sqlx::PgExecutor<'e>,
+    contents: &[Uuid],
+) -> AppResult<std::collections::HashMap<Uuid, Summary>> {
+    #[derive(sqlx::FromRow)]
+    struct Of {
+        content_id: Uuid,
+        #[sqlx(flatten)]
+        summary: Summary,
+    }
+    let rows: Vec<Of> = sqlx::query_as(concat!(
+        "select distinct on (p.content_id) p.content_id, ",
+        summary_from!(),
+        " where p.content_id = any($1) order by p.content_id, p.created_at desc, p.id desc"
+    ))
+    .bind(contents)
+    .fetch_all(ex)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|r| (r.content_id, r.summary))
+        .collect())
 }
 pub async fn generations<'e>(
     ex: impl sqlx::PgExecutor<'e>,
@@ -226,6 +256,14 @@ pub async fn manifest<'e>(ex: impl sqlx::PgExecutor<'e>, g: &Generation) -> AppR
     })
 }
 
+/// What admits a processing besides its request: the upload whose `candidate` content
+/// it processes in place of the document's current one, and a knowledge base's `run`.
+#[derive(Default)]
+struct Admission {
+    candidate: Option<Uuid>,
+    run: Option<Uuid>,
+}
+
 impl Processing {
     /// Called in the original's guarded publication transaction, or an explicit writer transaction.
     pub async fn admit(
@@ -236,29 +274,33 @@ impl Processing {
         document_id: Uuid,
         start: &Start,
     ) -> AppResult<Summary> {
-        self.admit_source(tx, actor, key, document_id, start, None)
+        self.admit_source(tx, actor, key, document_id, start, Admission::default())
             .await
     }
 
-    /// A workload run admits immutable candidate bytes through the same pipeline and limits.
-    pub(crate) async fn admit_kb(
+    /// The processing an upload asks for, in its publication transaction: a new document's,
+    /// or a version's, whose bytes stay a candidate until this processing publishes them.
+    /// A knowledge base's `run` admits its new source versions so.
+    pub(crate) async fn admit_upload(
         &self,
         tx: &mut Transaction<'_, Postgres>,
-        actor: &str,
         upload: &crate::documents::models::UploadRow,
-        run: &crate::knowledge_bases::Run,
+        run: Option<Uuid>,
     ) -> AppResult<Summary> {
+        let profile = upload.receipt.processing_profile.ok_or_else(invalid)?;
         self.admit_source(
             tx,
-            actor,
+            &upload.actor,
             upload.receipt.request_key,
             upload.target_document_id.unwrap_or(upload.id),
             &Start {
-                profile: serde_json::from_value(serde_json::Value::String(run.profile.clone()))
-                    .map_err(|_| invalid())?,
+                profile,
                 retry_of: None,
             },
-            Some((upload.id, run.id)),
+            Admission {
+                candidate: upload.expected_content_id.map(|_| upload.id),
+                run,
+            },
         )
         .await
     }
@@ -270,7 +312,7 @@ impl Processing {
         key: Uuid,
         document_id: Uuid,
         start: &Start,
-        candidate: Option<(Uuid, Uuid)>,
+        Admission { candidate, run }: Admission,
     ) -> AppResult<Summary> {
         if !self.config.enabled {
             return Err(super::unavailable());
@@ -347,12 +389,18 @@ impl Processing {
         if sqlx::query_scalar::<_, bool>("select exists(select 1 from document_processing where document_id=$1 and (status in ('pending','running') or ($2 and status='succeeded')))").bind(document_id).bind(candidate.is_none()).fetch_one(&mut **tx).await? {
             return Err(conflict("processing_exists"));
         }
+        // Nor while a new version is on its way: it would process the content it replaces.
+        if crate::documents::busy(&mut **tx, document_id).await? {
+            return Err(conflict("processing_active"));
+        }
+        // A failed processing of these bytes is retried explicitly; a new version's are new.
         if candidate.is_none()
             && start.retry_of.is_none()
             && sqlx::query_scalar::<_, bool>(
-                "select exists(select 1 from document_processing where document_id=$1)",
+                "select exists(select 1 from document_processing where document_id=$1 and content_id=$2)",
             )
             .bind(document_id)
+            .bind(content_id)
             .fetch_one(&mut **tx)
             .await?
         {
@@ -370,7 +418,7 @@ impl Processing {
         let workflow = format!("manager-document-{}-{id}", self.installation);
         let [preparation, extraction, indexing] = self.contract.leases(start.profile);
         sqlx::query("insert into document_processing(id,request_key,actor,document_id,profile,workflow_id,deadline_at,retry_of,submission,profile_settings,preparation_seconds,extraction_seconds,indexing_seconds,content_id,expected_content_id,expected_generation_id,kb_run_id) values($1,$2,$3,$4,$5,$6,clock_timestamp()+make_interval(secs=>$7),$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)")
-            .bind(id).bind(key).bind(actor).bind(document_id).bind(start.profile).bind(&workflow).bind(self.config.limits.execution_seconds as f64).bind(start.retry_of).bind(Json(self.contract.submission(self.installation,id,document_id,actor,start.profile,&workflow))).bind(Json(&self.contract.processor_profiles[start.profile.as_str()])).bind(preparation).bind(extraction).bind(indexing).bind(candidate.map_or(content_id, |c| c.0)).bind(content_id).bind(generation_id).bind(candidate.map(|c| c.1)).execute(&mut **tx).await?;
+            .bind(id).bind(key).bind(actor).bind(document_id).bind(start.profile).bind(&workflow).bind(self.config.limits.execution_seconds as f64).bind(start.retry_of).bind(Json(self.contract.submission(self.installation,id,document_id,actor,start.profile,&workflow))).bind(Json(&self.contract.processor_profiles[start.profile.as_str()])).bind(preparation).bind(extraction).bind(indexing).bind(candidate.unwrap_or(content_id)).bind(content_id).bind(generation_id).bind(run).execute(&mut **tx).await?;
         // Sent only if this transaction commits; the dispatcher's poll covers a missed wake-up.
         sqlx::query("select pg_notify($1, '')")
             .bind(super::dispatch::WAKE_CHANNEL)

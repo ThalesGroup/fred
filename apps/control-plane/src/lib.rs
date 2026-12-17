@@ -24,6 +24,7 @@ macro_rules! space_target {
     };
 }
 
+pub mod agent_actions;
 pub mod agent_instances;
 pub mod agents;
 pub mod analytics;
@@ -48,11 +49,13 @@ pub mod keycloak;
 pub mod lifecycle;
 pub mod logging;
 pub mod marketplaces;
+mod mcp;
 pub mod mcp_connections;
 pub mod model_catalog;
 pub mod onboarding;
 pub mod organization_prompt_settings;
 pub mod platform;
+pub mod process;
 pub mod processing;
 pub mod prompts;
 pub mod roles;

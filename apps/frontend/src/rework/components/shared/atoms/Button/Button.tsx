@@ -14,11 +14,12 @@
 
 import styles from "./Button.module.scss";
 import { ButtonSize, ButtonVariant, ColorTheme } from "../../utils/Type.ts";
-import React, { ComponentPropsWithoutRef } from "react";
+import React, { ComponentPropsWithRef } from "react";
 import Icon, { IconProps } from "../Icon/Icon.tsx";
 import { Tooltip } from "../Tooltip/Tooltip.tsx";
 
-export interface ButtonProps extends ComponentPropsWithoutRef<"button"> {
+/** `ref` reaches the button (React 19 passes it as a prop). */
+export interface ButtonProps extends ComponentPropsWithRef<"button"> {
   children: React.ReactNode;
   color: ColorTheme;
   variant: ButtonVariant;

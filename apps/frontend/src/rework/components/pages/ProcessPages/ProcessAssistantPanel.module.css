@@ -1,0 +1,194 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Beside the editor pane, which takes the rest of the row. A width animates where
+ * a flex share cannot: the editor follows it while the panel unfolds or folds.
+ * The open width is the dragged one, set inline. */
+.panel {
+  display: flex;
+  flex: none;
+  border-radius: var(--radius-m);
+  background-color: var(--surface-container);
+  min-height: 0;
+  overflow: hidden;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .panel {
+    transition: var(--duration-medium-2) var(--easing-emphasized);
+    transition-property: width, margin, opacity, visibility;
+  }
+}
+
+/* Dragged, the width follows the pointer without lagging behind it. */
+.panel[data-dragging] {
+  transition: none;
+}
+
+/* The grip of the chat's viewers, in the row's gap: negative margins take back the
+ * gap on both sides, so the handle covers it exactly. Its bar shows on hover, drag
+ * and keyboard focus. */
+.resizeHandle {
+  display: flex;
+  position: relative;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  z-index: 1;
+  cursor: col-resize;
+  margin: 0 calc(-1 * var(--spacing-s));
+  width: var(--spacing-s);
+  touch-action: none;
+}
+
+.resizeHandle::before {
+  transition:
+    opacity 0.15s,
+    background-color 0.15s,
+    height 0.15s;
+  border-radius: var(--radius-s);
+  background: var(--outline-variant);
+  width: 4px;
+  height: 40px;
+  content: "";
+}
+
+.resizeHandle:hover::before,
+.resizeHandle:focus-visible::before,
+.resizeHandle[data-dragging]::before {
+  background: var(--primary);
+  height: 56px;
+}
+
+.resizeHandle:focus-visible {
+  outline: none;
+}
+
+/* Touch has no hover: the bar stays, or nothing would say the panel resizes. */
+@media (hover: hover) {
+  .resizeHandle:not([data-dragging], :hover, :focus-visible)::before {
+    opacity: 0;
+  }
+}
+
+/* Folded: no width, and the margin takes back the row's gap. Hidden only once the
+ * animation ends, so its content leaves the focus order and the reading order. */
+.panel[hidden] {
+  display: flex;
+  visibility: hidden;
+  opacity: 0;
+  margin-left: calc(-1 * var(--spacing-s));
+  width: 0;
+}
+
+/* The content keeps its width while the panel folds: it does not reflow. */
+.content {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: 100%;
+  min-width: 320px;
+  min-height: 0;
+}
+
+.panel:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+/* Same rhythm as the editor pane's tab bar. */
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-xs);
+  border-bottom: 1px solid var(--outline-variant);
+  padding: var(--spacing-2xs) var(--spacing-2xs) var(--spacing-2xs) var(--spacing-s);
+  min-width: 0;
+  color: var(--on-surface);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--font-title-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The empty conversation, centred in a narrow column. */
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-l) var(--spacing-m);
+  text-align: center;
+}
+
+.welcomeTitle {
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+}
+
+.welcomeText {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.loading {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+}
+
+.notice {
+  padding: var(--spacing-s);
+}
+
+/* "Documents lus", above the composer. */
+.documents {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  border-bottom: 1px solid var(--outline-variant);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.documentsLabel {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+.documentList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-2xs) var(--spacing-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.document {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+  color: var(--on-surface);
+  font: var(--font-body-small);
+}
+
+.documentName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.documentState {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}

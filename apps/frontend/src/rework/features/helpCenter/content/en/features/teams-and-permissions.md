@@ -22,7 +22,7 @@ granted separately.
 
 | Role        | Member, plus                                                   | Cannot, without another role                      |
 | ----------- | -------------------------------------------------------------- | ------------------------------------------------- |
-| **Editor**  | Create and edit agents, prompts and resources                  | Manage members or team settings                   |
+| **Editor**  | Create and edit agents, prompts and documents                  | Manage members or team settings                   |
 | **Analyst** | Create and run evaluation campaigns, manage evaluation corpora | Touch the general corpus, members or settings     |
 | **Owner**   | Manage members and their roles, the team's settings and policy | **Create or edit an agent, a prompt, a document** |
 
@@ -171,6 +171,10 @@ address the team's members:
   with the Member role; **By invitation** — the Owner adds members.
 
 A hidden project cannot be joined freely, even when it is open.
+
+A project that follows a process opens on its **Progress** page, which shows that
+process; a project without a process has no Progress page and opens on its agents.
+See [A project's process](/help/en/features/project-process).
 
 Until a project sets its own retention period, it follows its team's, then the
 platform's when the team has not set one.

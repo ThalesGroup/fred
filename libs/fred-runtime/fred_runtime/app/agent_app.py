@@ -1225,14 +1225,27 @@ def _build_runtime_services(
                 )
             ).exempting(_running_space())
         )
+    effective_capability_ids = _effective_capability_ids(
+        effective_tuning, definition, capability_registry
+    )
     tool_provider = FredMcpToolProvider(
         binding=binding,
         settings=settings,
         credentials=credential_provider,
         document_scope=mcp_document_scope,
-        business_process="business_process"
-        in _effective_capability_ids(effective_tuning, definition, capability_registry),
+        business_process="business_process" in effective_capability_ids,
+        process_authoring="process_authoring" in effective_capability_ids,
+        project_process="project_process" in effective_capability_ids,
+        document_organization="document_organization" in effective_capability_ids,
         control_plane_url=runtime_config.control_plane_url,
+        capabilities=[
+            capability_registry.capability(capability_id)
+            for capability_id in effective_capability_ids
+            if capability_id in capability_registry
+        ]
+        if capability_registry is not None
+        else (),
+        filesystem=runtime_config.filesystem,
     )
     workspace_fs = FredWorkspaceFs(binding=binding, credentials=credential_provider)
     handlers = (

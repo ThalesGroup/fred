@@ -606,6 +606,8 @@ async def test_invalid_input_returns_error_and_writes_nothing():
     assert artifact.is_error is True
     assert "No file was written" in content
     assert "Sheet 'Budget', row 2" in content
+    # The reason is the call's own: its row shows it too.
+    assert [block.text for block in artifact.blocks] == [content]
     assert workspace.writes == []
 
 

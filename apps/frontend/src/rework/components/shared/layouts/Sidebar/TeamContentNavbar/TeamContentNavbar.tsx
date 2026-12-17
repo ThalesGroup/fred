@@ -38,7 +38,6 @@ import { spaceRolesCaption } from "@shared/utils/teamRoleLabel";
 import SpaceUpLink from "../SpaceUpLink/SpaceUpLink.tsx";
 import { useSpaceContentItems } from "../useSpaceContentItems.tsx";
 import Button from "@shared/atoms/Button/Button.tsx";
-import { ProjectOrganization } from "../../../../pages/BusinessProcessesPage/WorkspacePanel";
 import SpaceHeader from "@shared/molecules/SpaceHeader/SpaceHeader.tsx";
 import Separator from "@shared/atoms/Separator/Separator.tsx";
 import TeamInitials from "@shared/atoms/TeamInitials/TeamInitials.tsx";
@@ -100,6 +99,8 @@ export default function TeamContentNavbar() {
   const isPersonalTeam = space ? space.kind === "personal" : legacyPersonalTeam;
   const manage = useSpaceAccess(space?.id, "manage");
   const content = useSpaceAccess(space?.id, "read");
+  // Who can give a project its process: its overview's and settings' own check.
+  const write = useSpaceAccess(space?.kind === "project" ? space.id : undefined, "write");
   // Navigation uses the last successful answer while access is rechecked.
   // This does not authorize page actions; access errors offer a retry below.
   // Every role holder is a member: a team's or project's members read its content and open its settings.
@@ -253,6 +254,17 @@ export default function TeamContentNavbar() {
           },
         ] satisfies NavigationMenuItemProps[])
       : []),
+    // A project's process, chosen at creation or here later.
+    ...(space?.kind === "project" && write.offered
+      ? ([
+          {
+            type: "link",
+            label: t("rework.processes.settings.title"),
+            icon: { category: "outlined", type: "account_tree" },
+            linkProps: { to: `${settingsBase}/process` },
+          },
+        ] satisfies NavigationMenuItemProps[])
+      : []),
     // Personal spaces use their own menu below.
     ...(!isPersonalTeam && manage.offered
       ? ([
@@ -351,9 +363,7 @@ export default function TeamContentNavbar() {
               />
             ) : undefined
           }
-        >
-          {space?.kind === "project" && content.allowed && !leaveSettings && <ProjectOrganization spaceId={space.id} />}
-        </SpaceHeader>
+        />
       )}
       {leaveSettings && (
         <span ref={backContainer} className={`${styles["settings-back-container"]} ${styles.closeSettings}`}>

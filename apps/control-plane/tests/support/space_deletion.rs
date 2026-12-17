@@ -101,7 +101,7 @@ async fn lifecycle_authority_retirement_documents_and_durable_receipts() {
         })
     ));
     assert!(
-        spaces::create_folder(&e.pool, "alice", team.id, None, "blocked".into())
+        spaces::create_folder(&e.pool, "alice", team.id, None, "blocked".into(), ())
             .await
             .is_err()
     );
@@ -345,7 +345,7 @@ async fn empty_only_folder_deletion_refuses_live_children_but_accepts_retired_do
     grant(&e, team.id, Role::Editor, "alice").await;
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
-    let parent = spaces::create_folder(&e.pool, "alice", team.id, None, "parent".into())
+    let parent = spaces::create_folder(&e.pool, "alice", team.id, None, "parent".into(), ())
         .await
         .unwrap();
     let mut writing = hold_organization_lock(&e, org.id).await;
@@ -384,9 +384,16 @@ async fn empty_only_folder_deletion_refuses_live_children_but_accepts_retired_do
         202
     );
     assert!(db::folder(&e.pool, child.id).await.is_err());
-    let parent = spaces::create_folder(&e.pool, "alice", team.id, None, "document-parent".into())
-        .await
-        .unwrap();
+    let parent = spaces::create_folder(
+        &e.pool,
+        "alice",
+        team.id,
+        None,
+        "document-parent".into(),
+        (),
+    )
+    .await
+    .unwrap();
     let document = Document {
         retrievable: false,
         retrievable_pending: false,
@@ -404,7 +411,7 @@ async fn empty_only_folder_deletion_refuses_live_children_but_accepts_retired_do
         .await
         .unwrap();
     immediate()
-        .accept_document(&e.pool, "alice", document.id, None, false)
+        .accept_document(&e.pool, "alice", document.id, None, false, ())
         .await
         .unwrap();
     assert_eq!(
@@ -430,7 +437,7 @@ async fn empty_only_folder_deletion_refuses_live_children_but_accepts_retired_do
         .await
         .unwrap()
     );
-    let empty = spaces::create_folder(&e.pool, "alice", team.id, None, "empty".into())
+    let empty = spaces::create_folder(&e.pool, "alice", team.id, None, "empty".into(), ())
         .await
         .unwrap();
     assert_eq!(

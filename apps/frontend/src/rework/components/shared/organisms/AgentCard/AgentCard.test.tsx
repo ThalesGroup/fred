@@ -52,7 +52,12 @@ function instance(): ManagedAgentInstanceSummary {
 let container: HTMLDivElement;
 let root: Root;
 
-function render(agent: ManagedAgentInstanceSummary, canManageAgents: boolean, onPropose?: () => void) {
+function render(
+  agent: ManagedAgentInstanceSummary,
+  canManageAgents: boolean,
+  onPropose?: () => void,
+  onRemoveFromProject?: () => void,
+) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -69,6 +74,7 @@ function render(agent: ManagedAgentInstanceSummary, canManageAgents: boolean, on
           onCopyTo={vi.fn()}
           onDelete={vi.fn()}
           onPropose={onPropose}
+          onRemoveFromProject={onRemoveFromProject}
         />
       </MemoryRouter>,
     );
@@ -112,6 +118,18 @@ describe("AgentCard proposal action", () => {
   });
 });
 
+describe("AgentCard project removal", () => {
+  it("offers removal from the project only for a team agent the caller can manage there", () => {
+    const removeFromProject = vi.fn();
+    render(instance(), false, undefined, removeFromProject);
+    const items = openMenu();
+    // Only the removal: a team agent is never edited or deleted from the project.
+    expect(labels(items)).toEqual(["rework.agentCard.removeFromProject"]);
+    act(() => items[0].click());
+    expect(removeFromProject).toHaveBeenCalledOnce();
+  });
+});
+
 describe("CP preparation state", () => {
   it.each(["pending", "failed"])("blocks chat while %s without changing the voluntary enabled status", (state) => {
     const agent = {
@@ -125,5 +143,23 @@ describe("CP preparation state", () => {
       state === "pending" ? "capability.ppt_builder.preparing" : "No usable layouts",
     );
     expect(labels(openMenu())).toContain("rework.agentCard.deactivate");
+  });
+});
+
+describe("Engagement review", () => {
+  const toggle = (items: HTMLElement[]) => items.find((item) => item.textContent?.includes("agentCard.activate"));
+
+  it("locks enabling and shows a cue while nobody reviewed the Engagement", () => {
+    render({ ...instance(), status: "disabled", usage_validated_at: null } as ManagedAgentInstanceSummary, true);
+    expect(container.textContent).toContain("rework.agentCard.engagementPending");
+    expect(toggle(openMenu())?.getAttribute("aria-disabled")).toBe("true");
+  });
+  it("keeps enabling available once reviewed, and on lists without the review", () => {
+    render(
+      { ...instance(), status: "disabled", usage_validated_at: "2026-12-01T10:00:00Z" } as ManagedAgentInstanceSummary,
+      true,
+    );
+    expect(container.textContent).not.toContain("rework.agentCard.engagementPending");
+    expect(toggle(openMenu())?.getAttribute("aria-disabled")).not.toBe("true");
   });
 });

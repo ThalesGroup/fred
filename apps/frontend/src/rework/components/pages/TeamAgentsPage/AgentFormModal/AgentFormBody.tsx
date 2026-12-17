@@ -16,13 +16,15 @@ import { RecommendedModelField } from "./RecommendedModelField/RecommendedModelF
 import type { ModelOfferKey } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useAgentMemoryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import TextArea from "@shared/atoms/TextArea/TextArea.tsx";
+import Checkbox from "@shared/atoms/Checkbox/Checkbox.tsx";
+import { formatLocalDate, formatLocalTime } from "@rework/utils/formatDateTime";
 import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
 import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import { SwitchRow } from "@shared/molecules/SwitchRow/SwitchRow";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
 import { IconType } from "@shared/utils/Type.ts";
-import { type ComponentProps, useEffect, useState } from "react";
+import { type ComponentProps, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useDispatch } from "react-redux";
 import { Link } from "react-router-dom";
@@ -36,6 +38,7 @@ import type {
   FieldSpec as ManagedAgentFieldSpec,
 } from "../../../../../slices/runtime/runtimeOpenApi";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
+import { KeyCloakService } from "../../../../../security/KeycloakService";
 import { TuningFieldRenderer } from "./TuningFieldRenderer.tsx";
 import { StarterPromptsField } from "./StarterPromptsField/StarterPromptsField.tsx";
 import { CapabilityCard, CapabilityConfigForm } from "./CapabilityCard/CapabilityCard.tsx";
@@ -124,6 +127,9 @@ type AgentFormBodyProps = {
   role: string;
   description: string;
   usageStatement: string;
+  /** A person reviewed the Engagement text; only then can the agent be enabled. */
+  usageValidated: boolean;
+  onUsageValidatedChange: (value: boolean) => void;
   /** The starter prompts editor, except its disabled state. */
   starterPrompts: Omit<ComponentProps<typeof StarterPromptsField>, "disabled">;
   discoverable?: boolean;
@@ -171,6 +177,8 @@ export function AgentFormBody({
   role,
   description,
   usageStatement,
+  usageValidated,
+  onUsageValidatedChange,
   starterPrompts,
   discoverable,
   onDiscoverableChange,
@@ -300,6 +308,33 @@ export function AgentFormBody({
       : undefined;
   const usageStatementError =
     submitAttempted && !usageStatement.trim() ? t("rework.teams.formAgent.fields.usageStatement.label") : undefined;
+  const reviewId = useId();
+  // The saved review still describes this text: show who gave it and when.
+  const savedReviewAt =
+    usageValidated && usageStatement === editInstance?.usage_statement ? editInstance.usage_validated_at : null;
+  // Checking the box shows the coming stamp at once, so the card keeps its height.
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const toggleReview = (value: boolean) => {
+    setCheckedAt(value ? new Date() : null);
+    onUsageValidatedChange(value);
+  };
+  const reviewDate = savedReviewAt ? new Date(savedReviewAt) : null;
+  const stamp = (user: string, date: Date) =>
+    t("rework.teams.formAgent.fields.usageStatement.review.validatedBy", {
+      user,
+      date: formatLocalDate(date, false),
+      time: formatLocalTime(date, false),
+    });
+  const reviewStatus = !usageValidated
+    ? t("rework.teams.formAgent.fields.usageStatement.review.pending")
+    : reviewDate && editInstance?.usage_validated_by
+      ? stamp(editInstance.usage_validated_by_name ?? t("rework.mcp.authorUnavailable"), reviewDate)
+      : reviewDate
+        ? t("rework.teams.formAgent.fields.usageStatement.review.legacy")
+        : stamp(
+            KeyCloakService.GetUserFullName() ?? KeyCloakService.GetUserName() ?? t("rework.mcp.authorUnavailable"),
+            checkedAt ?? new Date(),
+          );
 
   // Effective value (current input or declared default) of every tuning field,
   // across sections — drives `ui.visible_when` even when the gating field lives
@@ -742,6 +777,35 @@ export function AgentFormBody({
                   disabled={isSubmitting}
                   error={usageStatementError}
                 />
+                {/* The whole card toggles the review; the checkbox stays the keyboard control. */}
+                <div
+                  className={styles.engagementReview}
+                  data-disabled={isSubmitting || undefined}
+                  onClick={(event) => {
+                    if (isSubmitting || (event.target as HTMLElement).closest(`.${styles.engagementCheckbox}`)) return;
+                    toggleReview(!usageValidated);
+                  }}
+                >
+                  <Checkbox
+                    id={reviewId}
+                    className={styles.engagementCheckbox}
+                    checked={usageValidated}
+                    disabled={isSubmitting}
+                    aria-labelledby={`${reviewId}-label`}
+                    aria-describedby={reviewStatus ? `${reviewId}-status` : undefined}
+                    onChange={(event) => toggleReview(event.target.checked)}
+                  />
+                  <div className={styles.engagementText}>
+                    <span id={`${reviewId}-label`} className={styles.engagementCheckLabel}>
+                      {t("rework.teams.formAgent.fields.usageStatement.review.checkbox")}
+                    </span>
+                    {reviewStatus && (
+                      <span id={`${reviewId}-status`} className={styles.engagementReviewStatus}>
+                        {reviewStatus}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </>
             )}
           </div>

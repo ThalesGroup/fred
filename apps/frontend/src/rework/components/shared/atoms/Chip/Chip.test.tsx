@@ -59,11 +59,13 @@ it("is outlined by default and tonal on request", () => {
       <>
         <Chip label="Default" />
         <Chip label="Tonal" appearance="tonal" />
+        <Chip label="To create" color="success" />
       </>,
     ),
   );
   const chips = Array.from(host.querySelectorAll("[data-appearance]"));
-  expect(chips.map((chip) => chip.getAttribute("data-appearance"))).toEqual(["outlined", "tonal"]);
+  expect(chips.map((chip) => chip.getAttribute("data-appearance"))).toEqual(["outlined", "tonal", "outlined"]);
+  expect(chips[2].getAttribute("data-color")).toBe("success");
   act(() => root.unmount());
   host.remove();
 });

@@ -200,6 +200,9 @@ async fn initialize_schema() -> Result<()> {
             _ => anyhow::anyhow!("control-plane schema migration failed; check database privileges and migration prerequisites"),
         }
     })?;
+    control_plane::process::upgrade::upgrade(&pool)
+        .await
+        .map_err(|_| anyhow::anyhow!("process upgrade failed; check database privileges"))?;
     control_plane::wiki::reconcile(&pool).await.map_err(|_| {
         anyhow::anyhow!("Wiki search initialization failed; check database and index version")
     })?;

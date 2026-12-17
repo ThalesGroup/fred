@@ -115,6 +115,34 @@ describe("Tooltip", () => {
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
   });
 
+  it("waits its open delay on hover, and never shows when the pointer leaves first", () => {
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        root.render(
+          <Tooltip text="Preview" openDelayMs={600}>
+            <button>Trigger</button>
+          </Tooltip>,
+        );
+      });
+      const trigger = container.querySelector("button") as HTMLButtonElement;
+      const hover = () => act(() => void trigger.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+      hover();
+      act(() => void vi.advanceTimersByTime(300));
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      act(() => {
+        trigger.dispatchEvent(new MouseEvent("mouseout", { bubbles: true, relatedTarget: document.body }));
+      });
+      act(() => void vi.advanceTimersByTime(600));
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      hover();
+      act(() => void vi.advanceTimersByTime(600));
+      expect(document.querySelector('[role="tooltip"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows the tooltip on keyboard focus (Tab navigation) and links it via aria-describedby", () => {
     const trigger = renderTooltip();
     act(() => {

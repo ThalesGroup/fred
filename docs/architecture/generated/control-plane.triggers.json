@@ -1,5 +1,12 @@
 [
   {
+    "comment": "assertion: immutability - a proposal starts undecided, never changes, and each execution is one new attempt",
+    "function": "protect_agent_action",
+    "table": "agent_action",
+    "trigger": "agent_action_lifecycle",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "assertion: immutability - agent identity, placement and creation provenance; edit attribution",
     "function": "protect_agent_definition",
     "table": "agent_instance",
@@ -84,7 +91,7 @@
     "when": "BEFORE INSERT OR DELETE / ROW"
   },
   {
-    "comment": "effect: schedule retired contents and superseded generation cleanup",
+    "comment": "effect: keep replaced versions for their retention, schedule retired contents and superseded generation cleanup",
     "function": "retire_document_contents",
     "table": "document",
     "trigger": "document_contents_retirement",
@@ -98,18 +105,25 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "assertion: consistency - live owned content and atomic exact-content source publication",
+    "comment": "assertion: consistency - live owned content, atomic exact-content source publication or an unprocessed document's stored version",
     "function": "protect_document_current",
     "table": "document",
     "trigger": "document_current_valid",
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - document placement",
+    "comment": "assertion: consistency - a document stays in its space; an idle live drive document moves between its folders",
     "function": "forbid_document_move",
     "table": "document",
     "trigger": "document_immutable",
     "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - a moved document in search re-projects",
+    "function": "check_moved_placement",
+    "table": "document",
+    "trigger": "document_moved",
+    "when": "AFTER UPDATE / ROW"
   },
   {
     "comment": "effect: aggregate local and organization used storage byte changes",
@@ -119,14 +133,14 @@
     "when": "AFTER UPDATE / STATEMENT"
   },
   {
-    "comment": "assertion: consistency - managed source placement and name are immutable",
+    "comment": "assertion: consistency - managed source placement and name are immutable; no document moves into a managed folder",
     "function": "protect_kb_source_placement",
     "table": "document",
     "trigger": "kb_source_placement",
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - content bytes and publication; no current-content cleanup",
+    "comment": "assertion: immutability - content bytes, publication and replacement; no current-content cleanup",
     "function": "protect_document_content",
     "table": "document_content",
     "trigger": "document_content_immutable",
@@ -137,20 +151,6 @@
     "function": "protect_document_preview",
     "table": "document_content",
     "trigger": "document_preview_valid",
-    "when": "BEFORE INSERT / ROW"
-  },
-  {
-    "comment": "assertion: consistency - live same-organization move endpoints, frozen request and valid transitions",
-    "function": "protect_document_move",
-    "table": "document_move",
-    "trigger": "document_move_identity",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
-    "comment": "assertion: consistency - managed source cannot move or receive manual moves",
-    "function": "protect_kb_source_placement",
-    "table": "document_move",
-    "trigger": "kb_source_move",
     "when": "BEFORE INSERT / ROW"
   },
   {
@@ -196,7 +196,7 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "assertion: consistency - source uploads reserve initial bytes or replacement growth",
+    "comment": "assertion: consistency - source uploads reserve initial bytes or replacement growth until it is published",
     "function": "require_source_reservation",
     "table": "document_upload",
     "trigger": "document_upload_source_reservation",
@@ -217,11 +217,18 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: immutability - folder placement",
+    "comment": "assertion: consistency - a folder stays in its space; it moves with no work in flight on its documents; a managed folder neither moves nor holds a folder",
     "function": "forbid_folder_move",
     "table": "folder",
     "trigger": "folder_immutable",
-    "when": "BEFORE UPDATE / ROW"
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - a moved folder path follows its parent; its documents in search re-project",
+    "function": "check_moved_placement",
+    "table": "folder",
+    "trigger": "folder_moved",
+    "when": "AFTER UPDATE / ROW"
   },
   {
     "comment": "assertion: consistency - no folder removal with pending uploads",
@@ -515,6 +522,27 @@
     "function": "protect_template_scope",
     "table": "powerpoint_file",
     "trigger": "template_scope",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - a published process key never changes",
+    "function": "protect_process",
+    "table": "process_definition",
+    "trigger": "process_definition_key_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - a process decision or journal event never changes",
+    "function": "protect_process",
+    "table": "process_event",
+    "trigger": "process_event_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - a published process version never changes",
+    "function": "protect_process",
+    "table": "process_version",
+    "trigger": "process_version_immutable",
     "when": "BEFORE UPDATE / ROW"
   },
   {

@@ -44,7 +44,7 @@ import { TemplateBrowser } from "./TemplateBrowser/TemplateBrowser.tsx";
 import { applyDocumentAccessConfigChange, isDocumentSourceSelected } from "./toolPackLogic.ts";
 import { CAP_DOCUMENT_ACCESS, DOC_ACCESS_TEAM_DOCUMENTS } from "./toolPacks.ts";
 import { reservedTagInPromptField } from "@rework/utils/promptValidation";
-import { hasTuningChanges } from "../weaverAgents";
+import { engagementValidated, hasTuningChanges } from "../weaverAgents";
 import { isAgentNameTaken } from "../agentNames.ts";
 import type { StagedAssetFile } from "../../../../features/capabilities/types.ts";
 
@@ -54,6 +54,8 @@ export type AgentFormPayload = {
   role: string;
   description: string;
   usageStatement: string;
+  /** A person reviewed the Engagement text: only then can the agent be enabled. */
+  usageValidated: boolean;
   starterPrompts: string[];
   /** The creation assistant writes the starter prompts when the agent is saved. */
   starterPromptsAuto: boolean;
@@ -103,6 +105,7 @@ type FormState = {
   role: string;
   description: string;
   usageStatement: string;
+  usageValidated: boolean;
   starterPrompts: string[];
   starterPromptsAuto: boolean;
   discoverable?: boolean;
@@ -151,6 +154,7 @@ export function buildAgentFormSubmitPayload(
     role: form.role,
     description: form.description,
     usageStatement: form.usageStatement,
+    usageValidated: form.usageValidated,
     starterPrompts: form.starterPrompts.map((prompt) => prompt.trim()).filter(Boolean),
     starterPromptsAuto: form.starterPromptsAuto,
     discoverable: form.discoverable,
@@ -239,6 +243,7 @@ export default function AgentFormModal({
     role: "",
     description: "",
     usageStatement: "",
+    usageValidated: false,
     starterPrompts: [],
     starterPromptsAuto: true,
     recommendedModel: null,
@@ -275,6 +280,7 @@ export default function AgentFormModal({
         role: editInstance.role,
         description: editInstance.description ?? "",
         usageStatement: editInstance.usage_statement ?? "",
+        usageValidated: engagementValidated(editInstance),
         starterPrompts: editInstance.starter_prompts,
         starterPromptsAuto: editInstance.starter_prompts_auto,
         discoverable: editInstance.discoverable,
@@ -295,6 +301,7 @@ export default function AgentFormModal({
         role: "",
         description: "",
         usageStatement: "",
+        usageValidated: false,
         starterPrompts: [],
         starterPromptsAuto: true,
         recommendedModel: null,
@@ -319,6 +326,7 @@ export default function AgentFormModal({
         role: "",
         description: tpl?.description_by_lang?.[lang] ?? tpl?.description ?? "",
         usageStatement: "",
+        usageValidated: false,
         starterPrompts: [],
         // Automatic only where the creation assistant can write them.
         starterPromptsAuto: starterPromptsAssistantAvailable(tpl),
@@ -523,6 +531,8 @@ export default function AgentFormModal({
         ...(draft.name !== undefined ? { displayName: draft.name } : {}),
         ...(draft.role !== undefined ? { role: draft.role } : {}),
         ...(draft.description !== undefined ? { description: draft.description } : {}),
+        // A drafted Engagement is a new text: it needs its own review.
+        ...(draft.usageStatement !== undefined ? { usageStatement: draft.usageStatement, usageValidated: false } : {}),
         ...(draft.systemPrompt !== undefined && promptKey
           ? { tuningValues: { ...previous.tuningValues, [promptKey]: draft.systemPrompt } }
           : {}),
@@ -664,7 +674,10 @@ export default function AgentFormModal({
             onDisplayNameBlur={() => setDisplayNameChecked(true)}
             onRoleChange={(v) => setForm((prev) => ({ ...prev, role: v }))}
             onDescriptionChange={(v) => setForm((prev) => ({ ...prev, description: v }))}
-            onUsageStatementChange={(v) => setForm((prev) => ({ ...prev, usageStatement: v }))}
+            // Any edit of the text withdraws the review shown for the previous one.
+            onUsageStatementChange={(v) => setForm((prev) => ({ ...prev, usageStatement: v, usageValidated: false }))}
+            usageValidated={form.usageValidated}
+            onUsageValidatedChange={(usageValidated) => setForm((prev) => ({ ...prev, usageValidated }))}
             onTuningChange={handleTuningChange}
             onCapabilitySelectionChange={(ids) =>
               replaceCapabilitySelection({
@@ -702,6 +715,7 @@ export default function AgentFormModal({
             name: form.displayName,
             role: form.role,
             description: form.description,
+            usageStatement: form.usageStatement,
             systemPrompt:
               typeof form.tuningValues[promptKey] === "string" ? (form.tuningValues[promptKey] as string) : "",
             capabilityIds: form.selectedCapabilityIds,
