@@ -644,8 +644,10 @@ async def test_compliance_keeps_usage_when_one_aggregation_fails(
         "Monthly usage source" if failed_grain == "month" else "Period totals source"
     )
     assert notes[source] == "Unavailable"
-    assert "unavailable" in notes["Blank usage cells"]
-    assert "separately" in notes["Usage reads"]
+    blank_usage = notes["Blank usage cells"]
+    usage_reads = notes["Usage reads"]
+    assert isinstance(blank_usage, str) and "unavailable" in blank_usage
+    assert isinstance(usage_reads, str) and "separately" in usage_reads
 
 
 @pytest.mark.parametrize(
