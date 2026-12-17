@@ -192,35 +192,8 @@ export function hitlResponseKey(choiceId: string): string | null {
   return null;
 }
 
-/**
- * What a turn genuinely ADDED, as opposed to what it was billed (#2403).
- *
- * Within a conversation the context only grows, so a turn's new input is the
- * context it ends with minus the context the PREVIOUS turn ended with. That
- * span covers the previous answer as it is re-sent, the new question, and the
- * growth from this turn's tool rounds. Everything else in the billed figure is
- * older history being re-sent — real cost, shown in the header, but not new.
- *
- * The anchor is the previous `contextTokens` ALONE — deliberately not
- * `+ output(T-1)`. Adding the previous turn's output assumes all of it comes
- * back in the next prompt, and it does not: reasoning tokens are counted in
- * `output_tokens` but dropped from replay (`checkpoint_hygiene.py` —
- * "reasoning from closed turns is dropped"). That over-subtracted by however
- * much the model had reasoned, understating the turn and, on a short answer
- * with a long reasoning block, driving the figure negative. Live case: a turn
- * whose two tool rows read +2254 and +332 displayed 2534 new input tokens —
- * the parts visibly exceeded the whole.
- *
- * The previous answer therefore counts as output when produced and as input
- * when re-sent. That is not double counting: both are real, at different
- * rates.
- *
- * `previousContextTokens` is `0` before the first turn (nothing in context
- * yet, so a first turn's whole prompt is genuinely new) and `null` once the
- * chain is broken by a turn that reported no `contextTokens` — there, the
- * honest answer is "unknown", and the caller falls back to the billed total
- * rather than subtracting a stale anchor and understating the turn.
- */
+// Compare the reported context at the ends of successive turns. Anchor the
+// delta to the previous input because replay can omit part of its output.
 export function marginalTokenUsage(
   contextTokens: number | null | undefined,
   billed: TokenUsage | null,
@@ -234,24 +207,10 @@ export function marginalTokenUsage(
     input_tokens: newInput,
     output_tokens: billed.output_tokens,
     total_tokens: newInput + billed.output_tokens,
-    // Deliberately no cache_read_tokens: caching is a property of a whole
-    // prompt, not of a delta. The header still reports it.
   };
 }
 
-/**
- * Conversation-level total for the chat header (#2403).
- *
- * Sums exactly what the per-message badges show, so the header reconciles with
- * the thread: a reader adding up the messages lands on the header figure.
- * Summing the provider's per-call usage there instead put 72 595 above two
- * messages reading 16 871 and 3 136 — the same parts-versus-whole mismatch
- * that made the per-tool badges unreadable, one level up.
- *
- * Because each turn's displayed input is `contextTokens(T) - contextTokens(T-1)`,
- * the sum telescopes to `contextTokens(last) + every output` — the tokens the
- * conversation actually holds.
- */
+// Sum the figures shown under replies so readers can reconcile them with the header.
 export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
   const total: TokenUsage = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
 

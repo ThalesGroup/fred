@@ -48,11 +48,16 @@ utilise le résumé, ou **Contexte compacté avec /compact** après la dernière
 réponse quand vous lancez la commande. Ces repères restent visibles après
 rechargement.
 
-Quand elle est disponible, la couronne du compositeur indique le remplissage
-estimé du contexte. Survolez-la ou sélectionnez-la au clavier pour voir les
-jetons utilisés, le budget du modèle et le pourcentage restant. L'estimation
-se met à jour après une réponse, un changement de modèle ou `/compact`. Le
-bandeau cumule les compteurs affichés sous les réponses.
+- La **fenêtre de contexte**, dans le compositeur, indique la place que prend
+  l'historique conservé pour le prochain échange. Quand la couronne est
+  disponible, survolez-la ou utilisez Tab pour l'atteindre et voir les
+  jetons utilisés, le budget du modèle et le pourcentage restant. L'estimation
+  se met à jour après une réponse, un changement de modèle ou `/compact`.
+- Les **jetons cumulés**, en haut du fil, additionnent les jetons d'entrée et
+  de sortie affichés sous les réponses, y compris celles des échanges résumés.
+
+Les jetons lus depuis le cache du fournisseur font partie des jetons d'entrée
+et occupent de la place dans la fenêtre de contexte.
 
 ## Repartir d'une réponse
 

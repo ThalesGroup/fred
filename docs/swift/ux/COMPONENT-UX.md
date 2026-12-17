@@ -6163,10 +6163,13 @@ or leaving the conversation drops the command. If the last checkpoint remains un
 show an error without falling back to an older reply.
 
 The composer displays a context usage ring when the session supports ReAct
-compaction. Hover or keyboard focus shows the estimated conversation tokens,
-the routed model's input budget and the percentage remaining. Refresh at completed-turn
-boundaries, at a model change and after explicit compaction. Each result belongs
-to the conversation and model that requested it.
+compaction. Hover or keyboard focus shows the estimated tokens in the retained
+history, the routed model's input budget and the percentage remaining. Refresh
+at completed-turn boundaries, at a model change and after explicit compaction.
+Each result belongs to the conversation and model that requested it.
+The header adds the input and output counts shown under replies, including
+those from summarized exchanges. Cached prompt tokens still occupy input
+space in the context window.
 
 `/compact` runs in place on an idle conversation. A successful command adds a
 notice after the latest reply. An automatic compaction adds a notice before

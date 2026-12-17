@@ -995,7 +995,7 @@
     "contextUsage": {
       "label": "Fenêtre de contexte",
       "detail": "{{used}} k utilisés sur {{budget}} k ({{remaining}} restant)",
-      "hint": "Estimation du contexte réutilisable au prochain échange. La compaction peut le réduire.",
+      "hint": "Taille estimée de l'historique conservé pour le prochain échange. La compaction peut libérer de la place.",
       "automaticNotice": "Contexte compacté automatiquement",
       "manualNotice": "Contexte compacté avec /compact",
       "alreadyCompact": "Il n'y a pas d'échange plus ancien à compacter",
@@ -1061,7 +1061,7 @@
       "sent_other": "{{count, number}} tokens envoyés",
       "total_one": "{{count, number}} jeton cumulé",
       "total_other": "{{count, number}} jetons cumulés",
-      "totalHint": "Somme des compteurs sous les réponses du fil. La couronne indique le remplissage estimé du contexte au prochain échange."
+      "totalHint": "Somme des jetons d'entrée et de sortie affichés sous les réponses. Les échanges déjà résumés sont aussi comptés."
     },
     "attachFiles": "Joindre des fichiers",
     "attachmentChip": {
@@ -6823,7 +6823,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents et affiche un repère dans le fil. Survolez la couronne du compositeur pour voir le remplissage du contexte."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents et affiche un repère dans le fil. Survolez la couronne pour voir la place occupée par l'historique conservé."
         },
         "skill": {
           "title": "Utiliser un skill",

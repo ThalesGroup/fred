@@ -44,10 +44,15 @@ The conversation shows **Context compacted automatically** before the reply
 that used the summary, or **Context compacted with /compact** after the last
 reply when you run the command. These notices stay visible after reloading.
 
-When available, the ring in the composer shows the estimated conversation
-context. Hover or focus it to see the tokens used, the model's input budget and
-the percentage remaining. The estimate updates after a reply, a model change
-or `/compact`. The chat header sums the token counts displayed under replies.
+- The **context window** ring in the composer estimates how much space the
+  retained history takes up for the next reply. When available, hover over it
+  or use Tab to see the tokens used, the model's input budget and the percentage
+  remaining. The estimate updates after a reply, a model change or `/compact`.
+- The **cumulative token count** at the top adds the input and output counts
+  shown under replies, including those from summarized exchanges.
+
+Tokens read from the provider's cache are part of the input and take up space
+in the context window.
 
 ## Branching from a reply
 

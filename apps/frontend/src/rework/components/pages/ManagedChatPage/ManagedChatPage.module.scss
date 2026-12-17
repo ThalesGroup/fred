@@ -280,9 +280,6 @@
   }
 }
 
-/* Conversation-wide billed total. Just the number: the per-message badges
-   carry the in/out breakdown, and repeating it here made the header a second
-   place to read the same decomposition (#2403). */
 .conversationTokens {
   min-width: 0;
   overflow: hidden;

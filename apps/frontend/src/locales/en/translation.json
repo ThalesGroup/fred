@@ -995,7 +995,7 @@
     "contextUsage": {
       "label": "Context window",
       "detail": "{{used}} k used of {{budget}} k ({{remaining}} remaining)",
-      "hint": "Estimated context available to reuse for the next reply. Compaction can reduce it.",
+      "hint": "Estimated size of the history kept for the next reply. Compaction can free up space.",
       "automaticNotice": "Context compacted automatically",
       "manualNotice": "Context compacted with /compact",
       "alreadyCompact": "There is no earlier context to compact",
@@ -1061,7 +1061,7 @@
       "sent_other": "{{count, number}} tokens sent",
       "total_one": "{{count, number}} cumulative token",
       "total_other": "{{count, number}} cumulative tokens",
-      "totalHint": "Sum of the token counts under the replies in this conversation. The composer ring shows the estimated context for the next reply."
+      "totalHint": "Adds the input and output token counts shown under replies, including those from summarized exchanges."
     },
     "attachFiles": "Attach files",
     "attachmentChip": {
@@ -6823,7 +6823,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges and shows a notice in the chat. Hover over the composer ring to see the context usage."
+          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges and shows a notice in the chat. Hover over the ring to see how much space the retained history takes up."
         },
         "skill": {
           "title": "Use a skill",
