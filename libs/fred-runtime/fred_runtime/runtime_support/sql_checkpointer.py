@@ -29,12 +29,13 @@ conversation continuity survive executor rebuilds and process boundaries.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import AsyncIterator, Collection, Iterator, Sequence
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
@@ -71,6 +72,7 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     MetaData,
+    Row,
     String,
     Table,
     and_,
@@ -85,8 +87,10 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import func
+from sqlalchemy.sql.elements import ColumnElement
 
 from fred_runtime.runtime_support.checkpoints import (
     TURN_BINDING_KEY,
@@ -148,6 +152,10 @@ async def _can_write_checkpoint(conn: AsyncConnection, thread_id: str) -> bool:
 
 class _BatchClaimUnavailable(Exception):
     pass
+
+
+class CheckpointHeadChanged(ValueError):
+    """A session operation lost its expected completed checkpoint."""
 
 
 class FredSqlCheckpointer(BaseCheckpointSaver[str]):
@@ -386,7 +394,10 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
     def get_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:  # type: ignore[override]
         raise _sync_checkpointer_error("get_tuple")
 
-    async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:  # type: ignore[override]
+    async def aget_tuple(  # type: ignore[override]
+        self, config: RunnableConfig, *, channels: Collection[str] | None = None
+    ) -> CheckpointTuple | None:
+        """Read a checkpoint, with an optional projection for context inspection."""
         async with self.phase("v2_checkpoint_get_tuple"):
             await self._ensure_tables()
             configurable = _configurable(config)
@@ -435,29 +446,37 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                         (row.checkpoint_type, bytes(row.checkpoint_blob))
                     ),
                 )
-                channel_values = await self._load_channel_values(
+                channel_versions = checkpoint.get("channel_versions", {})
+                if channels is not None:
+                    channel_versions = {
+                        key: version
+                        for key, version in channel_versions.items()
+                        if key in channels
+                    }
+                channel_rows = await self._load_channel_rows(
                     conn,
                     thread_id=thread_id,
                     checkpoint_ns=checkpoint_ns,
-                    channel_versions=checkpoint.get("channel_versions", {}),
+                    channel_versions=channel_versions,
                 )
+                writes = self.writes_table.c
+                writes_query = select(self.writes_table).where(
+                    writes.thread_id == thread_id,
+                    writes.checkpoint_ns == checkpoint_ns,
+                    writes.checkpoint_id == checkpoint_id,
+                )
+                if channels is not None:
+                    writes_query = writes_query.where(writes.channel == "__interrupt__")
                 writes_result = await conn.execute(
-                    select(self.writes_table)
-                    .where(
-                        and_(
-                            self.writes_table.c.thread_id == thread_id,
-                            self.writes_table.c.checkpoint_ns == checkpoint_ns,
-                            self.writes_table.c.checkpoint_id == checkpoint_id,
-                        )
-                    )
-                    .order_by(
-                        self.writes_table.c.task_path,
-                        self.writes_table.c.task_id,
-                        self.writes_table.c.idx,
-                    )
+                    writes_query.order_by(writes.task_path, writes.task_id, writes.idx)
                 )
                 writes_rows = writes_result.fetchall()
 
+            channel_values = (
+                self._decode_channel_values(channel_rows)
+                if channels is None
+                else await asyncio.to_thread(self._decode_channel_values, channel_rows)
+            )
             resolved_config = (
                 config
                 if explicit_checkpoint_id
@@ -620,12 +639,46 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
             )
         return (metadata or {}).get(TURN_BINDING_KEY) or {}
 
+    async def _lock_maintenance_head(
+        self,
+        conn: AsyncConnection,
+        thread_id: str,
+        checkpoint_ns: str,
+        expected_head: str,
+    ) -> ColumnElement[datetime]:
+        """Serialize maintenance on the observed row, then check the current head."""
+        table = self.checkpoints_table.c
+        scope = (table.thread_id == thread_id, table.checkpoint_ns == checkpoint_ns)
+        expected = (*scope, table.checkpoint_id == expected_head)
+        try:
+            locked = await conn.scalar(
+                select(table.checkpoint_id)
+                .where(*expected)
+                .with_for_update(nowait=True)
+            )
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "55P03":
+                raise CheckpointHeadChanged() from exc
+            raise
+        latest = await conn.scalar(
+            select(table.checkpoint_id)
+            .where(*scope)
+            .order_by(desc(table.created_at), desc(table.checkpoint_id))
+            .limit(1)
+        )
+        if locked is None or latest != expected_head:
+            raise CheckpointHeadChanged()
+        # Preserve the database timestamp representation, including SQLite's precision.
+        return select(table.created_at).where(*expected).scalar_subquery()
+
     async def aput(
         self,
         config: RunnableConfig,
         checkpoint: Checkpoint,
         metadata: CheckpointMetadata,
         new_versions: Any,
+        *,
+        expected_head: str | None = None,
     ):  # type: ignore[override]
         async with self.phase("v2_checkpoint_put"):
             await self._ensure_tables()
@@ -652,10 +705,20 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 pool_wait_ms = (time.monotonic() - pool_wait_start) * 1000.0
                 sql_start = time.monotonic()
                 if not await _can_write_checkpoint(conn, thread_id):
+                    if expected_head is not None:
+                        raise CheckpointHeadChanged()
                     return _make_config(
                         thread_id=thread_id,
                         checkpoint_ns=checkpoint_ns,
                         checkpoint_id=checkpoint_id,
+                    )
+                parent_created_at = None
+                if expected_head is not None:
+                    if checkpoint_id <= expected_head:
+                        raise CheckpointHeadChanged()
+                    # A concurrent chat checkpoint must take precedence over maintenance.
+                    parent_created_at = await self._lock_maintenance_head(
+                        conn, thread_id, checkpoint_ns, expected_head
                     )
                 for channel, version in new_versions.items():
                     stored_type, stored_blob = (
@@ -688,6 +751,11 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                         "checkpoint_type": str(checkpoint_type),
                         "checkpoint_blob": checkpoint_blob,
                         "metadata_json": metadata_json,
+                        **(
+                            {"created_at": parent_created_at}
+                            if parent_created_at is not None
+                            else {}
+                        ),
                     },
                     pk_cols=["thread_id", "checkpoint_ns", "checkpoint_id"],
                 )
@@ -1565,16 +1633,16 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
         # Keep lexical ordering stable while avoiding accidental collisions.
         return f"{next_v:032}.{secrets.token_hex(8)}"
 
-    async def _load_channel_values(
+    async def _load_channel_rows(
         self,
         conn,
         *,
         thread_id: str,
         checkpoint_ns: str,
         channel_versions: dict[str, Any],
-    ) -> dict[str, Any]:
+    ) -> Sequence[Row[Any]]:
         if not channel_versions:
-            return {}
+            return ()
         conditions = [
             and_(
                 self.blobs_table.c.channel == str(channel),
@@ -1591,17 +1659,13 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 )
             )
         )
-        rows = result.fetchall()
-        loaded: dict[tuple[str, str], tuple[bool, Any]] = {}
-        for row in rows:
-            if str(row.value_type) == "empty":
-                continue
-            loaded[(str(row.channel), str(row.version))] = (
-                True,
-                self.serde.loads_typed((str(row.value_type), bytes(row.value_blob))),
-            )
+        return result.fetchall()
+
+    def _decode_channel_values(self, rows: Sequence[Row[Any]]) -> dict[str, Any]:
         return {
-            str(channel): loaded[(str(channel), str(version))][1]
-            for channel, version in channel_versions.items()
-            if (str(channel), str(version)) in loaded
+            str(row.channel): self.serde.loads_typed(
+                (str(row.value_type), bytes(row.value_blob))
+            )
+            for row in rows
+            if row.value_type != "empty"
         }

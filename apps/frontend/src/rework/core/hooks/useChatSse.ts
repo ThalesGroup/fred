@@ -37,6 +37,8 @@ import type {
   AwaitingHumanRuntimeEvent,
   ChatMessage,
   ContentPolicyExplanationRuntimeEvent,
+  ConversationContextRequest,
+  ConversationContextUsage,
   FinalRuntimeEvent,
   HumanInputRequest,
   NodeErrorRuntimeEvent,
@@ -71,6 +73,7 @@ import { countUnicodeCodePoints } from "../utils/chatInput";
 import { personalTeamId } from "../../components/shared/utils/teamId";
 import { normalizeApiError } from "../errors/normalizeApiError";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { ConversationContextError, type RequestConversationContext } from "../utils/conversationContext";
 
 function canonicalizeRuntimeTeamId(teamId: string): string {
   return teamId === "personal" ? personalTeamId(KeyCloakService.GetUserId() ?? "") : teamId;
@@ -445,6 +448,12 @@ export function useChatSse(
     preparedAt: number;
   }>();
   const [maxChatInputChars, setMaxChatInputChars] = useState<number | undefined>();
+  const [contextRoute, setContextRoute] = useState<{
+    path: string;
+    teamId: string;
+    agentInstanceId: string;
+    defaultProfileId: string | null;
+  }>();
 
   useEffect(() => releaseCurrentTurn, [releaseCurrentTurn]);
 
@@ -475,9 +484,20 @@ export function useChatSse(
       }
       const baseUrls = { ...prep.capability_base_urls };
       try {
-        baseUrls[mcpOAuthRuntimeKey(teamId, agentInstanceId)] = runtimeExecuteStreamPath(prep.execute_stream_url).slice(
+        const runtimeBase = runtimeExecuteStreamPath(prep.execute_stream_url).slice(
           0,
           -"/agents/execute/stream".length,
+        );
+        baseUrls[mcpOAuthRuntimeKey(teamId, agentInstanceId)] = runtimeBase;
+        const path = runtimeBase + "/agents/context";
+        const defaultProfileId = prep.chat_default_profile_id ?? null;
+        setContextRoute((previous) =>
+          previous?.path === path &&
+          previous.teamId === teamId &&
+          previous.agentInstanceId === agentInstanceId &&
+          previous.defaultProfileId === defaultProfileId
+            ? previous
+            : { path, teamId, agentInstanceId, defaultProfileId },
         );
       } catch {
         // The execution path reports invalid preparation URLs when the user sends.
@@ -2003,6 +2023,38 @@ export function useChatSse(
     [teamId, agentInstanceId, prepareExecution, setAll],
   );
 
+  const requestConversationContext = useCallback<RequestConversationContext>(
+    async (sessionId, chatProfileId, compact, signal) => {
+      if (!contextRoute || contextRoute.teamId !== teamId || contextRoute.agentInstanceId !== agentInstanceId)
+        return null;
+      if (compact && (preflightOwnerRef.current || liveTurnRef.current?.sessionId === sessionId))
+        throw new ConversationContextError(409);
+      await KeyCloakService.ensureFreshToken(TURN_TOKEN_HARD_FLOOR_S);
+      signal.throwIfAborted();
+      const request: ConversationContextRequest = {
+        agent_instance_id: agentInstanceId,
+        team_id: canonicalizeRuntimeTeamId(teamId),
+        session_id: sessionId,
+        chat_profile_id: chatProfileId,
+        chat_default_profile_id: contextRoute.defaultProfileId,
+        compact,
+      };
+      const response = await fetch(contextRoute.path, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}`,
+        },
+        body: JSON.stringify(request),
+        signal,
+      });
+      if (!compact && (response.status === 404 || response.status === 403)) return null;
+      if (!response.ok) throw new ConversationContextError(response.status);
+      return (await response.json()) as ConversationContextUsage;
+    },
+    [agentInstanceId, contextRoute, teamId],
+  );
+
   return {
     messages,
     waitResponse,
@@ -2014,6 +2066,7 @@ export function useChatSse(
         : undefined,
     maxChatInputChars,
     prepareChatControls,
+    requestConversationContext: contextRoute ? requestConversationContext : undefined,
     steerActiveTurn,
     send,
     sendHitlResume,

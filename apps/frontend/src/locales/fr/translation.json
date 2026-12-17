@@ -992,6 +992,16 @@
       "previewEmpty": "Ce prompt est vide.",
       "previewError": "Ce prompt ne peut pas être affiché. Il a peut-être été supprimé, ou vous n'y avez plus accès."
     },
+    "contextUsage": {
+      "label": "Fenêtre de contexte",
+      "detail": "{{used}} k utilisés sur {{budget}} k ({{remaining}} restant)",
+      "hint": "Estimation du contexte réutilisable au prochain échange. La compaction peut le réduire.",
+      "compacted": "Contexte de conversation compacté",
+      "alreadyCompact": "Il n'y a pas d'échange plus ancien à compacter",
+      "busy": "Attendez la fin de la réponse ou de l'approbation en cours",
+      "unavailable": "La compaction est disponible dans les conversations ReAct compatibles",
+      "failed": "Impossible de compacter le contexte de la conversation"
+    },
     "commandMenu": {
       "ariaLabel": "Commandes disponibles",
       "sections": {
@@ -1004,6 +1014,7 @@
       "actions": {
         "new": "Nouvelle conversation avec le même agent",
         "fork": "Créer une branche à partir de la dernière réponse",
+        "compact": "Compacter le contexte de cette conversation",
         "clear": "Supprimer cette conversation et repartir à zéro"
       },
       "loading": "Chargement des commandes…",
@@ -1046,8 +1057,9 @@
       "received_other": "{{count, number}} tokens reçus",
       "sent_one": "{{count, number}} token envoyé",
       "sent_other": "{{count, number}} tokens envoyés",
-      "total_one": "Total : {{count, number}} token",
-      "total_other": "Total : {{count, number}} tokens"
+      "total_one": "{{count, number}} jeton cumulé",
+      "total_other": "{{count, number}} jetons cumulés",
+      "totalHint": "Somme des compteurs sous les réponses du fil. La couronne indique le remplissage estimé du contexte au prochain échange."
     },
     "attachFiles": "Joindre des fichiers",
     "attachmentChip": {
@@ -6809,7 +6821,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents. Survolez la couronne dans le compositeur pour voir le remplissage du contexte."
         },
         "skill": {
           "title": "Utiliser un skill",

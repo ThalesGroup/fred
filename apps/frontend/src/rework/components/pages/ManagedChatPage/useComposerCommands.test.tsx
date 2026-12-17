@@ -23,7 +23,7 @@ import { EditorView } from "@codemirror/view";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { CommandMenu } from "@shared/molecules/CommandMenu/CommandMenu";
+import { CommandMenu, type ChatAction } from "@shared/molecules/CommandMenu/CommandMenu";
 import { RichInputField } from "@shared/molecules/RichInputField/RichInputField";
 import { InlineDrawer } from "@shared/molecules/InlineDrawer/InlineDrawer";
 import { useComposerCommands } from "./useComposerCommands";
@@ -108,12 +108,14 @@ let setHostInput: (value: string) => void;
 
 function Host({
   onChatAction,
+  compactAvailable,
   inlineEditor = false,
   teamId = "team-1",
   agentInstanceId = "instance-1",
   personalTeamId,
 }: {
-  onChatAction?: (action: "new" | "fork" | "clear") => void;
+  onChatAction?: (action: ChatAction) => void;
+  compactAvailable?: boolean;
   inlineEditor?: boolean;
   teamId?: string;
   agentInstanceId?: string;
@@ -126,6 +128,7 @@ function Host({
     agentInstanceId,
     personalTeamId,
     onChatAction,
+    compactAvailable,
     onRunSkill,
     onSkillError,
     input,
@@ -284,7 +287,16 @@ describe("standalone chat actions", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it.each(["new", "fork", "clear"])("waits for Enter when /%s is typed in full", (name) => {
+  it("offers and runs /compact when the conversation supports it", () => {
+    act(() => root.render(<Host onChatAction={onChatAction} compactAvailable />));
+    type("/com");
+    expect(focusedLabel()).toBe("/compact");
+    press("Enter");
+    expect(onChatAction).toHaveBeenCalledExactlyOnceWith("compact");
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it.each(["new", "fork", "clear", "compact"])("waits for Enter when /%s is typed in full", (name) => {
     listResult = { data: [{ ...PROMPTS[0], command: name + "-notes" }] };
     for (let i = 0; i <= name.length; i++) type("/" + name.slice(0, i));
     expect(panel()).toBeNull();
@@ -295,14 +307,23 @@ describe("standalone chat actions", () => {
     expect(onRunCommand).not.toHaveBeenCalled();
   });
 
-  it.each(["$new", "$fork", "explain /fork", "/fork please", "$clear", "explain /clear", "/new please", "/clear /new"])(
-    "never runs an action for %s",
-    async (draft) => {
-      type(draft);
-      await act(async () => renders[renders.length - 1]!.submit());
-      expect(onChatAction).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    "$new",
+    "$fork",
+    "explain /fork",
+    "/fork please",
+    "$clear",
+    "explain /clear",
+    "/new please",
+    "/clear /new",
+    "/compact please",
+    "explain /compact",
+    "$compact",
+  ])("never runs an action for %s", async (draft) => {
+    type(draft);
+    await act(async () => renders[renders.length - 1]!.submit());
+    expect(onChatAction).not.toHaveBeenCalled();
+  });
 
   it("does not start a conversation on Shift+Tab or during composition", () => {
     type("/ne");

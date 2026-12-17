@@ -64,6 +64,8 @@ const threadProps = vi.hoisted(() => ({
     | ((turn: { text: string; command: { command: string }; promptIndex?: number }) => void),
 }));
 const showError = vi.hoisted(() => vi.fn());
+const showSuccess = vi.hoisted(() => vi.fn());
+const showInfo = vi.hoisted(() => vi.fn());
 
 vi.mock("./useInitialPrompt", () => ({ useInitialPrompt: () => undefined }));
 vi.mock("@rework/features/onboarding/runTour", () => ({
@@ -82,8 +84,16 @@ vi.mock("react-redux", () => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     // The values a command error is built from are part of the message.
-    t: (key: string, options?: { command?: string; limit?: number }) =>
-      key.startsWith("chatbot.commandMenu.runError") && options ? `${key}:${options.command ?? options.limit}` : key,
+    t: (
+      key: string,
+      options?: { command?: string; limit?: number; used?: string; budget?: string; remaining?: string },
+    ) => {
+      if (key === "chatbot.contextUsage.detail")
+        return `${options?.used} k / ${options?.budget} k (${options?.remaining} remaining)`;
+      return key.startsWith("chatbot.commandMenu.runError") && options
+        ? `${key}:${options.command ?? options.limit}`
+        : key;
+    },
     i18n: { language: "en" },
   }),
 }));
@@ -101,6 +111,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
   RichInputField: (props: {
     commandTrigger?: CommandTriggerBinding;
     aboveTextSlot?: React.ReactNode;
+    rightExtraSlot?: React.ReactNode;
     placeholder?: string;
     accessibleDescription?: string;
     sendDisabled?: boolean;
@@ -139,6 +150,7 @@ vi.mock("@shared/molecules/RichInputField/RichInputField", async (importOriginal
         data-focus-request={props.focusEndRequestId}
       >
         {props.aboveTextSlot}
+        {props.rightExtraSlot}
         {props.inlineSkills?.tokens.map((token) => <SkillBadge key={token.name} {...token} />)}
         {props.inlineSkills?.promptTokens?.map((token) => (
           <button
@@ -278,7 +290,7 @@ vi.mock("@hooks/useTeamCapabilities.ts", () => ({
   useTeamCapabilities: () => ({ canAdministerAdmins: false }),
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
-  useToast: () => ({ showError }),
+  useToast: () => ({ showError, showSuccess, showInfo }),
 }));
 vi.mock("../../../../security/KeycloakService", () => ({
   KeyCloakService: { GetUserId: () => "user-1", GetUserGivenName: () => "Ada" },
@@ -775,6 +787,94 @@ describe("ManagedChatPage unavailable conversation", () => {
 const deleteSession = vi.fn();
 
 describe("ManagedChatPage new conversation action", () => {
+  it("updates the composer's context ring after compaction, a new reply and a model change", async () => {
+    const handleSend = vi.fn();
+    const usage = vi
+      .fn()
+      .mockResolvedValueOnce({ used_tokens: 3000, input_budget_tokens: 6000, outcome: "measured" })
+      .mockResolvedValueOnce({ used_tokens: 900, input_budget_tokens: 6000, outcome: "compacted" })
+      .mockResolvedValueOnce({ used_tokens: 1500, input_budget_tokens: 6000, outcome: "measured" })
+      .mockResolvedValueOnce({ used_tokens: 1500, input_budget_tokens: 12000, outcome: "measured" });
+    chatValue = {
+      ...baseChatValue([]),
+      input: "/compact",
+      handleSend,
+      chatProfileId: null,
+      conversationContext: usage,
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const meter = () => container.querySelector('[data-testid="composer"] [role="meter"]');
+    try {
+      await act(async () => root.render(<ManagedChatPage />));
+      expect(meter()?.getAttribute("aria-valuetext")).toBe("3 k / 6 k (50% remaining)");
+      act(() => meter()?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+      const tooltip = document.querySelector('[role="tooltip"]');
+      expect(tooltip?.querySelector("strong")?.textContent).toBe("chatbot.contextUsage.label");
+      expect(tooltip?.textContent).toContain("3 k / 6 k (50% remaining)");
+      expect(tooltip?.textContent).toContain("chatbot.contextUsage.hint");
+
+      await act(async () => composerKeys.send?.());
+      expect(usage).toHaveBeenCalledWith("session-1", null, true, expect.any(AbortSignal));
+      expect(meter()?.getAttribute("aria-valuenow")).toBe("15");
+      expect(meter()?.getAttribute("aria-valuetext")).toBe("0.9 k / 6 k (85% remaining)");
+      expect(showSuccess).toHaveBeenCalledWith({ summary: "chatbot.contextUsage.compacted" });
+      expect(handleSend).not.toHaveBeenCalled();
+
+      await act(async () => {
+        chatValue = { ...chatValue, threadMessages: [{ ...renderedTurn, id: "another-reply" }] };
+        root.render(<ManagedChatPage />);
+      });
+      expect(meter()?.getAttribute("aria-valuenow")).toBe("25");
+
+      await act(async () => {
+        chatValue = { ...chatValue, chatProfileId: "larger" };
+        root.render(<ManagedChatPage />);
+      });
+      expect(usage).toHaveBeenLastCalledWith("session-1", "larger", false, expect.any(AbortSignal));
+      expect(meter()?.getAttribute("aria-valuetext")).toBe("1.5 k / 12 k (87.5% remaining)");
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+
+  it("keeps a different session usable while a compaction finishes", async () => {
+    const result = { used_tokens: 900, input_budget_tokens: 6000, outcome: "compacted" };
+    let finish!: (value: typeof result) => void;
+    const pending = new Promise<typeof result>((resolve) => {
+      finish = resolve;
+    });
+    const usage = vi.fn(async (sid: string, _profile: string | null, compact: boolean) =>
+      compact
+        ? pending
+        : sid === "session-1"
+          ? { used_tokens: 3000, input_budget_tokens: 6000 }
+          : { used_tokens: 2400, input_budget_tokens: 6000 },
+    );
+    chatValue = { ...baseChatValue([]), input: "/compact", chatProfileId: null, conversationContext: usage };
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const composer = () => container.querySelector('[data-testid="composer"]');
+    try {
+      await act(async () => root.render(<ManagedChatPage />));
+      await act(async () => composerKeys.send?.());
+      expect(composer()?.getAttribute("data-composer-disabled")).toBe("true");
+
+      await act(async () => {
+        chatValue = { ...chatValue, sessionId: "session-2", input: "" };
+        root.render(<ManagedChatPage />);
+      });
+      expect(composer()?.getAttribute("data-composer-disabled")).toBe("false");
+      expect(composer()?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("40");
+      await act(async () => finish(result));
+      expect(composer()?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("40");
+    } finally {
+      act(() => root.unmount());
+    }
+  });
+
   it("applies the send restrictions to menu actions and queues a selected fork during streaming", () => {
     forkLatest.mockClear();
     const setInput = vi.fn();

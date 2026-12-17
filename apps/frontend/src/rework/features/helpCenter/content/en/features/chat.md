@@ -41,6 +41,11 @@ In long conversations, the agent can summarize earlier exchanges to fit the
 selected model's context window. You can still read the original messages
 in the conversation.
 
+When available, the ring in the composer shows the estimated conversation
+context. Hover or focus it to see the tokens used, the model's input budget and
+the percentage remaining. The estimate updates after a reply, a model change
+or `/compact`. The chat header sums the token counts displayed under replies.
+
 ## Branching from a reply
 
 Use **Branch from this reply** to start a separate conversation from a

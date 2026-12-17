@@ -8080,3 +8080,14 @@ restoration reads the original checkpoint messages. Large tool results remain
 in their original tool messages, with bounded text in legacy assistant metadata.
 This projection reduces model input and adds a bounded value to the checkpoint.
 Storage retention and fan-out from long checkpoint chains remain part of #2833.
+
+Managed ReAct conversations expose `POST /agents/context` for context measurement
+and explicit compaction. The route uses the managed execution authorization and
+model routing. Its estimate covers retained conversation messages and uses the
+routed model's input budget. `/compact` can summarize a bounded prefix below the
+automatic threshold while keeping the latest completed exchange.
+
+The command writes a private checkpoint update and leaves the original
+messages and reply anchors available. It checks the completed head at commit
+time. A newer chat checkpoint takes precedence over maintenance. An open
+interrupt or unfinished exchange makes the command unavailable.

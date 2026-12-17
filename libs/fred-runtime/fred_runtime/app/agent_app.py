@@ -293,6 +293,14 @@ from fred_runtime.execution_errors import UserFacingExecutionError
 from fred_runtime.graph.graph_executor import GraphExecutor
 from fred_runtime.graph.graph_runtime import GraphRuntime
 from fred_runtime.model_routing import ModelProvider, RoutedChatModelFactory
+from fred_runtime.model_routing.authz import usable_model_capability_ids
+from fred_runtime.model_routing.contracts import ModelNotUsableError
+from fred_runtime.react.context_operations import (
+    ContextSummaryUnavailable,
+    ConversationContextRequest,
+    ConversationContextUsage,
+    operate_conversation_context,
+)
 from fred_runtime.react.react_runtime import ReActRuntime
 from fred_runtime.runtime_support.authority import (
     AuthorityLostError,
@@ -335,7 +343,10 @@ from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
     parse_batched_human_answers,
 )
-from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
+from fred_runtime.runtime_support.sql_checkpointer import (
+    CheckpointHeadChanged,
+    FredSqlCheckpointer,
+)
 from fred_runtime.runtime_support.turn_steering import turn_messages
 from fred_runtime.skills.catalog import PlatformSkills
 
@@ -3176,6 +3187,84 @@ async def _authorize_and_resolve(
         raise
     target.credential_provider = credentials
     return internal_req, target
+
+
+async def _operate_managed_react_context(
+    body: ConversationContextRequest,
+    request: RuntimeExecuteRequest,
+    target: _ResolvedExecutionTarget,
+    container: PodApplicationContext,
+) -> ConversationContextUsage:
+    """Resolve the authorized ReAct model and operate on its own checkpoint."""
+    if target.definition.execution_category != ExecutionCategory.REACT:
+        raise HTTPException(404, "react_context_unavailable")
+    config = get_runtime_context().config
+    checkpointer = config.checkpointer
+    factory = config.chat_model_factory
+    if not isinstance(checkpointer, FredSqlCheckpointer) or not isinstance(
+        factory, RoutedChatModelFactory
+    ):
+        raise HTTPException(404, "react_context_unavailable")
+
+    user_id = request.effective_user_id() or "unknown"
+    session_id = request.effective_session_id()
+    if session_id:
+        history = config.history_store
+        if not isinstance(history, PostgresHistoryStore):
+            raise HTTPException(404, "react_context_unavailable")
+        instance_id = await history.session_agent_instance_id(
+            session_id, user_id=user_id
+        )
+        if instance_id is None:
+            session_id = None
+        elif instance_id != body.agent_instance_id:
+            raise HTTPException(409, "session_agent_mismatch")
+    team_id = target.team_id or request.effective_team_id()
+    ids = (
+        await usable_model_capability_ids(config.rebac_engine, team_id)
+        if team_id
+        else None
+    )
+    binding = BoundRuntimeContext(
+        runtime_context=request.runtime_context or RuntimeContext(),
+        portable_context=PortableContext(
+            request_id=str(current_context().get("request_id") or uuid4()),
+            correlation_id=str(current_context().get("correlation_id") or uuid4()),
+            actor=user_id,
+            tenant="default",
+            environment=PortableEnvironment.DEV,
+            session_id=session_id,
+            user_id=user_id,
+            team_id=team_id,
+            agent_id=target.definition.agent_id,
+        ),
+        usable_model_ids=tuple(ids) if ids is not None else None,
+        platform_chat_model_binding=target.platform_chat_model_binding,
+        pod_chat_default_profile_id=target.pod_chat_default_profile_id,
+        platform_chat_model_fallback=target.platform_chat_model_fallback,
+        pod_chat_fallback_profile_id=target.pod_chat_fallback_profile_id,
+        confirmed_removed_chat_profiles=target.confirmed_removed_chat_profiles,
+        team_disabled_model_ids=target.team_disabled_model_ids,
+        recommended_chat_profile_id=target.tuning.recommended_chat_profile_id
+        if target.tuning
+        else None,
+    )
+    try:
+        model, _ = factory.build_for_chat(definition=target.definition, binding=binding)
+        return await operate_conversation_context(
+            checkpointer,
+            model,
+            binding,
+            compact=body.compact,
+            kpi=container.get_kpi_writer(),
+            tracer=build_default_tracer() if body.compact else None,
+        )
+    except (CheckpointHeadChanged, ManagedSessionWriteBusy) as exc:
+        raise HTTPException(409, "context_busy") from exc
+    except ContextSummaryUnavailable as exc:
+        raise HTTPException(502, "context_summary_unavailable") from exc
+    except ModelNotUsableError as exc:
+        raise HTTPException(403, "context_model_unavailable") from exc
 
 
 def _validate_resolved_team(
@@ -6375,8 +6464,6 @@ async def _iterate_runtime_event_payloads_inner(
     # teamless request.
     usable_model_ids: tuple[str, ...] | None = None
     if resolved_team_id is not None:
-        from ..model_routing import usable_model_capability_ids
-
         rebac = get_runtime_context().config.rebac_engine
         ids = await usable_model_capability_ids(rebac, resolved_team_id)
         usable_model_ids = tuple(ids) if ids is not None else None
@@ -8875,6 +8962,47 @@ def _build_agent_router(
         else:
             deleted = await cp.adelete_thread(session_id)
         return {"deleted": deleted}
+
+    @router.post(
+        "/context",
+        operation_id="conversation_context",
+        dependencies=[Depends(_declare_grant_parameters)],
+    )
+    async def conversation_context(
+        body: ConversationContextRequest,
+        http_request: Request,
+        authenticated_user: KeycloakUser | AssertedUser | None = Depends(
+            _execution_subject
+        ),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> ConversationContextUsage:
+        """Inspect or compact a managed ReAct session without starting a chat turn."""
+        if body.compact and not body.session_id:
+            raise HTTPException(422, "context_session_required")
+        try:
+            request = body.execution_target()
+        except ValueError as exc:
+            raise HTTPException(422, "invalid_context_request") from exc
+        access_token = (
+            http_request.headers.get("Authorization", "")
+            .removeprefix("Bearer ")
+            .strip()
+            or None
+        )
+        _, target = await _authorize_and_resolve(
+            request,
+            authenticated_user=authenticated_user,
+            container=container,
+            registry=registry,
+            access_token=access_token,
+            capability_registry=_capability_registry_of(http_request),
+        )
+        try:
+            return await _operate_managed_react_context(
+                body, request, target, container
+            )
+        finally:
+            _discard_run_record(target.credential_provider)
 
     @router.post(
         "/execute",

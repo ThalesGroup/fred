@@ -6162,6 +6162,16 @@ approval steps. It never enters the runtime message queue. Stopping the turn
 or leaving the conversation drops the command. If the last checkpoint remains unavailable,
 show an error without falling back to an older reply.
 
+The composer displays a context usage ring when the session supports ReAct
+compaction. Hover or keyboard focus shows the estimated conversation tokens,
+the routed model's input budget and the percentage remaining. Refresh at completed-turn
+boundaries, at a model change and after explicit compaction. Each result belongs
+to the conversation and model that requested it.
+
+`/compact` runs in place on an idle conversation and confirms the result in
+a toast. The latest exchange remains complete. The command keeps attachments,
+visible messages and fork anchors accessible.
+
 Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
 immediately through the same handler as a typed command. Typing the complete
 name closes the menu and waits for submission, even when a longer prompt matches. Inline text

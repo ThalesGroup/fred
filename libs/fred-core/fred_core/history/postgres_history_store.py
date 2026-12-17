@@ -1399,18 +1399,19 @@ class PostgresHistoryStore(BaseHistoryStore):
                 {"session_id": session_id},
             )
 
-    async def session_agent_instance_id(self, session_id: str) -> str | None:
+    async def session_agent_instance_id(
+        self, session_id: str, *, user_id: str | None = None
+    ) -> str | None:
+        """Resolve the managed instance, optionally scoped to its verified owner."""
+        row = SessionHistoryRow
+        query = select(row.agent_instance_id).where(
+            row.session_id == session_id, row.agent_instance_id.is_not(None)
+        )
+        if user_id is not None:
+            query = query.where(row.user_id == user_id)
         async with self._sessions() as session:
             return (
-                await session.execute(
-                    select(SessionHistoryRow.agent_instance_id)
-                    .where(
-                        SessionHistoryRow.session_id == session_id,
-                        SessionHistoryRow.agent_instance_id.is_not(None),
-                    )
-                    .order_by(SessionHistoryRow.rank < 0, SessionHistoryRow.rank)
-                    .limit(1)
-                )
+                await session.execute(query.order_by(row.rank < 0, row.rank).limit(1))
             ).scalar_one_or_none()
 
     async def managed_sessions(

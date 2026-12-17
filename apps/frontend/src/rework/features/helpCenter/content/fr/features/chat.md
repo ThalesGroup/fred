@@ -44,6 +44,12 @@ Dans une conversation longue, l'agent peut résumer les premiers échanges pour
 respecter la fenêtre de contexte du modèle choisi. Vous pouvez relire les
 messages d'origine dans la conversation.
 
+Quand elle est disponible, la couronne du compositeur indique le remplissage
+estimé du contexte. Survolez-la ou sélectionnez-la au clavier pour voir les
+jetons utilisés, le budget du modèle et le pourcentage restant. L'estimation
+se met à jour après une réponse, un changement de modèle ou `/compact`. Le
+bandeau cumule les compteurs affichés sous les réponses.
+
 ## Repartir d'une réponse
 
 Utilisez **Brancher à partir de cette réponse** pour ouvrir une conversation

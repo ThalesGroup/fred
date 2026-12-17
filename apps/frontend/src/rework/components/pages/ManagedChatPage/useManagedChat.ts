@@ -22,6 +22,7 @@ import { v4 as uuidv4 } from "uuid";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { useApiErrorToast } from "@core/hooks/useApiErrorToast.ts";
 import { useChatSse } from "@hooks/useChatSse";
+import { ConversationContextError, type RequestConversationContext } from "@rework/core/utils/conversationContext";
 import type { HitlBatchAnswer, InterruptedRunChoice, RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import {
@@ -277,6 +278,7 @@ export function useManagedChat({
   const sendAttemptRef = useRef<{ sessionId: string; originSessionId: string | null; cancelled: boolean } | null>(null);
   // A late drop during preflight would be cleared without reaching the captured turn.
   const preparingComposerRef = useRef<NonNullable<typeof sendAttemptRef.current> | null>(null);
+  const contextWritesRef = useRef(new Set<string>());
   useEffect(
     () => () => {
       if (sendAttemptRef.current) sendAttemptRef.current.cancelled = true;
@@ -526,6 +528,7 @@ export function useManagedChat({
     capabilityPreparation,
     maxChatInputChars,
     prepareChatControls,
+    requestConversationContext,
     steerActiveTurn,
     send,
     sendHitlResume,
@@ -570,6 +573,30 @@ export function useManagedChat({
       );
     });
   latestMessagesRef.current = messages;
+
+  const conversationContext = useCallback<RequestConversationContext>(
+    async (sid, profileId, compact, signal) => {
+      if (!requestConversationContext) return null;
+      if (compact && sid) {
+        if (
+          contextWritesRef.current.has(sid) ||
+          waitResponseRef.current ||
+          pendingHitlsRef.current.length ||
+          sendAttemptRef.current ||
+          preparingComposerRef.current ||
+          latestMessagesRef.current.some((message) => message.metadata?.extras?.steering_state === "pending")
+        )
+          throw new ConversationContextError(409);
+        contextWritesRef.current.add(sid);
+      }
+      try {
+        return await requestConversationContext(sid, profileId, compact, signal);
+      } finally {
+        if (compact && sid) contextWritesRef.current.delete(sid);
+      }
+    },
+    [requestConversationContext],
+  );
 
   // Chat controls are resolved per agent instance/config, not per session — a
   // session change should keep showing the last-known controls (no composer
@@ -1000,6 +1027,7 @@ export function useManagedChat({
         return false;
       }
       if (
+        (sessionId !== null && contextWritesRef.current.has(sessionId)) ||
         (sendAttemptRef.current && !sendAttemptRef.current.cancelled) ||
         (preparingComposerRef.current && !preparingComposerRef.current.cancelled)
       ) {
@@ -1742,6 +1770,7 @@ export function useManagedChat({
     messages,
     waitResponse,
     waitingForContentExplanation,
+    conversationContext: requestConversationContext ? conversationContext : undefined,
     isLoadingHistory,
     isHistorySettled,
     handleSend,

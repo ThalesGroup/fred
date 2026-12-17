@@ -81,6 +81,8 @@ import { ChatNavPanelToggle } from "./ChatNavPanelToggle";
 import { hitlHoldsComposer } from "./hitlHoldsComposer";
 import { useManagedChat } from "./useManagedChat";
 import { useConversationFork } from "./useConversationFork";
+import { useConversationContext } from "./useConversationContext";
+import { ContextUsageRing } from "./ContextUsageRing";
 import { conversationHref } from "@core/hooks/useBackgroundTurnNotifications";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import Button from "@shared/atoms/Button/Button";
@@ -754,7 +756,24 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const hasToolControls = chat.chatControls.some(
     (control) => control.widget !== "attach_files" && !COMPOSER_CHIP_WIDGETS.has(control.widget),
   );
+  const conversationContext = useConversationContext({
+    scope: JSON.stringify([
+      teamId,
+      agentInstanceId,
+      navigationKey,
+      chat.sessionId,
+      chat.chatProfileId,
+      effectiveChatModel?.capability_id,
+    ]),
+    sessionId: chat.sessionId,
+    profileId: chat.chatProfileId,
+    revision: chat.threadMessages.at(-1)?.id,
+    enabled: !chat.executionDisabled && !forkPending,
+    busy: chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
+    request: chat.conversationContext,
+  });
   const composerInputDisabled =
+    conversationContext.compacting ||
     forkPending ||
     forkBusy ||
     chat.executionDisabled ||
@@ -778,8 +797,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     chat.startNewConversation();
   };
   const commands = useComposerCommands({
+    compactAvailable: conversationContext.usage !== null,
     onChatAction: (action) => {
       if (composerSendDisabled) return;
+      if (action === "compact") {
+        chat.setInput("");
+        void conversationContext.compact();
+        return;
+      }
       if (action === "fork") {
         chat.setInput("");
         fork.forkLatest();
@@ -938,14 +963,17 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         ) : undefined
       }
       rightExtraSlot={
-        <ReasoningChip
-          chatControls={chat.chatControls}
-          composer={composerState}
-          disabled={composerControlsDisabled}
-          effectiveModel={effectiveChatModel}
-          chatProfileId={chat.chatProfileId}
-          onChatProfileChange={chat.setChatProfileId}
-        />
+        <>
+          {conversationContext.usage && <ContextUsageRing usage={conversationContext.usage} />}
+          <ReasoningChip
+            chatControls={chat.chatControls}
+            composer={composerState}
+            disabled={composerControlsDisabled}
+            effectiveModel={effectiveChatModel}
+            chatProfileId={chat.chatProfileId}
+            onChatProfileChange={chat.setChatProfileId}
+          />
+        </>
       }
       leftSlot={
         <>
@@ -1128,9 +1156,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                     </div>
                     <div className={styles.topBarRight}>
                       {conversationTokens.total_tokens > 0 && (
-                        <span className={styles.conversationTokens}>
-                          {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
-                        </span>
+                        <Tooltip text={t("chatbot.conversationTokenUsage.totalHint")}>
+                          <span className={styles.conversationTokens} tabIndex={0}>
+                            {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
+                          </span>
+                        </Tooltip>
                       )}
                       {!forkPending && chat.sessionId && !chat.executionDisabled && (
                         <Tooltip text={t("chatbot.newConversation")}>

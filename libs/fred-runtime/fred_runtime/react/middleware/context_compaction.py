@@ -24,6 +24,7 @@ from langchain.agents.middleware.types import (
 )
 from langchain.tools import ToolRuntime, tool
 from langchain_core.exceptions import ContextOverflowError
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
@@ -109,6 +110,14 @@ class Projection:
     summary_input: str = ""
     through_message_id: str | None = None
     user_message_id: str | None = None
+
+
+def input_token_budget(model: BaseChatModel) -> int:
+    """Return the same routed input limit for model calls and the composer."""
+    profile = model.profile or {}
+    return (model.metadata or {}).get(
+        REACT_INPUT_LIMIT_METADATA, profile.get("max_input_tokens")
+    ) or UNKNOWN_INPUT_TOKENS
 
 
 def _preloaded_skill(message: BaseMessage) -> bool:
@@ -448,10 +457,7 @@ class ContextCompactionMiddleware(AgentMiddleware):
         thread_id = active_thread if isinstance(active_thread, str) else None
         state = request.state
         summary = state.get("context_summary")
-        profile = request.model.profile or {}
-        limit = (request.model.metadata or {}).get(
-            REACT_INPUT_LIMIT_METADATA, profile.get("max_input_tokens")
-        ) or UNKNOWN_INPUT_TOKENS
+        limit = input_token_budget(request.model)
         tools = [tool for tool in request.tools if tool is not read_context_tool_result]
         projection = await asyncio.to_thread(
             _project,
@@ -483,8 +489,8 @@ class ContextCompactionMiddleware(AgentMiddleware):
             )
             if attempt != state.get("context_summary_attempt"):
                 updates["context_summary_attempt"] = attempt
-                summarized = await self._summarize(
-                    request, handler, projection.summary_input
+                summarized = await self.summarize(
+                    request, handler, projection.summary_input, stream_usage=True
                 )
                 if summarized:
                     summary_message = _summary_message(summarized)
@@ -565,12 +571,15 @@ class ContextCompactionMiddleware(AgentMiddleware):
             model_response=response, command=Command(update=updates)
         )
 
-    async def _summarize(
+    async def summarize(
         self,
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
         history: str,
+        *,
+        stream_usage: bool = False,
     ) -> str:
+        """Summarize bounded history with the same model policy for both triggers."""
         summary_request = request.override(
             system_message=_SUMMARY_PROMPT,
             messages=[HumanMessage(history)],
@@ -590,7 +599,7 @@ class ContextCompactionMiddleware(AgentMiddleware):
                         invoke_summary(), context=context
                     )
             message = response.result[-1] if response.result else None
-            if isinstance(message, AIMessage):
+            if stream_usage and isinstance(message, AIMessage):
                 _, usage, _ = runtime_metadata_from_message(message)
                 if usage:
                     get_stream_writer()(ContextSummaryUsage(usage))

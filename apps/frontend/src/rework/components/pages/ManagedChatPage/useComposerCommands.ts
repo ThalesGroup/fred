@@ -168,6 +168,7 @@ export function useComposerCommands(params: {
   /** The caller's personal space, whose prompt commands join the team's. */
   personalTeamId?: string;
   onChatAction?: (action: ChatAction) => void;
+  compactAvailable?: boolean;
   onRunSkill?: (run: { text: string; skills: SkillInvocation[] }) => void;
   onSkillError?: (reason: "usage" | "unavailable") => void;
   input: string;
@@ -198,7 +199,7 @@ export function useComposerCommands(params: {
   onComposerChange: (value: string) => void;
 } {
   const { t } = useTranslation();
-  const { teamId, agentInstanceId, personalTeamId } = params;
+  const { teamId, agentInstanceId, personalTeamId, compactAvailable } = params;
   const scopeKey = JSON.stringify([teamId, agentInstanceId, personalTeamId]);
   const scopeRef = useRef({ key: scopeKey, version: 0 });
   if (scopeRef.current.key !== scopeKey) scopeRef.current = { key: scopeKey, version: scopeRef.current.version + 1 };
@@ -463,7 +464,9 @@ export function useComposerCommands(params: {
                 query,
               ),
               ...(actionLine
-                ? CHAT_ACTIONS.filter((name) => name.startsWith(query.toLowerCase())).map((command) => ({
+                ? CHAT_ACTIONS.filter(
+                    (name) => (name !== "compact" || compactAvailable) && name.startsWith(query.toLowerCase()),
+                  ).map((command) => ({
                     kind: "action" as const,
                     source: "actions" as const,
                     command,
@@ -471,7 +474,7 @@ export function useComposerCommands(params: {
                   }))
                 : []),
             ],
-    [commands, skillEntries, query, actionLine, t],
+    [commands, skillEntries, query, actionLine, compactAvailable, t],
   );
   const safeIndex = entries.length === 0 ? 0 : Math.min(activeIndex, entries.length - 1);
   // Two distinct states. The panel is shown whenever the trigger is live — with

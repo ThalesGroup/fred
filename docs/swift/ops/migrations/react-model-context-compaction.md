@@ -37,6 +37,11 @@ and check that the branch can continue from its selected reply. Use the
 `llm.call_latency_ms` and `agent.context_summary_total` metrics to inspect
 compaction alongside the regular model calls.
 
+On an idle ReAct conversation with earlier exchanges, run `/compact` from the
+composer. Verify the confirmation and the new token count in the composer's
+context ring. The transcript still contains the original exchanges and the
+latest reply can still be forked.
+
 ## Rollback
 
 Restore the previous runtime image and values through the normal deployment
