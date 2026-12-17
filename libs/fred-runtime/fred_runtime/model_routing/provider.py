@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 from typing import TYPE_CHECKING, Protocol
 from uuid import uuid4
@@ -49,12 +50,14 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
+    REACT_INPUT_LIMIT_METADATA,
 )
 from fred_runtime.support.reasoning_replay import (
     with_mistral_reasoning_replay,
     with_mistral_tool_history,
 )
 
+from .catalog import chat_deployment_key
 from .contracts import (
     ModelCapability,
     ModelNotUsableError,
@@ -69,6 +72,67 @@ from .contracts import (
 from .resolver import ModelRoutingResolver
 
 logger = logging.getLogger(__name__)
+
+
+def _react_input_limit(
+    model: BaseChatModel,
+    config: ModelConfiguration,
+    catalog_profile: ModelProfile | None,
+) -> int | None:
+    settings = config.settings or {}
+    max_input = catalog_profile.max_input_tokens if catalog_profile else None
+    max_output = catalog_profile.max_output_tokens if catalog_profile else None
+    window = catalog_profile.context_window_tokens if catalog_profile else None
+    num_ctx = settings.get("num_ctx")
+    if config.provider == "ollama" and type(num_ctx) is int and num_ctx > 0:
+        window = num_ctx if window is None else min(num_ctx, window)
+    if window is not None:
+        output_limits = [
+            value
+            for value in (
+                settings.get("max_tokens"),
+                settings.get("max_completion_tokens"),
+                settings.get("num_predict"),
+                max_output,
+            )
+            if isinstance(value, int)
+            and not isinstance(value, bool)
+            and 0 < value < window
+        ]
+        reserve = (
+            min(output_limits) if output_limits else min(8192, max(1, window // 10))
+        )
+        window_input = max(1, window - reserve)
+        max_input = window_input if max_input is None else min(max_input, window_input)
+    if max_input is not None:
+        return max_input
+
+    nominal_input = (model.profile or {}).get("max_input_tokens")
+    if nominal_input is None or config.provider == "azure-apim":
+        return None
+    # Gateways can serve a different context window under the same model name.
+    if config.provider == "openai":
+        endpoint = (
+            getattr(getattr(model, "root_async_client", None), "base_url", None)
+            or getattr(model, "openai_api_base", None)
+            or settings.get("openai_api_base")
+            or settings.get("base_url")
+            or os.environ.get("OPENAI_API_BASE")
+            or os.environ.get("OPENAI_BASE_URL")
+        )
+        if endpoint and str(endpoint).rstrip("/") != "https://api.openai.com/v1":
+            return None
+    if config.provider == "anthropic":
+        endpoint = (
+            getattr(model, "anthropic_api_url", None)
+            or settings.get("base_url")
+            or os.environ.get("ANTHROPIC_API_URL")
+            or os.environ.get("ANTHROPIC_BASE_URL")
+        )
+        if endpoint and str(endpoint).rstrip("/") != "https://api.anthropic.com":
+            return None
+    return nominal_input
+
 
 # The `source` each precedence level reports in the `[V2][MODEL_ROUTING]` log
 # line. `ModelSelectionSource` is the operator-facing signal, `ChatProfileOrigin`
@@ -632,9 +696,40 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                     **(model.metadata or {}),
                     MODEL_ID_METADATA: selection.capability_id,
                     MODEL_ROUTE_METADATA: route,
-                }
+                    REACT_INPUT_LIMIT_METADATA: self._selected_react_input_limit(
+                        model, model_config, selection
+                    ),
+                },
             }
         ), selection
+
+    def _selected_react_input_limit(
+        self,
+        model: BaseChatModel,
+        config: ModelConfiguration,
+        selection: ModelSelection,
+    ) -> int | None:
+        if selection.source != ModelSelectionSource.PLATFORM_BINDING:
+            return _react_input_limit(
+                model, config, self._resolver.profile_or_none(selection.profile_id)
+            )
+        deployment = chat_deployment_key(config) if self.catalog is not None else None
+        if deployment is not None:
+            # A forced binding controls routing. Matching catalog entries only supply capacity.
+            limits = (
+                _react_input_limit(model, config, profile)
+                for profile in self._resolver.policy.profiles
+                if profile.capability == ModelCapability.CHAT
+                and (profile.context_window_tokens or profile.max_input_tokens)
+                and chat_deployment_key(profile.model) == deployment
+            )
+            match = min(
+                (limit for limit in limits if limit is not None),
+                default=None,
+            )
+            if match is not None:
+                return match
+        return _react_input_limit(model, config, None)
 
     def usable_profile_selection(
         self, profile_id: str, binding: BoundRuntimeContext
