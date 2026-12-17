@@ -18,6 +18,7 @@ from .access import (
 from .catalog import benchmark_for, prepare
 from .contracts import Result
 from .download import digest
+from .knowledge import verify_extraction
 from .models import MODEL_FILE, catalog_for, matches_model, run_snapshot
 from .template import selection
 
@@ -131,6 +132,7 @@ def run(args, client, session, selected, send=None):
         for a in (args.agent or list(TEMPLATES))
     ]
     catalog = catalog_for(args.model)
+    extraction_digest = verify_extraction(session.knowledge, catalog)
     target = catalog["profiles"][0]
     profile = target["profile_id"]
     expected = target["model"]["name"]
@@ -186,6 +188,7 @@ def run(args, client, session, selected, send=None):
             team=args.team,
             profile=profile,
             model_alias=args.model,
+            extraction_model_sha256=extraction_digest,
             **snapshot,
             libraries=libraries,
             live_documents=live_documents,

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx
 import yaml
+from dotenv import dotenv_values
 
 from .cost import standard_rates
 
@@ -31,6 +32,20 @@ def connection_for(alias):
     ):
         raise ValueError(f"Invalid base_url for {alias}")
     return connection
+
+
+def provider_key(alias, parser):
+    variable = connection_for(alias)["api_key_env"]
+    credentials = Path.home() / ".config/fred/credentials.env"
+    key = dotenv_values(credentials, interpolate=False).get(variable)
+    if not key or not key.strip():
+        parser.error(f"Set {variable} in {credentials}")
+
+    return key.strip()
+
+
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
 def matches_model(expected, observed):
@@ -57,9 +72,7 @@ def run_snapshot(alias, catalog):
     base = connection_for(alias)["base_url"]
     endpoint = spec.get("endpoint")
     snapshot = dict(
-        catalog_sha256=hashlib.sha256(
-            json.dumps(catalog, sort_keys=True).encode()
-        ).hexdigest(),
+        catalog_sha256=fingerprint(catalog),
         base_url=base,
         endpoint=endpoint,
         connection=spec["connection"],

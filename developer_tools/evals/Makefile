@@ -1,13 +1,15 @@
 # Run from developer_tools/evals or use make -C developer_tools/evals.
 PYTHON ?= ../../apps/fred-agents/.venv/bin/python
+KNOWLEDGE_PYTHON ?= ../../apps/knowledge-flow-backend/.venv/bin/python
 MODEL ?= small
 REPEAT ?= 1
 
 .DEFAULT_GOAL := help
-.PHONY: help list plan index pod run compare dashboard test
+.PHONY: help list plan index knowledge pod run compare dashboard test
 
 help:
 	@echo 'make list                                     Show benchmarks and team requirements'
+	@echo 'make knowledge MODEL=gemma-or                 Start matching Knowledge Flow for extraction'
 	@echo 'make pod MODEL=gemma-or                       Serve one models.yaml alias locally'
 	@echo 'make plan BENCHMARK=gdpval                    Inspect inputs and prompts'
 	@echo 'make index TEAM=id CASE=contractnli-64 LIBRARY=runs/nda.json'
@@ -33,6 +35,11 @@ index:
 	$(call require,TEAM)
 	@$(runner) index $(team) $(selection)
 
+knowledge: export FRED_LOCAL_DELEGATION_FILE ?= $(abspath $(wildcard ../../apps/knowledge-flow-backend/config/.delegation.local.json))
+knowledge:
+	@"$(KNOWLEDGE_PYTHON)" -m runner.knowledge --model "$(MODEL)"
+
+pod: export FRED_LOCAL_DELEGATION_FILE ?= $(abspath $(wildcard ../../apps/fred-agents/config/.delegation.local.json))
 pod:
 	@"$(PYTHON)" -m runner.pod --model "$(MODEL)"
 

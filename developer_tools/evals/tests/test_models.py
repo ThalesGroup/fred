@@ -2,10 +2,11 @@ import os
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 import yaml
 from fred_runtime.model_routing.catalog import load_model_catalog
-from runner import models, pod
+from runner import knowledge, models, pod
 from runner.cost import cost
 
 
@@ -49,6 +50,17 @@ def test_pod_isolates_the_selected_key_and_route(tmp_path, monkeypatch):
             "allow_fallbacks": False,
         }
 
+    monkeypatch.setenv("CONFIG_FILE", "./config/configuration_prod.yaml")
+    monkeypatch.setattr(
+        knowledge.httpx,
+        "get",
+        lambda *a, **kw: httpx.Response(
+            200,
+            json=models.fingerprint(
+                knowledge.extraction_model(models.catalog_for("qwen-or"))
+            ),
+        ),
+    )
     monkeypatch.setattr(pod.uvicorn, "run", serve)
     with monkeypatch.context() as context:
         context.setattr(pod.os, "environ", os.environ.copy())
@@ -137,3 +149,78 @@ def test_direct_profile_snapshot_is_offline_and_respects_override(monkeypatch):
     override = dict(input=3, read=1, output=5)
     monkeypatch.setitem(models.MODELS["small"], "pricing", override)
     assert models.run_snapshot("small", catalog)["pricing"] == override
+
+
+def test_extraction_rejects_another_endpoint_or_stock_service(monkeypatch):
+    catalog = models.catalog_for("qwen-deepinfra")
+    timeout = knowledge.extraction_model(catalog)["settings"]["timeout"]
+    assert timeout == {**catalog["common_model_settings"]["timeout"], "read": 1200}
+    other = knowledge.extraction_model(models.catalog_for("qwen-or"))
+    for response in (
+        httpx.Response(404),
+        httpx.Response(200, json=models.fingerprint(other)),
+    ):
+        monkeypatch.setattr(knowledge.httpx, "get", lambda *a, **kw: response)
+        with pytest.raises(ValueError, match="make knowledge"):
+            knowledge.verify_extraction(
+                "http://localhost:8111/knowledge-flow/v1", catalog
+            )
+
+
+def test_knowledge_uses_same_profile_and_preserves_embedding_key(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import FastAPI
+    from fred_core.common import ModelConfiguration
+
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("OPENAI_API_KEY", "embedding-key")
+    monkeypatch.setenv("KNOWLEDGE_FLOW_CHAT_API_KEY", "previous")
+    monkeypatch.delenv("CONFIG_FILE", raising=False)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(sys, "argv", ["knowledge", "--model", "deepseek-or"])
+    credentials = tmp_path / ".config/fred/credentials.env"
+    credentials.parent.mkdir(parents=True)
+    credentials.write_text("OPENROUTER_API_KEY=selected-value")
+    active = SimpleNamespace(
+        app=SimpleNamespace(base_url="/knowledge-flow/v1", port=8111)
+    )
+    context = SimpleNamespace(
+        get_instance=lambda: SimpleNamespace(configuration=active)
+    )
+
+    def create():
+        path = Path(os.environ["CONFIG_FILE"])
+        assert "selected-value" not in path.read_text()
+        cfg = yaml.safe_load(path.read_text())
+        assert cfg["embedding_model"]["name"] == "mistral-embed"
+        active.chat_model = ModelConfiguration.model_validate(cfg["chat_model"])
+        return FastAPI()
+
+    def serve(app, *, host, port):
+        assert (host, port) == ("127.0.0.1", 8111)
+        assert os.environ["OPENAI_API_KEY"] == "embedding-key"
+        assert os.environ["KNOWLEDGE_FLOW_CHAT_API_KEY"] == "selected-value"
+        target = models.catalog_for("deepseek-or")["profiles"][0]["model"]
+        assert active.chat_model.name == target["name"]
+        assert (
+            active.chat_model.settings["extra_body"] == target["settings"]["extra_body"]
+        )
+        route = next(
+            r for r in app.routes if r.path == active.app.base_url + knowledge.CHECK
+        )
+        assert route.endpoint() == models.fingerprint(
+            knowledge.extraction_model(models.catalog_for("deepseek-or"))
+        )
+
+    monkeypatch.setitem(
+        sys.modules,
+        "knowledge_flow_backend.application_context",
+        SimpleNamespace(ApplicationContext=context),
+    )
+    monkeypatch.setitem(
+        sys.modules, "knowledge_flow_backend.main", SimpleNamespace(create_app=create)
+    )
+    monkeypatch.setattr(knowledge.uvicorn, "run", serve)
+    monkeypatch.setattr(knowledge.os, "environ", os.environ.copy())
+    knowledge.main()

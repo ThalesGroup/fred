@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 
 import uvicorn
 import yaml
-from dotenv import dotenv_values
 
-from .models import AGENTS, MODELS, catalog_for, connection_for
+from .knowledge import verify_extraction
+from .models import AGENTS, MODELS, catalog_for, provider_key
 from .tracing import settings_for_run
 
 
@@ -21,22 +21,22 @@ def main():
     settings = settings_for_run(None) or os.environ
     port = args.port or int(settings.get("FRED_EVAL_POD_PORT", "8000"))
     catalog = catalog_for(args.model)
-    variable = connection_for(args.model)["api_key_env"]
-    credentials = Path.home() / ".config/fred/credentials.env"
-    key = dotenv_values(credentials, interpolate=False).get(variable)
-    if not key or not key.strip():
-        parser.error(f"Set {variable} in {credentials}")
-
+    key = provider_key(args.model, parser)
     os.chdir(AGENTS)
+    config = Path(
+        os.environ.setdefault("CONFIG_FILE", "./config/configuration_prod.yaml")
+    )
+    verify_extraction(
+        yaml.safe_load(config.read_text())["ai"]["knowledge_flow_url"], catalog
+    )
     with TemporaryDirectory(prefix="eval-pod-") as directory:
         path = Path(directory) / "models.yaml"
         path.write_text(yaml.safe_dump(catalog))
         os.environ.update(
             FRED_MODELS_CATALOG_FILE=str(path),
             FRED_EVAL_MODE="true",
-            OPENAI_API_KEY=key.strip(),
+            OPENAI_API_KEY=key,
         )
-        os.environ.setdefault("CONFIG_FILE", "./config/configuration_prod.yaml")
         uvicorn.run("fred_agents.main:app", host="127.0.0.1", port=port)
 
 

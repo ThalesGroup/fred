@@ -82,7 +82,8 @@ selected by name. Follow its [separate team setup](benchmarks/contractnli/README
    APIs and workers on the usual local ports, with their backing services,
    [delegation](../../scripts/README-local-delegation.md), working embeddings,
    and system LibreOffice on PATH. Use the same revision for all services.
-   Keep Knowledge Flow configured identically when switching chat models.
+   Start the dedicated Knowledge Flow API with the same model alias as the
+   agent pod. Keep embeddings and the indexed corpus fixed.
 2. Log in with the Fred CLI. The runner reads its refreshing Keycloak session
    (override the cache path with FRED_AGENT_TOKEN_FILE). Use an empty test team
    where you can edit agents and libraries. Enable both assistant templates,
@@ -245,28 +246,42 @@ The UI model picker must offer the requested profile. Do not silently substitute
 
 Store one `NAME=value` line per provider in `~/.config/fred/credentials.env`
 with permissions `0600`. Use the names in `connections`, such as
-`OPENROUTER_API_KEY`, `MISTRAL_API_KEY` and `OPENAI_API_KEY`. Only the
-launcher reads this file. Keep the usual service configuration, delegation
+`OPENROUTER_API_KEY`, `MISTRAL_API_KEY` and `OPENAI_API_KEY`. Both local
+launchers read this file. Keep the usual service configuration, delegation
 and local tracing settings. Use absolute paths for `ENV_FILE` and `CONFIG_FILE`
-overrides. The launcher runs from `apps/fred-agents` with the production
+overrides. Each launcher uses its own app directory and production
 configuration by default.
 
 From `developer_tools/evals`, start the dedicated pod on loopback. The launcher
 uses the runner's `FRED_EVAL_POD_PORT` setting (default 8000). If using a
 different port, make sure the control plane can reach the same pod.
-Stop any previous evaluation pod first. Enable the selected model for the
-evaluation team, then use the same alias in a second terminal.
+Stop the previous evaluation pod and Knowledge Flow API first. Enable the
+selected model for the evaluation team. Start the services in order, waiting
+for each to be ready. Use the same alias in all three terminals.
 
 ```sh
-make pod MODEL=qwen-or
+make knowledge MODEL=qwen-or
 # Second terminal
+make pod MODEL=qwen-or
+# Third terminal
 FRED_EVAL_MODE=true make run TEAM="$TEAM" MODEL=qwen-or CASE=contractnli-4 LIBRARY=runs/nda.json OUT=runs/qwen
 ```
 
-Restart the pod to switch aliases. It sets the chosen connection's key as
+Restart both services when switching aliases or rotating keys. The digest
+checks model settings and excludes credentials. `make knowledge` uses the Knowledge
+Flow virtual environment (override `KNOWLEDGE_PYTHON` if needed). It replaces
+the utility chat model in a temporary config and sets only
+`KNOWLEDGE_FLOW_CHAT_API_KEY` for that process. Extraction and other utility
+chat calls share the selected model and endpoint. Embeddings and vision
+retain their original credentials. The local API exposes only a digest of
+the loaded chat model at `/knowledge-flow/v1/eval/extraction-model`.
+Pod startup and the runner check it before inference. A stock service or
+different digest stops the run. The manifest records `extraction_model_sha256`.
+Separate service calls may incur charges outside the parent token estimate.
+
+The agent launcher sets the chosen connection's key as
 `OPENAI_API_KEY` only in that process and supplies a temporary catalog with
-one default profile and discovery disabled. Existing configured deployments
-can still run the CLI directly.
+one default profile and discovery disabled.
 
 To add an OpenAI-compatible model, edit [models.yaml](models.yaml). Specify
 a connection and either a stock chat `profile` or a wire `model` ID. New
