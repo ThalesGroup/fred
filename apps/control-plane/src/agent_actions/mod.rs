@@ -433,11 +433,13 @@ impl Row {
 }
 
 /// Failures a later attempt may overcome: work under way on a document (`busy`), a
-/// concurrent change, a corpus reindex, or a transfer cut short, lapsed or still running,
-/// since each attempt uploads under its own key. Any other code is final, as the same
-/// request fails the same way: rights, a source or destination gone, a name, content or
-/// extension changed since the proposal, a full space (`quota_exceeded`) or a folder not
-/// empty (`folder_not_empty`) wait for the person, who asks the agent again.
+/// concurrent change, a corpus reindex, an import under way in the folder, or a transfer
+/// interrupted, lapsed, stalled or still running, since each attempt uploads under its
+/// own key. An outage or a lapsed credential records no failure but `interrupted`, the
+/// attempt left to its journal (`execute::reconcile`). Any other code is final, as the
+/// same request fails the same way: rights, a source or destination gone, a name, content
+/// or extension changed since the proposal, a full space (`quota_exceeded`) or a folder
+/// not empty (`folder_not_empty`) wait for the person, who asks the agent again.
 fn transient(code: &str) -> bool {
     busy(code).is_some()
         || matches!(
@@ -447,7 +449,6 @@ fn transient(code: &str) -> bool {
                 | "interrupted"
                 | "upload_expired"
                 | "upload_in_progress"
-                | "upload_interrupted"
                 | "upload_pending"
                 | "upload_timeout"
         )

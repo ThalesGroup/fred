@@ -158,8 +158,12 @@ names the proposal and is read by id. A folder already there, or a link already 
 is answered done with no proposal. Its status moves forward only: `proposed`, then
 `refused`, `abandoned` (the run resumed with no decision) or one execution: each
 attempt starts `executing` and ends `done` or `failed`. Only a transient failure (work
-under way on a document, a transfer cut short or lapsed) can be retried, at most 20
-attempts; any other failure is final: accepting it again is `409 agent_action_closed`,
+under way on a document or an import in its folder, a concurrent change `conflict`, a
+`corpus_reindex_running`, a transfer interrupted, lapsed, stalled or still running)
+can be retried, at most 20 attempts. An outage or a lapsed credential is no refusal:
+it reaches the person as its HTTP error, and a transfer it cut short is recorded
+`interrupted` from the upload journal, whatever code the journal holds. Any other
+failure is final: accepting it again is `409 agent_action_closed`,
 refusing it changes nothing, and the card answers the pause so the agent reads why.
 Accepting a done
 action answers it again. An undecided proposal reads as expired seven days after it was made.

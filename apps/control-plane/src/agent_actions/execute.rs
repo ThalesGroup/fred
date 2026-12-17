@@ -91,8 +91,14 @@ impl Failure {
         )
     }
 
-    /// An operation's refusal; none for an outage, which reaches the person as the HTTP
-    /// error it is.
+    /// A transfer that its request did not end: an outage, or the request cut short.
+    fn interrupted() -> Self {
+        Self::new("interrupted", "The transfer was interrupted.")
+    }
+
+    /// An operation's refusal; none for an outage, a lapsed credential included, which
+    /// says nothing of the request: it reaches the person as the HTTP error it is, and
+    /// accepting again with a fresh one may succeed.
     fn of(error: &AppError) -> Option<Self> {
         let code = match error {
             AppError::Forbidden | AppError::Denied(_) => return Some(Self::forbidden()),
@@ -100,7 +106,11 @@ impl Failure {
             AppError::Conflict(_) => "conflict",
             AppError::BadRequest(_) | AppError::Unprocessable(_) => "invalid",
             AppError::Problem { status, code, .. }
-                if status.is_client_error() && *status != StatusCode::TOO_MANY_REQUESTS =>
+                if status.is_client_error()
+                    && !matches!(
+                        *status,
+                        StatusCode::UNAUTHORIZED | StatusCode::TOO_MANY_REQUESTS
+                    ) =>
             {
                 code
             }
@@ -214,8 +224,7 @@ async fn interrupt(state: &AppState, storage: &Storage, row: &Row, lapsed: bool)
     .fetch_optional(&mut *tx)
     .await?;
     if uploadless == Some(true) {
-        let interrupted = Failure::new("interrupted", "The transfer was interrupted.");
-        let ended = finish(&mut *tx, row, Err(interrupted)).await?;
+        let ended = finish(&mut *tx, row, Err(Failure::interrupted())).await?;
         tx.commit().await?;
         audit(None, ended.as_ref());
     }
@@ -223,8 +232,11 @@ async fn interrupt(state: &AppState, storage: &Storage, row: &Row, lapsed: bool)
 }
 
 /// A transfer left `executing` by an interrupted request ends as its upload journal
-/// says: stored or failed, still in progress, or, with no upload after the upload lease,
-/// interrupted. Only a transfer stays `executing` across requests.
+/// says: stored, still in progress, or else interrupted. A refusal ends its attempt in
+/// its request, so a failed journal here records an outage or a request cut short: the
+/// attempt is interrupted, which accepting again may overcome, whatever code the journal
+/// holds (a refusal journaled just before a crash is met again, then final). With no
+/// upload, only after the upload lease. Only a transfer stays `executing` across requests.
 pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
     if row.status != Status::Executing {
         return Ok(row);
@@ -244,9 +256,10 @@ pub(super) async fn reconcile(state: &AppState, row: Row) -> AppResult<Row> {
             finish(&state.pool, &row, Ok(result)).await?
         }
         Some(receipt) if receipt.status == UploadStatus::Failed => {
-            let code = receipt.error_code.unwrap_or_else(|| "interrupted".into());
-            let failure = Failure::new(code, "The transfer failed.");
-            finish(&state.pool, &row, Err(failure)).await?
+            tracing::info!(agent_action_id = %row.id, attempt = row.attempt,
+                journal = ?receipt.error_code, outcome = "interrupted",
+                "agent action transfer settled from its upload journal");
+            finish(&state.pool, &row, Err(Failure::interrupted())).await?
         }
         Some(_) => return Ok(row),
         None => {
@@ -726,4 +739,27 @@ pub(crate) async fn view(
             .await?
             .view(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_outage_or_a_lapsed_credential_is_no_refusal() {
+        for (status, code) in [
+            (StatusCode::SERVICE_UNAVAILABLE, "storage_unavailable"),
+            (StatusCode::SERVICE_UNAVAILABLE, "processing_unavailable"),
+            (StatusCode::UNAUTHORIZED, "token_expired"),
+            (StatusCode::TOO_MANY_REQUESTS, "processing_capacity"),
+        ] {
+            assert!(
+                Failure::of(&AppError::problem(status, code, "")).is_none(),
+                "{code}"
+            );
+        }
+        let refusal = AppError::problem(StatusCode::CONFLICT, "quota_exceeded", "");
+        assert_eq!(Failure::of(&refusal).unwrap().code, "quota_exceeded");
+        assert_eq!(Failure::of(&AppError::Forbidden).unwrap().code, "forbidden");
+    }
 }

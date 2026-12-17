@@ -966,6 +966,33 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
         "{view}"
     );
 
+    // An outage after the copy was reserved fails its upload with the outage's code: the
+    // attempt is interrupted, not refused, and accepting again carries it out.
+    let id = awaiting(
+        &a.tool(&a.call("x8", "c1"), "save_to_folder", save.clone())
+            .await,
+    );
+    let action = Uuid::parse_str(id.as_str().unwrap()).unwrap();
+    sqlx::query("update agent_action set status = 'executing', attempt = 1, decided_at = clock_timestamp() where id = $1")
+        .bind(action).execute(&a.d.e.pool).await.unwrap();
+    let upload = upload_key(&id, 1);
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,kind) select $1,$1,'writer',organization_id,id,$3,id,'cr.txt','text/plain',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1,'upload' from space where id = $2")
+        .bind(upload).bind(a.team).bind(a.d.folder.id).execute(&a.d.e.pool).await.unwrap();
+    sqlx::query("update document_upload set status='failed',completed_at=now(),error_code='storage_unavailable' where id=$1")
+        .bind(upload).execute(&a.d.e.pool).await.unwrap();
+    let (_, view) = a.card(&writer, &id, None).await;
+    assert_eq!(
+        (
+            &view["status"],
+            &view["failure"]["code"],
+            &view["can_retry"]
+        ),
+        (&json!("failed"), &json!("interrupted"), &json!(true)),
+        "{view}"
+    );
+    let (status, done) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
+
     // A deleted conversation decides nothing more; its purge removes its proposals.
     let (session, agent) = conversation(&a.d, "writer", a.team).await;
     let call = ToolCall {
