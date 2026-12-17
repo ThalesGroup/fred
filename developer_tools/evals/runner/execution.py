@@ -77,6 +77,8 @@ def enroll(client, team, agent, pack):
 
 
 def verdict(status, checks):
+    if status in {"model_loop", "approval_limit"}:
+        return "fail"
     if status != "completed":
         return status
     if False in checks.values():

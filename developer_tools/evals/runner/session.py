@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import mimetypes
 import os
@@ -50,7 +51,12 @@ def _approval(request: Json) -> bool:
 def _turn(client, endpoint, payload, timeout):
     """Continue the same execution only for explicit tool approval gates."""
     seen = set()
+    previous_batch = previous_activity = None
+    repeats = 0
     while True:
+        # Distinguish progress between approvals even when every prompt
+        # has a fresh interrupt ID. Keep only a digest of tool traffic.
+        activity = hashlib.sha256()
         request = None
         terminal = False
         with client.stream(
@@ -59,6 +65,18 @@ def _turn(client, endpoint, payload, timeout):
             for event in _events(response):
                 yield event
                 kind = event["kind"]
+                if seen and kind in {"tool_call", "tool_result"}:
+                    keys = (
+                        "kind",
+                        "tool_name",
+                        "arguments",
+                        "content",
+                        "is_error",
+                        "sources",
+                        "ui_parts",
+                    )
+                    values = [event.get(k) for k in keys]
+                    activity.update(json.dumps(values, sort_keys=True).encode())
                 if kind == "awaiting_human":
                     if request is not None:
                         terminal = True  # Never decide a mixed batch of prompts.
@@ -77,6 +95,23 @@ def _turn(client, endpoint, payload, timeout):
         identity = (interrupt, request.get("occurrence_id"))
         if identity in seen:
             raise RuntimeError("Tool approval already submitted for this interrupt")
+        batch = [
+            (c["tool_name"], c.get("args_preview")) for c in request["pending_calls"]
+        ]
+        digest = activity.digest()
+        if previous_batch != batch:
+            repeats = 0
+        else:
+            repeats = repeats + 1 if previous_activity == digest else 1
+        previous_batch, previous_activity = batch, digest
+        # Each resume gets a fresh recursion budget. Keep Deep's 9,999
+        # step ceiling across requests even if every batch differs.
+        if repeats >= 100 or len(seen) >= 9_999:
+            yield {
+                "kind": "eval_approval_stop",
+                "reason": "model_loop" if repeats >= 100 else "approval_limit",
+            }
+            return
         seen.add(identity)
         payload = {
             k: v for k, v in payload.items() if k not in {"input", "occurrence_id"}
@@ -260,6 +295,9 @@ def summarize(
             failure_category = event.get("trace_failure_category") or failure_category
         elif kind in {"awaiting_human", "execution_interrupted"}:
             pause = pause or event
+        elif kind == "eval_approval_stop" and pause:
+            failure_category = event["reason"]
+            pause = {**pause, "kind": failure_category}
         elif kind == "eval_tool_approval" and pause:
             approvals += 1
             approved_usage.update(pause.get("token_usage") or {})

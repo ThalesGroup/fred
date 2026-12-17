@@ -382,3 +382,41 @@ def test_approval_excludes_ask_user_and_mixed_tools():
             ],
         )
     )
+
+
+def test_repeated_approval_stops_without_blocking_distinct_agreements():
+    from runner.execution import verdict
+    from runner.session import _turn
+
+    def handle(request):
+        n = int(json.loads(request.content).get("interrupt_id", -1)) + 1
+        assert n <= 201
+        prompt = dict(
+            stage="tool_approval",
+            interrupt_id=str(n),
+            choices=[dict(id="proceed")],
+            pending_calls=[
+                dict(tool_name="extract_from_document", args_preview=str(min(n, 101)))
+            ],
+        )
+        events = [dict(kind="awaiting_human", request=prompt)]
+        if n:
+            events.insert(
+                0,
+                dict(
+                    kind="tool_result",
+                    tool_name="extract_from_document",
+                    call_id=str(n),
+                    content="unchanged",
+                ),
+            )
+        return httpx.Response(
+            200, text="".join("data: " + json.dumps(e) + "\n" for e in events)
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handle)) as client:
+        events = _turn(client, "http://pod/execute", {}, 30)
+        result, _ = summarize(events, "t", "i", "s")
+    assert result["tool_approvals"] == 201
+    assert result["status"] == "model_loop"
+    assert verdict(result["status"], {}) == "fail"

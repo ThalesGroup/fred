@@ -309,6 +309,9 @@ artifact choice still needs inspection. Tool approvals appear in `events.jsonl`
 with an `eval_tool_approval` marker and a count in `tool_approvals`. The
 runner resumes with `proceed` only for explicit tool approvals. Other
 human input, including mixed or ambiguous prompts, stays `awaiting_human`.
+The runner stops approving after 100 consecutive equivalent batches without
+progress, or 9,999 approvals in one attempt. Both outcomes count as failures
+and retain the grade for any published work.
 Execution, setup and collection errors stay separate. Report all denominators.
 The command exits nonzero on infrastructure or execution errors. Task failures
 are data. Parent SSE usage, elapsed time, tool calls and pending task intervals
