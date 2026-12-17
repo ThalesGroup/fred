@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Consume KF's exported submission policy. Python's existing models own this contract.
 use super::models::Profile;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -20,9 +20,15 @@ impl WorkerContract {
     pub fn load(path: &str, queue: &str) -> Result<Self> {
         use std::io::Read;
         let mut bytes = Vec::new();
-        std::fs::File::open(path)?
+        std::fs::File::open(path)
+            .with_context(|| {
+                format!("cannot open scheduler.processing.worker_contract_file: {path}")
+            })?
             .take(262145)
-            .read_to_end(&mut bytes)?;
+            .read_to_end(&mut bytes)
+            .with_context(|| {
+                format!("cannot read scheduler.processing.worker_contract_file: {path}")
+            })?;
         ensure!(bytes.len() <= 262144, "KF contract export is too large");
         let contract: Self = serde_json::from_slice(&bytes)?;
         ensure!(
@@ -120,6 +126,21 @@ impl WorkerContract {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_contract_reports_setting_path_and_io_cause() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("worker-contract.json");
+        let path = path.to_str().unwrap();
+        let error = WorkerContract::load(path, "ingestion").err().unwrap();
+        let chain = fred_rust_sdk::logging::error_chain(&error);
+        assert!(chain.contains("scheduler.processing.worker_contract_file"));
+        assert!(chain.contains(path));
+        let cause = error.root_cause().downcast_ref::<std::io::Error>().unwrap();
+        assert_eq!(cause.kind(), std::io::ErrorKind::NotFound);
+        assert!(chain.contains(&cause.to_string()));
+    }
+
     #[test]
     fn submission_matches_existing_python_contract_fixture() {
         let contract = WorkerContract::load(

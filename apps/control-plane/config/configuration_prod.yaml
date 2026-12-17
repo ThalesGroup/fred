@@ -9,6 +9,7 @@ app:
   base_url: /control-plane/v1
   address: 0.0.0.0
   port: 8222
+  metrics_port: 9222
   log_level: info
   log_format: text
   # One-time root platform-admin bootstrap secret, from config/.env.
@@ -73,8 +74,8 @@ scheduler:
       host: localhost:7233
       namespace: fred-weaver
       task_queue: manager-ingestion
-    # Exported from the worker's configuration_prod.yaml by make docker-prepare.
-    worker_contract_file: ./target/worker-contract.json
+    # Exported from the worker's configuration_worker.yaml by make docker-prepare.
+    worker_contract_file: ./config/worker-contract.json
     worker:
       issuer: http://keycloak:8080/realms/app
       audience: control-plane

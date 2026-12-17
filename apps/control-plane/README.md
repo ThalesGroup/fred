@@ -74,6 +74,11 @@ the Python KPI names: see the [Fred bench dashboard](../../deploy/grafana/README
 another fresh database, run `make initialize-schema` here with `DATABASE_URL`
 pointing to its `fred_cp` login.
 
+The root `make docker-prepare` exports Knowledge Flow's worker contract from
+`apps/knowledge-flow-worker/config/configuration_worker.yaml` to
+`config/worker-contract.json` here. This local file is ignored by Git and survives
+`make clean`; regenerate it when the worker code or configuration changes.
+
 API startup only verifies the installed schema fingerprint. The explicit
 initialization command creates the schema atomically, or does nothing when the
 same schema is already installed. It refuses an incompatible database.

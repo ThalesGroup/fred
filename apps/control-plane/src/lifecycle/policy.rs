@@ -258,7 +258,8 @@ impl Catalog {
     pub fn load(path: Option<&str>) -> Result<Self> {
         let value: Self = match path {
             Some(path) => serde_yaml_ng::from_str(
-                &std::fs::read_to_string(path).context("cannot read lifecycle policy catalog")?,
+                &std::fs::read_to_string(path)
+                    .with_context(|| format!("cannot read policies.purge_catalog_path: {path}"))?,
             )
             .context("invalid lifecycle policy catalog")?,
             None => Self::default(),
@@ -313,6 +314,21 @@ impl Catalog {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_catalog_reports_setting_path_and_io_cause() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("lifecycle_policy_catalog.yaml");
+        let path = path.to_str().unwrap();
+        let error = Catalog::load(Some(path)).unwrap_err();
+        let chain = fred_rust_sdk::logging::error_chain(&error);
+        assert!(chain.contains("policies.purge_catalog_path"));
+        assert!(chain.contains(path));
+        let cause = error.root_cause().downcast_ref::<std::io::Error>().unwrap();
+        assert_eq!(cause.kind(), std::io::ErrorKind::NotFound);
+        assert!(chain.contains(&cause.to_string()));
+    }
+
     #[test]
     fn duration_subset_is_checked_without_panics() {
         for text in ["P0D", "PT0S", " p1w2dt3h4m5s ", "PT30S"] {

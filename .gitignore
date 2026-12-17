@@ -246,3 +246,6 @@ apps/knowledge-flow-worker/models/
 /apps/*/config/.delegation.local.json
 /apps/*/config/.delegation.local.tmp
 
+# Local worker contract exported by make docker-prepare
+/apps/control-plane/config/worker-contract.json
+
