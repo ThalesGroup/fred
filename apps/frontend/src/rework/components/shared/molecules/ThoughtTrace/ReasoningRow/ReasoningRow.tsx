@@ -52,12 +52,14 @@ export function ReasoningRow({
   text,
   restated,
   selected,
+  previewFor,
   ref,
 }: {
   entry: TraceEntry;
   text: string;
   restated: boolean;
   selected?: boolean;
+  previewFor?: string;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
@@ -92,6 +94,7 @@ export function ReasoningRow({
       type="button"
       className={styles.row}
       data-trace-entry-key={traceEntryKey(entry)}
+      data-trace-preview-for={previewFor}
       onClick={() => openTrace(entry)}
       aria-current={selected || undefined}
       aria-label={spokenLabel || t("rework.chatTrace.openReasoning")}

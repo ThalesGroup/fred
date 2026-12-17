@@ -81,10 +81,12 @@ share a row. Its indicator stays green while the group is in progress. When
 the agent moves to another tool or finishes the turn, the group can turn red
 once every attempt has reported a failure.
 
-Expand a group to see its attempts and the reasoning that led to each retry in
-order. When the agent switches tools, the reasoning for the switch appears
-between the tool rows. Select an attempt or a reasoning block to open its
-details. A call shown on its own opens its request and result directly.
+A tool row shows its outcome next to its name. The group's latest reasoning
+appears on the timeline below it as the text arrives. Expand the group to see
+all attempts and reasoning in order. When the agent switches tools, the
+reasoning for the switch appears between the tool rows. Select an attempt or a
+reasoning block to open its details. A call shown on its own opens its request
+and result directly.
 
 ## Choosing the answer sources
 

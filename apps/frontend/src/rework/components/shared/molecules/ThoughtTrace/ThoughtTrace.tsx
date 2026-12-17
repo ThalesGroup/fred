@@ -22,6 +22,7 @@ import type { TraceEntry, TraceRow, TraceSummary } from "../../../../utils/trace
 import {
   formatLatencyMs,
   groupTraceEntries,
+  reasoningPreviewForEntry,
   skillLoadOf,
   traceEntryKey,
   traceRows,
@@ -122,9 +123,12 @@ export function ThoughtTrace({
   );
   const hasActivities = entries.length > initialSkillCount;
   const bodyRef = useRef<HTMLDivElement>(null);
-  const detachedFocusKey = useRef<string | undefined>(undefined);
+  const detachedFocus = useRef<{ key: string; previewFor?: string } | undefined>(undefined);
   const rememberFocus = useCallback((row: HTMLElement) => {
-    if (row === row.ownerDocument.activeElement) detachedFocusKey.current = row.dataset.traceEntryKey;
+    const key = row.dataset.traceEntryKey;
+    if (key && row === row.ownerDocument.activeElement) {
+      detachedFocus.current = { key, previewFor: row.dataset.tracePreviewFor };
+    }
   }, []);
   const trackFocus = useCallback(
     (row: HTMLElement | null) => {
@@ -134,13 +138,14 @@ export function ThoughtTrace({
   );
   // A tool change can move a focused row out of its group.
   useLayoutEffect(() => {
-    const key = detachedFocusKey.current;
-    detachedFocusKey.current = undefined;
+    const focus = detachedFocus.current;
+    detachedFocus.current = undefined;
     const body = bodyRef.current;
-    if (!key || !body || body.ownerDocument.activeElement !== body.ownerDocument.body) return;
-    const control = [...body.querySelectorAll<HTMLElement>("[data-trace-entry-key]")].find(
-      (row) => row.dataset.traceEntryKey === key,
-    );
+    if (!focus || !body || body.ownerDocument.activeElement !== body.ownerDocument.body) return;
+    const controls = [...body.querySelectorAll<HTMLElement>("[data-trace-entry-key]")];
+    const control =
+      (focus.previewFor ? controls.find((row) => row.dataset.tracePreviewFor === focus.previewFor) : undefined) ??
+      controls.find((row) => row.dataset.traceEntryKey === focus.key);
     control?.focus({ preventScroll: true });
   }, [rows]);
 
@@ -164,13 +169,14 @@ export function ThoughtTrace({
     );
   };
 
-  const renderReasoning = ({ entry, reasoningText, restated }: TraceRow) => (
+  const renderReasoning = ({ entry, reasoningText, restated, previewFor }: GroupedTraceRow) => (
     <ReasoningRow
       key={traceEntryKey(entry)}
       ref={groupToolAttempts ? trackFocus : undefined}
       entry={entry}
-      text={reasoningText ?? ""}
-      restated={restated}
+      text={previewFor && (restated || !reasoningText) ? reasoningPreviewForEntry(entry) : (reasoningText ?? "")}
+      restated={restated && !previewFor}
+      previewFor={previewFor}
       selected={traceEntryKey(entry) === selectedEntryKey}
     />
   );

@@ -154,6 +154,9 @@ export function TraceEntryRow({
     : readStepText;
   const showDocumentNameBelow = Boolean(documentReadStep && documentName);
   const toolLabel = <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>;
+  const inlineStatus = toolStatus && (isAttempt || toolStatus.dot === "ok" || toolStatus.dot === "error") && (
+    <span className={`${styles.discriminator} ${styles.toolStatus}`}>{toolStatus.label}</span>
+  );
   const toolDetail = discriminatorText && (
     <span
       className={`${styles.discriminator}${documentReadStep ? ` ${styles.documentDetail} ${styles.documentReadCue}` : ""}`}
@@ -203,6 +206,7 @@ export function TraceEntryRow({
         <span className={styles.documentReadLines}>
           <span className={styles.documentReadLine}>
             {toolLabel}
+            {inlineStatus}
             {toolDetail}
           </span>
           {primaryContent}
@@ -210,6 +214,7 @@ export function TraceEntryRow({
       ) : (
         <>
           {toolLabel}
+          {inlineStatus}
           {toolDetail}
           {primaryContent}
         </>
@@ -222,7 +227,6 @@ export function TraceEntryRow({
       )}
       {/* A cancelled tool never ran — its latency is meaningless, so drop it. */}
       {secondary && !isCancelled && <span className={styles.secondary}>{secondary}</span>}
-      {isAttempt && <span className={styles.attemptStatus}>{toolStatus.label}</span>}
       {hitlAnswerSummary && (
         <div className={styles.answerWrap}>
           <HitlAnswerSummary summary={hitlAnswerSummary} inTrace searchMatch={searchMatch} />

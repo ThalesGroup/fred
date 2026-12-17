@@ -746,12 +746,14 @@ row.
 
 In chat, consecutive calls with the same tool name share a row at the first
 call's position. After the first call, reasoning joins the group's details as
-it streams. Opening the group shows that reasoning in order between its
-attempts. If the next call uses a different tool, the intervening reasoning
-appears between the groups. The current group is green until another tool
-starts or the turn ends. A closed group remains green while results are
-outstanding and turns red only if every attempt failed. Approval pauses keep
-the turn open, and user cancellations have a distinct status.
+it streams. Its latest block appears below the group on the main timeline,
+even while the attempt list is collapsed. Opening the group shows every block
+in order between its attempts. If the next call uses a different tool, the
+intervening reasoning appears between the groups. The current group is green
+until another tool starts or the turn ends. A closed group remains green while
+results are outstanding and turns red only if every attempt failed. Completed
+groups and attempts show their outcome next to the tool name. Approval pauses
+keep the turn open, and user cancellations have a distinct status.
 
 Expand a group to see each attempt's status and open its original detail
 drawer. A call displayed on its own opens its details directly. Conversation

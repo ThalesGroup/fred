@@ -6802,7 +6802,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Expand this summary to see the reasoning and tools used. Open a tool group to see its attempts and what led to each retry. A call shown on its own opens its details directly."
+          "body": "Expand this summary to see the tools used. A tool group shows its latest reasoning on the timeline as it arrives. Open the group to see all its attempts and reasoning. A call shown on its own opens its details directly."
         },
         "title": {
           "title": "Rename the conversation",

@@ -112,11 +112,12 @@ describe("chat tool groups", () => {
 
     show([...messages, nextTool, result("b", true), result("a2", false), call("a3")]);
     expect(groupButton().querySelector('[class*="dot_error"]')).not.toBeNull();
+    expect(groupButton().textContent).toContain("Failed");
     expect(host.querySelectorAll("button[aria-controls]")).toHaveLength(1);
     expect(host.querySelectorAll('[role="button"]')).toHaveLength(2);
   });
 
-  it("keeps retry reasoning in the collapsed group before the next attempt starts", () => {
+  it("keeps all retry reasoning in order and shows only the latest block beside the group", () => {
     const intro = reasoning("intro", "Start with the exact reference.");
     const retry = reasoning("retry", "Use a date filter for the next search.");
     const adjustment = reasoning("adjustment", "Check the archived records as well.");
@@ -132,9 +133,10 @@ describe("chat tool groups", () => {
     const toggle = groupButton();
     expect(toggle.parentElement).toBe(group);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    expect(host.textContent).not.toContain("Use a date filter");
-    act(() => toggle.click());
     const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
+    expect(details.hidden).toBe(true);
+    expect(group.nextElementSibling?.textContent).toContain("Use a date filter");
+    act(() => toggle.click());
     const retryRow = details.querySelector<HTMLButtonElement>(
       'button[aria-label="Use a date filter for the next search."]',
     )!;
@@ -152,10 +154,85 @@ describe("chat tool groups", () => {
       expect.stringContaining("Check the archived records"),
       expect.stringContaining("Success"),
     ]);
+    expect(group.nextElementSibling?.textContent).toContain("Check the archived records");
     act(() => retryRow.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: retry });
     act(() => toggle.click());
-    expect(host.textContent).not.toContain("Check the archived records");
+    expect(details.hidden).toBe(true);
+    expect(host.textContent).toContain("Check the archived records");
+    expect(host.textContent).not.toContain("Use a date filter");
+  });
+
+  it("streams the same reasoning in the timeline and expanded group", () => {
+    const previous = reasoning("previous", "Inspect the headers first.");
+    const messages = [call("a1"), result("a1", false), previous, call("a2"), result("a2", false)];
+    const streaming = (text: string) => ({
+      ...reasoning("stream", text),
+      metadata: { extras: { thought_id: "stream", source: "model_native", streaming_delta: true } },
+    });
+
+    show(messages);
+    const toggle = groupButton();
+    const previousPreview = toggle.parentElement!.nextElementSibling as HTMLElement;
+    previousPreview.focus();
+    show([...messages, streaming("")]);
+    expect(toggle.parentElement?.nextElementSibling).toBe(previousPreview);
+
+    show([...messages, streaming("Check archived rows")]);
+    const preview = toggle.parentElement!.nextElementSibling!;
+    expect(preview.textContent).toContain("Check archived rows");
+    expect(preview.querySelector('[class*="markerLive"]')).not.toBeNull();
+    expect(document.activeElement).toBe(preview);
+
+    show([...messages, streaming("Check archived rows as well.")]);
+    expect(toggle.parentElement?.nextElementSibling).toBe(preview);
+    expect(preview.textContent).toContain("Check archived rows as well.");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    act(() => toggle.click());
+    const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
+    const streamedReasoning = details.querySelector('button[aria-label="Check archived rows as well."]');
+    expect(streamedReasoning?.querySelector('[class*="markerLive"]')).toBeTruthy();
+
+    show([...messages, reasoning("stream", "Check archived rows as well.")], { done: true });
+    expect(toggle.parentElement?.nextElementSibling).toBe(preview);
+    expect(preview.querySelector('[class*="markerLive"]')).toBeNull();
+    expect(details.textContent).toContain("Inspect the headers first.");
+  });
+
+  it("opens the latest block even when it repeats earlier reasoning", () => {
+    const text = "Compare the rows in the archived workbook.";
+    const latest = reasoning("latest", text);
+    show([call("a1"), result("a1", false), reasoning("earlier", text), call("a2"), result("a2", true), latest], {
+      done: true,
+    });
+
+    const preview = groupButton().parentElement!.nextElementSibling as HTMLElement;
+    expect(preview.textContent).toContain(text);
+    act(() => preview.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
+  });
+
+  it("shows a repeated block while it streams and keeps focus on the timeline preview", () => {
+    const text = "Check all sources in the company database.";
+    const earlier = reasoning("planning", text);
+    const retry = reasoning("retry", "Use a different join.");
+    const messages = [earlier, call("a1"), result("a1", false), retry, call("a2"), result("a2", false)];
+    show(messages);
+    const toggle = groupButton();
+    act(() => toggle.click());
+    (toggle.parentElement!.nextElementSibling as HTMLElement).focus();
+
+    const latest = {
+      ...reasoning("stream", text),
+      metadata: { extras: { thought_id: "stream", source: "model_native", streaming_delta: true } },
+    };
+    show([...messages, latest]);
+    const preview = toggle.parentElement!.nextElementSibling as HTMLElement;
+    expect(preview.textContent).toContain(text);
+    expect(preview.querySelector('[class*="markerLive"]')).not.toBeNull();
+    expect(document.activeElement).toBe(preview);
+    act(() => preview.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
   });
 
   it.each(["header", "attempt", "reasoning"] as const)(
@@ -165,8 +242,9 @@ describe("chat tool groups", () => {
       const messages = [call("a1"), result("a1", false), transition];
       show(messages);
       const toggle = groupButton();
-      expect(host.textContent).not.toContain("Switch to the summary tool");
       const reasonSelector = 'button[aria-label="Switch to the summary tool to compare the sources."]';
+      const preview = toggle.parentElement!.nextElementSibling;
+      expect(preview?.matches(reasonSelector)).toBe(true);
       if (focusedRow === "header") {
         toggle.focus();
       } else {
@@ -179,6 +257,8 @@ describe("chat tool groups", () => {
       const [first, second] = host.querySelectorAll('[role="button"]');
       const transitionRow = host.querySelector(reasonSelector);
       expect(transitionRow).not.toBeNull();
+      expect(transitionRow).toBe(preview);
+      expect(host.querySelectorAll(reasonSelector)).toHaveLength(1);
       expect(first?.parentElement?.nextElementSibling).toBe(transitionRow);
       expect(transitionRow?.nextElementSibling).toBe(second?.parentElement);
       expect(document.activeElement).toBe(focusedRow === "reasoning" ? transitionRow : first);
@@ -251,12 +331,20 @@ describe("chat tool groups", () => {
 
     const group = groupButton();
     expect(group.querySelector('[class*="dot_ok"]')).not.toBeNull();
+    expect(group.querySelector('[class*="index"]')).toBeNull();
+    expect([...group.querySelectorAll('[class*="discriminator"]')].map((node) => node.textContent)).toEqual([
+      "2 attempts",
+      "Success",
+    ]);
     expect(group.getAttribute("aria-expanded")).toBe("false");
     act(() => group.click());
     expect(group.getAttribute("aria-expanded")).toBe("true");
     const attempts = host.querySelectorAll<HTMLElement>('[role="button"]');
     expect(attempts[0].textContent).toContain("Failed");
     expect(attempts[1].textContent).toContain("Success");
+    expect(attempts[0].querySelector('[class*="index"]')?.textContent).toBe("1");
+    expect(attempts[1].querySelector('[class*="index"]')?.textContent).toBe("2");
+    expect(attempts[0].querySelector('[class*="toolStatus"]')?.previousElementSibling?.className).toContain("label");
     expect(host.querySelector('[class*="dot_error"]')).toBeNull();
     act(() => attempts[0].click());
     act(() => attempts[1].click());

@@ -1348,6 +1348,16 @@ function reasoningTextFor(message: ChatMessage): ReasoningText {
   return computed;
 }
 
+function reasoningCodePreview(segments: ReasoningSegment[]): string {
+  return segments.find((segment) => segment.code)?.text.split("\n")[0] ?? "";
+}
+
+export function reasoningPreviewForEntry(entry: TraceEntry): string {
+  if (entry.kind !== "solo") return "";
+  const { preview, segments } = reasoningTextFor(entry.message);
+  return preview || reasoningCodePreview(segments);
+}
+
 // How many leading segments of a block were already said, valid while the blocks
 // before it are the same objects. Matching is quadratic in the turn's sentences,
 // so on each streamed frame only the block still streaming pays for it.
@@ -1421,7 +1431,7 @@ export function traceRows(entries: TraceEntry[]): TraceRow[] {
               .map((segment) => segment.text)
               .join(" ");
       // A block whose only new part is code previews the code's first line, not an empty row.
-      const reasoningText = prose || (rest.find((segment) => segment.code)?.text.split("\n")[0] ?? "");
+      const reasoningText = prose || reasoningCodePreview(rest);
       // A block still streaming may yet add something, so it is not called a restatement.
       return {
         entry,

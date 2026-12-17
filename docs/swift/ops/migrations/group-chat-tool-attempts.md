@@ -25,9 +25,9 @@ Deploy the frontend through the normal upgrade procedure.
 ## Validation
 
 Open a conversation where an agent calls the same tool more than once.
-Expand the grouped row during a retry and check that the reasoning appears
-before the next attempt. When the agent switches tools, check that the
-transition reasoning appears between the tool rows.
+Check that the latest reasoning updates on the timeline while the group is
+collapsed. Expand the group to check the order of its attempts and reasoning.
+Check the inline outcomes and the reasoning between two different tools.
 Check that a completed group with all attempts failed has a red indicator.
 
 ## Rollback

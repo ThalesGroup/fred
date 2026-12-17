@@ -17,9 +17,13 @@ import {
   inactiveHitlStatus,
   isCancelledByUser,
   isToolCall,
+  reasoningPreviewForEntry,
+  sourceForEntry,
   statusForEntry,
+  thoughtExtras,
   toolCallId,
   toolName,
+  traceEntryKey,
 } from "@rework/utils/traceUtils";
 import type { ToolEntry, TraceRow, TraceStatus } from "@rework/utils/traceUtils";
 
@@ -30,6 +34,7 @@ interface ToolAttempt {
 
 export interface ToolCallGroup {
   attempts: [ToolAttempt, ...ToolAttempt[]];
+  latestReasoning?: TraceRow;
   last: boolean;
 }
 
@@ -40,7 +45,7 @@ export type ToolCallStatus =
   | "interrupted"
   | "unknown";
 
-export type GroupedTraceRow = TraceRow & { toolGroup?: ToolCallGroup };
+export type GroupedTraceRow = TraceRow & { toolGroup?: ToolCallGroup; previewFor?: string };
 
 export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], stepIndex: number): GroupedTraceRow[] {
   // Raw call boundaries include hidden tools and leave transitions on the main timeline.
@@ -80,6 +85,15 @@ export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], ste
     if (entry.kind !== "combo") {
       if (row.lane === "reasoning" && group && run !== undefined && run === groupRun) {
         group.attempts[group.attempts.length - 1].reasoningAfter.push(row);
+        const { title, conclusion } = thoughtExtras(entry.message);
+        const hasContent =
+          row.reasoningText ||
+          row.restated ||
+          conclusion ||
+          (title && sourceForEntry(entry) !== "model_native") ||
+          reasoningPreviewForEntry(entry);
+        // An empty streaming block should not clear a readable preview.
+        if (!group.latestReasoning || hasContent) group.latestReasoning = row;
       } else {
         grouped.push(row.index === null ? row : { ...row, index: ++stepIndex });
       }
@@ -94,7 +108,10 @@ export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], ste
     groupRun = run;
     grouped.push({ ...row, index: ++stepIndex, toolGroup: group });
   }
-  return grouped;
+  return grouped.flatMap((row) => {
+    const preview = row.toolGroup?.latestReasoning;
+    return preview ? [row, { ...preview, previewFor: traceEntryKey(row.entry) }] : [row];
+  });
 }
 
 export function toolAttemptStatus(

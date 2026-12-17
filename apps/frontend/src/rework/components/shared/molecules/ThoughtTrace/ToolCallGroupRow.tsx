@@ -90,11 +90,10 @@ export function ToolCallGroupRow({
         >
           <span className={styles.marker} aria-hidden="true">
             <DotStatus status={dot} label={statusLabel} />
-            <span className={styles.index}>{index}</span>
           </span>
           <span className={styles.label}>{label}</span>
           {count && <span className={styles.discriminator}>{count}</span>}
-          {dot === "muted" && <span className={styles.discriminator}>{statusLabel}</span>}
+          {dot !== "active" && <span className={`${styles.discriminator} ${styles.toolStatus}`}>{statusLabel}</span>}
           <span className={styles.groupChevron} aria-hidden="true">
             <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
           </span>

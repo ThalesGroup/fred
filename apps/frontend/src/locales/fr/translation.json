@@ -6802,7 +6802,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Déployez ce résumé pour voir le raisonnement et les outils utilisés. Dépliez un groupe pour voir ses tentatives et les raisonnements qui ont mené aux relances. Un appel affiché seul ouvre directement son détail."
+          "body": "Déployez ce résumé pour voir les outils utilisés. Le dernier raisonnement d'un groupe s'affiche au fil de l'exécution dans la chronologie. Dépliez le groupe pour retrouver toutes ses tentatives et tous ses raisonnements. Un appel affiché seul ouvre directement son détail."
         },
         "title": {
           "title": "Renommer la conversation",
