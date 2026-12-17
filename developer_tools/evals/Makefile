@@ -4,10 +4,11 @@ MODEL ?= small
 REPEAT ?= 1
 
 .DEFAULT_GOAL := help
-.PHONY: help list plan index run compare dashboard test
+.PHONY: help list plan index pod run compare dashboard test
 
 help:
 	@echo 'make list                                     Show benchmarks and team requirements'
+	@echo 'make pod MODEL=gemma-or                       Serve one models.yaml alias locally'
 	@echo 'make plan BENCHMARK=gdpval                    Inspect inputs and prompts'
 	@echo 'make index TEAM=id CASE=contractnli-64 LIBRARY=runs/nda.json'
 	@echo 'make run TEAM=id CASE=contractnli-4 LIBRARY=runs/nda.json MODEL=sol OUT=runs/first'
@@ -31,6 +32,9 @@ plan:
 index:
 	$(call require,TEAM)
 	@$(runner) index $(team) $(selection)
+
+pod:
+	@"$(PYTHON)" -m runner.pod --model "$(MODEL)"
 
 run:
 	$(call require,TEAM)
