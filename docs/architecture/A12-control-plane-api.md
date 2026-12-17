@@ -369,6 +369,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | GET | `/spaces/{organization_id}/home-candidates` | `organization_home_candidates` | Required |
 | GET | `/spaces/{organization_id}/home-settings` | `organization_home_settings` | Required |
 | PUT | `/spaces/{organization_id}/home-settings` | `set_organization_home` | Required |
+| GET | `/spaces/{organization_id}/home/projects` | `organization_home_projects` | Required |
 | GET | `/spaces/{organization_id}/inactive-sessions` | `inactive_sessions` | Required |
 | GET | `/spaces/{organization_id}/prompt-settings/common` | `get_common_prompt_settings` | Required |
 | PUT | `/spaces/{organization_id}/prompt-settings/common` | `put_common_prompt_settings` | Required |
