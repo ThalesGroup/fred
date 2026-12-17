@@ -155,48 +155,13 @@ class CheckpointHygieneMiddleware(AgentMiddleware):
             else:
                 actual_chars = total_char_len(trimmed) + reserved
             if actual_chars > self._max_history_chars:
-                # Even the trimmed window is too big: the CURRENT turn's own
-                # content is the culprit, and no amount of dropping older
-                # history can fix that. Fail the turn cleanly here rather
-                # than forward a payload the provider will reject anyway.
-                #
-                # Both a log AND a counter, not just one: the log is the
-                # per-occurrence detail for OpenSearch/incident digging; the
-                # counter (`agent.turn_rejected_total`, same shape as the
-                # sibling `agent.tool_failed_total` in
-                # `ToolObservabilityMiddleware`) is what actually reaches
-                # Grafana, since this middleware has no paired latency timer
-                # to piggyback a `status` dim on. Whether
-                # `_V2_MAX_HISTORY_CHARS` (calibrated off one field incident,
-                # #2350) is well-tuned is exactly what this counter is for —
-                # silent-by-default would hide that until a user complains
-                # again. Numbers/identifiers only in both: no message
-                # content, nothing GDPR-sensitive (`identity_kpi_dims` never
-                # carries content, only opaque correlation identifiers, and
-                # only the Prometheus-allow-listed subset of those ever
-                # reaches Grafana — see `PROMETHEUS_ALLOWED_LABELS`).
-                logger.warning(
-                    "[TOOL LOOP] turn rejected: content too large even after "
-                    "trim (%d chars > %d char budget)",
-                    actual_chars,
-                    self._max_history_chars,
+                error = ChatTurnTooLargeError(
+                    limit=self._max_history_chars,
+                    actual=actual_chars,
+                    unit="characters",
                 )
-                if self._kpi is not None:
-                    self._kpi.count(
-                        "agent.turn_rejected_total",
-                        1,
-                        dims={
-                            **identity_kpi_dims(self._binding),
-                            "status": "error",
-                            "error_code": ChatTurnTooLargeError.__name__,
-                            "exception_type": ChatTurnTooLargeError.__name__,
-                        },
-                        actor=KPIActor(type="system"),
-                    )
-                raise ChatTurnTooLargeError(
-                    limit_chars=self._max_history_chars,
-                    actual_chars=actual_chars,
-                )
+                self._record_rejection(error)
+                raise error
             if len(trimmed) != len(messages):
                 logger.debug(
                     "[TOOL LOOP] history trimmed by size: %d → %d chars "
@@ -206,14 +171,38 @@ class CheckpointHygieneMiddleware(AgentMiddleware):
                     self._max_history_chars,
                 )
                 messages = sanitize_dangling_tool_calls(trimmed)
-        response = await handler(
-            request.override(messages=cast(list[AnyMessage], messages))
-        )
+        try:
+            response = await handler(
+                request.override(messages=cast(list[AnyMessage], messages))
+            )
+        except ChatTurnTooLargeError as exc:
+            self._record_rejection(exc)
+            raise
         for message in response.result:
             if isinstance(message, AIMessage):
                 store_flat_reasoning(message)
         self._attach_tool_outputs(response, request)
         return response
+
+    def _record_rejection(self, error: ChatTurnTooLargeError) -> None:
+        logger.warning(
+            "event=react_context_limit unit=%s actual=%d limit=%d",
+            error.unit,
+            error.actual,
+            error.limit,
+        )
+        if self._kpi is not None:
+            self._kpi.count(
+                "agent.turn_rejected_total",
+                1,
+                dims={
+                    **identity_kpi_dims(self._binding),
+                    "status": "error",
+                    "error_code": type(error).__name__,
+                    "exception_type": type(error).__name__,
+                },
+                actor=KPIActor(type="system"),
+            )
 
     def _too_large(
         self,
@@ -227,13 +216,7 @@ class CheckpointHygieneMiddleware(AgentMiddleware):
 
     @staticmethod
     def _attach_tool_outputs(response: ModelResponse, request: ModelRequest) -> None:
-        """
-        Attach the latest tool outputs to the response metadata (legacy behavior).
-
-        Why this exists:
-        - the legacy `reasoner` node recorded the latest ToolMessage payload per
-          tool name under `response_metadata["tools"]`; re-homed unchanged
-        """
+        """Attach small, recent tool results for legacy metadata consumers."""
 
         ai_message = next(
             (m for m in reversed(response.result) if isinstance(m, AIMessage)),

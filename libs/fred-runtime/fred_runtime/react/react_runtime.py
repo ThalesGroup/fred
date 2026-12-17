@@ -121,6 +121,7 @@ from fred_runtime.skills.catalog import PlatformSkills, build_skills_middleware
 from fred_runtime.support.reasoning_replay import with_openai_reasoning
 from fred_runtime.support.thinking import content_to_text
 
+from .middleware.context_compaction import ContextSummaryUsage, read_context_tool_result
 from .middleware.tool_call_recovery import (
     MAX_TOOL_CALL_RECOVERY_CHARS,
     MAX_TOOL_CALL_RECOVERY_NAME_CHARS,
@@ -799,21 +800,21 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                     break
                 mode, update = _split_stream_event_mode(raw_event)
 
-                if mode == "custom" and (
-                    isinstance(update, SteeredUserMessageRuntimeEvent)
-                    or isinstance(update, StatusRuntimeEvent)
-                    and update.skill_load is not None
-                ):
-                    yield update.model_copy(update={"sequence": sequence})
-                    sequence += 1
+                if mode == "custom":
+                    if isinstance(update, ContextSummaryUsage):
+                        total_token_usage = _sum_token_usage(
+                            total_token_usage, update.usage
+                        )
+                    elif isinstance(update, SteeredUserMessageRuntimeEvent) or (
+                        isinstance(update, StatusRuntimeEvent)
+                        and update.skill_load is not None
+                    ):
+                        yield update.model_copy(update={"sequence": sequence})
+                        sequence += 1
                     continue
 
                 if mode == "messages":
-                    # Token usage is deliberately not read here: "updates" mode
-                    # (below) delivers the same completed AIMessage exactly
-                    # once per model call and is the sole accumulation point —
-                    # also reading it from these streaming chunks would double
-                    # -count every call into total_token_usage.
+                    # The completed model message in "updates" carries usage once.
                     model_name, _, finish_reason = _runtime_metadata_from_stream_event(
                         update
                     )
@@ -1498,7 +1499,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             binding=binding,
             services=self.services,
             runtime_class_name=type(self).__name__,
-            available_tool_names=available_tool_names,
+            available_tool_names=(*available_tool_names, read_context_tool_result.name),
             model_name=_extract_model_name_from_object(self._model),
         )
 

@@ -40,12 +40,18 @@ Une conversation supprimée est **masquée immédiatement**, puis effacée
 définitivement au terme du délai de rétention fixé par l'équipe. Sans délai
 défini, l'effacement est immédiat.
 
+Dans une conversation longue, l'agent peut résumer les premiers échanges pour
+respecter la fenêtre de contexte du modèle choisi. Vous pouvez relire les
+messages d'origine dans la conversation.
+
 ## Repartir d'une réponse
 
 Utilisez **Brancher à partir de cette réponse** pour ouvrir une conversation
 distincte à partir d'une réponse terminée. La branche garde l'historique
 jusqu'à cette réponse et reprend le titre de la source. Certaines réponses
 anciennes peuvent ne pas proposer cette action.
+Si la branche a besoin d'un résumé, l'agent le construit à partir des échanges
+jusqu'à la réponse choisie.
 
 Pour repartir de la dernière réponse, envoyez `/fork` seul dans le champ de saisie.
 Si la préparation échoue, ouvrez la branche et choisissez **Relancer la préparation**

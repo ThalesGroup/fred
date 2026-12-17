@@ -353,7 +353,7 @@ Every implementation and review must preserve these invariants:
 | MCP activation | **Needs load evidence (P1)** — sequential cold discovery, token-scoped pod cache, no singleflight | [TURN-02](../reviews/performance/2026-07-26-agent-turn-core/TURN-02-mcp-cold-path-and-cache-scope.md) |
 | ReAct/Deep model/tool boundary | **Mostly meets design** — canonical KPI/audit middleware and per-tool ReBAC; the authorization cost needs an explicit stage metric and load budget | [core review](../reviews/performance/2026-07-26-agent-turn-core/README.md) |
 | Graph model/tool boundary | **Gap (P1)** — bypasses canonical LLM/tool KPI, tool audit, and per-call ReBAC | [TURN-03](../reviews/performance/2026-07-26-agent-turn-core/TURN-03-graph-runtime-observability-and-authz.md) |
-| Turn resource budgets | **Partially fixed** — ReAct now has a size-based model-input budget alongside the message-count window (§8.52, 2026-08-13) and a shipped tool-call cap (`apps/fred-agents/tool_pacing.py`, 2026-08-01); **Gap (P1) remains** for Deep, Graph, persisted-checkpoint compaction, and the unused parallel-call policy | [TURN-04](../reviews/performance/2026-07-26-agent-turn-core/TURN-04-turn-resource-bounds.md), [#2343](https://github.com/ThalesGroup/fred/issues/2343) |
+| Turn resource budgets | **Partially fixed** - ReAct uses a model-specific token budget and an optional tool-call cap. Active checkpoint storage and Graph resource bounds need separate work. | [ReAct model-aware context](#8130-react-model-aware-context-2026-12-17), [#2833](https://github.com/ThalesGroup/fred/issues/2833) |
 | SSE/history lifecycle | **Needs load evidence (P2)** — full payload buffering and unbounded fire-and-forget persistence tasks | [TURN-05](../reviews/performance/2026-07-26-agent-turn-core/TURN-05-sse-buffering-and-history-backpressure.md) |
 | Pod/SQL admission | **Needs load evidence (P1)** — Uvicorn limit unset; shared async SQL pool defaults to 15 maximum connections | [TURN-06](../reviews/performance/2026-07-26-agent-turn-core/TURN-06-admission-and-sql-capacity.md) |
 | Token refresh | **Fixed offline 2026-08-07** — the refresh is async, coalesced and bounded; the synchronous helper was removed (§8.48). The pod-level forced-expiry proof is still owed and cannot run until delegated refresh is reachable again | [TURN-07](../reviews/performance/2026-07-26-agent-turn-core/TURN-07-sync-token-refresh-in-async-path.md) |
@@ -8049,3 +8049,34 @@ resource. Tool discovery and calls use the same resource-bound HTTP auth.
 Unavailable OAuth servers are omitted from discovery while independently
 authorized tools stay available. First-party delegation remains the authority
 for the run lifetime.
+
+### 8.130 ReAct model-aware context (2026-12-17)
+
+The routed chat model's effective input limit drives ReAct's model request.
+See the [catalog configuration](../platform/MODEL_CONFIGURATION.md#chat-context-capacity).
+ReAct counts estimated tokens after prompt, attachment and tool middleware.
+It prepares a reduced request near 85 percent of the input limit and retries
+a recognized provider overflow once when it can reduce history or remove pixels.
+When the active request exceeds the available budget, the error carries sizes
+in tokens. An oversized active tool result can be previewed and read in pages
+from the current turn's checkpointed tool messages.
+
+ReAct preserves the current user turn, including selected skills, steering
+and tool-call identities. It keeps the latest completed request and answer
+when they fit and can use excerpts when the model budget is smaller. It can
+summarize earlier turns. The summary call uses the routed model, standard
+model tracing and a 20-second deadline. Its output stays outside the reply
+stream. Provider-reported usage from the summary contributes to turn totals.
+A failed attempt can continue with the projected recent messages if they fit.
+`agent.context_summary_total` records summary outcomes.
+
+ReAct writes a bounded summary to a private checkpoint channel with the
+owning thread ID and the final message ID covered by the summary. Resuming
+the thread uses this state alongside the original messages and pending
+tool approvals. A conversation fork inherits the selected checkpoint and
+its messages. The destination thread builds its own summary when needed,
+using the conversation through the selected reply. Exact document
+restoration reads the original checkpoint messages. Large tool results remain
+in their original tool messages, with bounded text in legacy assistant metadata.
+This projection reduces model input and adds a bounded value to the checkpoint.
+Storage retention and fan-out from long checkpoint chains remain part of #2833.

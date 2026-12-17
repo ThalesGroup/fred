@@ -39,6 +39,7 @@ from fred_runtime.capabilities.registry import CapabilityRegistry
 from fred_runtime.migrations.versions.af7b400b6b16_add_conversation_fork_storage import (
     _install_checkpoint_trigger,
 )
+from fred_runtime.react.middleware.context_compaction import ContextCompactionMiddleware
 from fred_runtime.runtime_support.conversation_editing import (
     EDITING_VERSIONS_KEY,
     capture_editing_versions,
@@ -46,8 +47,16 @@ from fred_runtime.runtime_support.conversation_editing import (
 )
 from fred_runtime.runtime_support.conversation_fork import copy_managed_runtime_fork
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
+from fred_sdk.contracts.context import (
+    BoundRuntimeContext,
+    PortableContext,
+    PortableEnvironment,
+    RuntimeContext,
+)
 from httpx import ASGITransport, AsyncClient
-from langchain_core.messages import ToolMessage
+from langchain.agents import create_agent
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import empty_checkpoint
 from pydantic import JsonValue
@@ -192,7 +201,67 @@ async def test_word_survives_forks_from_a_legacy_branch_and_keeps_checkpoint_edi
             )
         )
 
-    await record("original", "first", 0, {"configurable": {"thread_id": "original"}})
+    graph = create_agent(
+        model=FakeListChatModel(
+            responses=["An editable report was saved.", "Saved"],
+            profile={"max_input_tokens": 12_000},
+        ),
+        checkpointer=checkpointer,
+        middleware=[
+            ContextCompactionMiddleware(
+                binding=BoundRuntimeContext(
+                    runtime_context=RuntimeContext(),
+                    portable_context=PortableContext(
+                        request_id="request",
+                        correlation_id="correlation",
+                        actor="owner",
+                        tenant="team",
+                        environment=PortableEnvironment.DEV,
+                    ),
+                ),
+                kpi=None,
+            ),
+        ],
+    )
+    config = RunnableConfig(configurable={"thread_id": "original"})
+    await graph.ainvoke(
+        {
+            "messages": [
+                HumanMessage("Write the report"),
+                AIMessage(
+                    "",
+                    tool_calls=[
+                        {"id": "write-1", "name": "write_document", "args": {}}
+                    ],
+                ),
+                message,
+                AIMessage("The editable report is ready", id="word-ready"),
+                HumanMessage("Read the data"),
+                AIMessage(
+                    "", tool_calls=[{"id": "read-1", "name": "read_csv", "args": {}}]
+                ),
+                ToolMessage(content="x" * 25_000, tool_call_id="read-1"),
+                AIMessage("Data read"),
+                HumanMessage("Confirm the report is saved"),
+            ],
+        },
+        config=config,
+        durability="sync",
+    )
+    snapshot = await graph.aget_state(config)
+    assert snapshot.values["context_summary"]["through_message_id"] == "word-ready"
+    checkpoint_id = snapshot.config.get("configurable", {}).get("checkpoint_id")
+    assert isinstance(checkpoint_id, str)
+    await history.save_managed_turn(
+        session_id="original",
+        user_id="owner",
+        team_id="team",
+        agent_instance_id="agent",
+        messages=[
+            make_assistant_final("original", "first", 0, "Saved", ui_parts=[word])
+        ],
+        fork_checkpoint_id=checkpoint_id,
+    )
     await fork("original", "legacy", "first", legacy=True)
     assert await markdown("legacy") is None
     assert (await history.get("legacy", "owner"))[-1].metadata.ui_parts == []

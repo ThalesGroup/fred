@@ -37,11 +37,17 @@ A deleted conversation is **hidden immediately**, then permanently erased at the
 end of the retention period the team sets. With no period set, erasure is
 immediate.
 
+In long conversations, the agent can summarize earlier exchanges to fit the
+selected model's context window. You can still read the original messages
+in the conversation.
+
 ## Branching from a reply
 
 Use **Branch from this reply** to start a separate conversation from a
 completed reply. The branch keeps the conversation through that reply and
 starts with the source title. Older replies may lack this action.
+If the branch needs a summary, the agent builds it from the conversation
+through the reply you selected.
 
 To branch from the latest reply, send `/fork` on its own.
 If preparation fails, open the branch and choose **Retry preparation** when
