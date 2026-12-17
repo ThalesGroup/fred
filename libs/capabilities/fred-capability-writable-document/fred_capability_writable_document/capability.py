@@ -247,10 +247,10 @@ async def save_writable_document(
         len(content_markdown),
     )
     # Not "saved": the document lives in this conversation's editor until something
-    # files it among the project's documents, which names it writable_document_id.
+    # files it among this space's documents, which names it writable_document_id.
     message = (
         f"Document '{title}' written in this conversation's editor "
-        f"(document_id={doc_id}). It is not among the project's documents yet; "
+        f"(document_id={doc_id}). It is not among this space's documents yet; "
         "a tool that files it there takes this id as writable_document_id."
     )
     blocks: tuple[ToolContentBlock, ...] = ()
