@@ -1039,7 +1039,7 @@ impl Server {
         }
         let call = Call::new(bound, meta, name, &args)?;
         let drafts = meta.get(DRAFTS_META);
-        let mut outcome = agent_actions::propose(state, &call, async {
+        let outcome = agent_actions::propose(state, &call, async {
             match name {
                 "create_folder" => create(state, bound, decode(args)?).await,
                 "save_to_folder" => save(state, bound, decode(args)?, drafts).await,
@@ -1054,43 +1054,8 @@ impl Server {
             }
         })
         .await?;
-        if name == "create_folder" {
-            point_to_deliverables_folders(state, bound.space, &mut outcome).await?;
-        }
         Ok(outcome)
     }
-}
-
-/// In a project with a process, an activity without activities or a checkpoint with its own
-/// deliverables may have a deliverables folder: a decided folder creation tells the model
-/// so, whatever the person decided. The documents tools do not know whether the agent
-/// reads the process, so no process tool is named.
-async fn point_to_deliverables_folders(
-    state: &AppState,
-    space: Uuid,
-    outcome: &mut Value,
-) -> AppResult<()> {
-    // A proposal still waiting for the person is read by the runtime, not the model.
-    if outcome.get("status").is_none() {
-        return Ok(());
-    }
-    let process: bool =
-        sqlx::query_scalar("select exists(select 1 from process_instance where space_id = $1)")
-            .bind(space)
-            .fetch_one(&state.pool)
-            .await?;
-    if process {
-        let hint = "This project follows a process: an activity without activities, or a \
-            checkpoint with its own deliverables, may have a deliverables folder \
-            (deliverables_folder). A deliverable of one goes there, not into a folder you \
-            create.";
-        let note = match outcome.get("note").and_then(Value::as_str) {
-            Some(note) => format!("{note} {hint}"),
-            None => hint.to_owned(),
-        };
-        outcome["note"] = note.into();
-    }
-    Ok(())
 }
 
 impl ServerHandler for Server {

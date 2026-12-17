@@ -82,7 +82,7 @@ project brings, which the people link to the process once they have it. A missin
 input never prevents working on an activity: work can start from the available
 inputs, with what is assumed in place of the missing one said plainly.
 To file a document as a deliverable, save a copy with save_to_folder into the
-deliverables_folder.id of its activity or checkpoint, never into a folder you create, then
+deliverables_folder.id of its activity or checkpoint, then
 propose_deliverable_link with the document id it returns, naming the activity by
 its number or the checkpoint by its key. propose_deliverable_link links a
 project document to an expected deliverable once the person accepts it on a
