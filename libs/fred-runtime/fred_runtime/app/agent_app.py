@@ -1238,6 +1238,14 @@ def _build_runtime_services(
         project_process="project_process" in effective_capability_ids,
         document_organization="document_organization" in effective_capability_ids,
         control_plane_url=runtime_config.control_plane_url,
+        capabilities=[
+            capability_registry.capability(capability_id)
+            for capability_id in effective_capability_ids
+            if capability_id in capability_registry
+        ]
+        if capability_registry is not None
+        else (),
+        filesystem=runtime_config.filesystem,
     )
     workspace_fs = FredWorkspaceFs(binding=binding, credentials=credential_provider)
     handlers = (

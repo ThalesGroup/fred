@@ -96,7 +96,7 @@ class _Server:
         return {"status": proposal[1], "name": arguments["name"]}
 
 
-async def _load(monkeypatch, server: _Server) -> tuple[Any, ...]:
+async def _load(monkeypatch, server: _Server, drafts: Any = None) -> tuple[Any, ...]:
     """The native tools, loaded by the runtime's own loader."""
 
     async def call_tool(self, name, arguments=None, **kwargs):
@@ -159,6 +159,7 @@ async def _load(monkeypatch, server: _Server) -> tuple[Any, ...]:
         service="documents",
         server_id="document_organization",
         language="fr",
+        drafts=drafts,
     )
     return tuple(
         ContextAwareTool(tool, lambda: binding.runtime_context, lambda: cast(Any, None))
@@ -244,6 +245,31 @@ async def test_a_proposal_pauses_on_its_own_card_and_reads_its_outcome(monkeypat
         None,
     ]
     assert len({meta["fred/graph_task"] for _, _, meta in server.calls}) == 1
+
+
+@pytest.mark.asyncio
+async def test_only_a_proposing_call_names_the_conversations_drafts(monkeypatch):
+    server = _Server()
+    reported = {"writable_document": ["note-1"], "word_template": []}
+
+    async def drafts() -> dict[str, list[str]]:
+        return reported
+
+    model = _Model(
+        script=[
+            AIMessage(content="", tool_calls=[_call("note", "call-1", name="A")]),
+            AIMessage(
+                content="", tool_calls=[_call("create_folder", "call-2", name="B")]
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    agent = _compile(await _load(monkeypatch, server, drafts), model)
+    await _drive(agent, {"messages": [HumanMessage("go")]}, "one")
+    assert [(name, meta.get("fred/drafts")) for name, _, meta in server.calls] == [
+        ("note", None),
+        ("create_folder", reported),
+    ]
 
 
 @pytest.mark.asyncio

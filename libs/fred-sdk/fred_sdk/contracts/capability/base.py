@@ -62,6 +62,7 @@ from langchain.agents.middleware import AgentMiddleware
 from pydantic import BaseModel, ConfigDict
 
 from .context import CapabilityContext, CapabilityIdentity, EmptyModel, SaveContext
+from .drafts import ConversationDrafts
 from .fork import CapabilityForkState
 from .hitl import HitlSpec
 from .manifest import CapabilityManifest, ChatControlSpec, UploadedFile
@@ -213,6 +214,13 @@ class AgentCapability(ABC, Generic[ConfigT, StoredT, TurnOptionsT]):
     ) -> None:
         """Restore into the caller's transaction; no external I/O is allowed."""
         raise NotImplementedError("This capability has no editable fork state")
+
+    async def conversation_drafts(
+        self, session_id: str, user_id: str, agent_instance_id: str
+    ) -> ConversationDrafts | None:
+        """The person's drafts this capability holds in the conversation, read
+        when the agent proposes an action. Default None: not reported."""
+        return None
 
     def chat_controls(self, config: StoredT) -> list[ChatControlSpec]:
         """

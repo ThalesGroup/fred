@@ -15,6 +15,7 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.config import get_config
 from langgraph.types import interrupt
 
+from fred_runtime.runtime_support.conversation_drafts import DRAFTS_META_KEY
 from fred_runtime.runtime_support.tool_approval import (
     PROPOSES_ACTION_META_KEY,
     build_agent_action_request,
@@ -43,6 +44,12 @@ AGENT_ACTION_META_KEY = "fred/agent_action_id"
 _answered_action: ContextVar[str | None] = ContextVar(
     "native_answered_action", default=None
 )
+_drafts: ContextVar[dict[str, list[str]] | None] = ContextVar(
+    "native_drafts", default=None
+)
+
+# The conversation's drafts in this pod, by kind; None when unknown.
+DraftsManifest = Callable[[], Awaitable[dict[str, list[str]] | None]]
 
 
 def _graph_task() -> str | None:
@@ -56,7 +63,8 @@ def _graph_task() -> str | None:
 
 
 class _NativeServiceClient(Client):
-    """Names the executing tool call and its graph task in each call's `_meta`."""
+    """Names the executing tool call and its graph task in each call's `_meta`,
+    and the conversation's drafts for a call that proposes an action."""
 
     async def call_tool(  # type: ignore[override]
         self, name: str, arguments: dict[str, Any] | None = None, **kwargs: Any
@@ -66,6 +74,7 @@ class _NativeServiceClient(Client):
             (TOOL_CALL_META_KEY, active_tool_call_id.get()),
             (GRAPH_TASK_META_KEY, _graph_task()),
             (AGENT_ACTION_META_KEY, _answered_action.get()),
+            (DRAFTS_META_KEY, _drafts.get()),
         ):
             if value:
                 meta[key] = value
@@ -88,7 +97,11 @@ def _awaiting_action(result: object) -> dict[str, Any] | None:
 
 
 def _proposing(
-    call: Callable[..., Awaitable[Any]], *, tool_name: str, language: str | None
+    call: Callable[..., Awaitable[Any]],
+    *,
+    tool_name: str,
+    language: str | None,
+    drafts: DraftsManifest | None,
 ) -> Callable[..., Awaitable[Any]]:
     """Pause a tool that proposed an agent action until the person decides.
 
@@ -98,28 +111,34 @@ def _proposing(
     again finds the same proposal, and the call answered after the pause reads it
     by id, closing it if the person never decided. The answer to the pause decides
     nothing. Where nobody can approve, the approval gate stops the call first.
+    Each call names the conversation's drafts, so that no card offers one this
+    pod does not hold.
     """
 
     async def propose(**arguments: Any) -> Any:
-        result = await call(**arguments)
-        action = _awaiting_action(result)
-        if action is None:
-            return result
-        action_id = str(action.get("id"))
-        interrupt(
-            build_agent_action_request(
-                language=language,
-                action_id=action_id,
-                tool_call_id=active_tool_call_id.get(),
-                tool_name=tool_name,
-                tool_args=arguments,
-            ).model_dump(mode="json")
-        )
-        answered = _answered_action.set(action_id)
+        reported = _drafts.set(await drafts() if drafts is not None else None)
         try:
-            return await call(**arguments)
+            result = await call(**arguments)
+            action = _awaiting_action(result)
+            if action is None:
+                return result
+            action_id = str(action.get("id"))
+            interrupt(
+                build_agent_action_request(
+                    language=language,
+                    action_id=action_id,
+                    tool_call_id=active_tool_call_id.get(),
+                    tool_name=tool_name,
+                    tool_args=arguments,
+                ).model_dump(mode="json")
+            )
+            answered = _answered_action.set(action_id)
+            try:
+                return await call(**arguments)
+            finally:
+                _answered_action.reset(answered)
         finally:
-            _answered_action.reset(answered)
+            _drafts.reset(reported)
 
     return propose
 
@@ -134,6 +153,7 @@ async def load_native_service_tools(
     service: str,
     server_id: str,
     language: str | None = None,
+    drafts: DraftsManifest | None = None,
 ) -> tuple[BaseTool, ...]:
     """Use the server's schema, without a second Python business model or catalog.
 
@@ -142,7 +162,8 @@ async def load_native_service_tools(
     for agents working on their project's process, or `documents` for agents
     organizing the space's documents) and `server_id` the trusted service its
     tools are tagged with. A tool declaring `fred/proposes_action` pauses on the
-    agent action it proposes until the person decides.
+    agent action it proposes until the person decides; `drafts` lists the
+    conversation's drafts sent with each of its calls.
     """
     grant = await credentials.credentials()
     parameters = {**grant.parameters, "session_id": session_id}
@@ -186,7 +207,10 @@ async def load_native_service_tools(
             )
             if proposes:
                 coroutine = _proposing(
-                    coroutine, tool_name=candidate.name, language=language
+                    coroutine,
+                    tool_name=candidate.name,
+                    language=language,
+                    drafts=drafts,
                 )
             tools.append(
                 tool.model_copy(

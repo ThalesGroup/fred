@@ -1247,6 +1247,55 @@ async def test_mcp_receiver_403_is_local_after_discovery(
 
 
 @pytest.mark.asyncio
+async def test_native_proposals_ask_the_agents_capabilities_for_its_drafts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from fred_runtime.common import native_service_mcp
+    from fred_runtime.common.outbound_credentials import static_person_provider
+    from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
+    from fred_sdk.contracts.capability.drafts import ConversationDrafts
+
+    calls: list[dict[str, Any]] = []
+
+    async def load(**kwargs: Any) -> tuple[()]:
+        calls.append(kwargs)
+        return ()
+
+    monkeypatch.setattr(native_service_mcp, "load_native_service_tools", load)
+    binding = _binding().model_copy(
+        update={
+            "runtime_context": RuntimeContext(
+                space_id="team-1",
+                session_id="session-1",
+                user_id="person-1",
+                agent_instance_id="agent-1",
+            )
+        }
+    )
+    drafting = SimpleNamespace(
+        conversation_drafts=AsyncMock(
+            return_value=ConversationDrafts(kind="word_template")
+        )
+    )
+    provider = FredMcpToolProvider(
+        binding=binding,
+        settings=_AgentSettings(),
+        credentials=static_person_provider("test"),
+        document_organization=True,
+        control_plane_url="http://control-plane-backend:8222/control-plane/v1",
+        capabilities=[cast(Any, drafting)],
+    )
+    await provider.activate()
+    (call,) = calls
+    assert await call["drafts"]() == {"word_template": []}
+    drafting.conversation_drafts.assert_awaited_once_with(
+        "session-1", "person-1", "agent-1"
+    )
+
+
+@pytest.mark.asyncio
 async def test_project_process_tools_come_from_the_conversation_space(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

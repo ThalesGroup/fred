@@ -53,6 +53,7 @@ from fred_core.common.fastapi_handlers import (
 from fred_core.common.team_id import is_personal_team_id
 from fred_core.documents.selection import DocumentScope
 from fred_core.documents.transport import DocumentAccessContext
+from fred_core.filesystem.structures import BaseFilesystem
 from fred_core.kpi.base_kpi_writer import BaseKPIWriter
 from fred_core.kpi.kpi_writer_structures import KPIActor
 from fred_core.logs.propagation import outbound_context_headers
@@ -66,6 +67,7 @@ from fred_core.store.vector_search import (
 )
 from fred_core.technical_tracing import TechnicalTracer
 from fred_sdk.contracts.builtin_tool_refs import canonical_builtin_tool_ref
+from fred_sdk.contracts.capability import AgentCapability
 from fred_sdk.contracts.context import (
     BoundRuntimeContext,
     JsonScalar,
@@ -2166,8 +2168,14 @@ class FredMcpToolProvider(ToolProviderPort):
         project_process: bool = False,
         document_organization: bool = False,
         control_plane_url: str | None = None,
+        capabilities: Sequence[AgentCapability] = (),
+        filesystem: BaseFilesystem | None = None,
     ) -> None:
         self._settings = settings
+        # The agent's capabilities and the conversation files, which hold the
+        # drafts a proposed action may name.
+        self._capabilities = tuple(capabilities)
+        self._filesystem = filesystem
         # Native Control Plane MCP services: (URL segment, trusted server id).
         self._native_services = tuple(
             service
@@ -2204,6 +2212,12 @@ class FredMcpToolProvider(ToolProviderPort):
             from fred_runtime.common.native_service_mcp import (
                 load_native_service_tools,
             )
+            from fred_runtime.conversation_filesystem import (
+                ConversationFilesystemService,
+            )
+            from fred_runtime.runtime_support.conversation_drafts import (
+                conversation_drafts,
+            )
 
             context = self._agent.runtime_context
             if (
@@ -2214,6 +2228,25 @@ class FredMcpToolProvider(ToolProviderPort):
                 raise RuntimeError(
                     "Native Control Plane services require Control Plane and a bound conversation."
                 )
+            workspace = (
+                ConversationFilesystemService(
+                    self._filesystem, context.session_id
+                ).scratchpad()
+                if self._filesystem is not None
+                else None
+            )
+            drafts = (
+                partial(
+                    conversation_drafts,
+                    self._capabilities,
+                    workspace,
+                    session_id=context.session_id,
+                    user_id=context.user_id,
+                    agent_instance_id=context.agent_instance_id,
+                )
+                if context.user_id and context.agent_instance_id
+                else None
+            )
             credentials = resolve_credential_provider(
                 explicit=self._agent.credential_provider,
                 person_token_getter=partial(_workspace_access_token, context),
@@ -2233,6 +2266,7 @@ class FredMcpToolProvider(ToolProviderPort):
                     service=service,
                     server_id=server_id,
                     language=context.language,
+                    drafts=drafts,
                 )
             # Use the same result/error boundary as other MCP tools: the raw
             # LangChain MCP artifact is not a Fred ToolInvocationResult.

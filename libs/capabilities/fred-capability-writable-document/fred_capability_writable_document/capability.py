@@ -57,6 +57,7 @@ from fred_sdk.contracts.capability import (
     EmptyModel,
     SidePanelSpec,
 )
+from fred_sdk.contracts.capability.drafts import ConversationDrafts
 from fred_sdk.contracts.context import (
     ToolContentBlock,
     ToolContentKind,
@@ -425,3 +426,12 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
         self, ctx: CapabilityContext[EmptyModel, EmptyModel]
     ) -> list[AgentMiddleware]:
         return [_WritableDocumentMiddleware(ctx)]
+
+    async def conversation_drafts(
+        self, session_id: str, user_id: str, agent_instance_id: str
+    ) -> ConversationDrafts:
+        records = await get_writable_document_store().list_for_session(session_id)
+        return ConversationDrafts(
+            kind="writable_document",
+            refs=frozenset(r.document_id for r in records if r.user_id == user_id),
+        )
