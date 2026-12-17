@@ -12,7 +12,7 @@ Fred v5 Weaver fresh installations. Upgrades from Swift or earlier Weaver instal
 ## Prerequisites
 
 Deploy matching frontend, Control Plane and Agent Pod components together. The
-initialization command or deployment hook applies SQL migration `0005_business_process`
+initialization command or deployment hook applies SQL migration `0011_business_process`
 after the `0001_schema` baseline; API startup verifies the schema.
 
 ## Configuration
@@ -31,7 +31,7 @@ Use the normal fresh-install deployment procedure. Migration `0005` adds:
 - the process assistant columns of `organization_prompt_settings`;
 - `space_role_grant.granted_at`.
 
-Migration `0011_process_checkpoints` adds the `checkpoint_go`,
+Migration `0017_process_checkpoints` adds the `checkpoint_go`,
 `checkpoint_go_with_conditions`, `checkpoint_no_go` and `checkpoint_reopened` journal
 event kinds; it adds no table or column. After the migrations, `initialize-schema`
 upgrades every stored process YAML (team drafts, published versions, project copies):
@@ -39,7 +39,7 @@ each phase `gate` becomes a top-level checkpoint after its phase, and each decid
 gated phase becomes the matching checkpoint decision. The upgrade is idempotent and
 keeps YAML comments.
 
-Migration `0012_process_guidance` maps the `to_validate` process status to `done`,
+Migration `0018_process_guidance` maps the `to_validate` process status to `done`,
 narrows its check constraint to `running`, `done` and `no_go`, and drops
 `agent_action.denial`. After it, `initialize-schema` removes activity `review_by` and
 `completion.by` from every stored process YAML, maps activities awaiting validation or
@@ -47,7 +47,7 @@ validated to done, drops phase decisions and the final validation, and marks the
 leftover activities of a decided phase skipped so it still reads done. Journal rows of
 former event kinds stay readable.
 
-Migration `0013_process_work` merges each project process's Resources folder map and
+Migration `0019_process_work` merges each project process's Resources folder map and
 Wiki page map, formerly split into `phases` and `activities`, into one `work` map keyed
 by phase or activity key (keys are unique across the process); it is idempotent. After
 it, `initialize-schema` renames the retired `context` key of phases and activities to

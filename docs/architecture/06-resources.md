@@ -210,11 +210,11 @@ becomes a checkpoint after its phase; activity `review_by` and `completion.by`
 are removed from drafts, versions and applied copies; an activity awaiting
 validation or validated becomes done, phase decisions and the final validation
 are dropped, and the leftover activities of a decided phase become skipped so
-the phase still reads done. Migration 0012 maps the former `to_validate` status
+the phase still reads done. Migration 0018 maps the former `to_validate` status
 to `done`; old journal kinds stay readable. A pasted YAML still holding a retired
 key is rejected by `deny_unknown_fields` with a message saying what changed.
 The same upgrade renames the retired `context` key of phases and activities to
-`guidance` in place, values and comments kept. Migration 0013 merges each
+`guidance` in place, values and comments kept. Migration 0019 merges each
 instance's folder and Wiki page maps, formerly split by phase and activity, into
 one `work` map keyed like the process.
 

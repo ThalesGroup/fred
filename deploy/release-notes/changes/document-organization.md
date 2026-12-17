@@ -14,8 +14,8 @@ Fred v5 Weaver fresh installations. Upgrades from Swift or earlier Weaver instal
 Deploy matching frontend, Control Plane, Knowledge Flow worker and agent pod
 versions together: the worker writes the placement of a document's chunks with
 its search inclusion. The initialization command or deployment hook applies SQL
-migrations `0006_document_copy_provenance` to `0010_process_language` after
-`0005_business_process`; API startup verifies the schema.
+migrations `0012_document_copy_provenance` to `0016_process_language` after
+`0011_business_process`; API startup verifies the schema.
 
 ## Configuration
 

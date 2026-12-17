@@ -55,7 +55,7 @@ checkpoints:
   - { key: go, name: Go, needs: [frame], by: lead }
 ";
 
-const MIGRATION_0013: &str = include_str!("../../migrations/0013_process_work.sql");
+const MIGRATION_0019: &str = include_str!("../../migrations/0019_process_work.sql");
 
 /// An organization, a team and a project where `editor` writes and `reader` reads.
 async fn spaces(pool: &PgPool) -> (Uuid, Uuid, Uuid) {
@@ -759,7 +759,7 @@ async fn process_storage_from_before_nested_work_moves_forward_once() {
         let pool = pool.clone();
         async move {
             let mut tx = pool.begin().await.unwrap();
-            sqlx::raw_sql(MIGRATION_0013).execute(&mut *tx).await?;
+            sqlx::raw_sql(MIGRATION_0019).execute(&mut *tx).await?;
             tx.commit().await
         }
     };
@@ -773,7 +773,7 @@ async fn process_storage_from_before_nested_work_moves_forward_once() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let refused = sqlx::raw_sql(MIGRATION_0013).execute(&mut *tx).await;
+    let refused = sqlx::raw_sql(MIGRATION_0019).execute(&mut *tx).await;
     assert!(refused.unwrap_err().to_string().contains("under one key"),);
     tx.rollback().await.unwrap();
     assert_eq!(maps().await, (old_folders, old_pages));
