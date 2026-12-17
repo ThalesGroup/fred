@@ -358,6 +358,8 @@ export function toThreadMessages(
   for (const [segmentIndex, eid] of order.entries()) {
     const msgs = groups.get(eid)!;
     const isLast = eid === lastEid;
+    const streamingHere =
+      isStreaming && isLast && (streamingExchangeId === undefined || streamingExchangeId === segmentOrigins.get(eid));
 
     const userMsg = msgs.find((m) => m.role === "user" && (m.channel as string) !== "hitl_response");
     if (userMsg) {
@@ -552,12 +554,7 @@ export function toThreadMessages(
       }
     }
 
-    if (
-      traceMessages.length > 0 ||
-      finalMessages.length > 0 ||
-      metadataMessages.length > 0 ||
-      (isStreaming && isLast)
-    ) {
+    if (traceMessages.length > 0 || finalMessages.length > 0 || metadataMessages.length > 0 || streamingHere) {
       const sources: VectorSearchHit[] = [];
       const sourceKeys = new Set<string>();
       const uiParts: RawUiPart[] = [];
@@ -609,11 +606,7 @@ export function toThreadMessages(
           ? { inheritedLocalDocuments }
           : {}),
         text: finalMessages.map(dialogueText).join(""),
-        isStreaming:
-          isStreaming &&
-          isLast &&
-          (streamingExchangeId === undefined || streamingExchangeId === segmentOrigins.get(eid)) &&
-          !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
+        isStreaming: streamingHere && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
         traceMessages,
         hitlAnswerSummariesByCallId,
         sources,
@@ -623,6 +616,20 @@ export function toThreadMessages(
         marginalTokenUsage: marginal,
       });
     }
+  }
+
+  // A continuation starts streaming without an optimistic user message.
+  if (isStreaming && streamingExchangeId && !exchanges.groups.has(streamingExchangeId)) {
+    const pendingIndex = result.findIndex((row) => row.steeringState === "pending");
+    result.splice(pendingIndex === -1 ? result.length : pendingIndex, 0, {
+      id: `${streamingExchangeId}:assistant`,
+      role: "assistant",
+      isStreaming: true,
+      text: "",
+      traceMessages: [],
+      sources: [],
+      uiParts: [],
+    });
   }
 
   return result;

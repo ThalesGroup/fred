@@ -50,6 +50,34 @@ it("keeps the previous exchange settled during send preflight", () => {
   expect(duringStream.map((row) => row.isStreaming)).toEqual([false, true]);
 });
 
+it("shows a continuation's activity before its first frame", () => {
+  const finished = msg({ exchange_id: "previous", parts: [{ type: "text", text: "Finished" }] });
+  const pending = msg({
+    role: "user",
+    exchange_id: "",
+    rank: -1,
+    parts: [{ type: "text", text: "Change direction" }],
+    metadata: { extras: { steered_message_id: "pending", steering_state: "pending" } },
+  });
+  const rows = toThreadMessages([finished, pending], true, null, [], "continuation");
+  expect(rows).toMatchObject([
+    { id: "previous:assistant", isStreaming: false },
+    { id: "continuation:assistant", isStreaming: true, text: "", traceMessages: [] },
+    { steeringState: "pending" },
+  ]);
+  const firstFrame = msg({ exchange_id: "continuation", rank: 1, parts: [{ type: "text", text: "Continuing" }] });
+  const streamed = toThreadMessages([finished, firstFrame, pending], true, null, [], "continuation");
+  expect(streamed).toMatchObject([
+    { id: "previous:assistant", isStreaming: false },
+    { id: rows[1].id, isStreaming: true, text: "Continuing" },
+    { id: rows[2].id, steeringState: "pending" },
+  ]);
+  expect(toThreadMessages([finished, pending], false, null, [], "continuation").map(({ id }) => id)).toEqual([
+    rows[0].id,
+    rows[2].id,
+  ]);
+});
+
 it("uses the server exchange ID for a freshly streamed fork candidate", () => {
   const rows = toThreadMessages(
     [
