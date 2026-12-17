@@ -96,7 +96,7 @@ campaigns must belong to the requested scope.
 - On Docker, for an observation session, start all of Fred with
   `make fred-json FRED_CHECKOUT=<checkout>` from deployment-factory, in the
   background: same commands and ports as `make run`, JSON logs per component in
-  `/tmp/fred-structured-logs/`, collected into Loki and visible to the developer
+  `~/.local/state/fred/structured-logs/`, collected into Loki and visible to the developer
   at <http://localhost:3002/d/fred-local-logs/fred-logs>. `make fred-stop` stops
   it. Otherwise, or for a single component:
 - One supervised process per component, started from its own directory, with

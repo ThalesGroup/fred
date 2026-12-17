@@ -60,7 +60,7 @@ as evidence, not as proof that emitted logs meet these requirements:
 Local collectors differ by variant. k3d: Fluent Bit -> OpenSearch `k3d-logs-*`.
 Docker Compose: `make fred-json FRED_CHECKOUT=<checkout>` in deployment-factory
 starts Loki, Alloy and Grafana, then every Fred process with JSON logs in
-`/tmp/fred-structured-logs/<component>.log`, which Alloy collects. The developer
+`~/.local/state/fred/structured-logs/<component>.log`, which Alloy collects. The developer
 reads them at <http://localhost:3002/d/fred-local-logs/fred-logs>. Without it,
 plain `make run` output is not collected.
 

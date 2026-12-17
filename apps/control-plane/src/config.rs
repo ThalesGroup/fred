@@ -190,7 +190,8 @@ impl Configuration {
     pub fn load() -> Result<(String, Self)> {
         let path =
             std::env::var("CONFIG_FILE").unwrap_or_else(|_| "./config/configuration.yaml".into());
-        let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {path}"))?;
+        let text = std::fs::read_to_string(&path)
+            .with_context(|| format!("cannot read CONFIG_FILE: {path}"))?;
         let config: Self = serde_yaml_ng::from_str(&text).map_err(|_| {
             anyhow::anyhow!(
                 "invalid configuration YAML: check field names and types; input values are withheld"
@@ -360,6 +361,7 @@ mod tests {
         let config: Configuration =
             serde_yaml_ng::from_str(include_str!("../config/configuration_prod.yaml")).unwrap();
         config.validate().unwrap();
+        assert_eq!(config.app.metrics_port, Some(9222));
     }
 
     #[test]

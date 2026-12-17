@@ -167,9 +167,9 @@ docker-prepare: ## What k3d's install hooks do, against Docker Compose: database
 	DATABASE_URL=postgresql://fred_cp:$(LOCAL_PASSWORD)@localhost:5432/$(WEAVER_DATABASE) \
 		$(MAKE) -C apps/control-plane initialize-schema
 	$(MAKE) -C apps/knowledge-flow-worker dev
-	@mkdir -p apps/control-plane/target
+	@mkdir -p apps/control-plane/config
 	cd apps/knowledge-flow-worker && .venv/bin/python -m knowledge_flow_worker.features.scheduler.export_contract \
-		--configuration config/configuration_worker.yaml > ../control-plane/target/worker-contract.json
+		--configuration config/configuration_worker.yaml > ../control-plane/config/worker-contract.json
 	@echo "✓ docker-prepare done."
 
 ##@ Run
