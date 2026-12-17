@@ -33,6 +33,12 @@
     background: var(--surface-container-highest);
   }
 
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  &:focus-visible,
   .container[data-open="true"] & {
     outline: 2px solid var(--primary);
     border-color: transparent;
@@ -79,6 +85,12 @@
   overflow: hidden;
 }
 
+.container[data-dropdown-align="start"] .dropdown {
+  right: auto;
+  left: 0;
+  max-inline-size: 100cqi;
+}
+
 .dropdownTop {
   display: flex;
   align-items: stretch;
@@ -104,6 +116,11 @@
     background: var(--state-on-surface-hover);
   }
 
+  &:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
+
   &.active {
     color: var(--primary);
     font-weight: 600;
@@ -122,6 +139,36 @@
   gap: var(--spacing-s);
   padding: var(--spacing-m);
   min-width: 240px;
+}
+
+.rangeError {
+  margin: 0;
+  color: var(--error);
+  font: var(--font-body-small);
+}
+
+.untilNow {
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+@container (max-width: 28rem) {
+  .container[data-dropdown-align="start"] {
+    .dropdownTop {
+      flex-direction: column;
+    }
+
+    .divider {
+      margin: 0 var(--spacing-m);
+      width: auto;
+      height: 1px;
+    }
+
+    .customPanel,
+    .presets {
+      min-width: 0;
+    }
+  }
 }
 
 /* `width: 0; min-width: 100%` fills the dropdown without stretching it to the whole scrollable
@@ -168,8 +215,4 @@
 .monthItem {
   border-radius: var(--radius-s);
   padding: var(--spacing-2xs) var(--spacing-xs);
-
-  &:focus-visible {
-    outline: 2px solid var(--primary);
-  }
 }

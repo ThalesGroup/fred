@@ -62,6 +62,13 @@ export default function AdminNavbar() {
     },
     {
       type: "link",
+      label: t("rework.admin.compliance.title"),
+      icon: { category: "outlined", type: "shield", filled: false },
+      linkProps: { to: "/admin/compliance" },
+      requires: "complianceExport",
+    },
+    {
+      type: "link",
       label: t("rework.admin.conversationTraces.title"),
       icon: { category: "outlined", type: "bug_report", filled: false },
       linkProps: { to: "/admin/conversation-traces" },
