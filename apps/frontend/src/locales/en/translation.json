@@ -1003,7 +1003,7 @@
       "alreadyCompact": "There is no earlier context to compact",
       "busy": "Wait until the current turn or approval finishes",
       "replyUnavailable": "Compaction requires a saved reply with a checkpoint",
-      "unavailable": "Context compaction is available in supported ReAct conversations",
+      "unavailable": "Context compaction is unavailable in this conversation",
       "failed": "The conversation context could not be compacted"
     },
     "commandMenu": {
@@ -6829,7 +6829,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges. The chat shows manual compaction in progress and confirms when it succeeds. Hover over the ring to see how much space the retained history takes up."
+          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges. The chat shows when compaction starts and finishes, whether you started it or it ran automatically. Hover over the ring to see how much space the retained history takes up."
         },
         "skill": {
           "title": "Use a skill",

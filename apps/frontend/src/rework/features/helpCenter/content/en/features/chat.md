@@ -37,9 +37,9 @@ A deleted conversation is **hidden immediately**, then permanently erased at the
 end of the retention period the team sets. With no period set, erasure is
 immediate.
 
-In long conversations, the agent can summarize earlier exchanges to fit the
-selected model's context window. You can still read the original messages
-in the conversation.
+In supported conversations, compaction can run automatically as the context
+window of the selected model fills, including while the agent is working with
+tools. You can still read the original messages in the conversation.
 While the summary is in progress, a chat message identifies the compaction
 as automatic or manual.
 The conversation shows **Context compacted automatically** before the reply

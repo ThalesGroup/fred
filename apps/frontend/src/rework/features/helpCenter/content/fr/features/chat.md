@@ -40,9 +40,10 @@ Une conversation supprimée est **masquée immédiatement**, puis effacée
 définitivement au terme du délai de rétention fixé par l'équipe. Sans délai
 défini, l'effacement est immédiat.
 
-Dans une conversation longue, l'agent peut résumer les premiers échanges pour
-respecter la fenêtre de contexte du modèle choisi. Vous pouvez relire les
-messages d'origine dans la conversation.
+Dans les conversations compatibles, la compaction peut se lancer automatiquement
+quand la fenêtre de contexte du modèle choisi se remplit, y compris pendant
+un échange qui utilise des outils. Vous pouvez relire les messages d'origine
+dans la conversation.
 Pendant le résumé, un message dans le fil précise si la compaction est
 automatique ou manuelle.
 Le fil affiche **Contexte compacté automatiquement** avant la réponse qui

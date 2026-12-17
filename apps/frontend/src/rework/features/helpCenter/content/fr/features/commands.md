@@ -48,8 +48,9 @@ pour la lancer.
   retrouver la précédente dans la liste des conversations.
 - `/fork` crée une branche à partir de la dernière réponse de l'assistant.
   La conversation d'origine reste disponible.
-- `/compact` résume les échanges précédents dans les conversations compatibles
-  et garde le dernier échange en entier. Attendez la fin de la réponse ou de
+- `/compact` résume les échanges précédents dans les conversations compatibles,
+  même avant que la compaction automatique soit nécessaire, et garde le dernier
+  échange en entier. Attendez la fin de la réponse ou de
   l'approbation en cours. Les messages et les documents d'origine restent accessibles.
   Le fil indique la compaction manuelle en cours, puis confirme sa réussite.
   Si la dernière réponse n'a pas de point de reprise, poursuivez la conversation

@@ -3445,9 +3445,10 @@ limits and HTTP 413 remain outside issue #2253.
 
 ### 8.53 ✅ ReAct model-input size budget, in addition to the message-count trim — TURN-04 partial (#2350, 2026-08-13)
 
-**ReAct-only slice of TURN-04's "turn resource bounds" finding** (full finding
-still open for Deep and Graph, and for persisted-checkpoint compaction — see
-[#2343](https://github.com/ThalesGroup/fred/issues/2343)). Field incident
+**Original ReAct slice of TURN-04's "turn resource bounds" finding**
+([#2343](https://github.com/ThalesGroup/fred/issues/2343)). Section 8.130
+covers the subsequent checkpoint-based compaction work for ReAct and Deep.
+Field incident
 (2026-08-12, `mistral-small-2603`): a session stayed at ~25 turns, far under
 `_V2_MAX_HISTORY_MESSAGES = 500`, while a 115k-character tool result followed
 a few turns later by a 22k-character generated document pushed one call's
@@ -8077,8 +8078,8 @@ in their original tool messages, with bounded text in legacy assistant metadata.
 This projection reduces model input and adds a bounded value to the checkpoint.
 Storage retention and fan-out from long checkpoint chains remain part of #2833.
 
-Managed ReAct conversations expose `POST /agents/context` for context measurement
-and explicit compaction. The route uses the managed execution authorization and
+Managed ReAct and Deep conversations expose `POST /agents/context` for context
+measurement and explicit compaction. The route uses the managed execution authorization and
 model routing. Its estimate covers retained conversation messages and uses the
 routed model's input budget. `/compact` can summarize a bounded prefix below the
 automatic threshold while keeping the latest completed exchange.
@@ -8088,7 +8089,7 @@ messages and reply anchors available. It checks the completed head at commit
 time. A newer chat checkpoint takes precedence over maintenance. An open
 interrupt or unfinished exchange makes the command unavailable.
 
-A root checkpoint commit that writes a ReAct summary emits the
+A root checkpoint commit that writes a ReAct or Deep summary emits the
 `context_compacted` status before the terminal turn event. The transcript
 stores it as a `system_note` row with `metadata.context_compaction` set to
 `automatic`. Manual compaction sets `context_compacted_after` on the reply
@@ -8098,3 +8099,16 @@ route returns `compaction_after_rank` so the chat can place the notice at
 once. Neither operation creates a reply anchor. Fork copies an automatic
 notice inside its transcript prefix and a manual notice only for replies
 strictly earlier than the selected reply.
+
+Deep uses its native `SummarizationMiddleware` and the selected model's routed
+input budget before model calls, including after a tool returns. The root
+middleware reports progress while the native summary runs. `/compact` calls
+Deep's native `compact_conversation` tool outside the chat graph with a forced
+threshold and retains the latest exchange. The maintenance checkpoint stores
+Deep's summary event and archive identifier. The tool acknowledgement stays
+outside the transcript. A manual recovery file gets its own path within the
+conversation and links to the previous archive section when one exists. A
+rejected checkpoint update discards the new file. Fork inherits the native
+summary at its selected checkpoint and drops the link to the source archive,
+which may include later exchanges. The copied transcript retains the original
+messages available at that reply.

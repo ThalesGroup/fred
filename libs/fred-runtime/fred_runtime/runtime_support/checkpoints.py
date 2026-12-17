@@ -37,6 +37,8 @@ from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata, PendingWri
 
 TURN_BINDING_KEY = "fred_turn_binding"
 REACT_CONTEXT_SUMMARY_CHANNEL = "context_summary"
+DEEP_CONTEXT_SUMMARY_CHANNEL = "_summarization_event"
+CONTEXT_COMPACTION_PROGRESS = "context_compaction_progress"
 CONTEXT_COMPACTED_STATUS = "context_compacted"
 
 
@@ -47,7 +49,7 @@ class CheckpointWriteObservation:
     failed: bool = False
     exchange_id: str | None = None
     target_options: dict[str, dict[str, Any]] = field(default_factory=dict)
-    react_context_compacted: bool = False
+    context_compacted: bool = False
 
     @property
     def persisted(self) -> bool:

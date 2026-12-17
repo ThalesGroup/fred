@@ -3192,14 +3192,17 @@ async def _authorize_and_resolve(
     return internal_req, target
 
 
-async def _operate_managed_react_context(
+async def _operate_managed_context(
     body: ConversationContextRequest,
     request: RuntimeExecuteRequest,
     target: _ResolvedExecutionTarget,
     container: PodApplicationContext,
+    *,
+    commit_before: float | None,
 ) -> ConversationContextUsage:
-    """Resolve the authorized ReAct model and operate on its own checkpoint."""
-    if target.definition.execution_category != ExecutionCategory.REACT:
+    """Resolve the authorized model and operate on its own checkpoint."""
+    category = target.definition.execution_category
+    if category not in (ExecutionCategory.REACT, ExecutionCategory.DEEP):
         raise HTTPException(404, "react_context_unavailable")
     config = get_runtime_context().config
     checkpointer = config.checkpointer
@@ -3229,7 +3232,12 @@ async def _operate_managed_react_context(
         else None
     )
     binding = BoundRuntimeContext(
-        runtime_context=request.runtime_context or RuntimeContext(),
+        runtime_context=(request.runtime_context or RuntimeContext()).model_copy(
+            update={
+                "agent_instance_id": body.agent_instance_id,
+                "session_id": session_id,
+            }
+        ),
         portable_context=PortableContext(
             request_id=str(current_context().get("request_id") or uuid4()),
             correlation_id=str(current_context().get("correlation_id") or uuid4()),
@@ -3254,11 +3262,19 @@ async def _operate_managed_react_context(
     )
     try:
         model, _ = factory.build_for_chat(definition=target.definition, binding=binding)
+        deep_backend = None
+        if category == ExecutionCategory.DEEP:
+            filesystem = _build_conversation_filesystem(binding)
+            if filesystem is None:
+                raise HTTPException(404, "react_context_unavailable")
+            deep_backend, _ = build_conversation_filesystem(filesystem)
         return await operate_conversation_context(
             checkpointer,
             model,
             binding,
             compact=body.compact,
+            deep_backend=deep_backend,
+            commit_before=commit_before,
             kpi=container.get_kpi_writer(),
             tracer=build_default_tracer() if body.compact else None,
             mark_compacted=partial(
@@ -5536,7 +5552,7 @@ async def _stream(
                         turn_options=request.turn_options,
                         continue_exchange=request.interrupted_action == "continue",
                         compaction_committed=bool(
-                            checkpoint and checkpoint.react_context_compacted
+                            checkpoint and checkpoint.context_compacted
                         ),
                     )
                 )
@@ -9008,7 +9024,8 @@ def _build_agent_router(
         ),
         container: PodApplicationContext = Depends(get_pod_container),
     ) -> ConversationContextUsage:
-        """Inspect or compact a managed ReAct session without starting a chat turn."""
+        """Inspect or compact a managed ReAct or Deep session without starting a chat turn."""
+        commit_before = time.monotonic() + 30 if body.compact else None
         if body.compact and not body.session_id:
             raise HTTPException(422, "context_session_required")
         try:
@@ -9030,8 +9047,8 @@ def _build_agent_router(
             capability_registry=_capability_registry_of(http_request),
         )
         try:
-            return await _operate_managed_react_context(
-                body, request, target, container
+            return await _operate_managed_context(
+                body, request, target, container, commit_before=commit_before
             )
         finally:
             _discard_run_record(target.credential_provider)

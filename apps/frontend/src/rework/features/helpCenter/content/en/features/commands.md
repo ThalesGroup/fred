@@ -45,8 +45,9 @@ its own, press **Enter** to run it.
   the previous one from the conversation list.
 - `/fork` branches from the latest assistant reply. The original conversation
   remains available.
-- `/compact` summarizes earlier exchanges in a supported conversation and
-  keeps the latest exchange available in full. Wait for the current response
+- `/compact` summarizes earlier exchanges in a supported conversation, even
+  before automatic compaction is needed, and keeps the latest exchange in full.
+  Wait for the current response
   or approval to finish before using it. The original messages and documents
   stay accessible. The chat shows manual compaction in progress and confirms
   when it succeeds.

@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field, JsonValue
 from sqlalchemy import (
     LargeBinary,
     Text,
+    bindparam,
     case,
     column,
     func,
@@ -40,7 +41,9 @@ from sqlalchemy.sql.dml import Insert
 from sqlalchemy.sql.schema import Table
 
 from fred_runtime.capabilities.registry import CapabilityRegistry
+from fred_runtime.deep.context_compaction import detach_deep_history_path
 from fred_runtime.runtime_support.checkpoints import (
+    DEEP_CONTEXT_SUMMARY_CHANNEL,
     graph_thread_id,
     graph_thread_prefix,
 )
@@ -882,4 +885,54 @@ async def _copy_checkpoints(
         if remaining < 0:
             raise ConversationForkUnavailable("checkpoint_copy_limit")
         await conn.execute(_copy_rows(bt, "thread_id", target, where_blobs))
+        native_versions = [
+            (ns, version)
+            for ns, channel, version in batch
+            if channel == DEEP_CONTEXT_SUMMARY_CHANNEL
+        ]
+        if native_versions:
+            await _detach_deep_history_paths(conn, cp, target, native_versions)
     return root_ids
+
+
+async def _detach_deep_history_paths(
+    conn: AsyncConnection,
+    cp: FredSqlCheckpointer,
+    target: str,
+    versions: list[tuple[str, str]],
+) -> None:
+    # The source archive can contain turns after the selected fork checkpoint.
+    b = cp.blobs_table.c
+    scope = (b.thread_id == target, b.channel == DEEP_CONTEXT_SUMMARY_CHANNEL)
+    rows = (
+        await conn.execute(
+            select(b.checkpoint_ns, b.version, b.value_type, b.value_blob).where(
+                *scope,
+                b.value_type != "empty",
+                tuple_(b.checkpoint_ns, b.version).in_(versions),
+            )
+        )
+    ).all()
+    replacements = []
+    for row in rows:
+        event = cp.serde.loads_typed((row.value_type, bytes(row.value_blob)))
+        detached = detach_deep_history_path(event)
+        if detached is not event:
+            value_type, value_blob = cp.serde.dumps_typed(detached)
+            replacements.append(
+                {
+                    "ns": row.checkpoint_ns,
+                    "version_id": row.version,
+                    "value_type": value_type,
+                    "value_blob": value_blob,
+                }
+            )
+    if replacements:
+        await conn.execute(
+            cp.blobs_table.update().where(
+                *scope,
+                b.checkpoint_ns == bindparam("ns"),
+                b.version == bindparam("version_id"),
+            ),
+            replacements,
+        )

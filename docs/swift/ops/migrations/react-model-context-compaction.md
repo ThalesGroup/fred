@@ -1,6 +1,6 @@
 ---
 schema: 1
-title: "Use model token budgets for ReAct context"
+title: "Use model token budgets for ReAct and Deep context"
 impact: minor
 configuration: production
 configuration_reason: "The bundled and Helm-mounted model catalogs declare context limits using existing optional profile fields."
@@ -8,7 +8,8 @@ configuration_reason: "The bundled and Helm-mounted model catalogs declare conte
 
 ## Applicability
 
-Agent pods running ReAct and pods using the bundled or Helm-mounted chat model catalog.
+Agent pods running ReAct or Deep, and pods using the bundled or Helm-mounted
+chat model catalog.
 
 ## Prerequisites
 
@@ -34,12 +35,12 @@ column to `session_history`.
 
 Continue a conversation after a large tool result and verify the continuation
 uses the original request and plan. Fork a completed reply from that conversation
-and check that the branch can continue from its selected reply. Use the
-`llm.call_latency_ms` and `agent.context_summary_total` metrics to inspect
-compaction alongside the regular model calls.
+and check that the branch can continue from its selected reply. Use
+`llm.call_latency_ms` to inspect model calls and `agent.context_summary_total`
+to inspect ReAct summaries.
 
-On an idle ReAct conversation with earlier exchanges, run `/compact` from the
-composer. Verify the notice after the latest reply and the new token count in
+On an idle ReAct or Deep conversation with earlier exchanges, run `/compact`
+from the composer. Verify the notice after the latest reply and the new token count in
 the composer's context ring. Check that the notice survives a reload and the
 latest reply can still be forked. Automatic compaction shows a notice before
 the corresponding reply.

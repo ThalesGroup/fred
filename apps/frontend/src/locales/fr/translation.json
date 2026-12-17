@@ -1003,7 +1003,7 @@
       "alreadyCompact": "Il n'y a pas d'échange plus ancien à compacter",
       "busy": "Attendez la fin de la réponse ou de l'approbation en cours",
       "replyUnavailable": "La compaction demande une réponse enregistrée avec un point de reprise",
-      "unavailable": "La compaction est disponible dans les conversations ReAct compatibles",
+      "unavailable": "La compaction est indisponible dans cette conversation",
       "failed": "Impossible de compacter le contexte de la conversation"
     },
     "commandMenu": {
@@ -6829,7 +6829,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents. Le fil indique la compaction manuelle en cours puis sa réussite. Survolez la couronne pour voir la place occupée par l'historique conservé."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents. Le fil signale le début et la fin d'une compaction, qu'elle soit automatique ou lancée par vous. Survolez la couronne pour voir la place occupée par l'historique conservé."
         },
         "skill": {
           "title": "Utiliser un skill",

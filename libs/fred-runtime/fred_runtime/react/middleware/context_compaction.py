@@ -48,6 +48,7 @@ from langgraph.types import Command
 from pydantic import Field
 
 from fred_runtime.runtime_support.authority import RunStopError
+from fred_runtime.runtime_support.checkpoints import CONTEXT_COMPACTION_PROGRESS
 from fred_runtime.runtime_support.current_date import current_date_instruction
 from fred_runtime.runtime_support.llm_diagnostics import (
     REACT_INPUT_LIMIT_METADATA,
@@ -65,7 +66,6 @@ from .vision_attachments import vision_request_retry
 logger = logging.getLogger(__name__)
 
 UNKNOWN_INPUT_TOKENS = 16_000
-CONTEXT_COMPACTION_PROGRESS = "context_compaction_progress"
 _CHARS_PER_TOKEN = 1.3
 _SUMMARY_INPUT_CHARS = 32_000
 _SUMMARY_CHARS = 2_400

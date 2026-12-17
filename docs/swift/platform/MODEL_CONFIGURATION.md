@@ -87,9 +87,11 @@ first-party routing consumer.
 
 Set `context_window_tokens` on each chat profile to the total window served by
 its deployment. Set `max_input_tokens` when the endpoint has a separate input
-limit and `max_output_tokens` when the output ceiling is known. For ReAct the
-router reserves output within the total window and applies the lower input
-limit. Deep Agents uses its native model profile and compaction policy.
+limit and `max_output_tokens` when the output ceiling is known. The router
+reserves output within the total window and applies the lower input limit.
+ReAct and the conversation's Deep Agent use that input budget. Deep applies
+its native compaction policy and falls back to its native model profile when
+the router has no resolved limit.
 These fields belong beside `capability`, outside `model.settings`.
 
 A configured discovery source can report `context_length`, `max_model_len` or

@@ -1,14 +1,18 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Inspect or compact the conversation in a managed ReAct checkpoint."""
+"""Inspect or compact a managed conversation's checkpoint."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Literal, cast
+from time import monotonic
+from typing import Any, Literal, cast
 
+from deepagents.backends import CompositeBackend
+from deepagents.middleware.summarization import SummarizationEvent
+from fred_core.history.managed_session_erasure import ManagedSessionWriteBusy
 from fred_core.kpi import BaseKPIWriter
 from fred_sdk.contracts.context import BoundRuntimeContext, RuntimeContext
 from fred_sdk.contracts.execution import RuntimeExecuteRequest
@@ -24,10 +28,19 @@ from langgraph.checkpoint.base import (
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from fred_runtime.deep.context_compaction import (
+    compact_deep_context,
+    deep_context_tokens,
+    detach_deep_history_path,
+    load_deep_messages,
+)
+from fred_runtime.runtime_support.checkpoints import (
+    DEEP_CONTEXT_SUMMARY_CHANNEL,
+    active_managed_checkpoint_session,
+)
 from fred_runtime.runtime_support.checkpoints import (
     REACT_CONTEXT_SUMMARY_CHANNEL as _SUMMARY_CHANNEL,
 )
-from fred_runtime.runtime_support.checkpoints import active_managed_checkpoint_session
 from fred_runtime.runtime_support.sql_checkpointer import (
     CheckpointHeadChanged,
     FredSqlCheckpointer,
@@ -103,11 +116,43 @@ def _inspect_history(
     used = _message_tokens([*leading, *([prior] if prior else []), *tail])
     if not compact or not tail:
         return used, None
-    # A model or tool round may still be pending in the last exchange.
-    if not isinstance(tail[-1], AIMessage) or tail[-1].tool_calls:
-        raise CheckpointHeadChanged()
     completed = _completed_turns(tail, _turn_starts(tail))
     return used, _summary_input(tail, completed, prior, limit)
+
+
+def _inspect_deep_history(
+    messages: list[AnyMessage], event: SummarizationEvent | None, *, compact: bool
+) -> tuple[int, int | None]:
+    used = deep_context_tokens(messages, event)
+    starts = _turn_starts(messages) if compact else []
+    latest = starts[-1][0] if starts else 0
+    cutoff = event["cutoff_index"] if event else 0
+    return used, latest if latest > cutoff else None
+
+
+async def _summarize_react_context(
+    model: BaseChatModel,
+    text: str,
+    kpi: BaseKPIWriter | None,
+    tracing: TracingKpiMiddleware,
+) -> str:
+    async def invoke(request: ModelRequest) -> ModelResponse:
+        reply = await request.model.ainvoke(
+            [request.system_message, *request.messages]
+            if request.system_message is not None
+            else request.messages
+        )
+        return ModelResponse(result=[reply])
+
+    async def summarize(request: ModelRequest) -> ModelResponse:
+        return await tracing.awrap_model_call(request, invoke)
+
+    summary = await summarize_history(
+        ModelRequest(model=model, messages=[]), summarize, text, kpi=kpi
+    )
+    if not summary:
+        raise ContextSummaryUnavailable()
+    return summary
 
 
 async def operate_conversation_context(
@@ -116,6 +161,8 @@ async def operate_conversation_context(
     binding: BoundRuntimeContext,
     *,
     compact: bool,
+    deep_backend: CompositeBackend | None = None,
+    commit_before: float | None = None,
     kpi: BaseKPIWriter | None = None,
     tracer: TracerPort | None = None,
     mark_compacted: Callable[[AsyncConnection, str], Awaitable[int | None]]
@@ -124,10 +171,13 @@ async def operate_conversation_context(
     """Measure retained context or write one bounded summary into an idle session."""
     limit = input_token_budget(model)
     session_id = binding.portable_context.session_id
+    channel = (
+        DEEP_CONTEXT_SUMMARY_CHANNEL if deep_backend is not None else _SUMMARY_CHANNEL
+    )
     snapshot = (
         await checkpointer.aget_tuple(
             {"configurable": {"thread_id": session_id}},
-            channels={"messages", _SUMMARY_CHANNEL},
+            channels={"messages", channel},
         )
         if session_id
         else None
@@ -144,11 +194,30 @@ async def operate_conversation_context(
         raise CheckpointHeadChanged()
 
     values = snapshot.checkpoint["channel_values"]
-    messages = state_messages(values)
-    prior = cast(ConversationSummary | None, values.get(_SUMMARY_CHANNEL))
-    used, summary_input = await asyncio.to_thread(
-        _inspect_history, messages, prior, session_id, limit, compact=compact
+    messages = (
+        await load_deep_messages(checkpointer, snapshot)
+        if deep_backend is not None
+        else state_messages(values)
     )
+    if (
+        compact
+        and messages
+        and (not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls)
+    ):
+        raise CheckpointHeadChanged()
+
+    summary_input: int | SummaryInput | None
+    deep_event = None
+    if deep_backend is not None:
+        deep_event = cast(SummarizationEvent | None, values.get(channel))
+        used, summary_input = await asyncio.to_thread(
+            _inspect_deep_history, messages, deep_event, compact=compact
+        )
+    else:
+        prior = cast(ConversationSummary | None, values.get(channel))
+        used, summary_input = await asyncio.to_thread(
+            _inspect_history, messages, prior, session_id, limit, compact=compact
+        )
     usage = ConversationContextUsage(
         used_tokens=used,
         input_budget_tokens=limit,
@@ -157,45 +226,52 @@ async def operate_conversation_context(
     if summary_input is None:
         return usage
 
+    if commit_before is not None and monotonic() >= commit_before:
+        raise ContextSummaryUnavailable()
+
     # Allocate the new checkpoint ID before calling the model so a later chat wins ties.
     step = snapshot.metadata.get("step", 0) + 1
     checkpoint = create_checkpoint(copy_checkpoint(snapshot.checkpoint), None, step)
     tracing = TracingKpiMiddleware(binding=binding, kpi=kpi, tracer=tracer)
-
-    async def invoke(request: ModelRequest) -> ModelResponse:
-        reply = await request.model.ainvoke(
-            [request.system_message, *request.messages]
-            if request.system_message is not None
-            else request.messages
+    archive = None
+    updates: dict[str, Any]
+    if isinstance(summary_input, int):
+        assert deep_backend is not None
+        candidate = await compact_deep_context(
+            model, deep_backend, messages, deep_event, summary_input, tracing
         )
-        return ModelResponse(result=[reply])
-
-    async def summarize(request: ModelRequest) -> ModelResponse:
-        return await tracing.awrap_model_call(request, invoke)
-
-    text = await summarize_history(
-        ModelRequest(model=model, messages=[]), summarize, summary_input.text, kpi=kpi
-    )
-    if not text:
-        raise ContextSummaryUnavailable()
-    summary = ConversationSummary(
-        thread_id=session_id,
-        through_message_id=summary_input.through_message_id,
-        text=text,
-    )
-    after, _ = await asyncio.to_thread(
-        _inspect_history, messages, summary, session_id, limit, compact=False
-    )
+        if candidate is None:
+            raise ContextSummaryUnavailable()
+        updates, archive = candidate
+        after = await asyncio.to_thread(deep_context_tokens, messages, updates[channel])
+    else:
+        summary = ConversationSummary(
+            thread_id=session_id,
+            through_message_id=summary_input.through_message_id,
+            text=await _summarize_react_context(
+                model, summary_input.text, kpi, tracing
+            ),
+        )
+        updates = {channel: summary}
+        after, _ = await asyncio.to_thread(
+            _inspect_history, messages, summary, session_id, limit, compact=False
+        )
     if after >= used:
         return usage
+
+    if archive is not None and not await archive.publish():
+        detached = cast(SummarizationEvent, detach_deep_history_path(updates[channel]))
+        updates[channel] = detached
+        after = await asyncio.to_thread(deep_context_tokens, messages, detached)
 
     versions = checkpoint["channel_versions"]
     version = checkpointer.get_next_version(
         max((str(current) for current in versions.values()), default=None), None
     )
-    versions[_SUMMARY_CHANNEL] = version
-    checkpoint["channel_values"][_SUMMARY_CHANNEL] = summary
-    checkpoint["updated_channels"] = [_SUMMARY_CHANNEL]
+    new_versions = dict.fromkeys(updates, version)
+    versions.update(new_versions)
+    checkpoint["channel_values"].update(updates)
+    checkpoint["updated_channels"] = list(updates)
     bound_reply = snapshot.metadata.get(_PUBLISHED_REPLY_CHECKPOINT)
     reply_checkpoint_id = (
         bound_reply if isinstance(bound_reply, str) else snapshot.checkpoint["id"]
@@ -208,24 +284,42 @@ async def operate_conversation_context(
             after_rank = await mark_compacted(conn, reply_checkpoint_id)
             if after_rank is None:
                 raise ContextReplyUnavailable()
+        # A pool or lock wait can consume the deadline after the model returns.
+        if commit_before is not None and monotonic() >= commit_before:
+            raise ContextSummaryUnavailable()
+
+    metadata = cast(
+        CheckpointMetadata,
+        {
+            "source": "update",
+            "step": step,
+            _PUBLISHED_REPLY_CHECKPOINT: reply_checkpoint_id,
+        },
+    )
+    if counters := snapshot.metadata.get("counters_since_delta_snapshot"):
+        metadata["counters_since_delta_snapshot"] = counters
 
     guard = active_managed_checkpoint_session.set(session_id)
     try:
         await checkpointer.aput(
             snapshot.config,
             checkpoint,
-            cast(
-                CheckpointMetadata,
-                {
-                    "source": "update",
-                    "step": step,
-                    _PUBLISHED_REPLY_CHECKPOINT: reply_checkpoint_id,
-                },
-            ),
-            {_SUMMARY_CHANNEL: version},
+            metadata,
+            new_versions,
             expected_head=snapshot.checkpoint["id"],
-            write_maintenance_receipt=write_receipt if mark_compacted else None,
+            write_maintenance_receipt=write_receipt
+            if mark_compacted is not None or commit_before is not None
+            else None,
         )
+    except (
+        CheckpointHeadChanged,
+        ContextReplyUnavailable,
+        ContextSummaryUnavailable,
+        ManagedSessionWriteBusy,
+    ):
+        if archive is not None:
+            await archive.discard()
+        raise
     finally:
         active_managed_checkpoint_session.reset(guard)
     return ConversationContextUsage(

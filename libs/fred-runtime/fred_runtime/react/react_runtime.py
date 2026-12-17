@@ -104,6 +104,7 @@ from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.authority import RunStopError
 from fred_runtime.runtime_support.checkpoints import (
     CONTEXT_COMPACTED_STATUS,
+    CONTEXT_COMPACTION_PROGRESS,
     active_checkpoint_write,
 )
 
@@ -126,7 +127,6 @@ from fred_runtime.support.reasoning_replay import with_openai_reasoning
 from fred_runtime.support.thinking import content_to_text
 
 from .middleware.context_compaction import (
-    CONTEXT_COMPACTION_PROGRESS,
     ContextSummaryUsage,
     read_context_tool_result,
 )
@@ -571,7 +571,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                 compaction_reported
                 or observation is None
                 or observation.thread_id != config.session_id
-                or not observation.react_context_compacted
+                or not observation.context_compacted
             ):
                 return ()
             compaction_reported = True
