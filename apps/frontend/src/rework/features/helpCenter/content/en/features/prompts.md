@@ -73,7 +73,7 @@ The pickers do not all offer the same library:
 | Journey                                      | Available prompts and effect                                                                                                                            |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Prompts** page                             | Library of the open space, in any of the four space kinds, according to your permissions.                                                               |
-| Home search                                  | Readable prompts from your spaces; a result opens its detail in its original space.                                                                     |
+| Search (**Ctrl K**)                          | Readable prompts from your spaces; a result opens its detail in its original space.                                                                     |
 | Conversation prompt panel and command menu   | The conversation's space and, when available, your personal space in the same organization. In a personal conversation, that library appears only once. |
 | Agent instruction field offering the library | Prompts from that agent's space only.                                                                                                                   |
 

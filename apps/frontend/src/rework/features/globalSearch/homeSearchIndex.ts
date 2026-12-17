@@ -16,10 +16,7 @@
 // and RTK so the matching, per-group cap and prompt de-dup are unit-testable in
 // isolation; the hook (`useHomeSearchIndex`) only feeds it the aggregated data.
 
-import type {
-  ManagedAgentInstanceSummary,
-  PromptSummary,
-} from "../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
+import type { ManagedAgentInstanceSummary, PromptSummary } from "../../../slices/controlPlane/controlPlaneOpenApi.ts";
 
 /** Max results shown per group (Agents / Teams / Prompts). */
 export const HOME_SEARCH_GROUP_CAP = 5;

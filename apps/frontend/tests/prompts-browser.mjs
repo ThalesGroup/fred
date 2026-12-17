@@ -160,13 +160,16 @@ export async function promptsJourney({ login, root, origin, expect }) {
     }
 
     await editor.page.goto(`${origin}/home`);
+    // The global search dialog (Ctrl K) stays open behind each prompt it opens.
+    await editor.page.keyboard.press("Control+KeyK");
     for (const item of created) {
       await editor.page.getByPlaceholder("Search agents, teams, prompts…").fill(item.prompt.display_name);
       await editor.page.getByRole("option").filter({ hasText: item.prompt.display_name }).click();
       await expect(editor.page.getByText(item.prompt.text, { exact: true })).toBeVisible();
       await editor.page.getByRole("button", { name: "Close", exact: true }).click();
     }
-    log("Home search: current prompt definitions from all four spaces passed");
+    await editor.page.keyboard.press("Escape");
+    log("Global search: current prompt definitions from all four spaces passed");
 
     await editor.page.goto(`${origin}/admin/self-test`);
     const family = editor.page.locator('[data-family="prompts"]');

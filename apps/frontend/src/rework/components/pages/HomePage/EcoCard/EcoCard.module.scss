@@ -1,0 +1,80 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* A success-toned leaf ahead of the title, centred on its line. */
+.heading {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.leaf {
+  display: inline-flex;
+  flex-shrink: 0;
+  /* Optical nudge: the title's ink sits above its line centre. */
+  transform: translateY(-1px);
+  color: var(--success);
+  font-size: 1.25rem;
+}
+
+.footprint {
+  display: flex;
+  flex-direction: column;
+}
+
+.figures {
+  color: var(--on-surface);
+  font: var(--font-title-medium-emphasized);
+}
+
+.period {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+/* Lower than the 30 days before: emphasized; otherwise it stays in the text tone. */
+.trend[data-direction="down"] {
+  font: var(--font-body-small-emphasized);
+}
+
+.cleanup {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--spacing-xs);
+}
+
+.count {
+  font: var(--font-label-large);
+}
+
+.note {
+  font: var(--font-body-small);
+}
+
+.info {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  width: 100%;
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.infoTitle {
+  font: var(--font-title-small);
+}
+
+.infoList {
+  margin: 0;
+  padding-left: var(--spacing-l);
+}

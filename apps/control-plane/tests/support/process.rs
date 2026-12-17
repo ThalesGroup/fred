@@ -2806,3 +2806,249 @@ checkpoints:
         }
     }
 }
+
+/// The home lists the person's five projects whose process changed last, each at its
+/// most upstream current work; other people's, other organizations' and projects
+/// without a process stay out.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn home_projects_show_the_latest_changed_processes_at_their_current_work() {
+    let pool = super::environment::database::database().await;
+    control_plane::bootstrap::grant_root(&pool, "root")
+        .await
+        .unwrap();
+    let (org, team, other_org, other_team) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
+    // Six followed projects, then the ones that must stay out of the list.
+    let mine: Vec<Uuid> = (0..6).map(|_| Uuid::new_v4()).collect();
+    let (no_process, not_member, elsewhere) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let spaces = [
+        (org, "organization", org, None, "lead"),
+        (team, "team", org, Some(org), "lead"),
+        (other_org, "organization", other_org, None, "lead"),
+        (other_team, "team", other_org, Some(other_org), "lead"),
+        (no_process, "project", org, Some(team), "lead"),
+        (not_member, "project", org, Some(team), "outsider"),
+        (elsewhere, "project", other_org, Some(other_team), "lead"),
+    ]
+    .into_iter()
+    .chain(
+        mine.iter()
+            .map(|&p| (p, "project", org, Some(team), "lead")),
+    );
+    for (id, kind, organization, parent, member) in spaces {
+        sqlx::query(
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$3,$4,$5)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(format!("{kind} {id}"))
+        .bind(organization)
+        .bind(parent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,$2,'member'),($1,$2,'editor')")
+            .bind(id)
+            .bind(member)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if kind != "project" {
+            sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'outsider','member')")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    }
+    let identity = IdentityServer::start().await;
+    let mut config: Configuration =
+        serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
+    config.security.user.realm_url = identity.realm.clone();
+    config.security.m2m = None;
+    let app = routes(AppState {
+        pool: pool.clone(),
+        auth: Arc::new(
+            Authenticator::start(config.security().unwrap())
+                .await
+                .unwrap(),
+        ),
+        agent_catalog: Default::default(),
+        directory: None,
+        content: None,
+        processing: None,
+        onboarding: Default::default(),
+        lifecycle: Default::default(),
+    });
+    let yaml = "schema: 2
+key: bid
+name: Bid
+roles:
+  - { key: lead, name: Lead }
+phases:
+  - key: capture
+    name: Capture
+    activities:
+      - { key: brief, name: Brief }
+      - { key: plan, name: Plan }
+  - key: build
+    name: Build
+    needs: [gate]
+    activities:
+      - { key: draft, name: Draft }
+      - { key: review, name: Review }
+checkpoints:
+  - { key: gate, name: Gate, needs: [capture], by: lead }
+";
+    let associate = |actor: &'static str, project: Uuid| {
+        let (app, identity) = (&app, &identity);
+        async move {
+            let associated = request(
+                app,
+                identity,
+                Some(actor),
+                "POST",
+                &format!("/spaces/{project}/process"),
+                json!({"source": {"yaml": yaml}, "role_assignments": {"lead": [actor]}}),
+            )
+            .await;
+            assert_eq!(associated.0, 201, "{associated:?}");
+        }
+    };
+    // Each project's latest state revision, for the next action on it.
+    let revisions = std::cell::RefCell::new(std::collections::HashMap::<Uuid, i64>::new());
+    let act = |project: Uuid, action: &'static str, target: &'static str| {
+        let (app, identity, revisions) = (&app, &identity, &revisions);
+        async move {
+            let revision = *revisions.borrow().get(&project).unwrap_or(&1);
+            let mut body = json!({"request_id": Uuid::new_v4(), "action": action,
+                "target": target, "expected_state_revision": revision});
+            if action.starts_with("decide_") {
+                body["decision"] = json!({"decided_on": "2026-12-16"});
+            }
+            let response = request(
+                app,
+                identity,
+                Some("lead"),
+                "POST",
+                &format!("/spaces/{project}/process/actions"),
+                body,
+            )
+            .await;
+            assert_eq!(response.0, 200, "{response:?}");
+            revisions
+                .borrow_mut()
+                .insert(project, response.1["state_revision"].as_i64().unwrap());
+        }
+    };
+    for &project in &mine {
+        associate("lead", project).await;
+    }
+    // Second: an activity in progress comes before an earlier one still to do.
+    act(mine[1], "start_activity", "plan").await;
+    // Third: the first phase done, the next one waits for its checkpoint.
+    act(mine[2], "finish_activity", "brief").await;
+    act(mine[2], "skip_activity", "plan").await;
+    // Fourth: everything done.
+    for (action, target) in [
+        ("finish_activity", "brief"),
+        ("finish_activity", "plan"),
+        ("decide_go", "gate"),
+        ("finish_activity", "draft"),
+        ("finish_activity", "review"),
+    ] {
+        act(mine[3], action, target).await;
+    }
+    // Changed after all of them, yet never listed here.
+    associate("outsider", not_member).await;
+    associate("lead", elsewhere).await;
+
+    let home = |organization: Uuid| {
+        let (app, identity) = (&app, &identity);
+        async move {
+            let listed = request(
+                app,
+                identity,
+                Some("lead"),
+                "GET",
+                &format!("/spaces/{organization}/home/projects"),
+                Value::Null,
+            )
+            .await;
+            assert_eq!(listed.0, 200, "{listed:?}");
+            listed.1
+        }
+    };
+    let ids = |listed: &Value| {
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| Uuid::parse_str(p["space_id"].as_str().unwrap()).unwrap())
+            .collect::<Vec<_>>()
+    };
+    let listed = home(org).await;
+    assert_eq!(
+        ids(&listed),
+        [mine[3], mine[2], mine[1], mine[5], mine[4]],
+        "{listed}"
+    );
+    let by_id = |id: Uuid| {
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["space_id"] == id.to_string())
+            .cloned()
+            .unwrap()
+    };
+    let done = by_id(mine[3]);
+    assert_eq!(done["status"], "done");
+    assert_eq!(done["process_name"], "Bid");
+    assert!(done["phase_name"].is_null() && done["phase_index"].is_null());
+    assert!(done["activity_name"].is_null() && done["pending_checkpoint_name"].is_null());
+    assert_eq!(done["progress"], 1.0);
+    let waiting = by_id(mine[2]);
+    assert_eq!(waiting["status"], "running");
+    assert_eq!(waiting["phase_name"], "Build");
+    assert_eq!(waiting["phase_index"], 2);
+    assert_eq!(waiting["phase_count"], 2);
+    assert_eq!(waiting["activity_name"], "Draft");
+    assert_eq!(waiting["pending_checkpoint_name"], "Gate");
+    assert_eq!(waiting["progress"], 0.5);
+    let started = by_id(mine[1]);
+    assert_eq!(started["phase_name"], "Capture");
+    assert_eq!(started["phase_index"], 1);
+    assert_eq!(started["activity_name"], "Plan");
+    assert!(started["pending_checkpoint_name"].is_null());
+    let fresh = by_id(mine[5]);
+    assert_eq!(fresh["space_name"], format!("project {}", mine[5]));
+    assert_eq!(fresh["activity_name"], "Brief");
+    assert_eq!(fresh["progress"], 0.0);
+    assert!(fresh["changed_at"].is_string());
+
+    // The project changed last comes first; the sixth leaves the list.
+    act(mine[0], "start_activity", "brief").await;
+    assert_eq!(
+        ids(&home(org).await),
+        [mine[0], mine[3], mine[2], mine[1], mine[5]]
+    );
+    // Another organization lists its own projects only.
+    assert_eq!(ids(&home(other_org).await), [elsewhere]);
+    // A non-member of the organization finds nothing to list.
+    let refused = request(
+        &app,
+        &identity,
+        Some("stranger"),
+        "GET",
+        &format!("/spaces/{org}/home/projects"),
+        Value::Null,
+    )
+    .await;
+    assert!(matches!(refused.0, 403 | 404), "{refused:?}");
+}

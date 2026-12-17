@@ -14,15 +14,14 @@
  * limitations under the License.
  */
 
-/* Home "Spotlight" search. The field borrows the chat composer's look (large
- * radius, surface-container-high fill); the results menu drops below it and
- * overlays the sections underneath. */
-.wrap {
-  position: relative;
-  align-self: center;
-  z-index: 10;
+/* Global search body, inside the search dialog. The field borrows the chat
+ * composer's look (large radius, surface-container-high fill); results list
+ * under it, in the dialog's flow. */
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
   width: 100%;
-  max-width: 720px;
 }
 
 .field {
@@ -70,19 +69,8 @@
   }
 }
 
-/* Results menu, anchored just under the field. */
-.menu {
-  position: absolute;
-  top: calc(3.5rem + var(--spacing-2xs));
-  right: 0;
-  left: 0;
-  z-index: 20;
-  box-shadow: var(--shadow-m);
-  border: 1px solid var(--outline-muted);
-  border-radius: var(--radius-m);
-  background: var(--surface-floating);
-  padding: var(--spacing-2xs);
-  max-height: 60vh;
+.results {
+  max-height: 50vh;
   overflow-y: auto;
 }
 
@@ -93,6 +81,7 @@
 }
 
 .groupTitle {
+  display: block;
   padding: var(--spacing-2xs) var(--spacing-s);
   color: var(--on-surface-muted);
   font: var(--font-label-small);
@@ -162,25 +151,9 @@
 }
 
 .empty {
+  display: block;
   padding: var(--spacing-m) var(--spacing-s);
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
   text-align: center;
-}
-
-/* Advanced home: a header field on the right of the tabs. The menu is wider
- * than the field so result rows keep their room. */
-.wrap[data-compact] {
-  width: 26rem;
-  max-width: 100%;
-
-  .field {
-    height: 3rem;
-  }
-
-  .menu {
-    top: calc(3rem + var(--spacing-2xs));
-    left: auto;
-    width: min(32rem, 90vw);
-  }
 }

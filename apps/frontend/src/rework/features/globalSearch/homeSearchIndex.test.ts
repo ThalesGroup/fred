@@ -13,10 +13,7 @@
 // limitations under the License.
 
 import { describe, expect, it } from "vitest";
-import type {
-  ManagedAgentInstanceSummary,
-  PromptSummary,
-} from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { ManagedAgentInstanceSummary, PromptSummary } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import { filterHomeSearch, HOME_SEARCH_GROUP_CAP, type SearchSources, unifyPrompts } from "./homeSearchIndex";
 
 const agent = (id: string, name: string, role = "", description = ""): ManagedAgentInstanceSummary =>

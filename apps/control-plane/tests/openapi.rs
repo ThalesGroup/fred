@@ -348,6 +348,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "patch /spaces/{organization_id}/prompt-settings/{assistant}",
         "delete /spaces/{organization_id}/prompt-settings/{assistant}",
         "get /spaces/{organization_id}/home",
+        "get /spaces/{organization_id}/home/projects",
         "get /spaces/{organization_id}/home-candidates",
         "get /spaces/{organization_id}/home-settings",
         "put /spaces/{organization_id}/home-settings",

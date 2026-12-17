@@ -15,8 +15,8 @@ import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
-import type { store } from "../../../../../common/store";
-import { enhancedControlPlaneApi as api } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { store } from "../../../common/store";
+import { enhancedControlPlaneApi as api } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { type SearchSources, unifyPrompts } from "./homeSearchIndex";
 
 const EMPTY: SearchSources = { agents: [], teams: [], prompts: [] };

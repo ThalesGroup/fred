@@ -35,12 +35,19 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { chartRows, unavailableReason } from "../TeamUsagePage/personalUsage";
 import { homePeriodRange } from "./homePeriod";
-import { useOrganizationHomeQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import {
+  useOrganizationHomeProjectsQuery,
+  useOrganizationHomeQuery,
+} from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import SearchLauncher from "@rework/features/globalSearch/SearchLauncher";
 import AdvancedQuickAccess from "./AdvancedQuickAccess/AdvancedQuickAccess";
-import HomeSearch from "./HomeSearch/HomeSearch.tsx";
 import ActivityKpis from "./ActivityKpis/ActivityKpis.tsx";
 import RecentAgents from "./RecentAgents/RecentAgents.tsx";
 import ResponsibleAiSection from "./ResponsibleAiSection/ResponsibleAiSection.tsx";
+import ProjectProgress from "./ProjectProgress/ProjectProgress.tsx";
+import WhatsNewTile from "./WhatsNewTile/WhatsNewTile.tsx";
+import ActivityCard from "./ActivityCard/ActivityCard.tsx";
+import EcoCard from "./EcoCard/EcoCard.tsx";
 import TopAgents from "./TopAgents/TopAgents.tsx";
 import TopTeams from "./TopTeams/TopTeams.tsx";
 import MarketplaceTopPrompts from "./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx";
@@ -53,7 +60,7 @@ import styles from "./HomePage.module.scss";
 export type HomePeriod = 7 | 30 | 90;
 const PERIODS: HomePeriod[] = [7, 30, 90];
 
-/** Organization-scoped launchers, personal activity and community publications. */
+/** Organization-scoped launchers, project progress, personal activity and community publications. */
 export default function HomePage() {
   const { t } = useTranslation();
   const context = useWorkingOrganization();
@@ -64,6 +71,14 @@ export default function HomePage() {
     { refetchOnMountOrArgChange: true, refetchOnFocus: true },
   );
   const showcase = home.isError ? undefined : home.currentData;
+  const advanced = showcase?.layout === "advanced";
+  // Only the classic page shows project progress; skipped until the layout is known.
+  const projects = useOrganizationHomeProjectsQuery(
+    !showcase || advanced || !context.organizationId
+      ? skipToken
+      : sessionQueryArgs({ organizationId: context.organizationId }),
+    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
+  );
   const { siteDisplayName } = useFrontendProperties();
   const firstName = canUseWelcomeName("home") ? KeyCloakService.GetUserGivenName()?.trim() : undefined;
   const [{ date, timeZone, moment, salutationKey }] = useState(() => {
@@ -95,7 +110,6 @@ export default function HomePage() {
   const [periodIndex, setPeriodIndex] = useState(1);
   const period = PERIODS[periodIndex];
   const [selectedTab, setSelectedTab] = useState("quickAccess");
-  const advanced = showcase?.layout === "advanced";
   const showTrends = showcase?.show_trends ?? true;
   const showResponsibleAi = showcase?.show_responsible_ai ?? true;
   const tabs = ["quickAccess", "activity", ...(showTrends ? ["trending"] : [])];
@@ -119,24 +133,12 @@ export default function HomePage() {
       }))}
     />
   );
+  const showActivity = () => setSelectedTab("activity");
+  const showTrending = showTrends ? () => setSelectedTab("trending") : undefined;
   return (
     <div className={styles.scroller} data-shell-inset="none" data-shell-scroll="none">
       <div className={styles.page} data-layout={advanced ? "advanced" : "classic"}>
-        {!advanced && (
-          <header className={styles.header}>
-            <ButtonGroup
-              size="2xs"
-              color="secondary"
-              variant="radio"
-              aria-label={t("rework.home.tabs.aria")}
-              selectedIndex={tabs.indexOf(tab)}
-              onSelectedIndexChange={(index) => setSelectedTab(tabs[index] ?? "quickAccess")}
-              items={tabs.map((key) => ({ label: t(`rework.home.tabs.${key}`) }))}
-            />
-            {tab === "activity" && <div className={styles.periodSlot}>{periodControl}</div>}
-          </header>
-        )}
-        {advanced && tab !== "quickAccess" && (
+        {tab !== "quickAccess" && (
           <header className={styles.header}>
             <Button
               size="small"
@@ -150,7 +152,11 @@ export default function HomePage() {
             {tab === "activity" && periodControl}
           </header>
         )}
-        {home.isError && <p role="alert">{t("rework.uiSettings.home.loadFailed")}</p>}
+        {home.isError && (
+          <span role="alert" className={styles.alert}>
+            {t("rework.uiSettings.home.loadFailed")}
+          </span>
+        )}
         {tab === "quickAccess" &&
           !home.isLoading &&
           (advanced ? (
@@ -162,18 +168,31 @@ export default function HomePage() {
               askAgent={showcase?.ask_agent}
               period={period}
               showResponsibleAi={showResponsibleAi}
-              onShowActivity={() => setSelectedTab("activity")}
-              onShowTrends={showTrends ? () => setSelectedTab("trending") : undefined}
+              onShowActivity={showActivity}
+              onShowTrends={showTrending}
             />
           ) : (
-            <div className={styles.quickAccessTab}>
-              <div className={styles.headerText}>
-                <h1 className={styles.title}>{greeting}</h1>
-                <p className={styles.subtitle}>{t("rework.home.subtitle")}</p>
+            <div className={styles.home}>
+              <div className={styles.titleRow}>
+                <div className={styles.headerText}>
+                  <h1 className={styles.title}>{greeting}</h1>
+                  <span className={styles.subtitle}>{t("rework.home.subtitle")}</span>
+                </div>
+                <SearchLauncher />
               </div>
-              <HomeSearch />
-              <RecentAgents agents={showcase?.recent_agents} />
-              {showResponsibleAi && <ResponsibleAiSection key={context.organizationId} period={period} />}
+              <div className={styles.main}>
+                <RecentAgents agents={showcase?.recent_agents} />
+                <ProjectProgress
+                  projects={projects.currentData}
+                  isLoading={projects.isLoading}
+                  isError={projects.isError}
+                />
+              </div>
+              <aside className={styles.side} aria-label={t("rework.home.sideAria")}>
+                <WhatsNewTile />
+                <ActivityCard onShowActivity={showActivity} />
+                {showResponsibleAi && <EcoCard key={context.organizationId} />}
+              </aside>
             </div>
           ))}
         {tab === "activity" && <ActivityTab period={period} showResponsibleAi={showResponsibleAi} />}

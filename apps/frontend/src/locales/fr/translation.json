@@ -4569,10 +4569,8 @@
       "pageSubtitle": "Sélectionnez un espace dans le panneau de gauche pour commencer.",
       "greeting": "{{salutation}} !",
       "greetingNamed": "{{salutation}}, {{name}} !",
-      "subtitle": "Accédez à n'importe quel agent, équipe ou prompt à partir d'ici.",
+      "subtitle": "Démarrez un sujet avec un agent, ou suivez l'avancement de vos projets.",
       "tabs": {
-        "aria": "Sections de l'accueil",
-        "quickAccess": "Accès rapide",
         "activity": "Votre activité",
         "trending": "Tendances"
       },
@@ -4628,11 +4626,10 @@
           "agents": "Agents",
           "teams": "Équipes",
           "prompts": "Prompts"
-        },
-        "placeholderSmall": "Rechercher..."
+        }
       },
       "recentAgents": {
-        "title": "Derniers agents consultés",
+        "title": "Vos agents récents",
         "suggestedTitle": "Agents disponibles pour vous"
       },
       "topAgents": {
@@ -4706,12 +4703,47 @@
         "weekStart": "Bon début de semaine",
         "weekEnd": "Bonne fin de semaine",
         "weekend": "Bon week-end"
+      },
+      "sideAria": "En un coup d'œil",
+      "whatsNew": "Nouveautés",
+      "projects": {
+        "title": "Avancement de vos projets",
+        "empty": "Aucun de vos projets ne suit encore un processus.",
+        "error": "Impossible de charger l'avancement de vos projets.",
+        "phase": "Phase {{index}} sur {{count}} · {{name}}",
+        "status": {
+          "running": "En cours",
+          "done": "Terminé",
+          "no_go": "Arrêté par un No-Go"
+        },
+        "checkpoint": "Point de décision « {{name}} » à trancher",
+        "progress": "Avancement de {{name}}"
+      },
+      "activityCard": {
+        "conversations": "conversations",
+        "exchanges": "échanges",
+        "details": "Voir le détail"
+      },
+      "eco": {
+        "title": "Faire de la place",
+        "period": "sur 30 jours",
+        "inactive_one": "{{count}} conversation inactive",
+        "inactive_other": "{{count}} conversations inactives",
+        "seeAll": "Voir tout",
+        "deleteAll_one": "Supprimer {{count}}",
+        "deleteAll_other": "Supprimer {{count}}",
+        "deleteAllTitle_one": "Supprimer {{count}} conversation inactive ?",
+        "deleteAllTitle_other": "Supprimer {{count}} conversations inactives ?",
+        "deleteAllMessage": "Elles seront supprimées définitivement, avec leurs messages. Pour en garder certaines, utilisez « Voir tout ».",
+        "deleteAllConfirm": "Supprimer",
+        "deleteAllCancel": "Annuler"
       }
     },
     "mainNav": {
       "marketplace": "Marketplace",
       "helpCenter": "Centre d'aide",
-      "adminConsole": "Administration"
+      "adminConsole": "Administration",
+      "home": "Accueil"
     },
     "profileMenu": {
       "workingOrganization": "Organisation de travail",
@@ -9084,6 +9116,10 @@
       "upload_pending": "Un import est en cours dans ce dossier. Réessayez une fois terminé.",
       "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez.",
       "version_pending": "Une autre nouvelle version de ce document est en cours d'enregistrement. Réessayez une fois terminé."
+    },
+    "globalSearch": {
+      "title": "Rechercher",
+      "launcher": "Rechercher un agent, un projet…"
     }
   },
   "runtime": {

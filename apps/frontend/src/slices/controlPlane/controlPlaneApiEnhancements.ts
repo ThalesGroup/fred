@@ -480,6 +480,14 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       ],
       keepUnusedDataFor: 0,
     },
+    // Projects of the home page: refreshed whenever one of their processes moves.
+    organizationHomeProjects: {
+      providesTags: (result) => [
+        ...(result ?? []).map((project) => ({ type: "ProjectProcess" as const, id: project.space_id })),
+        "MySpaces",
+      ],
+      keepUnusedDataFor: 0,
+    },
     organizationHomeSettings: {
       providesTags: (_r, _e, { organizationId }) => [
         { type: "OrganizationHome", id: organizationId },
@@ -1319,6 +1327,7 @@ export const {
   useSetPlatformUiSettingsMutation,
   useOrganizationResourcesQuery,
   useOrganizationHomeQuery,
+  useOrganizationHomeProjectsQuery,
   useOrganizationHomeSettingsQuery,
   useOrganizationHomeCandidatesQuery,
   useSetOrganizationHomeMutation,

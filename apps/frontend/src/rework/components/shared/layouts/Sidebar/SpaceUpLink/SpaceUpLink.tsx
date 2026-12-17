@@ -21,13 +21,27 @@ export interface SpaceUpLinkProps {
   name: string;
   kind: "organization" | "team";
   onClick: () => void;
+  /** Straight to the organization home, as a quiet icon on the left of the up link. */
+  onHome?: () => void;
 }
 
 /** Quiet link on top of a nav panel, up to the parent space (as in the organization mockups). */
-export default function SpaceUpLink({ name, kind, onClick }: SpaceUpLinkProps) {
+export default function SpaceUpLink({ name, kind, onClick, onHome }: SpaceUpLinkProps) {
   const { t } = useTranslation();
   return (
     <span className={styles.container}>
+      {onHome && (
+        <button
+          type="button"
+          className={`${styles.link} ${styles.home}`}
+          onClick={onHome}
+          aria-label={t("rework.mainNav.home")}
+        >
+          <span className={styles.chevron}>
+            <Icon category="outlined" type="home" />
+          </span>
+        </button>
+      )}
       <button
         data-tour={TOUR_ANCHORS.navHome}
         type="button"

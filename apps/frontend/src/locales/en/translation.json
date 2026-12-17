@@ -4569,10 +4569,8 @@
       "pageSubtitle": "Select a space in the left panel to get started.",
       "greeting": "{{salutation}}!",
       "greetingNamed": "{{salutation}}, {{name}}!",
-      "subtitle": "Access any agent, team or prompt from here.",
+      "subtitle": "Start a topic with an agent, or follow how your projects are progressing.",
       "tabs": {
-        "aria": "Home sections",
-        "quickAccess": "Quick access",
         "activity": "Your activity",
         "trending": "Trending"
       },
@@ -4628,11 +4626,10 @@
           "agents": "Agents",
           "teams": "Teams",
           "prompts": "Prompts"
-        },
-        "placeholderSmall": "Search..."
+        }
       },
       "recentAgents": {
-        "title": "Recently used agents",
+        "title": "Your recent agents",
         "suggestedTitle": "Agents available to you"
       },
       "topAgents": {
@@ -4706,12 +4703,47 @@
         "weekStart": "Welcome to a new week",
         "weekEnd": "The weekend is almost here",
         "weekend": "Welcome to the weekend"
+      },
+      "sideAria": "At a glance",
+      "whatsNew": "What's new",
+      "projects": {
+        "title": "Your projects’ progress",
+        "empty": "None of your projects follows a process yet.",
+        "error": "Unable to load your projects’ progress.",
+        "phase": "Phase {{index}} of {{count}} · {{name}}",
+        "status": {
+          "running": "In progress",
+          "done": "Done",
+          "no_go": "Stopped by a No-Go"
+        },
+        "checkpoint": "Decision point “{{name}}” awaiting a decision",
+        "progress": "Progress of {{name}}"
+      },
+      "activityCard": {
+        "conversations": "conversations",
+        "exchanges": "exchanges",
+        "details": "See details"
+      },
+      "eco": {
+        "title": "Free up space",
+        "period": "over 30 days",
+        "inactive_one": "{{total}} inactive conversation",
+        "inactive_other": "{{total}} inactive conversations",
+        "seeAll": "See all",
+        "deleteAll_one": "Delete {{count}}",
+        "deleteAll_other": "Delete {{count}}",
+        "deleteAllTitle_one": "Delete {{count}} inactive conversation?",
+        "deleteAllTitle_other": "Delete {{count}} inactive conversations?",
+        "deleteAllMessage": "They will be permanently deleted, with their messages. To keep some of them, use “See all”.",
+        "deleteAllConfirm": "Delete",
+        "deleteAllCancel": "Cancel"
       }
     },
     "mainNav": {
       "marketplace": "Marketplace",
       "helpCenter": "Help Center",
-      "adminConsole": "Administration"
+      "adminConsole": "Administration",
+      "home": "Home"
     },
     "profileMenu": {
       "workingOrganization": "Working organization",
@@ -9084,6 +9116,10 @@
       "upload_pending": "An import is running in this folder. Try again once it is done.",
       "upload_timeout": "Saving took too long: nothing changed. Try again.",
       "version_pending": "Another new version of this document is being saved. Try again once it is done."
+    },
+    "globalSearch": {
+      "title": "Search",
+      "launcher": "Search for an agent, a project…"
     }
   },
   "runtime": {

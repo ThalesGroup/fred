@@ -345,10 +345,17 @@ it("keeps the Home title without an organization", async () => {
   expect(node.querySelector("h2")?.previousElementSibling).toBeNull();
 });
 
+it("always offers the organization home first in the navigation menu", async () => {
+  await render();
+  const links = node.querySelectorAll("[data-content-menu] a");
+  expect(links[0]?.getAttribute("href")).toBe("/home");
+  expect(links[0]?.textContent).toBe("rework.mainNav.home");
+});
+
 it("shows the organization's content menu only with the server's Read permission", async () => {
   state.roles = ["organization_admin"];
   await render();
-  expect(node.querySelector("[data-content-menu]")).toBeNull();
+  expect(node.querySelector('[data-content-menu] a[href="/team/org/resources"]')).toBeNull();
   state.organizationRead = true;
   await render();
   expect(node.querySelector('[data-content-menu] a[href="/team/org/resources"]')).not.toBeNull();
@@ -357,7 +364,7 @@ it("shows the organization's content menu only with the server's Read permission
   );
   state.fail = true;
   await render();
-  expect(node.querySelector("[data-content-menu]")).toBeNull();
+  expect(node.querySelector('[data-content-menu] a[href="/team/org/resources"]')).toBeNull();
 });
 
 it("offers the organization's gear only with Manage, opening its settings with focus inside", async () => {

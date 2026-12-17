@@ -3816,6 +3816,8 @@ async fn organization_home_visibility_and_bounded_private_cleanup() {
     assert_eq!(status, 200, "{page}");
     assert_eq!(page["items"].as_array().unwrap().len(), 1);
     assert_eq!(page["items"][0]["session_id"], own[0]);
+    // The total counts every page: another person's and recent conversations stay out.
+    assert_eq!(page["total"], 2);
     let cursor = &page["next_cursor"];
     let next = format!(
         "{inactive}?limit=1&before_updated_at={}&before_session_id={}",
@@ -3826,6 +3828,7 @@ async fn organization_home_visibility_and_bounded_private_cleanup() {
     assert_eq!(status, 200, "{page}");
     assert_eq!(page["items"][0]["session_id"], own[1]);
     assert!(page["next_cursor"].is_null());
+    assert_eq!(page["total"], 2);
     assert_eq!(
         request(
             &app,
@@ -3854,6 +3857,7 @@ async fn organization_home_visibility_and_bounded_private_cleanup() {
     )
     .await;
     assert_eq!(page["items"], json!([]));
+    assert_eq!(page["total"], 0);
 
     let (personal, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
         .await
@@ -3890,6 +3894,7 @@ async fn organization_home_visibility_and_bounded_private_cleanup() {
     assert_eq!(status, 200, "{page}");
     assert_eq!(page["items"].as_array().unwrap().len(), 1);
     assert_eq!(page["items"][0]["session_id"], session.to_string());
+    assert_eq!(page["total"], 1);
     sqlx::query("delete from space_role_grant where subject='alice' and space_id=$1")
         .bind(org.id)
         .execute(&e.pool)

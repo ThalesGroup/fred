@@ -274,6 +274,89 @@ pub(super) fn applied(row: &InstanceRow) -> AppResult<ProcessDefinition> {
         .ok_or_else(|| AppError::Internal(anyhow::anyhow!("stored applied process is invalid")))
 }
 
+/// Where the project's process stands. The caller has checked the person reads the
+/// project; statuses do not depend on who reads them.
+pub(crate) async fn progress(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    space_name: String,
+    changed_at: DateTime<Utc>,
+) -> AppResult<ProjectProgress> {
+    let row = load(conn, space_id, false).await?;
+    let def = applied(&row)?;
+    let nobody = bp::Actor {
+        user: "",
+        roles: &BTreeSet::new(),
+        is_owner: false,
+    };
+    let view = bp::derive_view(&def, &row.state, &nobody);
+    let status: HashMap<&str, bp::WorkStatus> = view
+        .work
+        .iter()
+        .map(|w| (w.key.as_str(), w.status))
+        .collect();
+    let status_of = |key: &str| status.get(key).copied().unwrap_or(bp::WorkStatus::Todo);
+    let pending: BTreeSet<&str> = view
+        .checkpoints
+        .iter()
+        .filter(|c| c.status == bp::CheckpointStatus::Pending)
+        .map(|c| c.key.as_str())
+        .collect();
+    let tree = def.tree();
+    // An optional phase nobody started is not owed: the view does without it too.
+    let phase = def.phases.iter().enumerate().find(|(_, p)| {
+        let s = status_of(&p.key);
+        !s.is_complete() && !(p.optional && s == bp::WorkStatus::Todo)
+    });
+    let leaves: Vec<&bp::WorkItem<'_>> = tree
+        .leaves()
+        .filter(|item| !item.is_phase() && phase.is_some_and(|(_, p)| p.key == item.phase.key))
+        .collect();
+    let activity = leaves
+        .iter()
+        .find(|item| status_of(&item.work.key) == bp::WorkStatus::InProgress)
+        .or_else(|| {
+            leaves
+                .iter()
+                .find(|item| !status_of(&item.work.key).is_complete())
+        });
+    let held_by = activity
+        .map(|item| item.work.key.as_str())
+        .or(phase.map(|(_, p)| p.key.as_str()))
+        .and_then(|key| view.work.iter().find(|w| w.key == key))
+        .and_then(|w| w.locked_by.iter().find(|c| pending.contains(c.as_str())));
+    let pending_checkpoint = match (held_by, activity) {
+        (Some(key), _) => tree.checkpoint(key),
+        (None, Some(_)) => None,
+        (None, None) => tree.checkpoints().iter().find(|c| {
+            pending.contains(c.checkpoint.key.as_str())
+                && c.ancestors.first().map(|w| w.key.as_str()) == phase.map(|(_, p)| p.key.as_str())
+        }),
+    };
+    let leaf_count = tree.leaves().count();
+    let leaves_done = tree
+        .leaves()
+        .filter(|item| status_of(&item.work.key).is_complete())
+        .count();
+    Ok(ProjectProgress {
+        space_id,
+        space_name,
+        process_name: def.name.clone(),
+        status: view.status,
+        phase_name: phase.map(|(_, p)| p.name.clone()),
+        phase_index: phase.map(|(index, _)| count(index + 1)),
+        phase_count: count(def.phases.len()),
+        activity_name: activity.map(|item| item.work.name.clone()),
+        pending_checkpoint_name: pending_checkpoint.map(|c| c.checkpoint.name.clone()),
+        progress: if leaf_count == 0 {
+            0.0
+        } else {
+            leaves_done as f64 / leaf_count as f64
+        },
+        changed_at,
+    })
+}
+
 async fn project(
     s: &AppState,
     user: &CurrentUser,

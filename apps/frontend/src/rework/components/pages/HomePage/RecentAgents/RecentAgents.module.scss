@@ -14,15 +14,13 @@
  * limitations under the License.
  */
 
-/* Header mirrors the other Home sections (LeaderboardSection / ActivityKpis):
- * an icon + title over the content. Content here is a horizontal row of compact
- * agent tiles rather than a single card. */
 .section {
   display: flex;
   flex-direction: column;
-  align-items: center;
   gap: var(--spacing-s);
+  container-type: inline-size;
   width: 100%;
+  min-width: 0;
 }
 
 .head {
@@ -40,46 +38,29 @@
   gap: var(--spacing-xs);
 }
 
-.search {
-  width: calc((100% - var(--spacing-s)) / 2);
-  min-width: 0;
-}
-
 .title {
   margin: 0;
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
 }
 
-$tile-width: 220px;
-$tile-gap: 12px;
-$two-tiles: 2 * $tile-width + $tile-gap;
-$three-tiles: 3 * $tile-width + 2 * $tile-gap;
-
-.section[data-variant="compact"] .head {
-  justify-content: center;
-  text-align: center;
+/* Home grid: three columns (two rows of the six launchers), fewer when the
+ * main column narrows. */
+.row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--spacing-s);
 }
 
-.row {
-  --row-width: #{$three-tiles};
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: $tile-gap;
-  width: min(100%, var(--row-width));
-
-  &[data-count="1"] {
-    --row-width: #{$tile-width};
+@container (max-width: 640px) {
+  .row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
 
-  &[data-count="2"],
-  &[data-count="4"] {
-    --row-width: #{$two-tiles};
-  }
-
-  > * {
-    flex: 0 0 min(100%, #{$tile-width});
+@container (max-width: 400px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -122,8 +103,5 @@ $three-tiles: 3 * $tile-width + 2 * $tile-gap;
   .section[data-variant="detailed"] .head {
     flex-direction: column;
     align-items: stretch;
-  }
-  .search {
-    width: 100%;
   }
 }

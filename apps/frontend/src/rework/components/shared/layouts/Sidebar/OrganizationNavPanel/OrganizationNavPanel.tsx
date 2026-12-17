@@ -213,7 +213,17 @@ function WorkingOrganizationNavPanel() {
         )}
       </div>
 
-      {contentItems.length > 0 && <NavigationMenu items={contentItems} />}
+      <NavigationMenu
+        items={[
+          {
+            type: "link",
+            label: t("rework.mainNav.home"),
+            icon: { category: "outlined", type: "home", filled: true },
+            linkProps: { to: "/home" },
+          },
+          ...contentItems,
+        ]}
+      />
 
       <div className={styles.teamList} data-tour={TOUR_ANCHORS.homeTeamList}>
         <div className={styles.teamListHeader}>

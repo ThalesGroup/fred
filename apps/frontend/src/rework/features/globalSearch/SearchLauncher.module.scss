@@ -1,0 +1,55 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Field-like launcher of the global search: the label never wraps, it ellipses. */
+.launcher {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  cursor: pointer;
+  border: 1px solid var(--outline-muted);
+  border-radius: var(--radius-m);
+  background: var(--surface-container);
+  padding: var(--spacing-xs) var(--spacing-s);
+  width: 360px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--on-surface-retreat);
+  text-align: left;
+
+  &:hover {
+    background-image: linear-gradient(var(--state-on-surface-hover), var(--state-on-surface-hover));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--on-surface);
+    outline-offset: 2px;
+  }
+}
+
+.icon {
+  display: flex;
+  flex-shrink: 0;
+  font-size: 1.25rem;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font: var(--font-body-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.keycap {
+  flex-shrink: 0;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-xs);
+  padding: 0 var(--spacing-2xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  white-space: nowrap;
+}

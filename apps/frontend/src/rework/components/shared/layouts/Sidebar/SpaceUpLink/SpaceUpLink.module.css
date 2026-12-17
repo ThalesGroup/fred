@@ -44,6 +44,12 @@
   outline-offset: 2px;
 }
 
+/* Icon-only twin of the up link: same quiet look, a square hit area. */
+.home {
+  flex-shrink: 0;
+  padding: var(--spacing-2xs);
+}
+
 .chevron {
   display: inline-flex;
   font-size: 1.125rem;

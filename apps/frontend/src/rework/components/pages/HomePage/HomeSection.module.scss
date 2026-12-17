@@ -1,0 +1,68 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Shared chrome of the home blocks: a surface-container card, a heading row
+ * with its title and a quiet link on the right. */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  border-radius: var(--radius-m);
+  background: var(--surface-container);
+  padding: var(--spacing-m);
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A link or a button that reads as one. */
+.link {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--spacing-3xs);
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--primary);
+  font: var(--font-label-large);
+  text-decoration: none;
+  white-space: nowrap;
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--on-surface);
+    outline-offset: 2px;
+  }
+}
+
+/* A card's closing link sits at its start, under the content. */
+.card > .link {
+  align-self: flex-start;
+}
+
+.status {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}

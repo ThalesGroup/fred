@@ -517,6 +517,25 @@ it("goes back from a project to its team, and to the organization once the team 
   expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain("rework.backTo:Acme");
 });
 
+it("puts a home button left of the link up, straight to the organization home", () => {
+  h.memberships = [
+    { id: "org", kind: "organization", name: "Acme", roles: ["member"] },
+    { id: "research", kind: "team", name: "Research", organization_id: "org", roles: ["member"] },
+    { id: "team-1", kind: "project", name: "Atlas", organization_id: "org", parent_id: "research", roles: ["member"] },
+  ];
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    flushSync(() => root.render(<TeamContentNavbar />));
+    const home = container.querySelector<HTMLButtonElement>('button[aria-label="rework.mainNav.home"]')!;
+    expect(home.nextElementSibling?.getAttribute("aria-label")).toBe("rework.backTo:Research");
+    home.click();
+    expect(h.navigate).toHaveBeenLastCalledWith("/home");
+  } finally {
+    root.unmount();
+  }
+});
+
 it("goes back from a team to its organization, and from settings to the space they configure", () => {
   h.memberships = [
     { id: "org", kind: "organization", name: "Acme", roles: ["member"] },

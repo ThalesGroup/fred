@@ -1449,6 +1449,9 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.setOrganizationHomeRequest,
       }),
     }),
+    organizationHomeProjects: build.query<OrganizationHomeProjectsApiResponse, OrganizationHomeProjectsApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.organizationId}/home/projects` }),
+    }),
     inactiveSessions: build.query<InactiveSessionsApiResponse, InactiveSessionsApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.organizationId}/inactive-sessions`,
@@ -3792,6 +3795,10 @@ export type SetOrganizationHomeApiResponse = unknown;
 export type SetOrganizationHomeApiArg = {
   organizationId: string;
   setOrganizationHomeRequest: SetOrganizationHomeRequest;
+};
+export type OrganizationHomeProjectsApiResponse = /** status 200 undefined */ ProjectProgress[];
+export type OrganizationHomeProjectsApiArg = {
+  organizationId: string;
 };
 export type InactiveSessionsApiResponse = /** status 200 undefined */ InactiveSessionPage;
 export type InactiveSessionsApiArg = {
@@ -7645,6 +7652,30 @@ export type SetOrganizationHomeRequest = {
   show_responsible_ai?: boolean | null;
   show_trends?: boolean | null;
 };
+export type ProcessStatus = "running" | "done" | "no_go";
+export type ProjectProgress = {
+  /** In that phase, the first activity in progress, else the first neither done nor
+    skipped; none for a phase without activities. */
+  activity_name: string | null;
+  /** The project's latest process event. */
+  changed_at: string;
+  /** The first undecided checkpoint holding that work, else, with no activity
+    left, the first undecided one of that phase (between phases once none is left). */
+  pending_checkpoint_name: string | null;
+  phase_count: number;
+  /** Its position in the process, from 1. */
+  phase_index: number | null;
+  /** The first phase owed, in process order, neither done nor skipped; none once
+    every phase is. */
+  phase_name: string | null;
+  process_name: string;
+  /** Leaves (activities, and phases without any) done or skipped, from 0 to 1. */
+  progress: number;
+  /** The project; its process page is the project's overview. */
+  space_id: string;
+  space_name: string;
+  status: ProcessStatus;
+};
 export type InactiveSession = {
   agent_display_name: string;
   agent_instance_id: string;
@@ -7660,6 +7691,8 @@ export type InactiveSessionCursor = {
 export type InactiveSessionPage = {
   items: InactiveSession[];
   next_cursor: InactiveSessionCursor | null;
+  /** Every inactive conversation of the person here, all pages together. */
+  total: number;
 };
 export type RuntimePromptDefaults = {
   creation_assistant_prompt?: string | null;
@@ -8788,7 +8821,6 @@ export type LinkedDocument = {
   id: string;
   name: string;
 };
-export type ProcessStatus = "running" | "done" | "no_go";
 export type ActionKind =
   | "start_activity"
   | "finish_activity"
@@ -9955,6 +9987,8 @@ export const {
   useOrganizationHomeSettingsQuery,
   useLazyOrganizationHomeSettingsQuery,
   useSetOrganizationHomeMutation,
+  useOrganizationHomeProjectsQuery,
+  useLazyOrganizationHomeProjectsQuery,
   useInactiveSessionsQuery,
   useLazyInactiveSessionsQuery,
   useGetCommonPromptSettingsQuery,

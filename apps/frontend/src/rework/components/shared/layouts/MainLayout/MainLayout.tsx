@@ -23,6 +23,7 @@ import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
 import { isOrganizationAdminRoute } from "@core/utils/adminRoutes";
 import styles from "./MainLayout.module.css";
 import TutorialHost from "../../../../features/onboarding/TutorialHost.tsx";
+import { GlobalSearchProvider } from "../../../../features/globalSearch/GlobalSearch.tsx";
 
 function AdmittedWorkspace() {
   return (
@@ -40,26 +41,33 @@ export default function MainLayout({ children, navigation = true }: PropsWithChi
   const platformArea = area.platformArea && !organizationArea;
   return (
     <ChatNavPanelProvider>
-      <div className={styles.mainLayout}>
-        <div className={styles.sidebar}>
-          <Sidebar
-            navigation={navigation}
-            platformArea={platformArea}
-            platformOnly={area.platformOnly}
-            organizationArea={organizationArea}
-          />
+      {/* The search covers the working organization: not the platform administration. */}
+      <GlobalSearchProvider enabled={navigation && !platformArea}>
+        <div className={styles.mainLayout}>
+          <div className={styles.sidebar}>
+            <Sidebar
+              navigation={navigation}
+              platformArea={platformArea}
+              platformOnly={area.platformOnly}
+              organizationArea={organizationArea}
+            />
+          </div>
+          <main className={styles.content}>
+            {navigation ? (
+              <WorkingOrganizationRoute>
+                {platformArea || organizationArea || isWeaverContentRoute(pathname) ? (
+                  <Outlet />
+                ) : (
+                  <AdmittedWorkspace />
+                )}
+              </WorkingOrganizationRoute>
+            ) : (
+              children
+            )}
+          </main>
+          {navigation && <TutorialHost />}
         </div>
-        <main className={styles.content}>
-          {navigation ? (
-            <WorkingOrganizationRoute>
-              {platformArea || organizationArea || isWeaverContentRoute(pathname) ? <Outlet /> : <AdmittedWorkspace />}
-            </WorkingOrganizationRoute>
-          ) : (
-            children
-          )}
-        </main>
-        {navigation && <TutorialHost />}
-      </div>
+      </GlobalSearchProvider>
     </ChatNavPanelProvider>
   );
 }

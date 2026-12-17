@@ -318,7 +318,12 @@ export default function TeamContentNavbar() {
   return (
     <div className={styles.mainNavPanel}>
       {up && (
-        <SpaceUpLink name={up.name} kind={up.kind === "organization" ? "organization" : "team"} onClick={up.onClick} />
+        <SpaceUpLink
+          name={up.name}
+          kind={up.kind === "organization" ? "organization" : "team"}
+          onClick={up.onClick}
+          onHome={() => navigate("/home")}
+        />
       )}
       {/* Every space shares one header, settings included; an organization is only reached here for its settings. */}
       {space?.kind === "organization" ? (

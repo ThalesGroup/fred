@@ -33,7 +33,7 @@ pub(crate) use assistant::{configure_turn, is_platform_agent};
 pub use assistant_mcp::routes as assistant_mcp_routes;
 pub use project::FilledDeliverable;
 pub(crate) use project::act;
-pub(crate) use project::{filled_by, process_uses_team_agent};
+pub(crate) use project::{filled_by, process_uses_team_agent, progress};
 pub use project_mcp::routes as project_mcp_routes;
 
 use crate::{
@@ -287,6 +287,37 @@ pub struct ProjectProcess {
     pub folders: ProcessFolders,
     /// The process's Wiki pages that still exist, by phase or activity key.
     pub wiki_pages: ProcessWikiPages,
+}
+
+/// Where a project's process stands: its most upstream current work, read from the
+/// same derived view as `ProjectProcess`.
+#[derive(Serialize, ToSchema)]
+pub struct ProjectProgress {
+    /// The project; its process page is the project's overview.
+    pub space_id: Uuid,
+    pub space_name: String,
+    pub process_name: String,
+    pub status: ProcessStatus,
+    /// The first phase owed, in process order, neither done nor skipped; none once
+    /// every phase is.
+    #[schema(required = true)]
+    pub phase_name: Option<String>,
+    /// Its position in the process, from 1.
+    #[schema(required = true)]
+    pub phase_index: Option<u32>,
+    pub phase_count: u32,
+    /// In that phase, the first activity in progress, else the first neither done nor
+    /// skipped; none for a phase without activities.
+    #[schema(required = true)]
+    pub activity_name: Option<String>,
+    /// The first undecided checkpoint holding that work, else, with no activity
+    /// left, the first undecided one of that phase (between phases once none is left).
+    #[schema(required = true)]
+    pub pending_checkpoint_name: Option<String>,
+    /// Leaves (activities, and phases without any) done or skipped, from 0 to 1.
+    pub progress: f64,
+    /// The project's latest process event.
+    pub changed_at: DateTime<Utc>,
 }
 
 /// Resources folders laid out for the process: a folder per phase and activity,

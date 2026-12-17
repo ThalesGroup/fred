@@ -120,6 +120,7 @@ pub(crate) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         ))
         .routes(utoipa_axum::routes!(organization_home_candidates))
         .routes(utoipa_axum::routes!(organization_home))
+        .routes(utoipa_axum::routes!(organization_home_projects))
 }
 async fn available(
     conn: &mut sqlx::PgConnection,
@@ -325,6 +326,42 @@ async fn organization_home(
         featured,
         ask_agent,
     }))
+}
+/// Projects shown on the person's home, at most this many.
+const HOME_PROJECTS: i64 = 5;
+
+/// The person's projects following a process in this organization, the latest whose
+/// process changed first, each with its most upstream current work.
+#[utoipa::path(get,path="/spaces/{organization_id}/home/projects",params(("organization_id"=Uuid,Path)),responses((status=200,body=[crate::process::ProjectProgress]),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody)))]
+async fn organization_home_projects(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> AppResult<Json<Vec<crate::process::ProjectProgress>>> {
+    let mut tx = s.pool.begin().await?;
+    sqlx::query("set transaction isolation level repeatable read read only")
+        .execute(&mut *tx)
+        .await?;
+    let facts = authorization::load_facts(&mut *tx, &user.uid, id).await?;
+    if facts.space.kind != SpaceKind::Organization || !facts.in_organization {
+        return Err(AppError::NotFound);
+    }
+    facts.require_active()?;
+    // The journal index serves each project's latest event.
+    let projects: Vec<(Uuid, String, DateTime<Utc>)> = sqlx::query_as(concat!(subject_spaces!(), "select s.id,s.name,e.at
+        from subject_spaces s join process_instance i on i.space_id=s.id
+        cross join lateral (select at from process_event where space_id=s.id order by at desc,id desc limit 1) e
+        where s.organization_id=$3 and s.kind='project' and s.active and s.direct_roles && $4::text[]
+        order by e.at desc,s.id desc limit $5"))
+        .bind(&user.uid).bind(authorization::roles_granting(SpacePermission::CreatePersonalSpace))
+        .bind(id).bind(authorization::roles_granting(SpacePermission::Read)).bind(HOME_PROJECTS)
+        .fetch_all(&mut *tx).await?;
+    let mut items = Vec::with_capacity(projects.len());
+    for (space_id, name, changed_at) in projects {
+        items.push(crate::process::progress(&mut tx, space_id, name, changed_at).await?);
+    }
+    tx.commit().await?;
+    Ok(Json(items))
 }
 #[utoipa::path(put,path="/spaces/{organization_id}/home-settings",params(("organization_id"=Uuid,Path)),request_body=SetOrganizationHomeRequest,responses((status=204),(status=400,body=crate::error::ErrorBody),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody)))]
 async fn set_organization_home(
