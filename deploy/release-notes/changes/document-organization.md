@@ -29,28 +29,28 @@ now keeps them five minutes instead of one.
 
 Use the normal fresh-install deployment procedure. Schema changes:
 
-- `0006`: `document_upload` (state) gets `origin_session_id`, `agent_instance_id`
+- `0012`: `document_upload` (state) gets `origin_session_id`, `agent_instance_id`
   and `agent_name`, filled only when a person accepts an agent's action; a drive
   copy carries a `request_fingerprint`, so a replayed request key finds its copy;
   `kind` says whether the person sent the file (`upload`, which only they can send
   again) or it is a `copy`.
-- `0007`: `agent_action` (state), one row per write an agent proposes in a
+- `0013`: `agent_action` (state), one row per write an agent proposes in a
   conversation, with its frozen request and preview, its decision and outcome.
   Kinds: `folder.create`, `document.copy`, `document.version`,
   `process.link_deliverable`, `document.rename`, `folder.rename`, `document.move`,
   `folder.move`, `document.delete` and `folder.delete`. Undecided rows expire after
   7 days and go with their conversation; each execution is one counted attempt (at
   most 20).
-- `0008`: `document_content.replaced_at`, `document_upload.keep_replaced`, the view
+- `0014`: `document_content.replaced_at`, `document_upload.keep_replaced`, the view
   `document_version`, the functions `document_version_pending(document)` and
   `document_busy(document)`, the one rule for work in flight on a document, and
   `document_processing.cancel_due_at` (state), set on a run a new version
   superseded until the dispatcher has asked Temporal to cancel its workflow. A run
   ends `failed` with the new failure code `superseded`.
-- `0009`: replaces the unused `document_move` table; a document or folder may change
+- `0015`: replaces the unused `document_move` table; a document or folder may change
   folder or parent inside its space, never its space. A knowledge-base folder
   neither moves nor holds a folder.
-- `0010`: `process_instance.language` (`en` or `fr`), the language the process
+- `0016`: `process_instance.language` (`en` or `fr`), the language the process
   writes its folders and Wiki follow-up in; rows already there get `fr`.
 
 Behavior changes:

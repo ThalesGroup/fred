@@ -13,7 +13,7 @@ Fred v5 Weaver fresh installations. Upgrades from Swift or earlier Weaver instal
 
 Deploy matching frontend, Control Plane and Agent Pod components together. The
 initialization command or deployment hook applies SQL migration `0011_business_process`
-after the `0001_schema` baseline; API startup verifies the schema.
+after `0010_mcp_oauth`; API startup verifies the schema.
 
 ## Configuration
 
@@ -22,7 +22,7 @@ organization settings, next to the agent creation assistant's.
 
 ## Upgrade
 
-Use the normal fresh-install deployment procedure. Migration `0005` adds:
+Use the normal fresh-install deployment procedure. Migration `0011_business_process` adds:
 
 - `process_definition`, `process_version` (configuration), `process_instance`,
   `process_event` and `process_conversation` (data);
