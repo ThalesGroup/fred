@@ -198,12 +198,15 @@ Chaque activité, et chaque point de décision qui en prévoit, attend des
 **livrables**. L'icône de lien d'un livrable, **Relier un document**, ouvre les
 documents du projet, rangés par dossier, avec une recherche ; un double-clic
 relie directement le document choisi. Le document relié s'affiche sous le
-livrable, et la même icône, barrée, **Retirer le lien**, le détache sans le supprimer du projet. Un
+livrable, avec **Ouvrir le document**, sur l'activité comme parmi les livrables
+finaux, et la même icône, barrée, **Retirer le lien**, le détache sans le supprimer du projet. Un
 lien se change à tout moment, même après une décision.
 
-Un agent du processus peut aussi proposer de relier un document qu'il a
-produit : une carte vous demande votre accord dans la conversation, et rien
-n'est relié sans lui.
+Un agent du processus peut aussi ranger un document qu'il a produit, en deux
+étapes, chacune sur sa carte dans la conversation : il en enregistre d'abord une
+copie dans le dossier **Livrables** de l'activité, puis propose de relier cette
+copie au livrable. Rien n'est rangé ni relié sans votre accord. Si un autre
+document est déjà relié, la carte du lien nomme celui qu'elle remplace.
 
 Un document supprimé ne compte plus comme relié. Les décisions déjà prises
 restent dans le journal. Avant la suppression d'un document relié, la

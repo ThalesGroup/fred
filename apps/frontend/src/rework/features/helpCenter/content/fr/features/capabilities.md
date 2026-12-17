@@ -194,7 +194,8 @@ deux étapes, chacune sur sa carte, comme dans la section **Dossiers de
 documents**. Pour le lien, la carte indique par exemple : « Relier
 « rapport.docx » au livrable « Synthèse du DCE » de l'activité 1.1 ».
 **Relier** fait le lien, comme depuis la page du processus ; **Refuser** ne
-change rien. Si le document a été supprimé entre-temps, la carte dit que le
+change rien. Si un autre document est déjà relié, la carte nomme celui qu'elle
+remplace. Si le document a été supprimé entre-temps, la carte dit que le
 processus n'accepte plus ce lien.
 
 **Les entrants aussi** — sur la carte d'une activité, chaque entrant a son

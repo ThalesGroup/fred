@@ -178,7 +178,8 @@ same: "put the report in activity 1.2".
 are two steps, each on its own card, as in **Document folders**. For the link,
 the card reads for example: "Link “report.docx” to the deliverable “DCE
 summary” of activity 1.1". **Link** makes the link, as from the process page;
-**Refuse** changes nothing. If the document was deleted meanwhile, the card
+**Refuse** changes nothing. If another document is already linked, the card
+names the one it replaces. If the document was deleted meanwhile, the card
 says the process no longer takes this link.
 
 **Inputs too** — on an activity card, each input has its own **Link a

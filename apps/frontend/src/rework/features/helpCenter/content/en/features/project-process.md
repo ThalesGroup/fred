@@ -188,12 +188,15 @@ Each activity, and each decision point that plans some, expects
 **deliverables**. A deliverable's link icon, **Link a document**, opens the
 project's documents, sorted by folder, with a search; a double-click links the
 chosen document right away. The linked document shows under the deliverable,
+with **Open the document**, on the activity as among the final deliverables,
 and the same icon, struck through, **Unlink**, detaches it without deleting it from the project. A link can
 change at any time, even after a decision.
 
-An agent of the process can also propose to link a document it produced: a
-card asks for your agreement in the conversation, and nothing is linked
-without it.
+An agent of the process can also file a document it produced, in two steps,
+each on its own card in the conversation: it first saves a copy into the
+activity's **Deliverables** folder, then proposes to link that copy to the
+deliverable. Nothing is filed or linked without your agreement. If another
+document is already linked, the link card names the one it replaces.
 
 A deleted document no longer counts as linked. Decisions already taken stay
 in the journal. Before a linked document is deleted, the confirmation, in
