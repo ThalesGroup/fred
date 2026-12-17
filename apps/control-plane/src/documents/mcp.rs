@@ -572,33 +572,58 @@ fn draft_makers(draft: &Draft) -> &'static [&'static str] {
     }
 }
 
-/// A draft only this agent's capabilities can make: one it cannot hold is refused before
-/// any card. Whether the draft exists only its pod knows, for the person's own token: a
-/// missing one fails for good on acceptance (`draft_not_found`), and the agent reads why.
-async fn drafted_here(state: &AppState, bound: &Conversation, draft: &Draft) -> AppResult<()> {
+/// The runtime's `_meta` key listing the conversation's drafts, by kind.
+const DRAFTS_META: &str = "fred/drafts";
+
+/// Whether this agent carries a capability that makes `draft`; a workspace file needs none.
+async fn makes(state: &AppState, bound: &Conversation, draft: &Draft) -> AppResult<bool> {
     let makers = draft_makers(draft);
     if makers.is_empty() {
-        return Ok(());
+        return Ok(true);
     }
-    if let Some(agent) = bound.agent.as_deref().and_then(|agent| agent.parse().ok()) {
-        for capability in makers {
-            if crate::agent_instances::carries(&state.pool, agent, bound.space, capability).await? {
-                return Ok(());
+    let Some(agent) = bound.agent.as_deref().and_then(|agent| agent.parse().ok()) else {
+        return Ok(false);
+    };
+    for capability in makers {
+        if crate::agent_instances::carries(&state.pool, agent, bound.space, capability).await? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// A draft only this agent's capabilities can make: one it cannot hold is refused before
+/// any card, and so is one its runtime reports missing (`fred/drafts`). That report grants
+/// nothing: whether the draft exists only its pod knows, for the person's own token, so
+/// a draft it does not report missing fails for good on acceptance (`draft_not_found`),
+/// and the agent reads why.
+async fn drafted_here(
+    state: &AppState,
+    bound: &Conversation,
+    draft: &Draft,
+    drafts: Option<&Value>,
+) -> AppResult<()> {
+    if !makes(state, bound, draft).await? {
+        return Err(AppError::Unprocessable(
+            match draft {
+                Draft::WordTemplate {} => {
+                    "You make no Word document from a template in this conversation: \
+                     word_template_document has nothing to copy. To save a document you wrote, \
+                     give its writable_document_id; a name ending in .docx saves it as a Word file."
+                }
+                _ => {
+                    "You write no document in this conversation: writable_document_id has nothing \
+                     to copy. Give the document id of a file of this conversation or a \
+                     workspace_path instead."
+                }
             }
-        }
+            .into(),
+        ));
     }
-    Err(AppError::Unprocessable(match draft {
-        Draft::WordTemplate {} => {
-            "You make no Word document from a template in this conversation: word_template_document \
-             has nothing to copy. To save a document you wrote, give its writable_document_id; a name \
-             ending in .docx saves it as a Word file."
-        }
-        _ => {
-            "You write no document in this conversation: writable_document_id has nothing to copy. \
-             Give the document id of a file of this conversation or a workspace_path instead."
-        }
+    if draft.reported_missing(drafts) {
+        return Err(AppError::Unprocessable(draft.missing().into()));
     }
-    .into()))
+    Ok(())
 }
 
 /// What a copy or a version is made of, as the card names it, and the name it gets:
@@ -606,16 +631,16 @@ async fn drafted_here(state: &AppState, bound: &Conversation, draft: &Draft) -> 
 async fn source(
     state: &AppState,
     bound: &Conversation,
-    space: Uuid,
     document: Option<Uuid>,
     draft: Option<&Draft>,
+    drafts: Option<&Value>,
     wanted: Option<String>,
     what: &str,
 ) -> AppResult<(String, AgentActionSource)> {
     let Some(document) = document else {
         let draft = draft.ok_or_else(one_source)?;
         let name = draft.file_name(wanted.as_deref(), what)?;
-        drafted_here(state, bound, draft).await?;
+        drafted_here(state, bound, draft, drafts).await?;
         let (kind, source_name) = match draft {
             Draft::WritableDocument { .. } => (AgentActionSourceKind::Written, name.clone()),
             Draft::WordTemplate {} => (AgentActionSourceKind::WordTemplate, name.clone()),
@@ -634,7 +659,7 @@ async fn source(
     };
     let found =
         super::copies::source_document(&state.pool, document, None, Some(bound.session)).await?;
-    if found.space_id != space {
+    if found.space_id != bound.space {
         return Err(AppError::Unprocessable(
             "This document is in another space. You act only in this conversation's \
              space: ask the person to copy it from the Documents page."
@@ -666,16 +691,21 @@ async fn source(
 
 /// A copy into a folder of this space, its destination run on trial: the name it gets is
 /// an estimate, the first free one when proposed.
-async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> AppResult<Proposal> {
+async fn save(
+    state: &AppState,
+    bound: &Conversation,
+    input: SaveToFolder,
+    drafts: Option<&Value>,
+) -> AppResult<Proposal> {
     let mut copy = input.copy(bound.session)?;
     let wanted = copy.name.take();
     // Read on the pool before the trial: the trial holds its connection to the end.
     let (name, preview) = source(
         state,
         bound,
-        bound.space,
         copy.source_document_id,
         copy.draft.as_ref(),
+        drafts,
         wanted,
         "A copy",
     )
@@ -717,7 +747,12 @@ async fn save(state: &AppState, bound: &Conversation, input: SaveToFolder) -> Ap
 /// A new version of a document of this space, made of a conversation file or another
 /// document: proposed on the document's current content, which it must still be when
 /// the person accepts.
-async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> AppResult<Proposal> {
+async fn version(
+    state: &AppState,
+    bound: &Conversation,
+    input: AddVersion,
+    drafts: Option<&Value>,
+) -> AppResult<Proposal> {
     let new = input.source(bound.session)?;
     // The reservation's own checks: managed, another version on its way, being included
     // in search. Processing in flight is no refusal: the version will supersede it.
@@ -729,9 +764,9 @@ async fn version(state: &AppState, bound: &Conversation, input: AddVersion) -> A
     let (name, preview) = source(
         state,
         bound,
-        space.id,
         new.source_document_id,
         new.draft.as_ref(),
+        drafts,
         Some(replaced.name.clone()),
         "A version",
     )
@@ -991,11 +1026,12 @@ impl Server {
             return json(list(state, bound, decode(args)?).await?);
         }
         let call = Call::new(bound, meta, name, &args)?;
+        let drafts = meta.get(DRAFTS_META);
         let mut outcome = agent_actions::propose(state, &call, async {
             match name {
                 "create_folder" => create(state, bound, decode(args)?).await,
-                "save_to_folder" => save(state, bound, decode(args)?).await,
-                "add_version" => version(state, bound, decode(args)?).await,
+                "save_to_folder" => save(state, bound, decode(args)?, drafts).await,
+                "add_version" => version(state, bound, decode(args)?, drafts).await,
                 "rename_document" => rename_document(state, bound, decode(args)?).await,
                 "rename_folder" => rename_folder(state, bound, decode(args)?).await,
                 "move_document" => move_document(state, bound, decode(args)?).await,

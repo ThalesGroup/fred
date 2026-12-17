@@ -12,6 +12,7 @@ use crate::{
 };
 use axum::http::{HeaderValue, StatusCode};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -250,24 +251,45 @@ impl Draft {
 impl Draft {
     /// The draft is not in its pod: never written in this conversation, or removed since.
     fn not_found(&self) -> AppError {
-        AppError::problem(
-            StatusCode::NOT_FOUND,
-            "draft_not_found",
-            match self {
-                Self::WritableDocument { .. } => {
-                    "This conversation has no written document with this id: write it first, \
-                     then save it."
-                }
-                Self::WordTemplate {} => {
-                    "This conversation has no Word document made from a template yet: draft it \
-                     first, then save it."
-                }
-                Self::WorkspaceFile { .. } => {
-                    "This conversation's workspace has no file at this path: write it first, \
-                     or give the path of an existing file."
-                }
-            },
-        )
+        AppError::problem(StatusCode::NOT_FOUND, "draft_not_found", self.missing())
+    }
+
+    /// What the agent reads when its draft is not in the pod.
+    pub(crate) fn missing(&self) -> &'static str {
+        match self {
+            Self::WritableDocument { .. } => {
+                "This conversation has no written document with this id: write it first, \
+                 then save it."
+            }
+            Self::WordTemplate {} => {
+                "This conversation has no Word document made from a template yet: draft it \
+                 first, then save it."
+            }
+            Self::WorkspaceFile { .. } => {
+                "This conversation's workspace has no file at this path: write it first, \
+                 or give the path of an existing file."
+            }
+        }
+    }
+
+    /// Whether the runtime's `fred/drafts` manifest says the conversation lacks this
+    /// draft. A kind it does not report says nothing. Its refs are a written document's
+    /// id, a workspace file's path, and for the one Word document from a template, any.
+    pub(crate) fn reported_missing(&self, manifest: Option<&Value>) -> bool {
+        let (kind, wanted) = match self {
+            Self::WritableDocument { document_id, .. } => {
+                ("writable_document", Some(document_id.as_str()))
+            }
+            Self::WordTemplate {} => ("word_template", None),
+            Self::WorkspaceFile { path, .. } => ("workspace_file", Some(path.as_str())),
+        };
+        let Some(refs) = manifest.and_then(|m| m.get(kind)).and_then(Value::as_array) else {
+            return false;
+        };
+        match wanted {
+            Some(wanted) => !refs.iter().any(|r| r.as_str() == Some(wanted)),
+            None => refs.is_empty(),
+        }
     }
 }
 
@@ -309,6 +331,38 @@ mod tests {
                 .file_name(Some("Offre.Docx"), "A copy")
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn only_a_reported_kind_can_miss_a_draft() {
+        let written = Draft::WritableDocument {
+            document_id: "d1".into(),
+            sha256: None,
+        };
+        let template = Draft::WordTemplate {};
+        let file = Draft::WorkspaceFile {
+            path: "out/a.md".into(),
+            sha256: None,
+        };
+        let none = serde_json::json!({"writable_document": [], "word_template": []});
+        let some = serde_json::json!({
+            "writable_document": ["d1"],
+            "word_template": ["s"],
+            "workspace_file": ["out/a.md"],
+        });
+        assert!(written.reported_missing(Some(&none)) && template.reported_missing(Some(&none)));
+        // An unreported kind, an unknown shape or no manifest says nothing.
+        assert!(!file.reported_missing(Some(&none)));
+        let odd = serde_json::json!({"writable_document": "d2"});
+        assert!(!written.reported_missing(Some(&odd)) && !written.reported_missing(None));
+        for draft in [&written, &template, &file] {
+            assert!(!draft.reported_missing(Some(&some)));
+        }
+        let other = Draft::WritableDocument {
+            document_id: "d2".into(),
+            sha256: None,
+        };
+        assert!(other.reported_missing(Some(&some)));
     }
 
     #[test]

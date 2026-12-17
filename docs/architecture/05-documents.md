@@ -50,6 +50,11 @@ accepted agent actions record the conversation's agent, shown next to the person
 who added the document or version. An agent never writes outside its
 conversation's space. Its version replaces the version current when it proposed
 it: if the person changed the document meanwhile, accepting changes nothing.
+A draft of the conversation is copied from its pod with the person's own credential
+when they accept, never with the agent's run. So that no card offers a draft the pod
+does not hold, the runtime lists the conversation's drafts with each proposal, and
+Control Plane refuses one of a listed kind that is not there; this list grants nothing,
+and a kind it does not list is checked only at acceptance.
 A deletion card shows the critical style; accepting it deletes as the person
 would, with the same retention, and a folder that still holds documents is
 refused before any card.

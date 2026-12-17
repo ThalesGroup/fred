@@ -2371,3 +2371,62 @@ async fn agent_actions_fail_on_what_the_person_changed_since() {
     let parent = db::folder(pool, drafts).await.unwrap().parent_id;
     assert_eq!(parent, Some(archives), "nothing moved");
 }
+
+// The runtime may name the conversation's drafts (`fred/drafts`): a draft of a kind it
+// reports but does not list is refused before any card; a listed one is proposed; a kind
+// it does not report is left to the acceptance. A replay reads its proposal unchecked.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_refuse_a_draft_the_runtime_reports_missing() {
+    let a = Box::pin(setup_agent()).await;
+    let reported = |task: &str, drafts: Value| {
+        let mut call = a.call(task, "c1");
+        call.meta["fred/drafts"] = drafts;
+        call
+    };
+    let drafts = json!({"writable_document": ["note-1"], "word_template": []});
+    let folder = a.d.folder.id;
+    let document = put(&a.d, "writer", folder, "notes.md").await;
+    for (name, arguments) in [
+        (
+            "save_to_folder",
+            json!({"folder_id": folder, "writable_document_id": "missing"}),
+        ),
+        (
+            "add_version",
+            json!({"document_id": document, "writable_document_id": "missing"}),
+        ),
+    ] {
+        let refused = a
+            .tool(&reported("m1", drafts.clone()), name, arguments)
+            .await;
+        assert_eq!(refusal(&refused), 422, "{name}: {refused}");
+        assert!(
+            refused["error"]
+                .as_str()
+                .unwrap()
+                .contains("write it first"),
+            "{name}: {refused}"
+        );
+    }
+    assert_eq!(a.count("select count(*) from agent_action").await, 0);
+
+    // A listed draft is proposed, and so is a file of the unreported workspace.
+    let listed = json!({"folder_id": folder, "writable_document_id": "note-1"});
+    let call = reported("p1", drafts.clone());
+    let id = awaiting(&a.tool(&call, "save_to_folder", listed.clone()).await);
+    let file = json!({"folder_id": folder, "workspace_path": "out/rapport.md"});
+    awaiting(
+        &a.tool(&reported("p2", drafts), "save_to_folder", file)
+            .await,
+    );
+
+    // The replay after the pause finds its proposal, whatever the runtime now reports.
+    let mut replay = call.clone();
+    replay.meta["fred/drafts"] = json!({"writable_document": []});
+    assert_eq!(
+        awaiting(&a.tool(&replay, "save_to_folder", listed).await),
+        id
+    );
+    assert_eq!(a.count("select count(*) from agent_action").await, 2);
+}
