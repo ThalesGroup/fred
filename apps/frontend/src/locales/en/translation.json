@@ -1918,12 +1918,6 @@
         "title": "Compliance",
         "subtitle": "Download three Excel workbooks for collaborative teams, their {{agentsNicknamePlural}} and usage.",
         "period": "Usage period",
-        "year": "Last 12 completed months",
-        "month": "Last completed month",
-        "custom": "Custom period",
-        "since": "Start date",
-        "until": "End date (inclusive)",
-        "untilNow": "Until now",
         "export": "Download ZIP export",
         "preparing": "Preparing the export...",
         "busy": "Other exports are in progress. Try again shortly.",
@@ -3054,7 +3048,9 @@
         "thisWeek": "This week",
         "today": "Today",
         "last3Months": "3 months",
-        "last12Months": "12 months"
+        "last12Months": "12 months",
+        "lastCompletedMonth": "Last completed month",
+        "last12CompletedMonths": "Last 12 completed months"
       },
       "tokenUsage": {
         "byAgent": {
@@ -3067,7 +3063,11 @@
         "next": "Next period",
         "previous": "Previous period",
         "since": "From",
-        "until": "To"
+        "sinceDate": "Start date",
+        "until": "To",
+        "untilDate": "End date (inclusive)",
+        "untilNow": "Until now",
+        "invalidDates": "Choose a start date on or before the end date, up to today."
       },
       "title": "Analytics",
       "webResearch": {

@@ -13,7 +13,6 @@ interface TimeRangeFieldsProps {
   sinceLabel?: string;
   untilLabel?: string;
   max?: string;
-  disabled?: boolean;
 }
 
 export default function TimeRangeFields({
@@ -25,7 +24,6 @@ export default function TimeRangeFields({
   sinceLabel,
   untilLabel,
   max,
-  disabled,
 }: TimeRangeFieldsProps) {
   const { t } = useTranslation();
   return (
@@ -35,7 +33,6 @@ export default function TimeRangeFields({
         label={sinceLabel ?? t("rework.analytics.timeRange.since")}
         value={since}
         max={until || max}
-        disabled={disabled}
         onChange={(event) => onSinceChange(event.target.value)}
       />
       {until !== null && (
@@ -45,7 +42,6 @@ export default function TimeRangeFields({
           value={until}
           min={since || undefined}
           max={max}
-          disabled={disabled}
           onChange={(event) => onUntilChange(event.target.value)}
         />
       )}

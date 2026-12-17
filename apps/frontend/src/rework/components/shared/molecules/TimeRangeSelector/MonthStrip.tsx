@@ -20,6 +20,7 @@ import styles from "./TimeRangeSelector.module.scss";
 interface MonthStripProps {
   /** Month offset of the selected range (0 = current month), or null when the range is not a month. */
   selectedOffset: number | null;
+  today?: string;
   onSelect: (offset: number) => void;
 }
 
@@ -35,20 +36,21 @@ interface Month {
 }
 
 /** Months from `count - 1` ago up to the current one, grouped by year, oldest first. */
-function monthsByYear(count: number): { year: number; months: Month[] }[] {
-  const now = new Date();
+function monthsByYear(count: number, today?: string): { year: number; months: Month[] }[] {
+  const now = today ? new Date(today) : new Date();
   const years: { year: number; months: Month[] }[] = [];
   for (let offset = -(count - 1); offset <= 0; offset++) {
-    const date = startOfUnit("month", now, offset);
+    const date = startOfUnit("month", now, offset, Boolean(today));
+    const year = today ? date.getUTCFullYear() : date.getFullYear();
     const last = years[years.length - 1];
-    if (last?.year === date.getFullYear()) last.months.push({ offset, date });
-    else years.push({ year: date.getFullYear(), months: [{ offset, date }] });
+    if (last?.year === year) last.months.push({ offset, date });
+    else years.push({ year, months: [{ offset, date }] });
   }
   return years;
 }
 
 /** Month timeline: current month on the right, older ones loaded as the user scrolls left. */
-export default function MonthStrip({ selectedOffset, onSelect }: MonthStripProps) {
+export default function MonthStrip({ selectedOffset, today, onSelect }: MonthStripProps) {
   const { t, i18n } = useTranslation();
   const [count, setCount] = useState(() =>
     Math.max(INITIAL_MONTHS, 1 + MONTHS_BEFORE_SELECTED - (selectedOffset ?? 0)),
@@ -56,7 +58,7 @@ export default function MonthStrip({ selectedOffset, onSelect }: MonthStripProps
   const scrollerRef = useRef<HTMLDivElement>(null);
   // Width before older months were prepended, so the view can be pushed back by what was added.
   const widthBeforeLoad = useRef<number | null>(null);
-  const years = useMemo(() => monthsByYear(count), [count]);
+  const years = useMemo(() => monthsByYear(count, today), [count, today]);
 
   useLayoutEffect(() => {
     const el = scrollerRef.current!;
@@ -92,7 +94,11 @@ export default function MonthStrip({ selectedOffset, onSelect }: MonthStripProps
   };
 
   const monthLabel = (date: Date, month: "short" | "long") =>
-    date.toLocaleDateString(i18n.language, month === "short" ? { month } : { month, year: "numeric" });
+    date.toLocaleDateString(i18n.language, {
+      month,
+      year: month === "long" ? "numeric" : undefined,
+      timeZone: today ? "UTC" : undefined,
+    });
 
   return (
     <div

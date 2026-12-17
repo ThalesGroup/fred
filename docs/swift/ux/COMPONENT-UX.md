@@ -6938,10 +6938,10 @@ Platform administrators and holders of **Compliance officer** see
 whose only platform role is Compliance officer. Platform administrators manage
 the role from **Platform roles**.
 
-The usage-period selector offers the last completed calendar month, the last
-12 and a custom period. A custom period uses the date fields shared with
-Analytics, with an inclusive end date or **Until now** for usage through the
-download time.
+Compliance uses the Analytics `TimeRangeSelector` with Europe/Paris calendar
+dates. It offers the last completed month, the last 12 completed months, a
+month timeline and a custom period with an inclusive end date or **Until now**
+for usage through the download time.
 **Download ZIP export** retrieves three workbooks with English data headers.
 The teams inventory starts with the team name and uses one column for each
 list. People who hold both administrator and editor roles appear in both

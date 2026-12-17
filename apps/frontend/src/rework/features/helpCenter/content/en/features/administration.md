@@ -166,11 +166,12 @@ the same figures and explanations. It contains no names, emails or messages.
 ## Compliance export
 
 In **Administration > Compliance**, choose a usage period and select
-**Download ZIP export**. Choose **Last 12 completed months** for a historical
-export, or **Last completed month** for monthly reporting. With **Custom
-period**, enter a start date and an inclusive end date. Select **Until now**
-to include usage through the download time. Dates use the Europe/Paris time
-zone.
+**Download ZIP export**. The period selector is shared with **Analytics**.
+Choose **Last 12 completed months** for a historical export,
+**Last completed month** for monthly reporting, or a month from the timeline.
+To set your own period, enter a start date and an inclusive end date, then
+select **Apply**. Select **Until now** to include usage through the download
+time. Dates use the Europe/Paris time zone.
 
 The ZIP contains three Excel workbooks with English column headers.
 

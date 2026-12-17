@@ -44,7 +44,7 @@ function render(value: TimeRange, presetKeys?: TimePresetKey[]) {
 
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = (el: HTMLElement) => act(() => el.click());
-const openDropdown = () => click(container.querySelector<HTMLButtonElement>('button[aria-haspopup="true"]')!);
+const openDropdown = () => click(container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });

@@ -183,11 +183,13 @@ adresses e-mail, ni messages.
 ## L'export Compliance
 
 Dans **Administration > Compliance**, choisissez la période d'usage, puis
-cliquez sur **Télécharger l'export ZIP**. Sélectionnez **12 derniers mois
-clos** pour une reprise historique ou **Dernier mois clos** pour le suivi
-mensuel. Avec **Période personnalisée**, indiquez une date de début et une
-date de fin incluse. Cochez **Jusqu'à maintenant** pour arrêter l'usage au
-moment du téléchargement. Les dates suivent le fuseau Europe/Paris.
+cliquez sur **Télécharger l'export ZIP**. Le sélecteur est partagé avec
+**Analytiques**. Sélectionnez **12 derniers mois clos** pour une reprise
+historique, **Dernier mois clos** pour le suivi mensuel ou un mois dans la
+frise. Pour une période personnalisée, indiquez une date de début et une date
+de fin incluse, puis cliquez sur **Appliquer**. Cochez **Jusqu'à maintenant**
+pour inclure l'usage jusqu'au téléchargement. Les dates suivent le fuseau
+Europe/Paris.
 
 Le ZIP contient trois classeurs Excel dont les colonnes sont nommées en anglais.
 

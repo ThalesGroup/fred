@@ -1918,12 +1918,6 @@
         "title": "Compliance",
         "subtitle": "Téléchargez trois classeurs Excel sur les équipes collaboratives, leurs {{agentsNicknamePlural}} et leur usage.",
         "period": "Période d'usage",
-        "year": "12 derniers mois clos",
-        "month": "Dernier mois clos",
-        "custom": "Période personnalisée",
-        "since": "Date de début",
-        "until": "Date de fin incluse",
-        "untilNow": "Jusqu'à maintenant",
         "export": "Télécharger l'export ZIP",
         "preparing": "Préparation de l'export...",
         "busy": "Les exports sont occupés. Réessayez dans quelques instants.",
@@ -3054,7 +3048,9 @@
         "thisWeek": "Cette semaine",
         "today": "Aujourd'hui",
         "last3Months": "3 mois",
-        "last12Months": "12 mois"
+        "last12Months": "12 mois",
+        "lastCompletedMonth": "Dernier mois clos",
+        "last12CompletedMonths": "12 derniers mois clos"
       },
       "tokenUsage": {
         "byAgent": {
@@ -3067,7 +3063,11 @@
         "next": "Période suivante",
         "previous": "Période précédente",
         "since": "Depuis",
-        "until": "Jusqu'à"
+        "sinceDate": "Date de début",
+        "until": "Jusqu'à",
+        "untilDate": "Date de fin incluse",
+        "untilNow": "Jusqu'à maintenant",
+        "invalidDates": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui."
       },
       "title": "Analytiques",
       "webResearch": {
