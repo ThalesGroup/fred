@@ -113,6 +113,10 @@ pub struct Work {
     pub inputs: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deliverables: Vec<Deliverable>,
+    /// Reserved, not used yet: deliverables of earlier work this leaf would revise.
+    /// Accepted so a stored definition still reads, and its references checked and
+    /// pruned like the others, but nothing shows it, gives it to agents nor counts it
+    /// as using a deliverable; the authoring assistant does not write it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub updates: Vec<String>,
     /// Its own activities, numbered under its number: `1.2` under phase 1, `1.2.1`

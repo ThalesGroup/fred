@@ -352,7 +352,7 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
     if ("optional" in was && "optional" in is && was.optional !== is.optional) push("phase_changed", is.name);
     if ("required" in was && "required" in is && was.required !== is.required) push("required_changed", is.name);
     if (!same(was.agent, is.agent)) push("agent_changed", is.name);
-    if (!same(was.inputs, is.inputs) || !same(was.updates, is.updates)) push("inputs_changed", is.name);
+    if (!same(was.inputs, is.inputs)) push("inputs_changed", is.name);
     compare(was.deliverables, is.deliverables, "deliverable_added", "deliverable_removed");
   }
   for (const item of old.values()) if (!next.has(item.key)) push(`${item.kind}_removed`, item.name);

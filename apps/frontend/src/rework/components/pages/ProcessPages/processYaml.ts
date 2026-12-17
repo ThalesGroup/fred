@@ -90,6 +90,7 @@ export interface ProcessWork {
    *  done work upstream and expected document, computed by the server. */
   inputs: string[];
   deliverables: ProcessDeliverable[];
+  /** Reserved, not used yet: read and pruned with its deliverable, shown nowhere. */
   updates: string[];
   /** Two levels at most under a phase. */
   activities: ProcessActivity[];

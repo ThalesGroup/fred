@@ -70,7 +70,6 @@ phases:                            # at least one, 30 at most
         inputs: [expected:tender_file, deliverable:summary]   # optional, see below
         deliverables:
           - { key: summary, name: Synthèse }
-        updates: [summary]         # deliverables of earlier work it revises
         required: false            # optional, default true
       - key: risks
         name: Analyser les risques
@@ -119,7 +118,7 @@ parallel unless `needs` names the activities beside them they come after: write 
 the person describes in order as a chain of `needs`, the earlier step first; this \
 order guides and never locks. Work without activities is a leaf: any \
 member who can write finishes, skips or reopens it, and only a leaf has an agent, \
-inputs, deliverables and updates. Work with activities reads its status from them and \
+inputs and deliverables. Work with activities reads its status from them and \
 owes at least one required activity; a phase is done once the activities it owes are. \
 `needs` orders the phases and gives a leaf its inputs; a phase never waits for another \
 phase. A phase or an activity with activities may declare `checkpoints` between them: \

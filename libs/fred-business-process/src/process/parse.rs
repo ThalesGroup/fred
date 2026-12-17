@@ -1042,13 +1042,7 @@ impl Checker<'_> {
                         .strip_prefix("deliverable:")
                         .map(|k| (format!("{at}.inputs[{i}]"), k))
                 });
-            let updates = item
-                .work
-                .updates
-                .iter()
-                .enumerate()
-                .map(|(u, k)| (format!("{at}.updates[{u}]"), k.as_str()));
-            for (path, key) in inputs.chain(updates).collect::<Vec<_>>() {
+            for (path, key) in inputs {
                 let Some(producer) = tree.producer(key) else {
                     continue;
                 };
@@ -1124,7 +1118,6 @@ impl Checker<'_> {
         // producer is looked at once.
         let mut open_leaves: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for item in tree.leaves() {
-            consumed.extend(item.work.updates.iter().map(String::as_str));
             if item.work.inputs.is_empty() {
                 open_leaves
                     .entry(item.phase.key.as_str())

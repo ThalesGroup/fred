@@ -82,7 +82,6 @@ phases:
         name: Relire et ajuster le mémoire
         description: Relecture croisée du mémoire, puis dernière passe avant le dépôt.
         agent: team/relecteur
-        updates: [memoire]
       - key: deposer
         name: Déposer sur la plateforme acheteur
         description: Signer et déposer les pièces avant la date limite.

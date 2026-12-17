@@ -73,8 +73,8 @@ call an activity a sub-activity. Nest only where the person's work really breaks
 down; deeper steps become activities beside them or a phase of their own.
 - A phase without activities is worked on itself: it takes the activity fields \
 (agent, inputs, deliverables) directly. Do not invent a single activity to fill it.
-- Work with activities reads its status from them: put agents, inputs, deliverables \
-and updates on the activities that do that work, never on their parent, and keep at \
+- Work with activities reads its status from them: put agents, inputs and deliverables \
+on the activities that do that work, never on their parent, and keep at \
 least one of its activities required.
 - Activities of one parent run in parallel by default. When the person describes \
 steps in order, write that order with needs on the later activity, naming the \

@@ -122,7 +122,8 @@ completion criteria and final deliverables. Phases and
 activities share one work shape (name, short `description`, Markdown
 `guidance`, `owner` and `contributors` role keys, agent, inputs, deliverables,
 nested `activities` and the `checkpoints` between them); a phase adds
-`optional`, an activity `required`.
+`optional`, an activity `required`. A leaf's `updates` (deliverables of earlier
+work it would revise) is reserved: accepted and checked, but nothing uses it yet.
 Activities nest at most two levels under a phase. Work without activities is a
 leaf, the only thing people act on, a phase included; a parent carries no agent,
 inputs nor deliverables and reads its status from its children. Keys are unique

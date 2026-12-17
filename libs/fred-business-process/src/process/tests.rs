@@ -442,6 +442,22 @@ fn warnings() {
         "{:#?}",
         report.diagnostics
     );
+    // `updates` is reserved: accepted, but it uses no deliverable.
+    let reserved = narrowed.replace(
+        "        name: Extra\n",
+        "        name: Extra\n        updates: [note]\n",
+    );
+    let report = parse_process(&reserved, ProcessScope::Team);
+    assert!(errors(&report).is_empty(), "{:#?}", report.diagnostics);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.rule == "unused_deliverable"
+                && d.path == "phases[0].activities[0].deliverables[0]"),
+        "{:#?}",
+        report.diagnostics
+    );
 }
 
 pub(super) fn act(action: ActionKind, target: &str) -> ProcessAction {
