@@ -93,3 +93,47 @@ def test_saved_rates_take_precedence_over_legacy_rates():
     rates = dict(input=1, read=0.1, output=2)
     assert cost("gpt-6.2-sol", usage, rates=rates) == pytest.approx(102e-6)
     assert cost("gpt-6.2-sol", usage) == cost("Sol", usage)
+
+
+def test_snapshot_selects_current_endpoint_and_preserves_rates(monkeypatch):
+    alias = "qwen-deepinfra"
+    catalog = models.catalog_for(alias)
+    price = dict(
+        prompt="0.00000015", input_cache_read="0.0000000375", completion="0.000001875"
+    )
+    entries = [
+        dict(tag="near-ai/fp8", pricing={}),
+        dict(tag="deepinfra/fp8", pricing=price, max_completion_tokens=235929),
+    ]
+
+    def get(url, **opts):
+        assert url == "https://openrouter.ai/api/v1/models/qwen/qwen3.8-27b/endpoints"
+        return models.httpx.Response(
+            200,
+            json={"data": {"endpoints": entries}},
+            request=models.httpx.Request("GET", url),
+        )
+
+    monkeypatch.setattr(models.httpx, "get", get)
+    snapshot = models.run_snapshot(alias, catalog)
+    assert snapshot["pricing"] == pytest.approx(
+        dict(input=0.15, read=0.0375, output=1.875)
+    )
+    assert snapshot["pricing_recorded_at"]
+    assert snapshot["max_completion_tokens"] == 235929
+    assert snapshot["endpoint"] == "deepinfra/fp8"
+    assert snapshot["allow_fallbacks"] is False
+    price["prompt"] = "0.0000002"
+    assert models.run_snapshot(alias, catalog)["pricing"]["input"] == pytest.approx(0.2)
+    assert snapshot["pricing"]["input"] == pytest.approx(0.15)
+    entries.pop()
+    with pytest.raises(ValueError, match="endpoint"):
+        models.run_snapshot(alias, catalog)
+
+
+def test_direct_profile_snapshot_is_offline_and_respects_override(monkeypatch):
+    catalog = models.catalog_for("small")
+    assert models.run_snapshot("small", catalog)["pricing"]["input"] == 0.15
+    override = dict(input=3, read=1, output=5)
+    monkeypatch.setitem(models.MODELS["small"], "pricing", override)
+    assert models.run_snapshot("small", catalog)["pricing"] == override

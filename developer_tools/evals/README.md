@@ -269,10 +269,24 @@ To add an OpenAI-compatible model, edit [models.yaml](models.yaml). Specify
 a connection and either a stock chat `profile` or a wire `model` ID. New
 wire IDs use profile `chat.eval.<alias>`. An OpenRouter `endpoint` pins one
 provider variant and disables fallback. The connection's optional
-`idle_timeout_s` sets both HTTP read and stream chunk timeouts. Optional
-`pricing` records input,
-cache read and output USD per million tokens with each attempt for offline
-regrading. The estimate covers the parent stream only.
+`idle_timeout_s` sets both HTTP read and stream chunk timeouts. For Qwen,
+`qwen-or` selects Near AI and `qwen-deepinfra` selects DeepInfra, both
+through OpenRouter.
+
+Before the first turn the runner reads the [OpenRouter endpoint catalog](https://openrouter.ai/docs/api/api-reference/endpoints/list-all-endpoints-for-a-model)
+for a pinned OpenRouter model. If the lookup fails or the exact tag is
+missing, the run stops before inference. A missing cache read price uses
+the input price. For other connections, optional `pricing` in the alias
+(`input`, `read`, `output` in USD per million tokens) overrides built-in
+estimates for known models. Check those manual rates before a campaign.
+
+`manifest.json` stores the requested model ID, profile, connection, base URL,
+endpoint, fallback policy, catalog digest and available price snapshot
+(source, timestamp and rates). OpenRouter snapshots also include the
+advertised context and completion limits. `results.jsonl` keeps the same
+rates per attempt for offline regrading. These are parent stream estimates.
+A recorded route describes the configured pod. Confirm the pod uses the
+same configuration when running the CLI against an existing deployment.
 
 ## Read results
 

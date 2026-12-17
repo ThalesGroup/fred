@@ -22,19 +22,19 @@ models:
     connection: openai
     profile: chat.openai.gpt-6.2-sol
 
-  # USD per million tokens, OpenRouter endpoint prices on 2026-12-17.
   gemma-or:
     connection: openrouter
     model: google/gemma-4-26b-a4b-it
     endpoint: chutes/fp4
-    pricing: {input: 0.032, read: 0.00864, output: 0.117}
   qwen-or:
     connection: openrouter
     model: qwen/qwen3.8-27b
     endpoint: near-ai/fp8
-    pricing: {input: 0.04, read: 0.018, output: 1.35}
+  qwen-deepinfra:
+    connection: openrouter
+    model: qwen/qwen3.8-27b
+    endpoint: deepinfra/fp8
   deepseek-or:
     connection: openrouter
     model: deepseek/deepseek-v4.1-flash-1017
     endpoint: modelrun/fp4
-    pricing: {input: 0.06, read: 0.001, output: 0.28}

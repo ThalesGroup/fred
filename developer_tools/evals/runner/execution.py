@@ -18,7 +18,7 @@ from .access import (
 from .catalog import benchmark_for, prepare
 from .contracts import Result
 from .download import digest
-from .models import MODEL_FILE, MODELS, catalog_for, matches_model
+from .models import MODEL_FILE, catalog_for, matches_model, run_snapshot
 from .template import selection
 
 DATA = Path("runs/data")
@@ -128,10 +128,10 @@ def run(args, client, session, selected, send=None):
         for k, (case, _) in selected.items()
         for a in (args.agent or list(TEMPLATES))
     ]
-    target = catalog_for(args.model)["profiles"][0]
+    catalog = catalog_for(args.model)
+    target = catalog["profiles"][0]
     profile = target["profile_id"]
     expected = target["model"]["name"]
-    spec = MODELS[args.model]
     library = json.loads(args.library.read_text()) if args.library.exists() else None
     live_documents = verify_corpus(client, args.team, library)
     libraries = []
@@ -173,6 +173,7 @@ def run(args, client, session, selected, send=None):
     def git(*cmd):
         return subprocess.check_output(["git", *cmd], text=True).strip()
 
+    snapshot = run_snapshot(args.model, catalog)
     directory.mkdir(parents=True, exist_ok=False)
     save(
         directory / "manifest.json",
@@ -183,9 +184,7 @@ def run(args, client, session, selected, send=None):
             team=args.team,
             profile=profile,
             model_alias=args.model,
-            expected_model=expected,
-            connection=spec["connection"],
-            endpoint=spec.get("endpoint"),
+            **snapshot,
             libraries=libraries,
             live_documents=live_documents,
             platform_word_templates=templates.get("active"),
@@ -201,8 +200,8 @@ def run(args, client, session, selected, send=None):
             team_docs = module.requirements.library
             folder = directory / f"{n:03}-{item['case']}-{item['agent']}"
             row = dict(item, path=folder.name, checks={})
-            if "pricing" in spec:
-                row["pricing"] = spec["pricing"]
+            if "pricing" in snapshot:
+                row["pricing"] = snapshot["pricing"]
             if case["metadata"].get("suffix") == ".docx" and not templates.get(
                 "active"
             ):
