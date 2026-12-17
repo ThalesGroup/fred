@@ -5967,10 +5967,13 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   listed independently, so a person with both roles appears in both columns.
   Other members are the people who hold neither role. Details come from the
   configured directory. The teams workbook contains one filterable row per
-  team with the team name first, its roster and agent inventory. Both
-  inventories place the administrator names beside their email addresses.
-  The contact columns widen for long names or addresses. Continuation columns
-  preserve both lists when they reach Excel's cell, column or row display limits.
+  team with the team name first and one column for each roster or agent list.
+  Lists use pipe-delimited CSV when they exceed Excel's line break limit.
+  If a list exceeds the cell text limit or a contact wraps at the maximum
+  column width, the cell refers to **List details**, which contains the
+  complete list with a filter by team and list. Both
+  inventories place administrator names beside their email addresses. The
+  agent workbook uses paired continuation columns for overflowing contacts.
   [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits).
   Agent creators and editors use the same directory for `Creator name` and
   `Last editor name`.

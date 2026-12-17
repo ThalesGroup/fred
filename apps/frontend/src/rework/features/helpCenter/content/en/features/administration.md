@@ -175,7 +175,10 @@ zone.
 The ZIP contains three Excel workbooks with English column headers.
 
 - The team inventory has one filterable row per collaborative team, with the
-  team name first. People with both administrator and editor roles appear
+  team name first and one column per list. If Excel cannot fit the list in
+  a cell or display the administrator contacts in alignment, the cell refers
+  to **List details**, where the full list can be filtered by team.
+  People with both administrator and editor roles appear
   in both columns and count as one team member. The other members column
   lists people who hold neither role.
 - The assistant inventory has one filterable row per assistant, with its name

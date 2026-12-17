@@ -192,10 +192,13 @@ moment du téléchargement. Les dates suivent le fuseau Europe/Paris.
 Le ZIP contient trois classeurs Excel dont les colonnes sont nommées en anglais.
 
 - L'inventaire des équipes contient une ligne filtrable par équipe
-  collaborative, avec son nom en première colonne. Une personne qui cumule
-  les rôles d'administrateur et d'éditeur figure dans les deux colonnes et
-  compte pour un seul membre. La colonne des autres membres regroupe ceux
-  qui n'ont aucun de ces deux rôles.
+  collaborative, avec son nom en première colonne et une colonne par liste.
+  Si Excel ne peut pas contenir une liste dans une cellule ou garder
+  les contacts d'administration alignés, la cellule renvoie vers l'onglet
+  **Détail des listes**, où la liste entière est filtrable par équipe.
+  Une personne qui cumule les rôles d'administrateur et d'éditeur
+  figure dans les deux colonnes et compte pour un seul membre. La colonne
+  des autres membres regroupe ceux qui n'ont aucun de ces deux rôles.
 - L'inventaire des assistants contient une ligne filtrable par assistant,
   avec son nom en première colonne, les capacités attribuées, les outils
   actifs du catalogue et les totaux de la période pour les conversations,

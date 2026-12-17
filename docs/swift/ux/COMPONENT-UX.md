@@ -6943,8 +6943,10 @@ The usage-period selector offers the last completed calendar month, the last
 Analytics, with an inclusive end date or **Until now** for usage through the
 download time.
 **Download ZIP export** retrieves three workbooks with English data headers.
-The teams inventory starts with the team name and lists administrators,
-editors and other members. People who hold both roles appear in both columns.
+The teams inventory starts with the team name and uses one column for each
+list. People who hold both administrator and editor roles appear in both
+columns. Cells that exceed Excel's text or contact display capacity refer to
+**List details**.
 The agent inventory starts with the agent name and includes assigned
 capabilities, active catalog tools and period totals. Its filename uses the
 configured plural label in lowercase. Both inventories place administrator

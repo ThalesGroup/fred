@@ -1,6 +1,7 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
+from csv import reader as csv_reader
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from types import SimpleNamespace
@@ -639,8 +640,8 @@ async def test_compliance_zip_uses_a_safe_workbook_filename(
 
 @pytest.mark.parametrize(
     "limit",
-    [None, "lines", "width"],
-    ids=["wide-contact", "cell-limit", "column-limit"],
+    [None, "lines", "width", "characters"],
+    ids=["wide-contact", "line-limit", "column-limit", "text-limit"],
 )
 @pytest.mark.asyncio
 async def test_compliance_keeps_admin_contacts_paired_at_the_excel_cell_limit(
@@ -680,8 +681,11 @@ async def test_compliance_keeps_admin_contacts_paired_at_the_excel_cell_limit(
     )
     if limit == "lines":
         monkeypatch.setattr(
-            "control_plane_backend.compliance.workbook.EXCEL_CELL_LINE_BREAKS",
-            1,
+            "control_plane_backend.compliance.workbook.EXCEL_CELL_LINE_BREAKS", 1
+        )
+    if limit == "characters":
+        monkeypatch.setattr(
+            "control_plane_backend.compliance.workbook.EXCEL_CELL_LENGTH", 72
         )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
@@ -690,54 +694,67 @@ async def test_compliance_keeps_admin_contacts_paired_at_the_excel_cell_limit(
 
     assert response.status_code == 200
     with ZipFile(BytesIO(response.content)) as archive:
-        for filename in ("equipes.xlsx", "agents.xlsx"):
-            sheet = load_workbook(BytesIO(archive.read(filename))).active
-            assert sheet is not None
-            headers, north, *_ = sheet.values
-            start = headers.index("Team administrator names")
-            admin_headers = (
-                "Team administrator names",
-                "Team administrator email addresses",
-            )
-            if limit is None:
-                contacts = (
-                    f"Alice\nBernard\nCéline\n{long_name}",
-                    f"alice@example.test\n\nceline@example.test\n{long_email}",
-                )
-            else:
-                admin_headers = (
-                    *admin_headers,
-                    *(f"{name} (2)" for name in admin_headers),
-                )
-                if limit == "lines":
-                    contacts = (
-                        "Alice\nBernard",
-                        "alice@example.test\n",
-                        f"Céline\n{long_name}",
-                        f"celine@example.test\n{long_email}",
-                    )
-                else:
-                    contacts = (
-                        "Alice\nBernard\nCéline",
-                        "alice@example.test\n\nceline@example.test",
-                        long_name,
-                        long_email,
-                    )
-            assert (
-                tuple(
-                    header
-                    for header in headers
-                    if str(header).startswith("Team administrator ")
-                )
-                == admin_headers
-            )
-            assert north[start : start + len(admin_headers)] == contacts
-            email_column = start + len(admin_headers)
-            email_cell = sheet.cell(row=2, column=email_column)
-            assert email_cell.alignment.wrap_text is True
-            assert email_cell.alignment.vertical == "top"
-            width = sheet.column_dimensions[get_column_letter(email_column)].width
-            assert width == 255 if limit == "width" else width > 100
+        teams = load_workbook(BytesIO(archive.read("equipes.xlsx")))
+        inventory = load_workbook(BytesIO(archive.read("agents.xlsx")))["Inventaire"]
+
+    admin_headers = (
+        "Team administrator names",
+        "Team administrator email addresses",
+    )
+    names = ("Alice", "Bernard", "Céline", long_name)
+    emails = ("alice@example.test", "", "celine@example.test", long_email)
+    headers, north, *_ = teams["Équipes"].values
+    start = headers.index(admin_headers[0])
+    assert headers[start : start + 2] == admin_headers
+    assert len(headers) == 13
+    assert all(" (2)" not in str(header) for header in headers)
+    if limit in ("characters", "width"):
+        assert north[start : start + 2] == ("Voir Détail des listes",) * 2
+        details = teams["Détail des listes"]
+        assert list(details.values) == [
+            ("Team name", "List", "Name", "Email address"),
+            *(
+                ("North", admin_headers[0], name, email or None)
+                for name, email in zip(names, emails, strict=True)
+            ),
+        ]
+    else:
+        separator = "|" if limit == "lines" else "\n"
+        assert north[start : start + 2] == (
+            separator.join(names),
+            separator.join(emails),
+        )
+        assert teams.sheetnames == ["Équipes"]
+
+    headers, north, *_ = inventory.values
+    start = headers.index(admin_headers[0])
+    if limit is None:
+        expected_headers = admin_headers
+        contacts = ("\n".join(names), "\n".join(emails))
+    else:
+        expected_headers = (*admin_headers, *(f"{name} (2)" for name in admin_headers))
+        split_at = 2 if limit == "lines" else 3
+        contacts = (
+            "\n".join(names[:split_at]),
+            "\n".join(emails[:split_at]),
+            "\n".join(names[split_at:]),
+            "\n".join(emails[split_at:]),
+        )
+    assert (
+        tuple(
+            header
+            for header in headers
+            if str(header).startswith("Team administrator ")
+        )
+        == expected_headers
+    )
+    assert north[start : start + len(expected_headers)] == contacts
+    email_column = start + len(expected_headers)
+    email_cell = inventory.cell(row=2, column=email_column)
+    assert email_cell.alignment.wrap_text is True
+    assert email_cell.alignment.vertical == "top"
+    width = inventory.column_dimensions[get_column_letter(email_column)].width
+    assert width == 255 if limit == "width" else width > 100
 
 
 @pytest.mark.asyncio
@@ -782,6 +799,60 @@ async def test_compliance_keeps_same_name_agents_and_omits_unresolved_account_id
 
 
 @pytest.mark.asyncio
+async def test_team_workbook_keeps_long_rosters_in_fixed_columns(export_app):
+    app, rebac, _, _, directory, _ = export_app
+    expected: dict[str, list[str]] = {"Team administrator email addresses": []}
+    roles: list[tuple[str, RelationType]] = []
+    for relation, header in (
+        (RelationType.TEAM_ADMIN, "Team administrator names"),
+        (RelationType.TEAM_EDITOR, "Team editor names"),
+        (RelationType.TEAM_MEMBER, "Other team member names"),
+    ):
+        names = expected.setdefault(header, [])
+        role = relation.value.removeprefix("team_")
+        for index in range(260):
+            user_id = f"{role}-{index:03d}"
+            name = f"Collaborative inventory {role} {index:03d}"
+            if index == 97:
+                name = f'{name} | "Operations"'
+            email = f"{user_id}@example.test"
+            directory.return_value[user_id] = UserSummary(
+                id=user_id, first_name=name, email=email
+            )
+            roles.append((user_id, relation))
+            names.append(name)
+            if relation == RelationType.TEAM_ADMIN:
+                expected["Team administrator email addresses"].append(email)
+
+    async def relations(team, **_kwargs):
+        if team.id != "north":
+            return []
+        return [
+            Relation(RebacReference(Resource.USER, user_id), relation, team)
+            for user_id, relation in roles
+        ]
+
+    rebac.list_direct_relations.side_effect = relations
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            "/admin/compliance/export", params={"months": 1, "lang": "en"}
+        )
+
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.content)) as archive:
+        workbook = load_workbook(BytesIO(archive.read("teams.xlsx")))
+    assert workbook.sheetnames == ["Teams"]
+    headers, north, _ = workbook["Teams"].values
+    assert len(headers) == 13
+    fields = dict(zip(headers, north, strict=True))
+    for header, entries in expected.items():
+        assert next(csv_reader([str(fields[header])], delimiter="|")) == entries
+    assert fields["Number of team members"] == 780
+
+
+@pytest.mark.asyncio
 async def test_team_workbook_preserves_long_agent_lists(export_app):
     app, _, _, store, *_ = export_app
     agents = []
@@ -801,15 +872,15 @@ async def test_team_workbook_preserves_long_agent_lists(export_app):
         workbook = load_workbook(BytesIO(archive.read("teams.xlsx")))
     headers, north, _ = workbook["Teams"].values
     fields = dict(zip(headers, north, strict=True))
-    assert "Agent names (2)" in fields
-    assert [
-        name
-        for header, cell in fields.items()
-        if isinstance(header, str)
-        and (header == "Agent names" or header.startswith("Agent names ("))
-        and isinstance(cell, str)
-        for name in cell.splitlines()
-    ] == [agent.display_name for agent in agents]
+    assert "Agent names (2)" not in fields
+    assert fields["Agent names"] == "See List details"
+    assert fields["Number of agents"] == 260
+    details = workbook["List details"]
+    assert details.auto_filter.ref == "A1:C261"
+    assert list(details.values) == [
+        ("Team name", "List", "Name"),
+        *(("North", "Agent names", agent.display_name) for agent in agents),
+    ]
 
 
 @pytest.mark.parametrize("until", ["2025-03-30", "now"])

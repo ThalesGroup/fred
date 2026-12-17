@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from csv import writer as csv_writer
 from datetime import datetime, timezone
-from io import BytesIO
+from io import BytesIO, StringIO
+from itertools import chain, islice
 from math import ceil
 from pathlib import PureWindowsPath
 from textwrap import wrap
@@ -38,6 +40,7 @@ REPORT_ZONE = ZoneInfo("Europe/Paris")
 EXCEL_CELL_LENGTH = 32_767
 EXCEL_CELL_LINE_BREAKS = 253
 EXCEL_MAX_COLUMNS = 16_384
+EXCEL_MAX_ROWS = 1_048_576
 EXCEL_MAX_COLUMN_WIDTH = 255
 EXCEL_MAX_ROW_HEIGHT = 409
 LIST_LINE_HEIGHT = 15
@@ -50,6 +53,7 @@ ADMIN_CONTACT_HEADERS = (
 )
 EDITOR_NAMES = "Team editor names"
 OTHER_MEMBER_NAMES = "Other team member names"
+TEAM_AGENT_NAMES = "Agent names"
 ASSIGNED_CAPABILITIES = "Assigned capabilities"
 ACTIVE_TOOLS = "Active tools"
 LIST_COLUMN_LAYOUT = {
@@ -136,7 +140,7 @@ def _append_sheet(
     headers: tuple[str, ...],
     rows: Iterable[tuple[CellValue, ...]],
     *,
-    contact_widths: dict[str, int] | None = None,
+    column_widths: dict[str, int] | None = None,
 ) -> None:
     """Write a filterable sheet and preserve user-supplied strings as text."""
     sheet = workbook.create_sheet(name)
@@ -144,8 +148,8 @@ def _append_sheet(
     wrapped = Alignment(wrap_text=True, vertical="top")
     top_aligned = Alignment(vertical="top")
     contact_line_limits: dict[int, int] = {}
-    fitted_contacts: set[int] = set()
-    capped_contacts: set[int] = set()
+    fitted_columns: set[int] = set()
+    capped_columns: set[int] = set()
 
     def data_cell(index: int, value: CellValue):
         if not isinstance(value, str):
@@ -153,7 +157,7 @@ def _append_sheet(
         cell = _text_cell(sheet, value)
         limit = contact_line_limits.get(index)
         if (
-            index in fitted_contacts
+            index in fitted_columns
             or "\n" in value
             or (limit is not None and len(value) > limit)
         ):
@@ -167,15 +171,15 @@ def _append_sheet(
         layout = LIST_COLUMN_LAYOUT.get(value.partition(" (")[0])
         width = max(20, min(42, len(value) + 4))
         if layout is not None:
-            width, line_limit = layout
-            if contact_widths is not None and value in contact_widths:
-                required = contact_widths[value]
-                width = max(width, min(EXCEL_MAX_COLUMN_WIDTH, required))
-                fitted_contacts.add(index - 1)
-                if required > EXCEL_MAX_COLUMN_WIDTH:
-                    capped_contacts.add(index - 1)
-            else:
-                contact_line_limits[index - 1] = line_limit
+            width = layout[0]
+        if column_widths is not None and value in column_widths:
+            required = column_widths[value]
+            width = max(width, min(EXCEL_MAX_COLUMN_WIDTH, required))
+            fitted_columns.add(index - 1)
+            if required > EXCEL_MAX_COLUMN_WIDTH:
+                capped_columns.add(index - 1)
+        elif layout is not None:
+            contact_line_limits[index - 1] = layout[1]
         sheet.column_dimensions[get_column_letter(index)].width = width
         cell = _text_cell(sheet, value)
         cell.font = Font(bold=True)
@@ -190,7 +194,7 @@ def _append_sheet(
             value = row[index]
             if isinstance(value, str) and len(value) > limit and "\n" not in value:
                 lines = max(lines, len(wrap(value, limit)) - 1)
-        for index in capped_contacts:
+        for index in capped_columns:
             value = row[index]
             if isinstance(value, str):
                 wrapped_lines = sum(
@@ -245,6 +249,17 @@ def _person_name(person: UserSummary) -> str | None:
     return None
 
 
+def _list_entry(entry: tuple[str, ...]) -> tuple[str, ...]:
+    # A newline in a label must not look like a second list entry.
+    return tuple(" ".join(value.splitlines()) for value in entry)
+
+
+def _compact_list(values: tuple[str, ...]) -> str:
+    output = StringIO()
+    csv_writer(output, delimiter="|", lineterminator="").writerow(values)
+    return output.getvalue()
+
+
 def _split_list(
     entries: Iterable[tuple[str, ...]],
     empty: tuple[str, ...],
@@ -259,8 +274,7 @@ def _split_list(
     if contact_limits is not None:
         line_break_limit = min(line_break_limit, MAX_CONTACT_LINES - 1)
     for entry in entries:
-        # A newline in a label must not look like a second list entry.
-        entry = tuple(" ".join(value.splitlines()) for value in entry)
+        entry = _list_entry(entry)
         # Isolate contacts that need to wrap so they cannot shift the next pair of fields.
         if contact_limits is not None and any(
             measure(value) > limit
@@ -303,6 +317,51 @@ def _list_cells(parts: list[tuple[str, ...]], count: int) -> Iterable[CellValue]
     yield from (None,) * (len(parts[0]) * (count - len(parts)))
 
 
+def _list_widths(
+    headers: tuple[str, ...], rows: Iterable[tuple[CellValue, ...]]
+) -> dict[str, int]:
+    widths = dict.fromkeys(headers, 0)
+    for row in rows:
+        for header, value in zip(headers, row, strict=True):
+            if isinstance(value, str):
+                widths[header] = max(
+                    widths[header],
+                    max(map(_contact_width, value.splitlines()), default=0),
+                )
+    return widths
+
+
+def _append_list_details(
+    workbook: Workbook,
+    title: str,
+    lists: list[tuple[str, str, list[tuple[str, ...]]]],
+) -> None:
+    has_emails = any(label == ADMIN_CONTACT_HEADERS[0] for _, label, _ in lists)
+    headers = ("Team name", "List", "Name")
+    if has_emails:
+        headers = (*headers, "Email address")
+
+    def rows() -> Iterable[tuple[CellValue, ...]]:
+        for team_name, label, entries in lists:
+            for entry in entries:
+                email = (None,) if has_emails and len(entry) == 1 else ()
+                yield (team_name, label, *entry, *email)
+
+    widths = _list_widths(headers, rows())
+    remaining = iter(rows())
+    page = 1
+    while (first := next(remaining, None)) is not None:
+        name = title if page == 1 else f"{title} {page}"
+        _append_sheet(
+            workbook,
+            name,
+            headers,
+            chain((first,), islice(remaining, EXCEL_MAX_ROWS - 2)),
+            column_widths=widths,
+        )
+        page += 1
+
+
 def build_archive(
     teams: list[TeamMetadata],
     agents: list[AgentInstanceRecord],
@@ -340,90 +399,111 @@ def build_archive(
         agents_by_team[item.team_id].append(item)
     unknown_name = t("Name unavailable", "Nom indisponible")
     admins_by_team = {
-        team.id: _split_list(
-            sorted(
-                (
-                    (_person_name(admin) or unknown_name, admin.email or "")
-                    for admin in map(person, memberships[team.id].admin_ids)
-                ),
-                key=lambda contact: (
-                    contact[0].casefold(),
-                    contact[1].casefold(),
-                    contact,
-                ),
+        team.id: sorted(
+            (
+                (_person_name(admin) or unknown_name, admin.email or "")
+                for admin in map(person, memberships[team.id].admin_ids)
             ),
+            key=lambda contact: (contact[0].casefold(), contact[1].casefold(), contact),
+        )
+        for team in teams
+    }
+    agent_admin_lists = {
+        team_id: _split_list(
+            entries,
             ("", ""),
             contact_limits=(EXCEL_MAX_COLUMN_WIDTH,) * len(ADMIN_CONTACT_HEADERS),
             measure=_contact_width,
         )
-        for team in teams
+        for team_id, entries in admins_by_team.items()
     }
-
-    def role_name_parts(ids: set[str], header: str) -> list[tuple[str, ...]]:
-        names = sorted(
-            (_person_name(person(uid)) or unknown_name for uid in ids),
-            key=lambda name: (name.casefold(), name),
-        )
-        return _split_list(
-            ((name,) for name in names),
-            ("",),
-            contact_limits=(LIST_COLUMN_LAYOUT[header][1],),
-        )
-
-    editors_by_team = {
-        team.id: role_name_parts(memberships[team.id].editor_ids, EDITOR_NAMES)
-        for team in teams
-    }
-    other_members_by_team = {
-        team.id: role_name_parts(
-            memberships[team.id].other_member_ids, OTHER_MEMBER_NAMES
-        )
-        for team in teams
-    }
-    agent_lists = {
-        team.id: _split_list(
-            ((agent.display_name,) for agent in agents_by_team[team.id]),
-            ("",),
-        )
-        for team in teams
-    }
-    admin_columns = max(map(len, admins_by_team.values()), default=1)
-    editor_columns = max(map(len, editors_by_team.values()), default=1)
-    other_member_columns = max(map(len, other_members_by_team.values()), default=1)
-    agent_columns = max(map(len, agent_lists.values()), default=1)
-    team_admin_contacts = {
+    admin_columns = max(map(len, agent_admin_lists.values()), default=1)
+    agent_admin_contacts = {
         team_id: tuple(_list_cells(parts, admin_columns))
-        for team_id, parts in admins_by_team.items()
+        for team_id, parts in agent_admin_lists.items()
     }
     admin_headers = tuple(_list_headers(ADMIN_CONTACT_HEADERS, admin_columns))
-    contact_widths = {
-        header: max(
-            (
-                _contact_width(line)
-                for cells in team_admin_contacts.values()
-                if isinstance(value := cells[index], str)
-                for line in value.splitlines()
-            ),
-            default=0,
+
+    detail_title = t("List details", "Détail des listes")
+    see_details = t("See List details", "Voir Détail des listes")
+    details: list[tuple[str, str, list[tuple[str, ...]]]] = []
+
+    def role_names(ids: set[str]) -> Iterable[tuple[str, ...]]:
+        names = (_person_name(person(uid)) or unknown_name for uid in ids)
+        return (
+            (name,)
+            for name in sorted(names, key=lambda value: (value.casefold(), value))
         )
-        for index, header in enumerate(admin_headers)
+
+    def team_list(
+        team: TeamMetadata, headers: tuple[str, ...], entries: Iterable[tuple[str, ...]]
+    ) -> tuple[str, ...]:
+        values = [_list_entry(entry) for entry in entries]
+        if not values:
+            return ("",) * len(headers)
+        compact = len(values) - 1 > EXCEL_CELL_LINE_BREAKS
+        join_values = _compact_list if compact else "\n".join
+        cells = tuple(
+            join_values(column) if any(column) else ""
+            for column in zip(*values, strict=True)
+        )
+        # A contact that wraps at the maximum width would shift the entries below it.
+        contact_wraps = (
+            headers == ADMIN_CONTACT_HEADERS
+            and len(values) > 1
+            and any(
+                _contact_width(value) > EXCEL_MAX_COLUMN_WIDTH
+                for entry in values
+                for value in entry
+            )
+        )
+        if contact_wraps or any(
+            len(value.encode("utf-16-le")) // 2 > EXCEL_CELL_LENGTH for value in cells
+        ):
+            details.append((team.name, headers[0], values))
+            return (see_details,) * len(headers)
+        return cells
+
+    team_list_headers = (
+        *ADMIN_CONTACT_HEADERS,
+        EDITOR_NAMES,
+        OTHER_MEMBER_NAMES,
+        TEAM_AGENT_NAMES,
+    )
+    team_lists = {
+        team.id: (
+            *team_list(team, ADMIN_CONTACT_HEADERS, admins_by_team[team.id]),
+            *team_list(
+                team, (EDITOR_NAMES,), role_names(memberships[team.id].editor_ids)
+            ),
+            *team_list(
+                team,
+                (OTHER_MEMBER_NAMES,),
+                role_names(memberships[team.id].other_member_ids),
+            ),
+            *team_list(
+                team,
+                (TEAM_AGENT_NAMES,),
+                ((agent.display_name,) for agent in agents_by_team[team.id]),
+            ),
+        )
+        for team in teams
     }
 
     def team_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in teams:
+            lists = team_lists[item.id]
             yield (
                 item.name,
                 item.description,
                 item.visibility.value,
                 item.joining_mode.value,
-                *team_admin_contacts[item.id],
-                *_list_cells(editors_by_team[item.id], editor_columns),
-                *_list_cells(other_members_by_team[item.id], other_member_columns),
+                *lists[:-1],
                 len(agents_by_team[item.id]),
                 _stamp(item.created_at),
                 "equipe",
                 memberships[item.id].member_count,
-                *_list_cells(agent_lists[item.id], agent_columns),
+                lists[-1],
             )
 
     team_headers = (
@@ -431,14 +511,12 @@ def build_archive(
         "Team description",
         "Team visibility",
         "Team joining mode",
-        *admin_headers,
-        *_list_headers((EDITOR_NAMES,), editor_columns),
-        *_list_headers((OTHER_MEMBER_NAMES,), other_member_columns),
+        *team_list_headers[:-1],
         "Number of agents",
         "Team creation timestamp",
         "Workspace type",
         "Number of team members",
-        *_list_headers(("Agent names",), agent_columns),
+        TEAM_AGENT_NAMES,
     )
 
     month_labels = [month.date().isoformat()[:7] for month in period]
@@ -491,7 +569,7 @@ def build_archive(
                 item.enabled,
                 memberships[item.team_id].member_count,
                 creator.email if creator else None,
-                *team_admin_contacts[item.team_id],
+                *agent_admin_contacts[item.team_id],
                 *_list_cells(
                     capabilities_by_agent[item.agent_instance_id], capability_columns
                 ),
@@ -568,15 +646,17 @@ def build_archive(
         t("Teams", "Équipes"),
         team_headers,
         team_rows(),
-        contact_widths=contact_widths,
+        column_widths=_list_widths(team_list_headers, team_lists.values()),
     )
+    if details:
+        _append_list_details(teams_book, detail_title, details)
     agents_book = Workbook(write_only=True)
     _append_sheet(
         agents_book,
         t("Inventory", "Inventaire"),
         agent_headers,
         agent_rows(),
-        contact_widths=contact_widths,
+        column_widths=_list_widths(admin_headers, agent_admin_contacts.values()),
     )
     usage_book = Workbook(write_only=True)
     _append_sheet(
