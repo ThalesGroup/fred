@@ -231,7 +231,9 @@ Rules (see `CHAT-UI-BACKLOG.md §1.6` for the full grouping algorithm):
 - ordered by `rank` ascending
 
 In chat, the timeline groups successive entries with the same tool name
-within a turn. A different tool or the end of the turn closes the group.
+within a turn. A group expands to show its attempts and retry reasoning in
+order. Reasoning that introduces a different tool appears between the tool
+rows. A different tool or the end of the turn closes the group.
 The [component UX](../ux/COMPONENT-UX.md#thoughttrace) defines its status
 indicator and attempt details.
 

@@ -745,15 +745,17 @@ enough history to distinguish the step. A complete single read uses the usual
 row.
 
 In chat, consecutive calls with the same tool name share a row at the first
-call's position. Intermediate reasoning keeps its position in the timeline. The
-current group is green until another tool starts or the turn ends. A closed
-group remains green while results are outstanding and turns red only if every
-attempt failed. Approval pauses keep the turn open, and user cancellations
-have a distinct status.
+call's position. After the first call, reasoning joins the group's details as
+it streams. Opening the group shows that reasoning in order between its
+attempts. If the next call uses a different tool, the intervening reasoning
+appears between the groups. The current group is green until another tool
+starts or the turn ends. A closed group remains green while results are
+outstanding and turns red only if every attempt failed. Approval pauses keep
+the turn open, and user cancellations have a distinct status.
 
 Expand a group to see each attempt's status and open its original detail
-drawer. Single calls open their details directly. Conversation search expands
-the group containing the selected result.
+drawer. A call displayed on its own opens its details directly. Conversation
+search expands the group containing the selected result.
 
 #### Open UX issues
 

@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useId, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import { Fragment, useId, useState } from "react";
+import type { ReactNode, Ref } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
-import { entryLabel, toolCallId } from "@rework/utils/traceUtils";
-import type { ToolEntry } from "@rework/utils/traceUtils";
+import { entryLabel, toolCallId, traceEntryKey } from "@rework/utils/traceUtils";
+import type { ToolEntry, TraceRow } from "@rework/utils/traceUtils";
 import { DotStatus } from "./TraceEntryRow/TraceEntryRow";
 import type { ToolStatusPresentation } from "./TraceEntryRow/TraceEntryRow";
 import { toolAttemptStatus, toolGroupStatus } from "./toolCallGroups";
@@ -41,12 +41,9 @@ interface ToolCallGroupRowProps {
   turnOpen: boolean;
   pendingToolCallIds?: readonly string[] | null;
   searchMatchCall?: { callId: string; key: string };
-  renderAttempt: (
-    entry: ToolEntry,
-    index: number | null,
-    toolStatus: ToolStatusPresentation,
-    onRowDetached?: (row: HTMLDivElement) => void,
-  ) => ReactNode;
+  toggleRef: Ref<HTMLButtonElement>;
+  renderReasoning: (row: TraceRow) => ReactNode;
+  renderAttempt: (entry: ToolEntry, index: number | null, toolStatus: ToolStatusPresentation) => ReactNode;
 }
 
 export function ToolCallGroupRow({
@@ -55,66 +52,71 @@ export function ToolCallGroupRow({
   turnOpen,
   pendingToolCallIds,
   searchMatchCall,
+  toggleRef,
+  renderReasoning,
   renderAttempt,
 }: ToolCallGroupRowProps) {
   const { t } = useTranslation();
   const listId = useId();
-  const restoreFocus = useRef(false);
-  // Another attempt can replace the focused singleton while events stream.
-  const rememberFocus = useCallback((row: HTMLDivElement) => {
-    restoreFocus.current = row.ownerDocument.activeElement === row;
-  }, []);
-  const focusToggle = useCallback((button: HTMLButtonElement | null) => {
-    if (!button || !restoreFocus.current) return;
-    restoreFocus.current = false;
-    button.focus({ preventScroll: true });
-  }, []);
   const [override, setOverride] = useState<{ expanded: boolean; revealKey?: string }>();
   const revealKey =
-    searchMatchCall && group.attempts.some((entry) => toolCallId(entry.call) === searchMatchCall.callId)
+    searchMatchCall && group.attempts.some(({ entry }) => toolCallId(entry.call) === searchMatchCall.callId)
       ? searchMatchCall.key
       : undefined;
   const expanded = (revealKey !== undefined && revealKey !== override?.revealKey) || (override?.expanded ?? false);
 
-  const [first] = group.attempts;
-  const statuses = group.attempts.map((entry) => toolAttemptStatus(entry, turnOpen, pendingToolCallIds));
+  const [{ entry: first, reasoningAfter: firstReasoning }] = group.attempts;
+  const statuses = group.attempts.map(({ entry }) => toolAttemptStatus(entry, turnOpen, pendingToolCallIds));
   const status = toolGroupStatus(statuses, group.last && turnOpen);
   const { dot, label: statusKey } = TOOL_STATUS[status];
   const statusLabel = t(`rework.chatTrace.toolStatus.${statusKey}`);
-  if (group.attempts.length === 1) return renderAttempt(first, index, { label: statusLabel, dot }, rememberFocus);
+  const hasMultipleAttempts = group.attempts.length > 1;
+  const hasDetails = hasMultipleAttempts || firstReasoning.length > 0;
+  const label = hasDetails ? entryLabel(first, (key) => t(key)) : "";
+  const count = hasMultipleAttempts ? t("rework.chatTrace.toolAttempts", { count: group.attempts.length }) : "";
 
-  const label = entryLabel(first, (key) => t(key));
-  const count = t("rework.chatTrace.toolAttempts", { count: group.attempts.length });
   return (
     <div className={styles.group}>
-      <button
-        ref={focusToggle}
-        type="button"
-        className={`${styles.row} ${styles.rowButton} ${styles.groupToggle}`}
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-label={[label, count, statusLabel].join(", ")}
-        onClick={() => setOverride({ expanded: !expanded, revealKey })}
-      >
-        <span className={styles.marker} aria-hidden="true">
-          <DotStatus status={dot} label={statusLabel} />
-          <span className={styles.index}>{index}</span>
-        </span>
-        <span className={styles.label}>{label}</span>
-        <span className={styles.discriminator}>{count}</span>
-        {dot === "muted" && <span className={styles.discriminator}>{statusLabel}</span>}
-        <span className={styles.groupChevron} aria-hidden="true">
-          <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
-        </span>
-      </button>
-      <div id={listId} hidden={!expanded}>
-        {expanded &&
-          group.attempts.map((entry, attemptIndex) =>
-            renderAttempt(entry, attemptIndex + 1, {
-              label: t(`rework.chatTrace.toolStatus.${TOOL_STATUS[statuses[attemptIndex]].label}`),
-            }),
-          )}
-      </div>
+      {hasDetails ? (
+        <button
+          ref={toggleRef}
+          type="button"
+          className={`${styles.row} ${styles.rowButton}`}
+          data-trace-entry-key={traceEntryKey(first)}
+          aria-expanded={expanded}
+          aria-controls={listId}
+          aria-label={[label, count, statusLabel].filter(Boolean).join(", ")}
+          onClick={() => setOverride({ expanded: !expanded, revealKey })}
+        >
+          <span className={styles.marker} aria-hidden="true">
+            <DotStatus status={dot} label={statusLabel} />
+            <span className={styles.index}>{index}</span>
+          </span>
+          <span className={styles.label}>{label}</span>
+          {count && <span className={styles.discriminator}>{count}</span>}
+          {dot === "muted" && <span className={styles.discriminator}>{statusLabel}</span>}
+          <span className={styles.groupChevron} aria-hidden="true">
+            <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
+          </span>
+        </button>
+      ) : (
+        renderAttempt(first, index, { label: statusLabel, dot })
+      )}
+      {hasDetails && (
+        <div id={listId} hidden={!expanded}>
+          {expanded &&
+            group.attempts.map(({ entry, reasoningAfter }, attemptIndex) => (
+              <Fragment key={traceEntryKey(entry)}>
+                {renderAttempt(entry, attemptIndex + 1, {
+                  label: t(`rework.chatTrace.toolStatus.${TOOL_STATUS[statuses[attemptIndex]].label}`),
+                })}
+                {reasoningAfter.length > 0 && (
+                  <div className={styles.groupReasoning}>{reasoningAfter.map(renderReasoning)}</div>
+                )}
+              </Fragment>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

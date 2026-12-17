@@ -56,6 +56,13 @@ function result(callId: string, ok: boolean) {
   return message("tool_result", [{ type: "tool_result", call_id: callId, ok, content: "result" }]);
 }
 
+function reasoning(id: string, text: string): ChatMessage {
+  return {
+    ...message("thought", [{ type: "text", text }]),
+    metadata: { extras: { thought_id: id, source: "model_native" } },
+  };
+}
+
 describe("chat tool groups", () => {
   const openTrace = vi.fn();
   let host: HTMLDivElement;
@@ -92,15 +99,11 @@ describe("chat tool groups", () => {
   }
 
   it("keeps a failed group green through reasoning and until its last parallel result arrives", () => {
-    const reasoning = {
-      ...message("thought", [{ type: "text", text: "Try a narrower query" }]),
-      metadata: { extras: { thought_id: "retry-reasoning", source: "model_native" } },
-    };
-    const messages = [call("a1"), result("a1", false), reasoning, call("a2")];
+    const retry = reasoning("retry", "Try a narrower query");
+    const messages = [call("a1"), result("a1", false), retry, call("a2")];
     show(messages);
     expect(groupButton().getAttribute("aria-label")).toContain("2 attempts");
     expect(groupButton().querySelector('[class*="dot_active"]')).not.toBeNull();
-    expect(host.textContent).toContain("Try a narrower query");
     expect(host.querySelector('[class*="dot_error"]')).toBeNull();
 
     const nextTool = call("b", "get_summary");
@@ -112,6 +115,75 @@ describe("chat tool groups", () => {
     expect(host.querySelectorAll("button[aria-controls]")).toHaveLength(1);
     expect(host.querySelectorAll('[role="button"]')).toHaveLength(2);
   });
+
+  it("keeps retry reasoning in the collapsed group before the next attempt starts", () => {
+    const intro = reasoning("intro", "Start with the exact reference.");
+    const retry = reasoning("retry", "Use a date filter for the next search.");
+    const adjustment = reasoning("adjustment", "Check the archived records as well.");
+    const firstAttempt = [intro, call("a1"), result("a1", false)];
+
+    show(firstAttempt);
+    const group = host.querySelector('[role="button"]')!.parentElement!;
+    const planning = host.querySelector('button[aria-label="Start with the exact reference."]');
+    expect(planning).not.toBeNull();
+    expect(group.contains(planning)).toBe(false);
+
+    show([...firstAttempt, retry]);
+    const toggle = groupButton();
+    expect(toggle.parentElement).toBe(group);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(host.textContent).not.toContain("Use a date filter");
+    act(() => toggle.click());
+    const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
+    const retryRow = details.querySelector<HTMLButtonElement>(
+      'button[aria-label="Use a date filter for the next search."]',
+    )!;
+    expect(retryRow).not.toBeNull();
+    retryRow.focus();
+
+    show([...firstAttempt, retry, call("a2"), result("a2", false), adjustment, call("a3"), result("a3", true)]);
+    expect(groupButton()).toBe(toggle);
+    expect(document.activeElement).toBe(retryRow);
+    const blocks = [...details.querySelectorAll('button, [role="button"]')].map((row) => row.textContent);
+    expect(blocks).toEqual([
+      expect.stringContaining("Failed"),
+      expect.stringContaining("Use a date filter"),
+      expect.stringContaining("Failed"),
+      expect.stringContaining("Check the archived records"),
+      expect.stringContaining("Success"),
+    ]);
+    act(() => retryRow.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: retry });
+    act(() => toggle.click());
+    expect(host.textContent).not.toContain("Check the archived records");
+  });
+
+  it.each(["header", "attempt", "reasoning"] as const)(
+    "shows reasoning between different tools and preserves focus from the %s",
+    (focusedRow) => {
+      const transition = reasoning("transition", "Switch to the summary tool to compare the sources.");
+      const messages = [call("a1"), result("a1", false), transition];
+      show(messages);
+      const toggle = groupButton();
+      expect(host.textContent).not.toContain("Switch to the summary tool");
+      const reasonSelector = 'button[aria-label="Switch to the summary tool to compare the sources."]';
+      if (focusedRow === "header") {
+        toggle.focus();
+      } else {
+        act(() => toggle.click());
+        const selector = focusedRow === "attempt" ? '[role="button"]' : reasonSelector;
+        host.querySelector<HTMLElement>(selector)!.focus();
+      }
+
+      show([...messages, call("b", "get_summary")]);
+      const [first, second] = host.querySelectorAll('[role="button"]');
+      const transitionRow = host.querySelector(reasonSelector);
+      expect(transitionRow).not.toBeNull();
+      expect(first?.parentElement?.nextElementSibling).toBe(transitionRow);
+      expect(transitionRow?.nextElementSibling).toBe(second?.parentElement);
+      expect(document.activeElement).toBe(focusedRow === "reasoning" ? transitionRow : first);
+    },
+  );
 
   it("closes the last group on turn end and preserves an approval pause", () => {
     const messages = [call("a1"), result("a1", false), call("a2"), result("a2", false)];
@@ -150,10 +222,14 @@ describe("chat tool groups", () => {
         args: { todos: [{ content: "Check data", status: "in_progress" }] },
       },
     ]);
-    show([call("a1"), result("a1", false), todo, result("todo", true), call("a2"), result("a2", true)]);
+    const afterTodo = reasoning("todo-plan", "I will look up the next record now.");
+    show([call("a1"), result("a1", false), todo, result("todo", true), afterTodo, call("a2"), result("a2", true)]);
     expect(host.querySelectorAll("button[aria-controls]")).toHaveLength(0);
     expect(host.querySelectorAll('[role="button"]')).toHaveLength(2);
     expect(host.querySelector('[class*="dot_error"]')).not.toBeNull();
+    const preview = host.querySelector<HTMLButtonElement>('button[aria-label="I will look up the next record now."]')!;
+    expect(preview).not.toBeNull();
+    expect(preview.previousElementSibling?.querySelector('[class*="dot_error"]')).toBeTruthy();
   });
 
   it("keeps keyboard focus on a call when the next attempt turns it into a group", () => {

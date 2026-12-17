@@ -49,9 +49,12 @@
   min-height: 32px;
 }
 
-.documentReadRow {
+.documentReadRow,
+.group:has(> .documentReadRow) {
   --trace-marker-y: calc(var(--spacing-2xs) + var(--trace-line-h, 1.125rem) / 2);
+}
 
+.documentReadRow {
   align-items: flex-start;
   height: auto;
 }
@@ -106,13 +109,18 @@
   position: relative;
 }
 
-.groupToggle::before,
+.group > .row::before,
+.groupReasoning > button::before,
 .attemptRow::before {
   content: none;
 }
 
 .attemptRow {
   margin-left: var(--spacing-l);
+}
+
+.groupReasoning {
+  margin-inline-start: var(--spacing-l);
 }
 
 .attemptStatus {

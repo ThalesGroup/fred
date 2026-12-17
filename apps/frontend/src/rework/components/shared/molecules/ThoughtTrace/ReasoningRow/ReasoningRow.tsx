@@ -12,10 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { TraceEntry } from "../../../../../utils/traceUtils";
-import { formatLatencyMs, sourceForEntry, statusForEntry, thoughtExtras } from "../../../../../utils/traceUtils";
+import {
+  formatLatencyMs,
+  sourceForEntry,
+  statusForEntry,
+  thoughtExtras,
+  traceEntryKey,
+} from "../../../../../utils/traceUtils";
 import { useTraceDrawer } from "../traceDrawerContext";
 import styles from "./ReasoningRow.module.css";
 
@@ -45,11 +52,13 @@ export function ReasoningRow({
   text,
   restated,
   selected,
+  ref,
 }: {
   entry: TraceEntry;
   text: string;
   restated: boolean;
   selected?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
   const { openTrace } = useTraceDrawer();
@@ -79,8 +88,10 @@ export function ReasoningRow({
 
   return (
     <button
+      ref={ref}
       type="button"
       className={styles.row}
+      data-trace-entry-key={traceEntryKey(entry)}
       onClick={() => openTrace(entry)}
       aria-current={selected || undefined}
       aria-label={spokenLabel || t("rework.chatTrace.openReasoning")}

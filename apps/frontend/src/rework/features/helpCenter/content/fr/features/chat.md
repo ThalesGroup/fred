@@ -86,9 +86,11 @@ outil partagent une ligne. Sa pastille reste verte tant que le groupe est en
 cours. Quand l'agent passe à un autre outil ou termine son tour, la pastille
 passe au rouge si toutes les tentatives ont échoué.
 
-Dépliez un groupe pour voir le statut de chaque tentative. Sélectionnez une
-tentative pour voir sa requête et son résultat. Pour un appel unique,
-sélectionnez la ligne pour ouvrir directement son détail.
+Dépliez un groupe pour voir les tentatives et les raisonnements qui ont mené
+aux relances, dans l'ordre. Quand l'agent change d'outil, le raisonnement qui
+précède le changement apparaît entre les lignes d'outils. Sélectionnez une
+tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
+ouvre directement sa requête et son résultat.
 
 ## Choisir les sources de la réponse
 

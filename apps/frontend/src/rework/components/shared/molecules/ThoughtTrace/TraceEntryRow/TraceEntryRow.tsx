@@ -24,6 +24,7 @@ import {
   statusForEntry,
   skillLoadOf,
   toolDiscriminator,
+  traceEntryKey,
 } from "../../../../../utils/traceUtils";
 import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
@@ -172,6 +173,7 @@ export function TraceEntryRow({
   return (
     <div
       ref={setRowRef}
+      data-trace-entry-key={traceEntryKey(entry)}
       className={`${styles.row} ${isAttempt ? styles.attemptRow : ""} ${hitlAnswerSummary ? styles.hasAnswer : ""} ${showDocumentNameBelow ? styles.documentReadRow : ""}`}
       role="button"
       tabIndex={0}

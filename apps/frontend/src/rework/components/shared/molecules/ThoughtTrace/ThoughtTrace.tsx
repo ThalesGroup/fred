@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
@@ -121,15 +121,32 @@ export function ThoughtTrace({
     [entries, expanded, partialHistory],
   );
   const hasActivities = entries.length > initialSkillCount;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const detachedFocusKey = useRef<string | undefined>(undefined);
+  const rememberFocus = useCallback((row: HTMLElement) => {
+    if (row === row.ownerDocument.activeElement) detachedFocusKey.current = row.dataset.traceEntryKey;
+  }, []);
+  const trackFocus = useCallback(
+    (row: HTMLElement | null) => {
+      if (row) return () => rememberFocus(row);
+    },
+    [rememberFocus],
+  );
+  // A tool change can move a focused row out of its group.
+  useLayoutEffect(() => {
+    const key = detachedFocusKey.current;
+    detachedFocusKey.current = undefined;
+    const body = bodyRef.current;
+    if (!key || !body || body.ownerDocument.activeElement !== body.ownerDocument.body) return;
+    const control = [...body.querySelectorAll<HTMLElement>("[data-trace-entry-key]")].find(
+      (row) => row.dataset.traceEntryKey === key,
+    );
+    control?.focus({ preventScroll: true });
+  }, [rows]);
 
   if (entries.length === 0) return null;
 
-  const renderEntry = (
-    entry: TraceEntry,
-    index: number | null,
-    toolStatus?: ToolStatusPresentation,
-    onRowDetached?: (row: HTMLDivElement) => void,
-  ) => {
+  const renderEntry = (entry: TraceEntry, index: number | null, toolStatus?: ToolStatusPresentation) => {
     const callId = entry.kind === "combo" ? toolCallId(entry.call) : undefined;
     return (
       <TraceEntryRow
@@ -142,10 +159,21 @@ export function ThoughtTrace({
         searchMatch={callId !== undefined && callId === searchMatchCall?.callId}
         hitlAnswerSummary={callId === undefined ? undefined : hitlAnswerSummariesByCallId?.[callId]}
         toolStatus={toolStatus}
-        onRowDetached={onRowDetached}
+        onRowDetached={groupToolAttempts ? rememberFocus : undefined}
       />
     );
   };
+
+  const renderReasoning = ({ entry, reasoningText, restated }: TraceRow) => (
+    <ReasoningRow
+      key={traceEntryKey(entry)}
+      ref={groupToolAttempts ? trackFocus : undefined}
+      entry={entry}
+      text={reasoningText ?? ""}
+      restated={restated}
+      selected={traceEntryKey(entry) === selectedEntryKey}
+    />
+  );
 
   const summaryText = (
     <span className={`${styles.summary} ${summary.running ? styles.summaryStreaming : ""}`}>{label}</span>
@@ -188,20 +216,14 @@ export function ThoughtTrace({
           </button>
         ))}
 
-      {/* One sequence, in the order the turn actually unfolded: reasoning and
-          tool steps alternate rather than being stacked into two lanes. */}
+      {/* Groups stay at their first call's position as the trace streams. */}
       {expanded && hasActivities && (
-        <div className={styles.body}>
-          {rows.map(({ entry, lane, index, reasoningText, restated, toolGroup }) =>
-            lane === "reasoning" ? (
-              <ReasoningRow
-                key={traceEntryKey(entry)}
-                entry={entry}
-                text={reasoningText ?? ""}
-                restated={restated}
-                selected={traceEntryKey(entry) === selectedEntryKey}
-              />
-            ) : toolGroup ? (
+        <div className={styles.body} ref={bodyRef}>
+          {rows.map((row) => {
+            const { entry, lane, index, toolGroup } = row;
+            if (lane === "reasoning") return renderReasoning(row);
+            if (!toolGroup) return renderEntry(entry, index);
+            return (
               <ToolCallGroupRow
                 key={traceEntryKey(entry)}
                 group={toolGroup}
@@ -209,12 +231,12 @@ export function ThoughtTrace({
                 turnOpen={!done || summary.awaitingConfirmation}
                 pendingToolCallIds={pendingToolCallIds}
                 searchMatchCall={searchMatchCall}
+                toggleRef={trackFocus}
+                renderReasoning={renderReasoning}
                 renderAttempt={renderEntry}
               />
-            ) : (
-              renderEntry(entry, index)
-            ),
-          )}
+            );
+          })}
         </div>
       )}
     </div>

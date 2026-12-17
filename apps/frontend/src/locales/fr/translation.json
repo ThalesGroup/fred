@@ -6802,7 +6802,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Déployez ce résumé pour voir le raisonnement et les outils utilisés. Les appels consécutifs du même outil partagent une ligne. Dépliez-la pour voir chaque tentative, puis sélectionnez une tentative pour ouvrir son détail. Un appel unique ouvre directement son détail."
+          "body": "Déployez ce résumé pour voir le raisonnement et les outils utilisés. Dépliez un groupe pour voir ses tentatives et les raisonnements qui ont mené aux relances. Un appel affiché seul ouvre directement son détail."
         },
         "title": {
           "title": "Renommer la conversation",

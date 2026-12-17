@@ -23,8 +23,13 @@ import {
 } from "@rework/utils/traceUtils";
 import type { ToolEntry, TraceRow, TraceStatus } from "@rework/utils/traceUtils";
 
+interface ToolAttempt {
+  entry: ToolEntry;
+  reasoningAfter: TraceRow[];
+}
+
 export interface ToolCallGroup {
-  attempts: [ToolEntry, ...ToolEntry[]];
+  attempts: [ToolAttempt, ...ToolAttempt[]];
   last: boolean;
 }
 
@@ -38,36 +43,54 @@ export type ToolCallStatus =
 export type GroupedTraceRow = TraceRow & { toolGroup?: ToolCallGroup };
 
 export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], stepIndex: number): GroupedTraceRow[] {
-  // Calls rendered elsewhere, such as task-list updates, still end a group.
-  const runByCallId = new Map<string, number>();
+  // Raw call boundaries include hidden tools and leave transitions on the main timeline.
+  const runAtMessage = new Map<ChatMessage, number>();
+  const seenCallIds = new Set<string>();
+  const betweenCalls: ChatMessage[] = [];
   let latestRun = 0;
   let previousTool = "";
   for (const message of messages) {
-    if (!isToolCall(message)) continue;
+    if (!isToolCall(message)) {
+      if (latestRun > 0) betweenCalls.push(message);
+      continue;
+    }
+
     const id = toolCallId(message);
-    if (!id || runByCallId.has(id)) continue;
+    if (!id || seenCallIds.has(id)) continue;
+    seenCallIds.add(id);
     const name = toolName(message);
-    if (!name || name !== previousTool) latestRun++;
+    if (name && name === previousTool) {
+      for (const entry of betweenCalls) runAtMessage.set(entry, latestRun);
+    } else {
+      latestRun++;
+    }
+    betweenCalls.length = 0;
     previousTool = name;
-    runByCallId.set(id, latestRun);
+    runAtMessage.set(message, latestRun);
   }
+  // Pending reasoning belongs to the current group until another tool starts.
+  for (const entry of betweenCalls) runAtMessage.set(entry, latestRun);
 
   const grouped: GroupedTraceRow[] = [];
   let group: ToolCallGroup | undefined;
   let groupRun: number | undefined;
   for (const row of rows) {
     const { entry } = row;
+    const run = runAtMessage.get(entry.kind === "combo" ? entry.call : entry.message);
     if (entry.kind !== "combo") {
-      grouped.push(row.index === null ? row : { ...row, index: ++stepIndex });
+      if (row.lane === "reasoning" && group && run !== undefined && run === groupRun) {
+        group.attempts[group.attempts.length - 1].reasoningAfter.push(row);
+      } else {
+        grouped.push(row.index === null ? row : { ...row, index: ++stepIndex });
+      }
+      continue;
+    }
+    if (group && run !== undefined && run === groupRun) {
+      group.attempts.push({ entry, reasoningAfter: [] });
       continue;
     }
 
-    const run = runByCallId.get(toolCallId(entry.call));
-    if (group && run !== undefined && run === groupRun) {
-      group.attempts.push(entry);
-      continue;
-    }
-    group = { attempts: [entry], last: run === latestRun };
+    group = { attempts: [{ entry, reasoningAfter: [] }], last: run === latestRun };
     groupRun = run;
     grouped.push({ ...row, index: ++stepIndex, toolGroup: group });
   }

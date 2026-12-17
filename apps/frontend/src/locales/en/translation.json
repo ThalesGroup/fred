@@ -6802,7 +6802,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Expand this summary to see the reasoning and the tools used. Consecutive calls to the same tool share a row. Expand it to see each attempt, then select an attempt to open its details. A single call opens its details directly."
+          "body": "Expand this summary to see the reasoning and tools used. Open a tool group to see its attempts and what led to each retry. A call shown on its own opens its details directly."
         },
         "title": {
           "title": "Rename the conversation",
