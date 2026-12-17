@@ -1168,6 +1168,42 @@ it("arrives with the panel closed, the graph centred on the work in progress", (
   }
 });
 
+it("waits for a fresh state before centring, then centres only once", () => {
+  const rect = (left: number, right: number) =>
+    ({ top: 0, bottom: 0, left, right, width: right - left, height: 0 }) as DOMRect;
+  const box = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.getAttribute("aria-label") === "rework.processes.project.phases") return rect(0, 400);
+    if ((this as HTMLElement).dataset?.item === "rediger") return rect(900, 1100);
+    return rect(0, 0);
+  });
+  const view = (fresh: boolean) =>
+    inRouter(
+      <ProjectProcessView
+        definition={definition}
+        state={DEMO_VIEW_STATE}
+        agents={DEMO_AGENTS}
+        roleAssignments={{}}
+        fresh={fresh}
+        onAction={vi.fn()}
+      />,
+    );
+  try {
+    act(() => root.render(view(false)));
+    const strip = container.querySelector<HTMLElement>('section[aria-label="rework.processes.project.phases"]')!;
+    // A cached snapshot may show an earlier point of the work: no centring yet.
+    expect(strip.scrollLeft).toBe(0);
+    act(() => root.render(view(true)));
+    expect(strip.scrollLeft).toBe(800);
+    // A later refetch leaves the person's scrolling alone.
+    strip.scrollLeft = 0;
+    act(() => root.render(view(false)));
+    act(() => root.render(view(true)));
+    expect(strip.scrollLeft).toBe(0);
+  } finally {
+    box.mockRestore();
+  }
+});
+
 it("brings a panel opened by a click into sight when it stands under the graph", () => {
   const scroll = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => undefined);
   let panelTop = 320;

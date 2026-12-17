@@ -480,6 +480,7 @@ export default function ProjectOverviewPage() {
           roleEditing={{ members: roleHolders, onAssign: assignRole, busy: assigning.isLoading }}
           readOnly={!access.allowed}
           busy={acting.isLoading || openingPage.isLoading}
+          fresh={!query.isFetching}
           onAction={(input, onDone) => runAction(input, onDone)}
           onAdjust={() => void adjust()}
           onShowHistory={process.journal.length > 0 ? () => setShowingHistory(true) : undefined}

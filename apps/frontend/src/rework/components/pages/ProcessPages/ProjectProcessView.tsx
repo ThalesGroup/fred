@@ -78,6 +78,8 @@ export interface ProjectProcessViewProps {
   readOnly?: boolean;
   /** An action is in flight: buttons wait. */
   busy?: boolean;
+  /** The state is fresh from the server, not a cached snapshot: the arrival centring waits for it. */
+  fresh?: boolean;
   /** `onDone` runs once the server accepted the action. */
   onAction: (action: ProcessActionInput, onDone?: () => void) => void;
   /** Opens the editor on the project's draft. */
@@ -145,6 +147,7 @@ export function ProjectProcessView({
   roleEditing,
   readOnly = false,
   busy = false,
+  fresh = true,
   onAction,
   onAdjust,
   onShowHistory,
@@ -220,13 +223,17 @@ export function ProjectProcessView({
   const graphCard = (key: string) =>
     [...(strip.current?.querySelectorAll<HTMLElement>("[data-item]") ?? [])].find((node) => node.dataset.item === key);
 
-  // Arriving with the panel closed, the graph centres where the work stands.
+  // Arriving with the panel closed, the graph centres where the work stands, once the state
+  // is fresh: a cached snapshot may show an earlier point of the work.
+  const arrived = useRef(false);
   useLayoutEffect(() => {
+    if (arrived.current || !fresh) return;
+    arrived.current = true;
     const container = strip.current;
     const card = selected ? undefined : graphCard(currentItem(definition, state));
     if (container && card) centreCard(container, card);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [fresh]);
   // The selected card is never left behind the panel: the graph scrolls it into the part
   // the panel leaves visible, and the panel follows a change of the selection.
   useLayoutEffect(() => {
