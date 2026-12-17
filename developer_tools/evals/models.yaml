@@ -1,0 +1,40 @@
+# OpenAI-compatible connections for the dedicated local evaluation pod.
+connections:
+  mistral:
+    base_url: https://api.mistral.ai/v1
+    api_key_env: MISTRAL_API_KEY
+  openai:
+    base_url: https://api.openai.com/v1
+    api_key_env: OPENAI_API_KEY
+  openrouter:
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    idle_timeout_s: 1200
+
+models:
+  small:
+    connection: mistral
+    profile: chat.mistral.small
+  medium:
+    connection: mistral
+    profile: chat.mistral.medium
+  sol:
+    connection: openai
+    profile: chat.openai.gpt-6.2-sol
+
+  gemma-or:
+    connection: openrouter
+    model: google/gemma-4-26b-a4b-it
+    endpoint: chutes/fp4
+  qwen-or:
+    connection: openrouter
+    model: qwen/qwen3.8-27b
+    endpoint: near-ai/fp8
+  qwen-deepinfra:
+    connection: openrouter
+    model: qwen/qwen3.8-27b
+    endpoint: deepinfra/fp8
+  deepseek-or:
+    connection: openrouter
+    model: deepseek/deepseek-v4.1-flash-1017
+    endpoint: modelrun/fp4
