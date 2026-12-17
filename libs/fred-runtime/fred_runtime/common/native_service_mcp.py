@@ -15,7 +15,10 @@ from langchain_core.tools import BaseTool, StructuredTool
 from langgraph.config import get_config
 from langgraph.types import interrupt
 
-from fred_runtime.runtime_support.conversation_drafts import DRAFTS_META_KEY
+from fred_runtime.runtime_support.conversation_drafts import (
+    DRAFTS_META_KEY,
+    READS_DRAFTS_META_KEY,
+)
 from fred_runtime.runtime_support.tool_approval import (
     PROPOSES_ACTION_META_KEY,
     build_agent_action_request,
@@ -64,7 +67,7 @@ def _graph_task() -> str | None:
 
 class _NativeServiceClient(Client):
     """Names the executing tool call and its graph task in each call's `_meta`,
-    and the conversation's drafts for a call that proposes an action."""
+    and the conversation's drafts for a call of a tool that reads them."""
 
     async def call_tool(  # type: ignore[override]
         self, name: str, arguments: dict[str, Any] | None = None, **kwargs: Any
@@ -111,8 +114,8 @@ def _proposing(
     again finds the same proposal, and the call answered after the pause reads it
     by id, closing it if the person never decided. The answer to the pause decides
     nothing. Where nobody can approve, the approval gate stops the call first.
-    Each call names the conversation's drafts, so that no card offers one this
-    pod does not hold.
+    With `drafts`, each call names the conversation's drafts, so that no card
+    offers one this pod does not hold.
     """
 
     async def propose(**arguments: Any) -> Any:
@@ -163,7 +166,8 @@ async def load_native_service_tools(
     organizing the space's documents) and `server_id` the trusted service its
     tools are tagged with. A tool declaring `fred/proposes_action` pauses on the
     agent action it proposes until the person decides; `drafts` lists the
-    conversation's drafts sent with each of its calls.
+    conversation's drafts, sent with each call of a tool declaring
+    `fred/reads_drafts`.
     """
     grant = await credentials.credentials()
     parameters = {**grant.parameters, "session_id": session_id}
@@ -197,7 +201,8 @@ async def load_native_service_tools(
             tool = await as_langchain_tool(candidate, client)
             if not isinstance(tool, StructuredTool) or tool.coroutine is None:
                 raise ManagedMcpError("mcp_adapter_incompatible")
-            proposes = bool((candidate.meta or {}).get(PROPOSES_ACTION_META_KEY))
+            declared = candidate.meta or {}
+            proposes = bool(declared.get(PROPOSES_ACTION_META_KEY))
             # The pause propagates outside the guard, which turns any other
             # exception into a generic tool failure.
             coroutine = _guard_call(
@@ -210,7 +215,7 @@ async def load_native_service_tools(
                     coroutine,
                     tool_name=candidate.name,
                     language=language,
-                    drafts=drafts,
+                    drafts=drafts if declared.get(READS_DRAFTS_META_KEY) else None,
                 )
             tools.append(
                 tool.model_copy(

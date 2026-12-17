@@ -574,6 +574,18 @@ fn draft_makers(draft: &Draft) -> &'static [&'static str] {
 
 /// The runtime's `_meta` key listing the conversation's drafts, by kind.
 const DRAFTS_META: &str = "fred/drafts";
+/// The tool's `_meta` key that asks the runtime for `fred/drafts` with each call: only a
+/// tool that reads a draft gets that listing.
+const READS_DRAFTS_META: &str = "fred/reads_drafts";
+
+/// A proposing tool whose calls carry the conversation's drafts (`fred/drafts`).
+fn reading_drafts(mut tool: rmcp::model::Tool) -> rmcp::model::Tool {
+    tool.meta
+        .get_or_insert_with(Default::default)
+        .0
+        .insert(READS_DRAFTS_META.into(), true.into());
+    tool
+}
 
 /// Whether this agent carries a capability that makes `draft`; a workspace file needs none.
 async fn makes(state: &AppState, bound: &Conversation, draft: &Draft) -> AppResult<bool> {
@@ -1101,10 +1113,10 @@ impl ServerHandler for Server {
                     "create_folder",
                     "Create a folder in this conversation's space, at the top level or under parent_id. The person accepts or refuses it on a card first; the result says what they decided. If a folder with this name is already there, it is returned. For a deliverable of a project's process, do not create one when its activity or checkpoint has a deliverables_folder: save it there.",
                 )?),
-                agent_actions::proposing(tool::<SaveToFolder>(
+                reading_drafts(agent_actions::proposing(tool::<SaveToFolder>(
                     "save_to_folder",
                     "Save a copy into a folder of this conversation's space. The source is one of: a document of this space, an attachment or produced file of this conversation (document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first, and the source stays where it is. The copy is processed for search like an uploaded document. A name already taken in the folder gets a number: to update that document instead, use add_version. A deliverable of a project's process activity or checkpoint that has a deliverables_folder goes into that folder, not into a folder you create. Returns the saved document and its final name, or what the person decided.",
-                )?),
+                )?)),
                 agent_actions::proposing(tool::<RenameDocument>(
                     "rename_document",
                     "Rename a document of this space, keeping its extension, folder, content and links. The person accepts or refuses it on a card first; the result says what they decided. A name another document of its folder has is refused.",
@@ -1129,10 +1141,10 @@ impl ServerHandler for Server {
                     "delete_folder",
                     "Delete a folder of this space with its subfolders. Only a folder holding no document, in it or its subfolders, can be deleted. The person confirms it on a card first; nothing is deleted unless they accept. Delete only what the person asked to delete.",
                 )?),
-                agent_actions::proposing(tool::<AddVersion>(
+                reading_drafts(agent_actions::proposing(tool::<AddVersion>(
                     "add_version",
                     "Add a new version of a document of this space (document_id), keeping its name, folder and links; the previous version stays retrievable for a while. The new content, with the same extension, is one of: a document of this space, an attachment or produced file of this conversation (source_document_id); a document written in this conversation (writable_document_id); this conversation's Word document made from a template (word_template_document); a workspace file (workspace_path). The person accepts or refuses it on a card first. A document still being processed, a copy just saved included, takes a version: it replaces the content being processed. Returns the updated document, or what the person decided.",
-                )?),
+                )?)),
             ],
             ..Default::default()
         })
@@ -1158,6 +1170,16 @@ impl ServerHandler for Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_reading_drafts_still_proposes() {
+        let save = reading_drafts(agent_actions::proposing(
+            tool::<SaveToFolder>("save_to_folder", "Save.").unwrap(),
+        ));
+        let meta = save.meta.unwrap().0;
+        assert_eq!(meta.get("fred/proposes_action"), Some(&Value::Bool(true)));
+        assert_eq!(meta.get(READS_DRAFTS_META), Some(&Value::Bool(true)));
+    }
 
     #[test]
     fn a_save_names_exactly_one_source() {

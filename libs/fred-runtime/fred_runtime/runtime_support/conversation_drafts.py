@@ -15,6 +15,8 @@ logger = logging.getLogger(__name__)
 
 # The `_meta` key of the manifest: per kind reported, the refs of its drafts.
 DRAFTS_META_KEY = "fred/drafts"
+# The tool `_meta` key by which a native tool asks for the manifest with its calls.
+READS_DRAFTS_META_KEY = "fred/reads_drafts"
 # A kind with more refs than this is left unreported.
 MAX_KIND_BYTES = 32 * 1024
 

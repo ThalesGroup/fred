@@ -177,6 +177,12 @@ class WritableDocumentStore(ABC):
         ...
 
     @abstractmethod
+    async def document_ids(
+        self, session_id: str, user_id: str
+    ) -> frozenset[str]:  # pragma: no cover - interface
+        """The ids of ``user_id``'s documents in the session, without their content."""
+
+    @abstractmethod
     async def list_user_edited_unnotified(
         self, session_id: str
     ) -> list[WritableDocumentRecord]:  # pragma: no cover - interface
@@ -283,6 +289,16 @@ class SqlWritableDocumentStore(WritableDocumentStore):
                 )
             )
             return [_to_record(row) for row in result.scalars().all()]
+
+    async def document_ids(self, session_id: str, user_id: str) -> frozenset[str]:
+        async with self._sessionmaker() as session:
+            result = await session.execute(
+                select(WritableDocumentDoc.document_id).where(
+                    WritableDocumentDoc.session_id == session_id,
+                    WritableDocumentDoc.user_id == user_id,
+                )
+            )
+            return frozenset(result.scalars().all())
 
     async def list_user_edited_unnotified(
         self, session_id: str

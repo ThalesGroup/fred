@@ -430,8 +430,8 @@ class WritableDocumentCapability(AgentCapability[EmptyModel, EmptyModel, EmptyMo
     async def conversation_drafts(
         self, session_id: str, user_id: str, agent_instance_id: str
     ) -> ConversationDrafts:
-        records = await get_writable_document_store().list_for_session(session_id)
+        store = get_writable_document_store()
         return ConversationDrafts(
             kind="writable_document",
-            refs=frozenset(r.document_id for r in records if r.user_id == user_id),
+            refs=await store.document_ids(session_id, user_id),
         )

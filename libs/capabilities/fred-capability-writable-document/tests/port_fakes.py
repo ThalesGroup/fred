@@ -75,6 +75,13 @@ class FakeWritableDocumentStore(WritableDocumentStore):
             copy.copy(row) for (sid, _), row in self._rows.items() if sid == session_id
         ]
 
+    async def document_ids(self, session_id: str, user_id: str) -> frozenset[str]:
+        return frozenset(
+            document
+            for (sid, document), row in self._rows.items()
+            if sid == session_id and row.user_id == user_id
+        )
+
     async def list_user_edited_unnotified(
         self, session_id: str
     ) -> list[WritableDocumentRecord]:

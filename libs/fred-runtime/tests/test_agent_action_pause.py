@@ -113,6 +113,13 @@ async def _load(monkeypatch, server: _Server, drafts: Any = None) -> tuple[Any, 
                 "_meta": {"fred/proposes_action": True},
             }
         ),
+        Tool.model_validate(
+            {
+                "name": "save_to_folder",
+                "inputSchema": SCHEMA,
+                "_meta": {"fred/proposes_action": True, "fred/reads_drafts": True},
+            }
+        ),
     ]
 
     class _Client(native_service_mcp._NativeServiceClient):
@@ -190,7 +197,7 @@ def _compile(tools: tuple[Any, ...], model: _Model) -> Any:
         approval_policy=ToolApprovalPolicy(enabled=False),
         checkpointer=cast(Checkpointer, InMemorySaver()),
         definition=cast(ReActAgentDefinition, _Definition()),
-        available_tool_names={"note", "create_folder"},
+        available_tool_names={"note", "create_folder", "save_to_folder"},
     )
 
 
@@ -248,7 +255,7 @@ async def test_a_proposal_pauses_on_its_own_card_and_reads_its_outcome(monkeypat
 
 
 @pytest.mark.asyncio
-async def test_only_a_proposing_call_names_the_conversations_drafts(monkeypatch):
+async def test_only_a_tool_reading_drafts_names_the_conversations_drafts(monkeypatch):
     server = _Server()
     reported = {"writable_document": ["note-1"], "word_template": []}
 
@@ -259,17 +266,22 @@ async def test_only_a_proposing_call_names_the_conversations_drafts(monkeypatch)
         script=[
             AIMessage(content="", tool_calls=[_call("note", "call-1", name="A")]),
             AIMessage(
-                content="", tool_calls=[_call("create_folder", "call-2", name="B")]
+                content="",
+                tool_calls=[
+                    _call("create_folder", "call-2", name="B"),
+                    _call("save_to_folder", "call-3", name="C"),
+                ],
             ),
             AIMessage(content="done"),
         ]
     )
     agent = _compile(await _load(monkeypatch, server, drafts), model)
     await _drive(agent, {"messages": [HumanMessage("go")]}, "one")
-    assert [(name, meta.get("fred/drafts")) for name, _, meta in server.calls] == [
-        ("note", None),
-        ("create_folder", reported),
-    ]
+    assert {name: meta.get("fred/drafts") for name, _, meta in server.calls} == {
+        "note": None,
+        "create_folder": None,
+        "save_to_folder": reported,
+    }
 
 
 @pytest.mark.asyncio
@@ -368,7 +380,7 @@ async def test_proposing_tools_are_hidden_where_nobody_approves_and_never_gated_
     monkeypatch,
 ):
     tools = await _load(monkeypatch, _Server())
-    assert [proposes_action(tool) for tool in tools] == [False, True]
+    assert [proposes_action(tool) for tool in tools] == [False, True, True]
     proposing = proposing_tool_names(tools)
     policy = ToolApprovalPolicy(
         enabled=True, always_require_tools=("create_folder", "note")
