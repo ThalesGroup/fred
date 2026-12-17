@@ -1059,12 +1059,12 @@
       "received_other": "{{count, number}} tokens reçus",
       "sent_one": "{{count, number}} token envoyé",
       "sent_other": "{{count, number}} tokens envoyés",
-      "total_one": "{{count, number}} jeton cumulé",
-      "total_other": "{{count, number}} jetons cumulés",
+      "total_one": "{{count, number}} jeton traité",
+      "total_other": "{{count, number}} jetons traités",
       "input": "Entrée {{count, number}}",
       "inputWithCache": "Entrée {{count, number}} (dont {{cached, number}} en cache)",
       "output": "Sortie {{count, number}}",
-      "totalHint": "Cumul des entrées et sorties des appels au modèle dans ce fil. L'historique compte à chaque envoi."
+      "totalHint": "Cumul des jetons traités lors des appels au modèle enregistrés dans ce fil. L'historique compte à chaque envoi."
     },
     "attachFiles": "Joindre des fichiers",
     "attachmentChip": {

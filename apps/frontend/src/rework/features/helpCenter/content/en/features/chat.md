@@ -48,7 +48,7 @@ reply when you run the command. These notices stay visible after reloading.
   retained history takes up for the next reply. When available, hover over it
   or use Tab to see the tokens used, the model's input budget and the percentage
   remaining. The estimate updates after a reply, a model change or `/compact`.
-- The **cumulative token count** at the top adds recorded input and output
+- The **tokens processed** counter at the top adds recorded input and output
   across model calls. History counts each time it is sent. Hover over the
   count or reach it with Tab to see the breakdown. The **Input** row shows
   how many of those tokens were read from cache when the count is available.

@@ -1059,12 +1059,12 @@
       "received_other": "{{count, number}} tokens received",
       "sent_one": "{{count, number}} token sent",
       "sent_other": "{{count, number}} tokens sent",
-      "total_one": "{{count, number}} cumulative token",
-      "total_other": "{{count, number}} cumulative tokens",
+      "total_one": "{{count, number}} token processed",
+      "total_other": "{{count, number}} tokens processed",
       "input": "Input {{count, number}}",
       "inputWithCache": "Input {{count, number}} (including {{cached, number}} cached)",
       "output": "Output {{count, number}}",
-      "totalHint": "Cumulative input and output across this conversation's model calls. History counts each time it is sent."
+      "totalHint": "Cumulative tokens processed across the model calls recorded in this conversation. History counts each time it is sent."
     },
     "attachFiles": "Attach files",
     "attachmentChip": {
