@@ -5968,7 +5968,10 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   Other members are the people who hold neither role. Details come from the
   configured directory. The teams workbook contains one filterable row per
   team with the team name first, its roster and agent inventory. Both
-  inventories place each administrator name column beside its email column.
+  inventories place the administrator names beside their email addresses.
+  The contact columns widen for long names or addresses. Continuation columns
+  preserve both lists when they reach Excel's cell, column or row display limits.
+  [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits).
   Agent creators and editors use the same directory for `Creator name` and
   `Last editor name`.
 - Agents use the registered managed instances. `Agent enabled` reflects the

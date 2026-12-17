@@ -6,13 +6,14 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timezone
 from io import BytesIO
+from math import ceil
 from pathlib import PureWindowsPath
 from textwrap import wrap
 from typing import TYPE_CHECKING, NamedTuple
-from unicodedata import category
+from unicodedata import category, east_asian_width
 from zipfile import ZipFile
 from zoneinfo import ZoneInfo
 
@@ -37,6 +38,9 @@ REPORT_ZONE = ZoneInfo("Europe/Paris")
 EXCEL_CELL_LENGTH = 32_767
 EXCEL_CELL_LINE_BREAKS = 253
 EXCEL_MAX_COLUMNS = 16_384
+EXCEL_MAX_COLUMN_WIDTH = 255
+EXCEL_MAX_ROW_HEIGHT = 409
+LIST_LINE_HEIGHT = 15
 MAX_CONTACT_LINES = 25
 USAGE_FILENAME = "usage.xlsx"
 AGENT_IDENTITY_HEADERS = ("Agent name", "Owning team")
@@ -113,11 +117,26 @@ def _text_cell(sheet: WriteOnlyWorksheet, value: str):
     return cell
 
 
+def _contact_width(value: str) -> int:
+    # Excel's digit-based units understate the width of wide glyphs.
+    units = sum(
+        2
+        if char in "MWmw@%&" or east_asian_width(char) in {"W", "F"}
+        else 1.5
+        if char.isupper()
+        else 1.25
+        for char in value
+    )
+    return ceil(units) + 2
+
+
 def _append_sheet(
     workbook: Workbook,
     name: str,
     headers: tuple[str, ...],
     rows: Iterable[tuple[CellValue, ...]],
+    *,
+    contact_widths: dict[str, int] | None = None,
 ) -> None:
     """Write a filterable sheet and preserve user-supplied strings as text."""
     sheet = workbook.create_sheet(name)
@@ -125,13 +144,19 @@ def _append_sheet(
     wrapped = Alignment(wrap_text=True, vertical="top")
     top_aligned = Alignment(vertical="top")
     contact_line_limits: dict[int, int] = {}
+    fitted_contacts: set[int] = set()
+    capped_contacts: set[int] = set()
 
     def data_cell(index: int, value: CellValue):
         if not isinstance(value, str):
             return value
         cell = _text_cell(sheet, value)
         limit = contact_line_limits.get(index)
-        if "\n" in value or (limit is not None and len(value) > limit):
+        if (
+            index in fitted_contacts
+            or "\n" in value
+            or (limit is not None and len(value) > limit)
+        ):
             cell.alignment = wrapped
         elif limit is not None:
             cell.alignment = top_aligned
@@ -143,7 +168,14 @@ def _append_sheet(
         width = max(20, min(42, len(value) + 4))
         if layout is not None:
             width, line_limit = layout
-            contact_line_limits[index - 1] = line_limit
+            if contact_widths is not None and value in contact_widths:
+                required = contact_widths[value]
+                width = max(width, min(EXCEL_MAX_COLUMN_WIDTH, required))
+                fitted_contacts.add(index - 1)
+                if required > EXCEL_MAX_COLUMN_WIDTH:
+                    capped_contacts.add(index - 1)
+            else:
+                contact_line_limits[index - 1] = line_limit
         sheet.column_dimensions[get_column_letter(index)].width = width
         cell = _text_cell(sheet, value)
         cell.font = Font(bold=True)
@@ -158,8 +190,18 @@ def _append_sheet(
             value = row[index]
             if isinstance(value, str) and len(value) > limit and "\n" not in value:
                 lines = max(lines, len(wrap(value, limit)) - 1)
+        for index in capped_contacts:
+            value = row[index]
+            if isinstance(value, str):
+                wrapped_lines = sum(
+                    ceil(_contact_width(line) / EXCEL_MAX_COLUMN_WIDTH)
+                    for line in value.split("\n")
+                )
+                lines = max(lines, wrapped_lines - 1)
         if lines:
-            sheet.row_dimensions[last_row].height = min(409, 15 * (lines + 1))
+            sheet.row_dimensions[last_row].height = min(
+                EXCEL_MAX_ROW_HEIGHT, LIST_LINE_HEIGHT * (lines + 1)
+            )
         sheet.append(data_cell(index, value) for index, value in enumerate(row))
         if lines:
             del sheet.row_dimensions[
@@ -208,6 +250,7 @@ def _split_list(
     empty: tuple[str, ...],
     *,
     contact_limits: tuple[int, ...] | None = None,
+    measure: Callable[[str], int] = len,
 ) -> list[tuple[str, ...]]:
     """Keep related fields aligned when a list spans multiple Excel cells."""
     parts = []
@@ -218,9 +261,9 @@ def _split_list(
     for entry in entries:
         # A newline in a label must not look like a second list entry.
         entry = tuple(" ".join(value.splitlines()) for value in entry)
-        # A long contact can wrap without shifting the next person's address.
+        # Isolate contacts that need to wrap so they cannot shift the next pair of fields.
         if contact_limits is not None and any(
-            len(value) > limit
+            measure(value) > limit
             for value, limit in zip(entry, contact_limits, strict=True)
         ):
             if current is not None:
@@ -296,9 +339,6 @@ def build_archive(
     for item in agents:
         agents_by_team[item.team_id].append(item)
     unknown_name = t("Name unavailable", "Nom indisponible")
-    contact_limits = tuple(
-        LIST_COLUMN_LAYOUT[header][1] for header in ADMIN_CONTACT_HEADERS
-    )
     admins_by_team = {
         team.id: _split_list(
             sorted(
@@ -313,7 +353,8 @@ def build_archive(
                 ),
             ),
             ("", ""),
-            contact_limits=contact_limits,
+            contact_limits=(EXCEL_MAX_COLUMN_WIDTH,) * len(ADMIN_CONTACT_HEADERS),
+            measure=_contact_width,
         )
         for team in teams
     }
@@ -355,6 +396,18 @@ def build_archive(
         for team_id, parts in admins_by_team.items()
     }
     admin_headers = tuple(_list_headers(ADMIN_CONTACT_HEADERS, admin_columns))
+    contact_widths = {
+        header: max(
+            (
+                _contact_width(line)
+                for cells in team_admin_contacts.values()
+                if isinstance(value := cells[index], str)
+                for line in value.splitlines()
+            ),
+            default=0,
+        )
+        for index, header in enumerate(admin_headers)
+    }
 
     def team_rows() -> Iterable[tuple[CellValue, ...]]:
         for item in teams:
@@ -510,10 +563,20 @@ def build_archive(
         raise WorkbookTooWideError
 
     teams_book = Workbook(write_only=True)
-    _append_sheet(teams_book, t("Teams", "Équipes"), team_headers, team_rows())
+    _append_sheet(
+        teams_book,
+        t("Teams", "Équipes"),
+        team_headers,
+        team_rows(),
+        contact_widths=contact_widths,
+    )
     agents_book = Workbook(write_only=True)
     _append_sheet(
-        agents_book, t("Inventory", "Inventaire"), agent_headers, agent_rows()
+        agents_book,
+        t("Inventory", "Inventaire"),
+        agent_headers,
+        agent_rows(),
+        contact_widths=contact_widths,
     )
     usage_book = Workbook(write_only=True)
     _append_sheet(

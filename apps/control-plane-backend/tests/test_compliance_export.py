@@ -40,7 +40,7 @@ from fred_core.kpi.kpi_reader_structures import (
 from fred_core.teams.metadata_store import TeamMetadata
 from httpx import ASGITransport, AsyncClient
 from openpyxl import load_workbook
-from openpyxl.utils.cell import range_boundaries
+from openpyxl.utils.cell import get_column_letter, range_boundaries
 
 
 def _agent(team_id: TeamId, agent_id: str) -> AgentInstanceRecord:
@@ -637,14 +637,23 @@ async def test_compliance_zip_uses_a_safe_workbook_filename(
         assert archive.namelist() == ["equipes.xlsx", filename, "usage.xlsx"]
 
 
+@pytest.mark.parametrize(
+    "limit",
+    [None, "lines", "width"],
+    ids=["wide-contact", "cell-limit", "column-limit"],
+)
 @pytest.mark.asyncio
-async def test_compliance_keeps_admin_names_and_emails_paired_when_lists_wrap(
-    export_app, monkeypatch
+async def test_compliance_keeps_admin_contacts_paired_at_the_excel_cell_limit(
+    export_app, monkeypatch, limit
 ):
     app, rebac, _, _, directory, _ = export_app
     original_relations = rebac.list_direct_relations.side_effect
 
     long_name = "Madeleine Anne-Marie de Hauteclocque-Desmarais"
+    domain = (
+        "example.test" if limit != "width" else ("w" * 40 + ".") * 2 + "example.test"
+    )
+    long_email = f"{'W' * 50}@{domain}"
 
     async def relations(team, **kwargs):
         existing = await original_relations(team, **kwargs)
@@ -661,7 +670,7 @@ async def test_compliance_keeps_admin_names_and_emails_paired_when_lists_wrap(
     directory.return_value.update(
         {
             "admin-long": UserSummary(
-                id="admin-long", first_name=long_name, email="madeleine@example.test"
+                id="admin-long", first_name=long_name, email=long_email
             ),
             "admin-b": UserSummary(id="admin-b", first_name="Bernard"),
             "admin-c": UserSummary(
@@ -669,9 +678,11 @@ async def test_compliance_keeps_admin_names_and_emails_paired_when_lists_wrap(
             ),
         }
     )
-    monkeypatch.setattr(
-        "control_plane_backend.compliance.workbook.EXCEL_CELL_LINE_BREAKS", 1
-    )
+    if limit == "lines":
+        monkeypatch.setattr(
+            "control_plane_backend.compliance.workbook.EXCEL_CELL_LINE_BREAKS",
+            1,
+        )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -684,25 +695,49 @@ async def test_compliance_keeps_admin_names_and_emails_paired_when_lists_wrap(
             assert sheet is not None
             headers, north, *_ = sheet.values
             start = headers.index("Team administrator names")
-            assert headers[start : start + 6] == (
+            admin_headers = (
                 "Team administrator names",
                 "Team administrator email addresses",
-                "Team administrator names (2)",
-                "Team administrator email addresses (2)",
-                "Team administrator names (3)",
-                "Team administrator email addresses (3)",
             )
-            assert north[start : start + 6] == (
-                "Alice\nBernard",
-                "alice@example.test\n",
-                "Céline",
-                "celine@example.test",
-                long_name,
-                "madeleine@example.test",
+            if limit is None:
+                contacts = (
+                    f"Alice\nBernard\nCéline\n{long_name}",
+                    f"alice@example.test\n\nceline@example.test\n{long_email}",
+                )
+            else:
+                admin_headers = (
+                    *admin_headers,
+                    *(f"{name} (2)" for name in admin_headers),
+                )
+                if limit == "lines":
+                    contacts = (
+                        "Alice\nBernard",
+                        "alice@example.test\n",
+                        f"Céline\n{long_name}",
+                        f"celine@example.test\n{long_email}",
+                    )
+                else:
+                    contacts = (
+                        "Alice\nBernard\nCéline",
+                        "alice@example.test\n\nceline@example.test",
+                        long_name,
+                        long_email,
+                    )
+            assert (
+                tuple(
+                    header
+                    for header in headers
+                    if str(header).startswith("Team administrator ")
+                )
+                == admin_headers
             )
-            assert "Team administrator names (4)" not in headers
-            assert sheet.cell(row=2, column=start + 5).alignment.wrap_text is True
-            assert sheet.cell(row=2, column=start + 6).alignment.vertical == "top"
+            assert north[start : start + len(admin_headers)] == contacts
+            email_column = start + len(admin_headers)
+            email_cell = sheet.cell(row=2, column=email_column)
+            assert email_cell.alignment.wrap_text is True
+            assert email_cell.alignment.vertical == "top"
+            width = sheet.column_dimensions[get_column_letter(email_column)].width
+            assert width == 255 if limit == "width" else width > 100
 
 
 @pytest.mark.asyncio
