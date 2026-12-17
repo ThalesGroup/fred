@@ -5,7 +5,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { PendingMember } from "../TeamSettingsPage/SpaceMemberPicker";
+import type { PendingMember } from "./SpaceMemberPicker";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const h = vi.hoisted(() => ({
@@ -13,6 +13,9 @@ const h = vi.hoisted(() => ({
   associate: vi.fn(),
   navigate: vi.fn(),
   showError: vi.fn(),
+  showSuccess: vi.fn(),
+  allowed: true,
+  processQuery: vi.fn(),
   available: [] as unknown[],
   selectProcess: undefined as ((value: string) => void) | undefined,
 }));
@@ -21,11 +24,19 @@ vi.mock("../../../../security/KeycloakService", () => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => h.navigate }));
-vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: h.showError }) }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
+  useToast: () => ({ showError: h.showError, showSuccess: h.showSuccess }),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useCreateSpaceMutation: () => [h.create, { isLoading: false }],
   useProcessAssociateMutation: () => [h.associate, { isLoading: false }],
-  useProcessAvailableQuery: () => ({ currentData: h.available }),
+  useProcessAvailableQuery: (...args: unknown[]) => {
+    h.processQuery(...args);
+    return { currentData: h.available };
+  },
+}));
+vi.mock("@core/hooks/useSpaceAccess", () => ({
+  useSpaceAccess: () => ({ offered: h.allowed, allowed: h.allowed }),
 }));
 // The select has its own tests; here it only hands back a choice.
 vi.mock("@shared/molecules/Select/Select", () => ({
@@ -35,7 +46,7 @@ vi.mock("@shared/molecules/Select/Select", () => ({
   },
 }));
 // The picker has its own tests; here it only hands back a selection.
-vi.mock("../TeamSettingsPage/SpaceMemberPicker", () => ({
+vi.mock("./SpaceMemberPicker", () => ({
   default: ({
     spaceId,
     source,
@@ -53,7 +64,7 @@ vi.mock("../TeamSettingsPage/SpaceMemberPicker", () => ({
     </div>
   ),
 }));
-import ProjectCreationModal from "./ProjectCreationModal";
+import SpaceCreationDialog from "./SpaceCreationDialog";
 
 const TENDER = {
   definition_id: "def-1",
@@ -84,12 +95,13 @@ const fill = async () => {
 beforeEach(async () => {
   vi.clearAllMocks();
   h.available = [TENDER];
+  h.allowed = true;
   h.create.mockReturnValue({ unwrap: () => Promise.resolve({ id: "project-1" }) });
   h.associate.mockReturnValue({ unwrap: () => Promise.resolve({}) });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root.render(<ProjectCreationModal teamId="team-1" onClose={onClose} />));
+  await act(async () => root.render(<SpaceCreationDialog kind="project" parentId="team-1" onClose={onClose} />));
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -174,4 +186,92 @@ it("stays open on a sibling name conflict", async () => {
   await click(button("rework.create"));
   expect(onClose).not.toHaveBeenCalled();
   expect(body().textContent).toContain("rework.projectParameters.name.alreadyTaken");
+});
+
+const renderTeam = async () =>
+  act(async () => root.render(<SpaceCreationDialog key="team" kind="team" parentId="org-1" onClose={onClose} />));
+
+it("creates a team in its organization with only the chosen owner, without opening inaccessible content", async () => {
+  await renderTeam();
+  expect(body().querySelector("[data-picker]")?.getAttribute("data-picker")).toBe("roster:org-1");
+  expect(body().querySelector("[data-options]")).toBeNull();
+  expect(h.processQuery).toHaveBeenLastCalledWith(
+    { spaceId: "org-1" },
+    { skip: true, refetchOnMountOrArgChange: true },
+  );
+  await fill();
+  await click(button("clear"));
+  await click(button("add-carol"));
+  await click(button("rework.create"));
+  expect(h.create).toHaveBeenCalledExactlyOnceWith({
+    createSpace: {
+      kind: "team",
+      parent_id: "org-1",
+      name: "Tender",
+      description: "A tender answered by a small group",
+      visibility: "visible",
+      joining_mode: "invite_only",
+      members: [{ user: "carol", roles: ["owner"] }],
+    },
+  });
+  expect(h.associate).not.toHaveBeenCalled();
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.showSuccess).toHaveBeenCalledWith({ summary: "rework.teamCreation.created" });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("requires a name, valid description and at least one team owner", async () => {
+  await renderTeam();
+  await click(button("rework.create"));
+  expect(h.create).not.toHaveBeenCalled();
+  await type(body().querySelector("input")!, "Team");
+  await type(body().querySelector("textarea")!, "Too short");
+  await click(button("rework.create"));
+  expect(h.create).not.toHaveBeenCalled();
+  await fill();
+  await click(button("clear"));
+  expect(button("rework.create").disabled).toBe(true);
+  expect(body().textContent).toContain("rework.teamCreation.ownerRequired");
+});
+
+it.each([
+  [409, "a space with this name already exists here", "rework.teamSettings.parameters.name.alreadyTaken"],
+  [409, "the user must first be a member of the parent", "rework.teamCreation.notEligible"],
+  [403, "forbidden", "rework.spaceMembers.forbidden"],
+])("keeps the team form and explains a %s refusal", async (status, detail, message) => {
+  await renderTeam();
+  h.create.mockReturnValue({ unwrap: () => Promise.reject({ status, data: { detail } }) });
+  await fill();
+  await click(button("rework.create"));
+  expect(onClose).not.toHaveBeenCalled();
+  expect(body().textContent).toContain(message);
+  expect(body().querySelector<HTMLInputElement>("input")?.value).toBe("  Tender  ");
+});
+
+it("blocks creation when the parent's manage decision is no longer current", async () => {
+  await renderTeam();
+  await fill();
+  h.allowed = false;
+  await renderTeam();
+  expect(button("rework.create").disabled).toBe(true);
+  await click(button("rework.create"));
+  expect(h.create).not.toHaveBeenCalled();
+});
+
+it("does not report success or navigate into a new context after the dialog unmounts", async () => {
+  let resolve!: (value: { id: string }) => void;
+  h.create.mockReturnValue({
+    unwrap: () =>
+      new Promise((done) => {
+        resolve = done;
+      }),
+  });
+  await renderTeam();
+  await fill();
+  await click(button("rework.create"));
+  await act(async () => root.render(null));
+  await act(async () => resolve({ id: "team-2" }));
+  expect(h.showSuccess).not.toHaveBeenCalled();
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
 });

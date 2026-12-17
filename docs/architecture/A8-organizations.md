@@ -79,7 +79,15 @@ is the working organization's panel, shown at `/home` and on the organization's 
 content pages (`/team/<organizationId>/...`). It lists the marketplace and the personal space, the
 organization's content menu (with Read) and its settings gear (with Manage), then the
 organization's teams where the person holds a direct role. Projects are not listed
-there; they are reached from their team.
+there; they are reached from their team. With a current Manage decision on the
+organization, its team-list header offers creation through the shared
+[space dialog](../../apps/frontend/src/rework/components/pages/TeamSettingsPage/SpaceCreationDialog.tsx).
+It submits `kind: team` and the active organization as `parent_id` to `POST /spaces`,
+with the chosen owners from that organization's roster. The creator is proposed
+explicitly and may be removed; only selected people receive Owner. Creation stays
+in the organization and refreshes the existing membership/directory queries,
+without assuming the creator can enter the new team. Changing organization closes
+the dialog. This UI wiring does not establish deployed journey acceptance.
 [TeamContentNavbar](../../apps/frontend/src/rework/components/shared/layouts/Sidebar/TeamContentNavbar/TeamContentNavbar.tsx)
 uses the same memberships for its link up to the parent space; a team's "Projects" entry opens
 [TeamProjectsPage](../../apps/frontend/src/rework/components/pages/TeamProjectsPage/TeamProjectsPage.tsx)

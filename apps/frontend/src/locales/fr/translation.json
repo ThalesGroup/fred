@@ -5532,23 +5532,13 @@
         }
       },
       "createTeam": {
-        "title": "Créer une équipe",
         "nameLabel": "Nom de l'équipe",
         "namePlaceholder": "ex. swiftpost",
         "adminsLabel": "Responsable(s) de l'équipe",
         "adminsPlaceholder": "Entrer un nom, prénom ou ID utilisateur",
         "adminsSearching": "Recherche en cours...",
         "adminsNoMatch": "Aucun utilisateur ne correspond à cette recherche.",
-        "adminRemove": "Retirer {{name}}",
-        "open": "Créer une équipe",
-        "submit": "Créer l'équipe",
-        "successSummary": "Équipe créée",
-        "errors": {
-          "summary": "Échec de la création de l'équipe",
-          "fallbackDetail": "Impossible de créer l'équipe. Veuillez réessayer.",
-          "conflictDetail": "Une équipe portant ce nom existe déjà.",
-          "forbiddenDetail": "Vous n'avez pas les droits pour créer des équipes."
-        }
+        "adminRemove": "Retirer {{name}}"
       },
       "editTeam": {
         "title": "Modifier l'équipe",
@@ -7786,6 +7776,19 @@
       "metadataOnly": "Ressource découvrable",
       "hint": "Ces ressources partagent leur nom et leur description. L’accès au contenu reste soumis aux droits de l’espace source.",
       "openSource": "Ouvrir dans son espace"
+    },
+    "teamCreation": {
+      "open": "Créer une équipe",
+      "title": "Nouvelle équipe",
+      "ownerRequired": "L'équipe doit avoir au moins un responsable.",
+      "notEligible": "Une personne choisie n'est plus membre de l'organisation.",
+      "failed": "Impossible de créer l'équipe. Réessayez.",
+      "creating": "Création de l'équipe",
+      "created": "Équipe « {{name}} » créée.",
+      "owners": {
+        "label": "Responsables",
+        "hint": "Choisissez parmi les membres de l'organisation. Seules les personnes sélectionnées deviendront responsables de cette équipe."
+      }
     },
     "projectCreation": {
       "title": "Nouveau projet",

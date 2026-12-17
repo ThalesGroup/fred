@@ -57,7 +57,6 @@ const h = vi.hoisted(() => ({
   ] as Record<string, unknown>[],
   defaultTeams: undefined as { team_id: string; name: string }[] | undefined,
   setDefaultTeams: vi.fn(),
-  createTeam: vi.fn(),
   editTeam: vi.fn(),
   showError: vi.fn(),
   notifyApiError: vi.fn(),
@@ -135,7 +134,6 @@ vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhanceme
       isFetching: loading,
     };
   },
-  useCreateTeamMutation: () => [h.createTeam, { isLoading: false }],
   useEditTeamRegistryMutation: () => [h.editTeam, { isLoading: false }],
   useSetDefaultTeamsForNewUsersMutation: () => [h.setDefaultTeams, { isLoading: false }],
   usePlatformAccessStateQuery: (arg: unknown, options: { skip: boolean }) => {
@@ -193,8 +191,6 @@ beforeEach(() => {
   h.defaultTeams = [{ team_id: "uid-beta", name: "Beta" }] satisfies DefaultTeam[];
   h.setDefaultTeams.mockReset();
   h.setDefaultTeams.mockReturnValue({ unwrap: () => Promise.resolve() });
-  h.createTeam.mockReset();
-  h.createTeam.mockReturnValue({ unwrap: () => Promise.resolve() });
   h.editTeam.mockReset();
   h.editTeam.mockReturnValue({ unwrap: () => Promise.resolve() });
   h.showError.mockReset();
@@ -216,13 +212,11 @@ const editButtons = () =>
   container.querySelectorAll<HTMLButtonElement>('button[aria-label="rework.adminTeams.editTeam.openAria"]');
 
 describe("AdminTeamsPage layout", () => {
-  it("creates from the header and lists teams right after the default-teams setting", () => {
+  it("lists teams after the default-teams setting without the legacy creation action", () => {
     render();
     const titles = Array.from(container.querySelectorAll("h2")).map((h2) => h2.textContent);
     expect(titles).toEqual(["rework.adminTeams.defaultTeam.title", "rework.adminTeams.existingTeams.title"]);
-    const create = buttonByText(container, "rework.adminTeams.createTeam.open")!;
-    const firstSection = container.querySelector("h2")!;
-    expect(create.compareDocumentPosition(firstSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(buttonByText(container, "rework.adminTeams.createTeam.open")).toBeUndefined();
   });
 
   it("shows the description as one line under the team name", () => {
@@ -242,7 +236,7 @@ describe("AdminTeamsPage layout", () => {
     h.canAdmin = false;
     rerender();
     expect(editButtons()).toHaveLength(0);
-    expect(buttonByText(container, "rework.adminTeams.createTeam.open")).toBeDefined();
+    expect(buttonByText(container, "rework.adminTeams.createTeam.open")).toBeUndefined();
   });
 
   it("marks the admins still awaiting the charter next to the avatars", () => {
@@ -410,82 +404,6 @@ const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
   });
 };
 const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"][aria-modal="true"]');
-
-describe("AdminTeamsPage team creation", () => {
-  const submit = () => buttonByText(dialog()!, "rework.adminTeams.createTeam.submit")!;
-  const openAndFillNameAndAdmin = async () => {
-    render();
-    act(() => buttonByText(container, "rework.adminTeams.createTeam.open")!.click());
-    const [nameInput, adminInput] = Array.from(dialog()!.querySelectorAll("input"));
-    type(nameInput, "  Ops  ");
-    act(() => adminInput.focus());
-    type(adminInput, "ad");
-    await act(async () => {
-      adminInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    });
-  };
-
-  it("keeps the create action unavailable and explains the minimum for a short description", async () => {
-    await openAndFillNameAndAdmin();
-    const description = dialog()!.querySelector("textarea")!;
-    type(description, "Too short");
-    act(() => {
-      description.focus();
-      description.blur();
-    });
-
-    expect(submit().disabled).toBe(true);
-    expect(dialog()!.textContent).toContain("rework.teamDescription.tooShort");
-    expect(dialog()!.textContent).toContain("9 / 500");
-    expect(dialog()!.textContent).not.toContain("rework.teamDescription.maxReached");
-  });
-
-  it("says why typing stops once the description reaches 500 characters", async () => {
-    await openAndFillNameAndAdmin();
-    type(dialog()!.querySelector("textarea")!, "a".repeat(500));
-    expect(dialog()!.textContent).toContain("rework.teamDescription.maxReached");
-    expect(submit().disabled).toBe(false);
-  });
-
-  it("keeps the admin chips in their own spaced row under the search field", async () => {
-    await openAndFillNameAndAdmin();
-    const chips = dialog()!.querySelector("ul")!;
-    const search = dialog()!.querySelectorAll("input")[1];
-    expect(chips.parentElement).toBe(search.closest("[data-open]")!.parentElement);
-    expect(chips.parentElement!.className).toContain("adminsPicker");
-  });
-
-  it("shows our own message when the name is taken", async () => {
-    h.createTeam.mockReturnValue({
-      unwrap: () =>
-        Promise.reject({ status: 409, data: { detail: "Team 'Ops' already exists.", code: "team_name_taken" } }),
-    });
-    await openAndFillNameAndAdmin();
-    type(dialog()!.querySelector("textarea")!, "Automate the drafting of our monthly reports.");
-    await act(async () => submit().click());
-    expect(h.showError).toHaveBeenCalledWith({
-      summary: "rework.adminTeams.createTeam.errors.summary",
-      detail: "rework.adminTeams.refusals.teamNameTaken",
-    });
-    expect(h.notifyApiError).not.toHaveBeenCalled();
-  });
-
-  it("sends the trimmed description once it is valid and closes", async () => {
-    await openAndFillNameAndAdmin();
-    type(dialog()!.querySelector("textarea")!, "  Automate the drafting of our monthly reports.  ");
-
-    expect(submit().disabled).toBe(false);
-    await act(async () => submit().click());
-    expect(h.createTeam).toHaveBeenCalledWith({
-      createTeamRequest: {
-        name: "Ops",
-        description: "Automate the drafting of our monthly reports.",
-        initial_team_admin_ids: ["u-ada"],
-      },
-    });
-    expect(dialog()).toBeNull();
-  });
-});
 
 describe("AdminTeamsPage team edit", () => {
   const save = () => buttonByText(dialog()!, "rework.adminTeams.editTeam.submit")!;

@@ -30,7 +30,6 @@ import { useApiErrorToast } from "@core/hooks/useApiErrorToast.ts";
 import { normalizeApiError } from "@core/errors/normalizeApiError.ts";
 import { useMutationAction } from "@core/hooks/useMutationAction.ts";
 import {
-  useCreateTeamMutation,
   useEditTeamRegistryMutation,
   useSearchCandidateTeamAdminsQuery,
 } from "../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements";
@@ -49,25 +48,23 @@ const REFUSAL_KEYS: Record<string, string> = {
 };
 
 interface TeamFormDialogProps {
-  /** The team to edit; absent to create one. */
-  team?: Team;
+  team: Team;
   onClose: () => void;
 }
 
-/** Create or edit a team's name, description and admins. An edit sends only what changed. */
+/** Edit a legacy team registry entry, sending only what changed. */
 export default function TeamFormDialog({ team, onClose }: TeamFormDialogProps) {
   const { t } = useTranslation();
   const { showSuccess, showError } = useToast();
   const { notifyApiError } = useApiErrorToast();
   const { runMutationAction } = useMutationAction();
-  const mode = team ? "edit" : "create";
-  const keys = `rework.adminTeams.${mode}Team`;
+  const keys = "rework.adminTeams.editTeam";
 
   // The default description is not something an admin wrote: start empty.
-  const storedDescription = team && !team.description_is_placeholder ? (team.description ?? "") : "";
-  const initialAdmins = useMemo(() => team?.admins ?? [], [team]);
-  const pendingAdminIds = useMemo(() => new Set(team?.pending_admin_ids ?? []), [team]);
-  const [name, setName] = useState(team?.name ?? "");
+  const storedDescription = !team.description_is_placeholder ? (team.description ?? "") : "";
+  const initialAdmins = useMemo(() => team.admins ?? [], [team]);
+  const pendingAdminIds = useMemo(() => new Set(team.pending_admin_ids ?? []), [team]);
+  const [name, setName] = useState(team.name);
   const [description, setDescription] = useState(storedDescription);
   // The minimum is only reported once the field has been left.
   const [descriptionTouched, setDescriptionTouched] = useState(false);
@@ -80,7 +77,6 @@ export default function TeamFormDialog({ team, onClose }: TeamFormDialogProps) {
     { query: trimmedAdminQuery },
     { skip: trimmedAdminQuery.length < 2 },
   );
-  const [createTeam, { isLoading: isCreating }] = useCreateTeamMutation();
   const [editTeam, { isLoading: isEditing }] = useEditTeamRegistryMutation();
 
   const suggestions = useMemo(() => {
@@ -91,13 +87,12 @@ export default function TeamFormDialog({ team, onClose }: TeamFormDialogProps) {
   const trimmedName = name.trim();
   const trimmedDescription = description.trim();
   // Left empty on a team that still has the default description: it stays.
-  const keepsPlaceholder = !!team?.description_is_placeholder && trimmedDescription === "";
+  const keepsPlaceholder = !!team.description_is_placeholder && trimmedDescription === "";
   const descriptionValid = isValidTeamDescription(description) || keepsPlaceholder;
   // `maxLength` stops typing silently: say why once the limit is reached.
   const descriptionAtLimit = description.length >= TEAM_DESCRIPTION_MAX_LENGTH;
 
   const changes = useMemo((): EditTeamRegistryRequest => {
-    if (!team) return {};
     const initialIds = new Set(initialAdmins.map((user) => user.id));
     const currentIds = new Set(admins.map((user) => user.id));
     const request: EditTeamRegistryRequest = {};
@@ -111,26 +106,12 @@ export default function TeamFormDialog({ team, onClose }: TeamFormDialogProps) {
   }, [team, initialAdmins, admins, trimmedName, trimmedDescription, storedDescription, keepsPlaceholder]);
 
   const canSubmit =
-    trimmedName.length > 0 &&
-    descriptionValid &&
-    admins.length > 0 &&
-    !isCreating &&
-    !isEditing &&
-    (!team || Object.keys(changes).length > 0);
+    trimmedName.length > 0 && descriptionValid && admins.length > 0 && !isEditing && Object.keys(changes).length > 0;
 
   const handleConfirm = async () => {
     if (!canSubmit) return;
     await runMutationAction({
-      action: () =>
-        team
-          ? editTeam({ teamId: team.id, editTeamRegistryRequest: changes }).unwrap()
-          : createTeam({
-              createTeamRequest: {
-                name: trimmedName,
-                description: trimmedDescription,
-                initial_team_admin_ids: admins.map((user) => user.id),
-              },
-            }).unwrap(),
+      action: () => editTeam({ teamId: team.id, editTeamRegistryRequest: changes }).unwrap(),
       onSuccess: () => {
         showSuccess({ summary: t(`${keys}.successSummary`) });
         onClose();
