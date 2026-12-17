@@ -69,7 +69,8 @@ async def test_create_new_document_emits_part(fake_store: FakeWritableDocumentSt
         title="Weekly report", content_markdown="# Report\n\nBody"
     )
 
-    assert "saved (id=" in content
+    assert "(document_id=" in content
+    assert "writable_document_id" in content
     assert len(artifact.ui_parts) == 1
     part = artifact.ui_parts[0]
     assert isinstance(part, WritableDocumentPart)
@@ -196,7 +197,7 @@ async def test_nul_write_saves_cleaned_text_and_revises_existing_document(
 
     assert result.tool_call_id == "invalid-write"
     assert not result.artifact.is_error
-    assert "saved (id=" in result.content
+    assert "(document_id=" in result.content
     assert f"{field}: {count}" in result.content
     assert result.artifact.blocks[0].text == result.content
     part = result.artifact.ui_parts[0]

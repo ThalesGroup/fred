@@ -242,7 +242,13 @@ async def save_writable_document(
         doc_id,
         len(content_markdown),
     )
-    message = f"Document '{title}' saved (id={doc_id})."
+    # Not "saved": the document lives in this conversation's editor until something
+    # files it among the project's documents, which names it writable_document_id.
+    message = (
+        f"Document '{title}' written in this conversation's editor "
+        f"(document_id={doc_id}). It is not among the project's documents yet; "
+        "a tool that files it there takes this id as writable_document_id."
+    )
     blocks: tuple[ToolContentBlock, ...] = ()
     if removed_nul:
         message += " Removed U+0000 NUL characters (" + "; ".join(removed_nul) + ")."
@@ -282,7 +288,7 @@ class _WritableDocumentMiddleware(AgentMiddleware):
 
             IMPORTANT - revise in place, never duplicate: to modify, correct, extend, shorten,
             reformat, or otherwise change a document that ALREADY exists, you MUST pass its
-            existing document_id (returned as "saved (id=...)" by the previous call, and listed
+            existing document_id (returned as "document_id=..." by the previous call, and listed
             in the session's open-documents reminder). Omit document_id ONLY when the user
             clearly wants a brand-new, separate document.
 
