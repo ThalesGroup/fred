@@ -1657,6 +1657,9 @@ export function useManagedChat({
   const handleHitlAnswer = useCallback(
     (answer: string | boolean | undefined, freeText?: string, skipped = false, rememberApproval = false) => {
       if (executionDisabledRef.current || !pendingHitl || answeredHitlKeysRef.current.has(hitlKey(pendingHitl))) return;
+      // A card decided while its conversation was open can answer after the person left it:
+      // that answer must not touch the conversation now on screen.
+      if (activeSessionIdRef.current !== pendingHitl.session_id) return;
       if (pendingHitl.payload.stage === "execution_interrupted") {
         // Not a HITL resume: the answer is a new turn that continues or restarts.
         const prompt = pendingHitl;

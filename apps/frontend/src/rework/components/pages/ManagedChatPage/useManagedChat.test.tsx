@@ -2266,6 +2266,17 @@ describe("useManagedChat — session write reliability", () => {
     rerender();
   };
 
+  it("drops an answer that lands after the person left its conversation", async () => {
+    mount();
+    bindSession("session-1");
+    act(() => capturedOnAwaitingHuman?.(awaitingHumanEvent));
+    // A card is decided, then the person opens another conversation before it answers.
+    const answerFromLeftConversation = latest.handleHitlAnswer;
+    bindSession("session-2");
+    act(() => answerFromLeftConversation(true));
+    expect(sendHitlResumeMock).not.toHaveBeenCalled();
+  });
+
   it("posts a new message immediately while the agent is working", async () => {
     chatSseWaitResponse = true;
     mount();
