@@ -162,8 +162,10 @@ async def test_respects_filesystem_path_and_permission_checks(
 
 @pytest.mark.asyncio
 async def test_requires_filesystem(fake_store):
-    _result, unavailable = await _run_tool(None, path="/report.md", title="Report")
+    result, unavailable = await _run_tool(None, path="/report.md", title="Report")
     assert unavailable.failure == ToolFailure(code=ToolFailureCode.resource_unavailable)
+    # The reason is the call's own: its row shows it too.
+    assert [block.text for block in unavailable.blocks] == [result]
 
     assert await fake_store.list_for_session("session-1") == []
 

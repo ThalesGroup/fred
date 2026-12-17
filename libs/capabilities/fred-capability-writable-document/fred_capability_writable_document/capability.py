@@ -189,16 +189,20 @@ async def save_writable_document(
         # Writing under an id this editor never issued would report a saved
         # document the caller then mistakes for the one it meant to change,
         # typically a document stored in the space, which stays untouched.
-        return (
+        refusal = (
             f"Nothing was saved: no document of this conversation's editor has "
             f"id {doc_id}. To revise one, pass the id its last save returned; "
             "omit document_id for a new document. A document stored in the "
             "space is not changed here: write its new content here without "
             "document_id, then save it as a new version of that document if "
-            "your tools allow it.",
+            "your tools allow it."
+        )
+        return (
+            refusal,
             ToolInvocationResult(
                 tool_ref=tool_ref,
                 failure=ToolFailure(code=ToolFailureCode.invalid_arguments),
+                blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=refusal),),
             ),
         )
     if doc_id is None:

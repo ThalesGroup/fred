@@ -43,6 +43,8 @@ from fred_sdk.contracts.context import (
     LinkKind,
     LinkPart,
     PublishedArtifact,
+    ToolContentBlock,
+    ToolContentKind,
     ToolFailure,
     ToolFailureCode,
     ToolInvocationResult,
@@ -344,11 +346,28 @@ async def _preview_part(
     return cast(UiPart, part)
 
 
+# Failures of the service itself: their text stays with the model, and the call's
+# row says only what the runtime writes for the code.
+_SERVICE_FAILURES = frozenset(
+    {
+        ToolFailureCode.service_error,
+        ToolFailureCode.misconfigured,
+        ToolFailureCode.unexpected,
+    }
+)
+
+
 def _error(
     message: str, code: ToolFailureCode = ToolFailureCode.invalid_arguments
 ) -> tuple[str, ToolInvocationResult]:
+    # A refusal of the call carries its reason on the call's row too.
+    blocks = (
+        ()
+        if code in _SERVICE_FAILURES
+        else (ToolContentBlock(kind=ToolContentKind.TEXT, text=message),)
+    )
     return message, ToolInvocationResult(
-        tool_ref=TOOL_NAME, failure=ToolFailure(code=code)
+        tool_ref=TOOL_NAME, failure=ToolFailure(code=code), blocks=blocks
     )
 
 
