@@ -368,6 +368,13 @@ export function ProjectProcessView({
       onClick={onClick}
     />
   );
+  // Open a linked document, wherever its link shows: an input, a deliverable, a requirement.
+  const openButton = (documentId: string, fileName?: string) =>
+    onOpenDocument && (
+      <button type="button" className={styles.textAction} onClick={() => onOpenDocument(documentId, fileName)}>
+        {t("rework.processes.project.openDocument")}
+      </button>
+    );
 
   // A phase card: its head selects the phase; its activities and checkpoints below,
   // drawn as the band draws the phases, select theirs. A phase without activities
@@ -512,15 +519,7 @@ export function ProjectProcessView({
                   {documentId && fileName && (
                     <span className={styles.meta}>{t("rework.processes.project.linked", { name: fileName })}</span>
                   )}
-                  {documentId && onOpenDocument && (
-                    <button
-                      type="button"
-                      className={styles.textAction}
-                      onClick={() => onOpenDocument(documentId, fileName)}
-                    >
-                      {t("rework.processes.project.openDocument")}
-                    </button>
-                  )}
+                  {documentId && openButton(documentId, fileName)}
                 </ProcessItem>
               );
             })}
@@ -562,6 +561,7 @@ export function ProjectProcessView({
                         {t("rework.processes.project.linked", { name: link.document_name ?? "" })}
                       </span>
                     )}
+                    {linked && openButton(link.document_id ?? "", link.document_name ?? undefined)}
                   </ProcessItem>
                 );
               })}
@@ -745,7 +745,7 @@ export function ProjectProcessView({
           linkButton={linkButton}
           onLinkDeliverable={onLinkDeliverable}
           onUnlinkDeliverable={onUnlinkDeliverable}
-          onOpenDocument={onOpenDocument}
+          openButton={openButton}
           // The detail is drawn afresh once the server accepted: focus goes back to its title.
           onDecide={(input, onDone) =>
             act(input, () => {
@@ -782,6 +782,7 @@ export function ProjectProcessView({
                       {t("rework.processes.project.linked", { name: link.document_name ?? "" })}
                     </span>
                   )}
+                  {link?.document_id && openButton(link.document_id, link.document_name ?? undefined)}
                 </ProcessItem>
               );
             })}

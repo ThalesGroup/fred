@@ -320,6 +320,41 @@ it("skips an activity without a dialog, never offers Start, and opens a linked i
   expect(onAction).toHaveBeenCalledWith({ action: "skip_activity", target: "rediger" });
 });
 
+it("opens a linked deliverable from its activity and from the final deliverables", () => {
+  const onOpenDocument = vi.fn();
+  act(() =>
+    root.render(
+      inRouter(
+        <ProjectProcessView
+          definition={definition}
+          state={DEMO_VIEW_STATE}
+          agents={DEMO_AGENTS}
+          roleAssignments={{ chef_offre: ["u1"] }}
+          onAction={vi.fn()}
+          onOpenDocument={onOpenDocument}
+        />,
+        "analyser_dce",
+      ),
+    ),
+  );
+  const openButtons = () =>
+    [...(panel()?.querySelectorAll("button") ?? [])].filter(
+      (button) => button.textContent === "rework.processes.project.openDocument",
+    );
+  // The activity's linked deliverable opens; its expected DCE, not linked, does not.
+  expect(openButtons()).toHaveLength(1);
+  act(() => openButtons()[0].click());
+  expect(onOpenDocument).toHaveBeenLastCalledWith("doc-1", "Synthese_DCE.docx");
+
+  act(() =>
+    container.querySelector<HTMLButtonElement>('button[aria-label^="rework.processes.project.end ·"]')?.click(),
+  );
+  // Two of the three final deliverables are linked: each opens, the third has no action.
+  expect(openButtons()).toHaveLength(2);
+  act(() => openButtons()[1].click());
+  expect(onOpenDocument).toHaveBeenLastCalledWith("doc-2", "BPU.xlsx");
+});
+
 it("assigns roles in place and flags a decision whose role has no member", () => {
   const onAssign = vi.fn();
   const onLaunchAgent = vi.fn();

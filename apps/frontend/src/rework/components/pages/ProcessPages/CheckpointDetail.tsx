@@ -84,7 +84,8 @@ export interface CheckpointDetailProps {
   linkButton: (linked: boolean, onClick: () => void) => ReactNode;
   onLinkDeliverable?: (deliverableKey: string) => void;
   onUnlinkDeliverable?: (deliverableKey: string) => void;
-  onOpenDocument?: (documentId: string, fileName?: string) => void;
+  /** Opens a linked document; nothing when documents cannot be opened here. */
+  openButton: (documentId: string, fileName?: string) => ReactNode;
   /** Records the decision or reopens it; `onDone` runs once the server accepted it. */
   onDecide: (input: ProcessActionInput, onDone: () => void) => void;
 }
@@ -106,7 +107,7 @@ export function CheckpointDetail({
   linkButton,
   onLinkDeliverable,
   onUnlinkDeliverable,
-  onOpenDocument,
+  openButton,
   onDecide,
 }: CheckpointDetailProps) {
   const { t, i18n } = useTranslation();
@@ -180,15 +181,7 @@ export function CheckpointDetail({
               ? t("rework.processes.project.inputMissing")
               : t("rework.processes.checkpoint.excused")}
         </span>
-        {linked && onOpenDocument && (
-          <button
-            type="button"
-            className={styles.textAction}
-            onClick={() => onOpenDocument(link.document_id ?? "", link.document_name ?? undefined)}
-          >
-            {t("rework.processes.project.openDocument")}
-          </button>
-        )}
+        {linked && openButton(link.document_id ?? "", link.document_name ?? undefined)}
       </ProcessItem>
     );
   };
@@ -210,6 +203,7 @@ export function CheckpointDetail({
             {t("rework.processes.project.linked", { name: link.document_name ?? "" })}
           </span>
         )}
+        {linked && openButton(link.document_id ?? "", link.document_name ?? undefined)}
         {linked && onUnlinkDeliverable && !readOnly && linkButton(true, () => onUnlinkDeliverable(deliverable.key))}
         {!linked && onLinkDeliverable && !readOnly && linkButton(false, () => onLinkDeliverable(deliverable.key))}
       </ProcessItem>

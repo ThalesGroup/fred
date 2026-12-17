@@ -163,22 +163,3 @@
   margin: 0;
   padding-left: var(--spacing-m);
 }
-
-.textAction {
-  align-self: flex-start;
-  cursor: pointer;
-  border: none;
-  border-radius: var(--radius-xs);
-  background: none;
-  padding: 0;
-  color: var(--primary);
-  font: var(--font-label-medium);
-}
-
-.textAction:hover {
-  text-decoration: underline;
-}
-
-.textAction:focus-visible {
-  outline: 2px solid var(--primary);
-}
