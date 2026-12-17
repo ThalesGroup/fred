@@ -516,6 +516,29 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     },
   );
 
+  it("keeps the compaction status beside the reply when the final frame replaces the streamed text", async () => {
+    const events = [
+      { kind: "assistant_delta", delta: "Partial answer" },
+      { kind: "status", status: "context_compacted", rank: 1 },
+      { kind: "final", content: "Complete answer", rank: 2 },
+    ];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+    mount();
+    try {
+      await act(async () => {
+        await latest.send("Question", "session-1");
+      });
+      expect(latest.messages.slice(-2)).toMatchObject([
+        { rank: 1, channel: "system_note", metadata: { context_compaction: "automatic" } },
+        { rank: 2, role: "assistant", parts: [{ type: "text", text: "Complete answer" }] },
+      ]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it("preserves safe tabular failure details across streaming and a history round trip in a partial batch", async () => {
     const events = [
       {

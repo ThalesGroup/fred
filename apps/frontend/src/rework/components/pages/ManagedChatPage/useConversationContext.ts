@@ -13,6 +13,7 @@ export function useConversationContext({
   enabled,
   busy,
   request,
+  onCompacted,
 }: {
   scope: string;
   sessionId: string | null;
@@ -21,6 +22,7 @@ export function useConversationContext({
   enabled: boolean;
   busy: boolean;
   request?: RequestConversationContext;
+  onCompacted?: (afterRank: number) => void;
 }) {
   const { t } = useTranslation();
   const { showError, showInfo, showSuccess } = useToast();
@@ -29,6 +31,8 @@ export function useConversationContext({
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const activeScope = useRef<{ scope: string; sessionId: string | null } | null>({ scope, sessionId });
   activeScope.current = { scope, sessionId };
+  const onCompactedRef = useRef(onCompacted);
+  onCompactedRef.current = onCompacted;
   const serial = useRef(0);
   const mutations = useRef(new Set<string>());
 
@@ -82,16 +86,25 @@ export function useConversationContext({
     setCompactingSessions(new Set(mutations.current));
     try {
       const result = await request(sessionId, profileId, true, AbortSignal.timeout(35_000));
+      const notice = onCompactedRef.current;
+      const afterRank = result?.outcome === "compacted" ? result.compaction_after_rank : null;
+      if (afterRank != null && activeScope.current?.sessionId === sessionId) notice?.(afterRank);
       if (activeScope.current?.scope !== scope) return;
       if (!result) throw new ConversationContextError(404);
       setSample({ scope, usage: result });
-      if (result.outcome === "compacted") showSuccess({ summary: t("chatbot.contextUsage.compacted") });
-      else showInfo({ summary: t("chatbot.contextUsage.alreadyCompact") });
+      if (result.outcome !== "compacted") showInfo({ summary: t("chatbot.contextUsage.alreadyCompact") });
+      else if (!notice || afterRank == null) showSuccess({ summary: t("chatbot.contextUsage.compacted") });
     } catch (error) {
       if (activeScope.current?.scope !== scope) return;
-      if (error instanceof ConversationContextError && error.status === 409)
-        showInfo({ summary: t("chatbot.contextUsage.busy") });
-      else showError({ summary: t("chatbot.contextUsage.failed") });
+      if (error instanceof ConversationContextError && error.status === 409) {
+        showInfo({
+          summary: t(
+            error.detail === "context_reply_unavailable"
+              ? "chatbot.contextUsage.replyUnavailable"
+              : "chatbot.contextUsage.busy",
+          ),
+        });
+      } else showError({ summary: t("chatbot.contextUsage.failed") });
     } finally {
       mutations.current.delete(sessionId);
       if (activeScope.current !== null) {

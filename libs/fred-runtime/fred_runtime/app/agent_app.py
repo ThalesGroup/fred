@@ -296,6 +296,7 @@ from fred_runtime.model_routing import ModelProvider, RoutedChatModelFactory
 from fred_runtime.model_routing.authz import usable_model_capability_ids
 from fred_runtime.model_routing.contracts import ModelNotUsableError
 from fred_runtime.react.context_operations import (
+    ContextReplyUnavailable,
     ContextSummaryUnavailable,
     ConversationContextRequest,
     ConversationContextUsage,
@@ -308,6 +309,7 @@ from fred_runtime.runtime_support.authority import (
     RunStopError,
 )
 from fred_runtime.runtime_support.checkpoints import (
+    CONTEXT_COMPACTED_STATUS,
     CheckpointWriteObservation,
     active_checkpoint_write,
     active_managed_checkpoint_session,
@@ -3208,8 +3210,8 @@ async def _operate_managed_react_context(
 
     user_id = request.effective_user_id() or "unknown"
     session_id = request.effective_session_id()
+    history = config.history_store
     if session_id:
-        history = config.history_store
         if not isinstance(history, PostgresHistoryStore):
             raise HTTPException(404, "react_context_unavailable")
         instance_id = await history.session_agent_instance_id(
@@ -3258,9 +3260,19 @@ async def _operate_managed_react_context(
             compact=body.compact,
             kpi=container.get_kpi_writer(),
             tracer=build_default_tracer() if body.compact else None,
+            mark_compacted=partial(
+                history.mark_context_compacted_after_reply,
+                session_id=session_id,
+                user_id=user_id,
+                agent_instance_id=body.agent_instance_id,
+            )
+            if body.compact and session_id and isinstance(history, PostgresHistoryStore)
+            else None,
         )
     except (CheckpointHeadChanged, ManagedSessionWriteBusy) as exc:
         raise HTTPException(409, "context_busy") from exc
+    except ContextReplyUnavailable as exc:
+        raise HTTPException(409, "context_reply_unavailable") from exc
     except ContextSummaryUnavailable as exc:
         raise HTTPException(502, "context_summary_unavailable") from exc
     except ModelNotUsableError as exc:
@@ -3885,6 +3897,8 @@ class _HistoryRanker:
             if isinstance(load_id, str) and load_id not in self.skill_load_ids:
                 self.skill_load_ids.add(load_id)
                 return _HistoryPositions(row=self._take())
+        if kind == "status" and payload.get("status") == CONTEXT_COMPACTED_STATUS:
+            return _HistoryPositions(row=self._take())
         if kind in ("tool_call", "tool_result", "node_error") or (
             kind == "execution_error" and payload.get("support_error_ref")
         ):
@@ -4171,6 +4185,7 @@ async def _write_turn_history(
     allow_publication: bool = True,
     turn_options: Mapping[str, Mapping[str, Any]] | None = None,
     continue_exchange: bool = False,
+    compaction_committed: bool = False,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4382,6 +4397,13 @@ async def _write_turn_history(
         pending_message_id=pending_message_id,
         previously_pending_occurrence_ids=previously_pending_occurrence_ids,
     )
+    # A stopped stream can close after the checkpoint commits and before its status is sent.
+    if compaction_committed and not any(
+        payload.get("kind") == "status"
+        and payload.get("status") == CONTEXT_COMPACTED_STATUS
+        for payload in payloads
+    ):
+        payloads = [*payloads, {"kind": "status", "status": CONTEXT_COMPACTED_STATUS}]
     final_payload: dict[str, Any] | None = None
     for payload in payloads:
         kind = payload.get("kind")
@@ -4397,6 +4419,19 @@ async def _write_turn_history(
             if observe_saved_rank and isinstance(rank_value, int):
                 delivered_rank = max(delivered_rank or 0, rank_value)
             continue
+        elif kind == "status" and payload.get("status") == CONTEXT_COMPACTED_STATUS:
+            messages.append(
+                ChatMessage(
+                    session_id=session_id,
+                    exchange_id=exchange_id,
+                    rank=positions.require_row(),
+                    timestamp=datetime.now(timezone.utc),
+                    role=Role.system,
+                    channel=Channel.system_note,
+                    parts=[],
+                    metadata=ChatMetadata(context_compaction="automatic"),
+                )
+            )
         elif kind == "status" and isinstance(payload.get("skill_load"), dict):
             from fred_sdk.contracts.skills import SkillLoadAttribution
 
@@ -5506,6 +5541,9 @@ async def _stream(
                         and (checkpoint is None or not checkpoint.failed),
                         turn_options=request.turn_options,
                         continue_exchange=request.interrupted_action == "continue",
+                        compaction_committed=bool(
+                            checkpoint and checkpoint.react_context_compacted
+                        ),
                     )
                 )
 

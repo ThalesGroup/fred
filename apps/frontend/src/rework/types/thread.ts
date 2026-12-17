@@ -35,6 +35,8 @@ export interface ThreadMessage {
   text: string;
   isStreaming: boolean;
   forkExchangeId?: string;
+  contextCompactedBefore?: boolean;
+  contextCompactedAfter?: boolean;
   inheritedLocalDocuments?: ReadonlySet<string>;
   steeringState?: "pending";
   steeringSubmitting?: boolean;

@@ -887,6 +887,7 @@ export type CheckpointThreadDetail = {
   session_id: string;
 };
 export type ConversationContextUsage = {
+  compaction_after_rank?: number | null;
   input_budget_tokens: number;
   outcome?: "measured" | "compacted" | "already_compact";
   used_tokens: number;
@@ -1654,6 +1655,8 @@ export type ChatMetadata = {
   content_notice?: ContentNotice | null;
   content_policy_explanation?: ("review_sharing" | "contact_support") | null;
   content_policy_reason?: "thales_data_protection" | null;
+  context_compacted_after?: boolean | null;
+  context_compaction?: "automatic" | null;
   context_tokens?: number | null;
   finish_reason?: FinishReason | null;
   latency_ms?: number | null;

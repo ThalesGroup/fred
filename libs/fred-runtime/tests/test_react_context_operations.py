@@ -4,13 +4,18 @@
 """Check manual context maintenance through independent SQL checkpointers."""
 
 import asyncio
+from functools import partial
 from uuid import uuid4
 
 import pytest
 from fred_core.history.history_schema import make_assistant_final
 from fred_core.history.postgres_history_store import PostgresHistoryStore
-from fred_runtime.react.context_operations import operate_conversation_context
+from fred_runtime.react.context_operations import (
+    ContextReplyUnavailable,
+    operate_conversation_context,
+)
 from fred_runtime.react.middleware.context_compaction import ContextCompactionMiddleware
+from fred_runtime.runtime_support.conversation_fork import copy_managed_runtime_fork
 from fred_runtime.runtime_support.sql_checkpointer import (
     CheckpointHeadChanged,
     FredSqlCheckpointer,
@@ -18,7 +23,7 @@ from fred_runtime.runtime_support.sql_checkpointer import (
 from fred_sdk.contracts.context import BoundRuntimeContext
 from langchain_core.messages import AIMessage, HumanMessage
 from sqlalchemy import select
-from test_conversation_fork_checkpoint_probe import _config
+from test_conversation_fork_checkpoint_probe import _config, _ForkOwner
 from test_conversation_fork_checkpoint_probe import savers as savers
 from test_platform_skills import Model, binding
 from test_react_loop_regressions_1972 import _compile_agent
@@ -83,8 +88,28 @@ async def test_manual_compaction_updates_context_below_the_automatic_threshold(
         durability="sync",
     )
     saved_reply = await graph.aget_state(config)
+    reply_id = (saved_reply.config.get("configurable") or {}).get("checkpoint_id")
+    assert isinstance(reply_id, str)
+    scope: _ForkOwner = {
+        "user_id": "owner",
+        "team_id": "team",
+        "agent_instance_id": "agent",
+    }
+    history = PostgresHistoryStore(writer.store.engine)
+    await history.save_managed_turn(
+        session_id=thread,
+        **scope,
+        fork_checkpoint_id="previous-checkpoint",
+        messages=[make_assistant_final(thread, "previous", 0, "first answer")],
+    )
+    mark_compacted = partial(
+        history.mark_context_compacted_after_reply,
+        session_id=thread,
+        user_id=scope["user_id"],
+        agent_instance_id=scope["agent_instance_id"],
+    )
     summary_model = Model(
-        script=[AIMessage("The audit needs the retained evidence.")],
+        script=[AIMessage("The audit needs the retained evidence.") for _ in range(2)],
         profile={"max_input_tokens": 16_000},
     )
     before = await operate_conversation_context(
@@ -93,10 +118,28 @@ async def test_manual_compaction_updates_context_below_the_automatic_threshold(
     assert 0 < before.used_tokens < before.input_budget_tokens * 85 // 100
     assert summary_model.calls == []
 
+    with pytest.raises(ContextReplyUnavailable):
+        await operate_conversation_context(
+            reader, summary_model, session, compact=True, mark_compacted=mark_compacted
+        )
+    assert (await graph.aget_state(config)).config == saved_reply.config
+    previous = await history.get(thread, scope["user_id"], rank=0)
+    assert previous[0].metadata.context_compacted_after is None
+    await history.save_managed_turn(
+        session_id=thread,
+        **scope,
+        fork_checkpoint_id=reply_id,
+        messages=[make_assistant_final(thread, "latest", 1, "latest plan")],
+    )
+
     compacted = await operate_conversation_context(
-        reader, summary_model, session, compact=True
+        reader, summary_model, session, compact=True, mark_compacted=mark_compacted
     )
     assert compacted.outcome == "compacted"
+    assert compacted.compaction_after_rank == 1
+    assert (await history.get(thread, scope["user_id"]))[
+        -1
+    ].metadata.context_compacted_after
     assert compacted.used_tokens < before.used_tokens
     assert (await graph.aget_state(saved_reply.config)).values == saved_reply.values
     updated = await graph.aget_state(config)
@@ -108,10 +151,10 @@ async def test_manual_compaction_updates_context_below_the_automatic_threshold(
     )
     assert measured.used_tokens == compacted.used_tokens
     repeated = await operate_conversation_context(
-        writer, summary_model, session, compact=True
+        writer, summary_model, session, compact=True, mark_compacted=mark_compacted
     )
     assert repeated.outcome == "already_compact"
-    assert len(summary_model.calls) == 1
+    assert len(summary_model.calls) == 2
 
     continuation = Model(script=[AIMessage("done")])
     next_turn = _compile_agent(continuation, checkpointer=writer)
@@ -143,6 +186,29 @@ async def test_manual_compaction_updates_context_below_the_automatic_threshold(
                 .values(created_at=original_time)
             )
     assert (await next_turn.aget_state(config)).values["messages"][-1].text == "done"
+    next_snapshot = await next_turn.aget_state(config)
+    next_reply_id = (next_snapshot.config.get("configurable") or {}).get(
+        "checkpoint_id"
+    )
+    assert isinstance(next_reply_id, str)
+    await history.save_managed_turn(
+        session_id=thread,
+        **scope,
+        fork_checkpoint_id=next_reply_id,
+        messages=[make_assistant_final(thread, "next", 2, "done")],
+    )
+    for exchange, expected in (("latest", None), ("next", True)):
+        fork = f"session-{uuid4().hex}"
+        await copy_managed_runtime_fork(
+            reader,
+            source=thread,
+            target=fork,
+            exchange_id=exchange,
+            graph=False,
+            **scope,
+        )
+        inherited = await history.get(fork, scope["user_id"], rank=1)
+        assert inherited[0].metadata.context_compacted_after is expected
 
 
 @pytest.mark.asyncio

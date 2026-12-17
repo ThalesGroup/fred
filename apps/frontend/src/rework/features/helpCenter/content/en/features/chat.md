@@ -40,6 +40,9 @@ immediate.
 In long conversations, the agent can summarize earlier exchanges to fit the
 selected model's context window. You can still read the original messages
 in the conversation.
+The conversation shows **Context compacted automatically** before the reply
+that used the summary, or **Context compacted with /compact** after the last
+reply when you run the command. These notices stay visible after reloading.
 
 When available, the ring in the composer shows the estimated conversation
 context. Hover or focus it to see the tokens used, the model's input budget and

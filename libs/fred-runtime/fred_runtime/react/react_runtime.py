@@ -102,6 +102,10 @@ from fred_runtime.common.session_vision import (
 )
 from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.authority import RunStopError
+from fred_runtime.runtime_support.checkpoints import (
+    CONTEXT_COMPACTED_STATUS,
+    active_checkpoint_write,
+)
 
 # Everything imported from `react_langchain_adapter` below is SDK-bound glue.
 # Read it as one boundary:
@@ -554,6 +558,25 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
             phase_timer_ctx = nullcontext()
 
         sequence = 0
+        compaction_reported = False
+
+        def committed_compaction_notices() -> tuple[StatusRuntimeEvent, ...]:
+            nonlocal sequence, compaction_reported
+            observation = active_checkpoint_write.get()
+            if (
+                compaction_reported
+                or observation is None
+                or observation.thread_id != config.session_id
+                or not observation.react_context_compacted
+            ):
+                return ()
+            compaction_reported = True
+            notice = StatusRuntimeEvent(
+                sequence=sequence, status=CONTEXT_COMPACTED_STATUS
+            )
+            sequence += 1
+            return (notice,)
+
         last_assistant_message: ReActMessage | None = None
         collected_sources: tuple[VectorSearchHit, ...] = ()
         collected_ui_parts: tuple[UiPart, ...] = ()
@@ -730,6 +753,14 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
             closed = _close_model_native_thought(conclusion="Error")
             if closed is not None:
                 events.append(closed)
+            events.extend(committed_compaction_notices())
+            return events
+
+        def _complete_model_events() -> list[RuntimeEvent]:
+            # The answer may arrive as a complete message without a text delta.
+            closed = _close_model_native_thought()
+            events: list[RuntimeEvent] = [closed] if closed is not None else []
+            events.extend(committed_compaction_notices())
             return events
 
         def observe_model_call(call_usage: dict[str, int] | None) -> None:
@@ -1175,12 +1206,8 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             sanitize_tool_name=_sanitize_tool_name,
                         )
 
-            # Close a model-native reasoning block that never saw answer text
-            # (e.g. the answer arrived via an updates AIMessage, not a delta).
-            closed = _close_model_native_thought()
-            if closed is not None:
-                yield closed
-
+            for event in _complete_model_events():
+                yield event
             if awaiting_requests:
                 for index, request in enumerate(awaiting_requests):
                     yield AwaitingHumanRuntimeEvent(

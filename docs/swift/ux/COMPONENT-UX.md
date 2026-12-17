@@ -6168,9 +6168,11 @@ the routed model's input budget and the percentage remaining. Refresh at complet
 boundaries, at a model change and after explicit compaction. Each result belongs
 to the conversation and model that requested it.
 
-`/compact` runs in place on an idle conversation and confirms the result in
-a toast. The latest exchange remains complete. The command keeps attachments,
-visible messages and fork anchors accessible.
+`/compact` runs in place on an idle conversation. A successful command adds a
+notice after the latest reply. An automatic compaction adds a notice before
+the corresponding reply. These notices are part of the transcript and survive
+reload. Forking the reply before a manual compaction starts before its notice.
+The latest exchange, attachments and visible messages stay available.
 
 Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
 immediately through the same handler as a typed command. Typing the complete

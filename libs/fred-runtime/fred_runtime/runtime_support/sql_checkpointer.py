@@ -35,7 +35,14 @@ import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator, Collection, Iterator, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterator,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
@@ -93,6 +100,7 @@ from sqlalchemy.sql import func
 from sqlalchemy.sql.elements import ColumnElement
 
 from fred_runtime.runtime_support.checkpoints import (
+    REACT_CONTEXT_SUMMARY_CHANNEL,
     TURN_BINDING_KEY,
     active_checkpoint_write,
     active_managed_checkpoint_session,
@@ -679,6 +687,8 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
         new_versions: Any,
         *,
         expected_head: str | None = None,
+        write_maintenance_receipt: Callable[[AsyncConnection], Awaitable[None]]
+        | None = None,
     ):  # type: ignore[override]
         async with self.phase("v2_checkpoint_put"):
             await self._ensure_tables()
@@ -759,6 +769,8 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                     },
                     pk_cols=["thread_id", "checkpoint_ns", "checkpoint_id"],
                 )
+                if write_maintenance_receipt is not None:
+                    await write_maintenance_receipt(conn)
                 record_persist_metrics(
                     self._kpi,
                     store="checkpoint",
@@ -772,6 +784,10 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 and not checkpoint_ns
             ):
                 observation.checkpoint_id = checkpoint_id
+                if REACT_CONTEXT_SUMMARY_CHANNEL in new_versions and values.get(
+                    REACT_CONTEXT_SUMMARY_CHANNEL
+                ):
+                    observation.react_context_compacted = True
             # Best-effort owner/age index write — see _record_thread_owner.
             # MUST run after the checkpoint transaction commits (its own tx) and
             # MUST NEVER raise: a failed owner write cannot fail a user's turn.

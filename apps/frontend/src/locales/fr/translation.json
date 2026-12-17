@@ -997,8 +997,11 @@
       "detail": "{{used}} k utilisés sur {{budget}} k ({{remaining}} restant)",
       "hint": "Estimation du contexte réutilisable au prochain échange. La compaction peut le réduire.",
       "compacted": "Contexte de conversation compacté",
+      "automaticNotice": "Contexte compacté automatiquement",
+      "manualNotice": "Contexte compacté avec /compact",
       "alreadyCompact": "Il n'y a pas d'échange plus ancien à compacter",
       "busy": "Attendez la fin de la réponse ou de l'approbation en cours",
+      "replyUnavailable": "La compaction demande une réponse enregistrée avec un point de reprise",
       "unavailable": "La compaction est disponible dans les conversations ReAct compatibles",
       "failed": "Impossible de compacter le contexte de la conversation"
     },
@@ -6821,7 +6824,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents. Survolez la couronne dans le compositeur pour voir le remplissage du contexte."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents et affiche un repère dans le fil. Survolez la couronne du compositeur pour voir le remplissage du contexte."
         },
         "skill": {
           "title": "Utiliser un skill",

@@ -1,10 +1,9 @@
 ---
 schema: 1
 title: "Use model token budgets for ReAct context"
-impact: none
+impact: minor
 configuration: production
 configuration_reason: "The bundled and Helm-mounted model catalogs declare context limits using existing optional profile fields."
-no_action_reason: "The updated runtime can read existing catalogs and checkpoints on normal deployment."
 ---
 
 ## Applicability
@@ -27,7 +26,9 @@ See the [model catalog guide](../../platform/MODEL_CONFIGURATION.md#chat-context
 
 Deploy the updated agent pod image and chart normally. Existing conversations
 generate a rolling summary when their model input reaches the compaction
-threshold.
+threshold. The normal runtime migration applies revision `68dd2b5734ac`
+before the upgraded pods start and adds the nullable `context_compacted_after`
+column to `session_history`.
 
 ## Validation
 
@@ -38,9 +39,10 @@ and check that the branch can continue from its selected reply. Use the
 compaction alongside the regular model calls.
 
 On an idle ReAct conversation with earlier exchanges, run `/compact` from the
-composer. Verify the confirmation and the new token count in the composer's
-context ring. The transcript still contains the original exchanges and the
-latest reply can still be forked.
+composer. Verify the notice after the latest reply and the new token count in
+the composer's context ring. Check that the notice survives a reload and the
+latest reply can still be forked. Automatic compaction shows a notice before
+the corresponding reply.
 
 ## Rollback
 

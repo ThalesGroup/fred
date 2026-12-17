@@ -54,6 +54,10 @@ function isPauseMetadata(m: ChatMessage): boolean {
   return m.channel === "system_note" && m.metadata?.extras?.pause_metadata === true;
 }
 
+function isAutomaticCompaction(message: ChatMessage): boolean {
+  return message.channel === "system_note" && message.metadata?.context_compaction === "automatic";
+}
+
 function hasLegacyPauseMetadata(m: ChatMessage): boolean {
   const metadata = m.metadata;
   return (
@@ -406,7 +410,10 @@ export function toThreadMessages(
       });
     }
 
-    let traceMessages = msgs.filter((m) => isTraceChannel(m.channel) && !isPauseMetadata(m));
+    const contextCompactedBefore = msgs.some(isAutomaticCompaction);
+    let traceMessages = msgs.filter(
+      (m) => isTraceChannel(m.channel) && !isPauseMetadata(m) && !isAutomaticCompaction(m),
+    );
     const resolvedCallIds = new Set(
       traceMessages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_result" ? [p.call_id] : []))),
     );
@@ -540,6 +547,7 @@ export function toThreadMessages(
       traceMessages.length > 0 ||
       finalMessages.length > 0 ||
       metadataMessages.length > 0 ||
+      contextCompactedBefore ||
       (isStreaming && isLast)
     ) {
       const sources: VectorSearchHit[] = [];
@@ -589,6 +597,10 @@ export function toThreadMessages(
         ),
         role: "assistant",
         forkExchangeId: typeof forkExchangeId === "string" ? forkExchangeId : lastFinal?.exchange_id,
+        ...(contextCompactedBefore ? { contextCompactedBefore } : {}),
+        ...(finalMessages.some((message) => message.metadata?.context_compacted_after === true)
+          ? { contextCompactedAfter: true }
+          : {}),
         ...(forkFinalRank != null && msgs.every((message) => message.rank <= forkFinalRank)
           ? { inheritedLocalDocuments }
           : {}),

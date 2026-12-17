@@ -609,6 +609,9 @@ async def copy_managed_runtime_fork(
                 fork_copy_source_session_id=case((h.rank == rank, literal(source))),
                 fork_checkpoint_id=case((copied_link, h.fork_checkpoint_id)),
                 fork_settings_json=case((retained, h.fork_settings_json)),
+                context_compacted_after=case(
+                    (h.rank < rank, h.context_compacted_after)
+                ),
             )
         )
         if restored_cards:

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from itertools import takewhile
 from typing import Literal, cast
 
@@ -16,9 +17,17 @@ from fred_sdk.contracts.runtime import TracerPort
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
-from langgraph.checkpoint.base import copy_checkpoint, create_checkpoint
+from langgraph.checkpoint.base import (
+    CheckpointMetadata,
+    copy_checkpoint,
+    create_checkpoint,
+)
 from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncConnection
 
+from fred_runtime.runtime_support.checkpoints import (
+    REACT_CONTEXT_SUMMARY_CHANNEL as _SUMMARY_CHANNEL,
+)
 from fred_runtime.runtime_support.checkpoints import active_managed_checkpoint_session
 from fred_runtime.runtime_support.sql_checkpointer import (
     CheckpointHeadChanged,
@@ -39,7 +48,7 @@ from .middleware.context_compaction import (
 from .middleware.shared import state_messages
 from .middleware.tracing_kpi import TracingKpiMiddleware
 
-_SUMMARY_CHANNEL = "context_summary"
+_PUBLISHED_REPLY_CHECKPOINT = "fred_context_compaction_reply"
 
 
 class ConversationContextRequest(BaseModel):
@@ -72,10 +81,15 @@ class ConversationContextUsage(BaseModel):
     used_tokens: int = Field(ge=0)
     input_budget_tokens: int = Field(gt=0)
     outcome: Literal["measured", "compacted", "already_compact"] = "measured"
+    compaction_after_rank: int | None = Field(default=None, ge=0)
 
 
 class ContextSummaryUnavailable(ValueError):
     """The routed model failed to produce a summary."""
+
+
+class ContextReplyUnavailable(ValueError):
+    """The completed graph checkpoint has no published reply yet."""
 
 
 def _retained_history(
@@ -128,6 +142,8 @@ async def operate_conversation_context(
     compact: bool,
     kpi: BaseKPIWriter | None = None,
     tracer: TracerPort | None = None,
+    mark_compacted: Callable[[AsyncConnection, str], Awaitable[int | None]]
+    | None = None,
 ) -> ConversationContextUsage:
     """Measure retained context or write one bounded summary into an idle session."""
     limit = input_token_budget(model)
@@ -207,17 +223,41 @@ async def operate_conversation_context(
     versions[_SUMMARY_CHANNEL] = version
     checkpoint["channel_values"][_SUMMARY_CHANNEL] = summary
     checkpoint["updated_channels"] = [_SUMMARY_CHANNEL]
+    bound_reply = snapshot.metadata.get(_PUBLISHED_REPLY_CHECKPOINT)
+    reply_checkpoint_id = (
+        bound_reply if isinstance(bound_reply, str) else snapshot.checkpoint["id"]
+    )
+    after_rank: int | None = None
+
+    async def write_receipt(conn: AsyncConnection) -> None:
+        nonlocal after_rank
+        if mark_compacted is not None:
+            after_rank = await mark_compacted(conn, reply_checkpoint_id)
+            if after_rank is None:
+                raise ContextReplyUnavailable()
+
     guard = active_managed_checkpoint_session.set(session_id)
     try:
         await checkpointer.aput(
             snapshot.config,
             checkpoint,
-            {"source": "update", "step": step},
+            cast(
+                CheckpointMetadata,
+                {
+                    "source": "update",
+                    "step": step,
+                    _PUBLISHED_REPLY_CHECKPOINT: reply_checkpoint_id,
+                },
+            ),
             {_SUMMARY_CHANNEL: version},
             expected_head=snapshot.checkpoint["id"],
+            write_maintenance_receipt=write_receipt if mark_compacted else None,
         )
     finally:
         active_managed_checkpoint_session.reset(guard)
     return ConversationContextUsage(
-        used_tokens=after, input_budget_tokens=limit, outcome="compacted"
+        used_tokens=after,
+        input_budget_tokens=limit,
+        outcome="compacted",
+        compaction_after_rank=after_rank,
     )

@@ -36,6 +36,8 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import Checkpoint, CheckpointMetadata, PendingWrite
 
 TURN_BINDING_KEY = "fred_turn_binding"
+REACT_CONTEXT_SUMMARY_CHANNEL = "context_summary"
+CONTEXT_COMPACTED_STATUS = "context_compacted"
 
 
 @dataclass(slots=True)
@@ -45,6 +47,7 @@ class CheckpointWriteObservation:
     failed: bool = False
     exchange_id: str | None = None
     target_options: dict[str, dict[str, Any]] = field(default_factory=dict)
+    react_context_compacted: bool = False
 
     @property
     def persisted(self) -> bool:

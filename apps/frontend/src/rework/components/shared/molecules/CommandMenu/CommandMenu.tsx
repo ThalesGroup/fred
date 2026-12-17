@@ -22,7 +22,7 @@ import { isTourDemoPrompt } from "@rework/features/onboarding/runTour";
 
 export const CHAT_ACTIONS = ["new", "fork", "compact", "clear"] as const;
 export type ChatAction = (typeof CHAT_ACTIONS)[number];
-const actionIcons = { new: "add", fork: "call_split", compact: "compress", clear: "delete" } as const;
+const actionIcons = { new: "add", fork: "call_split", compact: "summarize", clear: "delete" } as const;
 export type CommandMenuEntry = {
   /** Where the entry comes from, which is also the section it is listed under. */
   source: CommandMenuSource;

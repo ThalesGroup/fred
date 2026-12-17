@@ -769,6 +769,27 @@ export function useManagedChat({
   });
   isLoadingHistoryRef.current = isLoadingHistory;
 
+  const markContextCompacted = useCallback(
+    (rank: number) => {
+      const current = latestMessagesRef.current;
+      const reply = current.find(
+        (message) =>
+          message.session_id === sessionId &&
+          message.rank === rank &&
+          message.role === "assistant" &&
+          message.channel === "final",
+      );
+      if (!reply || !isHistorySettled) retryHitlAvailability();
+      if (!reply) return;
+      replaceAllMessages(
+        current.map((message) =>
+          message === reply ? { ...reply, metadata: { ...reply.metadata, context_compacted_after: true } } : message,
+        ),
+      );
+    },
+    [isHistorySettled, replaceAllMessages, retryHitlAvailability, sessionId],
+  );
+
   // Unsent rows stay in this conversation's composer and out of earlier turns' context.
   // Without history, treat all rows as sent to avoid offering sent files as removable drafts.
   const { sent: sentAttachments, drafts: draftAttachments } = useMemo(() => {
@@ -1720,6 +1741,7 @@ export function useManagedChat({
     sessionUnavailable,
     historyUnavailable,
     retryHitlAvailability,
+    markContextCompacted,
     agentInstance,
     capabilityIds,
     chatControls,

@@ -8091,3 +8091,14 @@ The command writes a private checkpoint update and leaves the original
 messages and reply anchors available. It checks the completed head at commit
 time. A newer chat checkpoint takes precedence over maintenance. An open
 interrupt or unfinished exchange makes the command unavailable.
+
+A root checkpoint commit that writes a ReAct summary emits the
+`context_compacted` status before the terminal turn event. The transcript
+stores it as a `system_note` row with `metadata.context_compaction` set to
+`automatic`. Manual compaction sets `context_compacted_after` on the reply
+published for the observed checkpoint in the same SQL transaction as its
+checkpoint update. If that reply is unavailable, the transaction rolls back. The
+route returns `compaction_after_rank` so the chat can place the notice at
+once. Neither operation creates a reply anchor. Fork copies an automatic
+notice inside its transcript prefix and a manual notice only for replies
+strictly earlier than the selected reply.

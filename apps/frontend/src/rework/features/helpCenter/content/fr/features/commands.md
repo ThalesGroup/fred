@@ -51,6 +51,9 @@ pour la lancer.
 - `/compact` résume les échanges précédents dans les conversations compatibles
   et garde le dernier échange en entier. Attendez la fin de la réponse ou de
   l'approbation en cours. Les messages et les documents d'origine restent accessibles.
+  Un repère dans le fil confirme la compaction.
+  Si la dernière réponse n'a pas de point de reprise, poursuivez la conversation
+  avant d'utiliser `/compact`.
 - `/clear` demande confirmation avant de supprimer la conversation et de
   repartir avec le même agent. L'accès du support est révoqué. La suppression
   de l'historique, des points de reprise, des pièces jointes et des fichiers

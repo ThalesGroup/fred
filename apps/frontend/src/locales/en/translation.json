@@ -997,8 +997,11 @@
       "detail": "{{used}} k used of {{budget}} k ({{remaining}} remaining)",
       "hint": "Estimated context available to reuse for the next reply. Compaction can reduce it.",
       "compacted": "Conversation context compacted",
+      "automaticNotice": "Context compacted automatically",
+      "manualNotice": "Context compacted with /compact",
       "alreadyCompact": "There is no earlier context to compact",
       "busy": "Wait until the current turn or approval finishes",
+      "replyUnavailable": "Compaction requires a saved reply with a checkpoint",
       "unavailable": "Context compaction is available in supported ReAct conversations",
       "failed": "The conversation context could not be compacted"
     },
@@ -6821,7 +6824,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges. Hover over the ring in the composer to see the context usage."
+          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges and shows a notice in the chat. Hover over the composer ring to see the context usage."
         },
         "skill": {
           "title": "Use a skill",

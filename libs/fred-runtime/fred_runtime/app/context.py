@@ -307,6 +307,7 @@ class PodApplicationContext:
                 version_table=_RUNTIME_VERSION_TABLE,
                 required_columns={
                     SessionHistoryRow.__tablename__: (
+                        "context_compacted_after",
                         "fork_checkpoint_id",
                         "fork_settings_json",
                         "fork_copy_source_session_id",

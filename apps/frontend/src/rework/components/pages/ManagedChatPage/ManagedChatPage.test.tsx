@@ -789,10 +789,16 @@ const deleteSession = vi.fn();
 describe("ManagedChatPage new conversation action", () => {
   it("updates the composer's context ring after compaction, a new reply and a model change", async () => {
     const handleSend = vi.fn();
+    const markContextCompacted = vi.fn();
     const usage = vi
       .fn()
       .mockResolvedValueOnce({ used_tokens: 3000, input_budget_tokens: 6000, outcome: "measured" })
-      .mockResolvedValueOnce({ used_tokens: 900, input_budget_tokens: 6000, outcome: "compacted" })
+      .mockResolvedValueOnce({
+        used_tokens: 900,
+        input_budget_tokens: 6000,
+        outcome: "compacted",
+        compaction_after_rank: 12,
+      })
       .mockResolvedValueOnce({ used_tokens: 1500, input_budget_tokens: 6000, outcome: "measured" })
       .mockResolvedValueOnce({ used_tokens: 1500, input_budget_tokens: 12000, outcome: "measured" });
     chatValue = {
@@ -801,6 +807,7 @@ describe("ManagedChatPage new conversation action", () => {
       handleSend,
       chatProfileId: null,
       conversationContext: usage,
+      markContextCompacted,
     };
     const container = document.createElement("div");
     document.body.appendChild(container);
@@ -819,7 +826,7 @@ describe("ManagedChatPage new conversation action", () => {
       expect(usage).toHaveBeenCalledWith("session-1", null, true, expect.any(AbortSignal));
       expect(meter()?.getAttribute("aria-valuenow")).toBe("15");
       expect(meter()?.getAttribute("aria-valuetext")).toBe("0.9 k / 6 k (85% remaining)");
-      expect(showSuccess).toHaveBeenCalledWith({ summary: "chatbot.contextUsage.compacted" });
+      expect(markContextCompacted).toHaveBeenCalledWith(12);
       expect(handleSend).not.toHaveBeenCalled();
 
       await act(async () => {
@@ -840,8 +847,9 @@ describe("ManagedChatPage new conversation action", () => {
     }
   });
 
-  it("keeps a different session usable while a compaction finishes", async () => {
-    const result = { used_tokens: 900, input_budget_tokens: 6000, outcome: "compacted" };
+  it.each([false, true])("keeps the compaction receipt scoped to its session (reopened: %s)", async (reopen) => {
+    const result = { used_tokens: 900, input_budget_tokens: 6000, outcome: "compacted", compaction_after_rank: 1 };
+    const markContextCompacted = vi.fn();
     let finish!: (value: typeof result) => void;
     const pending = new Promise<typeof result>((resolve) => {
       finish = resolve;
@@ -853,7 +861,13 @@ describe("ManagedChatPage new conversation action", () => {
           ? { used_tokens: 3000, input_budget_tokens: 6000 }
           : { used_tokens: 2400, input_budget_tokens: 6000 },
     );
-    chatValue = { ...baseChatValue([]), input: "/compact", chatProfileId: null, conversationContext: usage };
+    chatValue = {
+      ...baseChatValue([]),
+      input: "/compact",
+      chatProfileId: null,
+      conversationContext: usage,
+      markContextCompacted,
+    };
     const container = document.createElement("div");
     const root = createRoot(container);
     const composer = () => container.querySelector('[data-testid="composer"]');
@@ -868,8 +882,16 @@ describe("ManagedChatPage new conversation action", () => {
       });
       expect(composer()?.getAttribute("data-composer-disabled")).toBe("false");
       expect(composer()?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("40");
+      if (reopen) {
+        await act(async () => {
+          chatValue = { ...chatValue, sessionId: "session-1", chatProfileId: "new-model" };
+          root.render(<ManagedChatPage />);
+        });
+      }
       await act(async () => finish(result));
-      expect(composer()?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe("40");
+      if (reopen) expect(markContextCompacted).toHaveBeenCalledWith(1);
+      else expect(markContextCompacted).not.toHaveBeenCalled();
+      expect(composer()?.querySelector('[role="meter"]')?.getAttribute("aria-valuenow")).toBe(reopen ? "50" : "40");
     } finally {
       act(() => root.unmount());
     }

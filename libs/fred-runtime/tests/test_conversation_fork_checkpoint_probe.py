@@ -8,6 +8,7 @@ disposable PostgreSQL database to repeat the tests with the deployment dialect.
 """
 
 import asyncio
+import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from pathlib import Path
@@ -32,7 +33,7 @@ from fred_core.security.oidc import require_own_credential_or_service
 from fred_runtime.app import agent_app
 from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.graph.graph_runtime import GraphRuntime
-from fred_runtime.react.middleware.context_compaction import ContextSummaryUsage
+from fred_runtime.react.react_runtime import _TransportBackedReActExecutor
 from fred_runtime.runtime_support import conversation_fork
 from fred_runtime.runtime_support.checkpoints import graph_thread_id
 from fred_runtime.runtime_support.conversation_fork import (
@@ -43,6 +44,11 @@ from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from fred_runtime.skills.catalog import PlatformSkills
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.models import ReActAgentDefinition
+from fred_sdk.contracts.react_contract import (
+    ReActInput,
+    ReActMessage,
+    ReActMessageRole,
+)
 from fred_sdk.contracts.runtime import ExecutionConfig, RuntimeServices
 from fred_sdk.graph.runtime import GraphNodeResult
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -219,7 +225,9 @@ async def savers(
 
 @pytest.mark.asyncio
 async def test_react_fork_rebuilds_its_summary_from_the_selected_checkpoint(
-    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer], tmp_path: Path
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     writer, reader = savers
     source, before, after = [f"session-{uuid4().hex}" for _ in range(3)]
@@ -285,24 +293,61 @@ async def test_react_fork_rebuilds_its_summary_from_the_selected_checkpoint(
         config=_config(source),
     )
     await save(graph, source, "workbook", 2, "read the CSV", "workbook plan")
-    events = [
-        event
-        async for event in graph.astream(
-            {"messages": [HumanMessage("continue")]},
-            config=_config(source),
-            stream_mode=["messages", "updates", "custom"],
-        )
-    ]
-    assert not any(
-        mode == "messages" and "SOURCE SUMMARY" in payload[0].text
-        for mode, payload in events
+    executor = _TransportBackedReActExecutor(
+        compiled_agent=graph,
+        binding=binding(),
+        services=RuntimeServices(checkpointer=writer),
+        runtime_class_name="ReActRuntime",
     )
-    assert [
-        payload.usage["total_tokens"]
-        for mode, payload in events
-        if mode == "custom" and isinstance(payload, ContextSummaryUsage)
-    ] == [27]
-    await save(graph, source, "after", 4, "continue", "selected answer")
+
+    async def execute(
+        *args: object, **kwargs: object
+    ) -> AsyncIterator[dict[str, object]]:
+        async for event in executor.stream(
+            ReActInput(
+                messages=(ReActMessage(role=ReActMessageRole.USER, content="continue"),)
+            ),
+            ExecutionConfig(session_id=source),
+        ):
+            yield event.model_dump(mode="json")
+
+    monkeypatch.setattr(agent_app, "_iterate_runtime_event_payloads", execute)
+    monkeypatch.setattr(agent_app, "_emit_turn_completed", lambda *a, **kw: None)
+    monkeypatch.setattr(
+        agent_app,
+        "get_runtime_context",
+        lambda: SimpleNamespace(
+            config=SimpleNamespace(checkpointer=writer, history_store=history)
+        ),
+    )
+    wire = [
+        chunk
+        async for chunk in agent_app._stream(
+            cast(ReActAgentDefinition, SimpleNamespace(agent_id="template")),
+            agent_app._AgentExecuteRequest(
+                agent_instance_id=owner["agent_instance_id"],
+                message="continue",
+                context={"session_id": source, "user_id": owner["user_id"]},
+            ),
+            team_id=owner["team_id"],
+            container=cast(
+                PodApplicationContext, SimpleNamespace(conversation_trace_client=None)
+            ),
+            exchange_id="after",
+        )
+        if isinstance(chunk, str) and chunk.startswith("data: ")
+    ]
+    assert all("SOURCE SUMMARY" not in chunk for chunk in wire)
+    events = [json.loads(chunk.removeprefix("data: ")) for chunk in wire]
+    notices = [event for event in events if event.get("status") == "context_compacted"]
+    assert len(notices) == 1
+    final = next(event for event in events if event["kind"] == "final")
+    assert final["token_usage"]["total_tokens"] == 27
+    assert notices[0]["sequence"] < final["sequence"]
+    assert notices[0]["rank"] < final["rank"]
+    saved = await history.get(source, owner["user_id"], rank=notices[0]["rank"])
+    assert saved[0].metadata.context_compaction == "automatic"
+    assert saved[0].parts == []
     selected = await graph.aget_state(_config(source))
     assert selected.values["context_summary"]["text"] == "SOURCE SUMMARY"
     await graph.ainvoke(
@@ -356,7 +401,14 @@ async def test_react_fork_rebuilds_its_summary_from_the_selected_checkpoint(
         for m in after_snapshot.values["messages"]
     )
 
-    await save(after_graph, after, "branch-reply", 6, "new branch", "branch answer")
+    await save(
+        after_graph,
+        after,
+        "branch-reply",
+        await history.next_rank(after),
+        "new branch",
+        "branch answer",
+    )
     descendant = f"session-{uuid4().hex}"
     await copy_managed_runtime_fork(
         writer,
@@ -1395,6 +1447,7 @@ async def test_fork_respects_root_checkpoint_count_limit(
         "paused",
         "failed",
         "disconnected",
+        "compacted_then_disconnected",
         "graph_failed",
     ],
 )
@@ -1449,7 +1502,23 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
                 ):
                     yield event.model_dump(mode="json")
                 return
-            await writer.aput(_config("session"), final, {}, {})
+            if outcome == "compacted_then_disconnected":
+                final["channel_values"]["context_summary"] = {
+                    "text": "summary",
+                    "thread_id": "session",
+                    "through_message_id": "old-reply",
+                }
+                final["channel_versions"]["context_summary"] = "1"
+                await writer.aput(
+                    _config("session"), final, {}, {"context_summary": "1"}
+                )
+                yield {
+                    "kind": "tool_call",
+                    "tool_name": "lookup",
+                    "call_id": "lookup-1",
+                }
+            else:
+                await writer.aput(_config("session"), final, {}, {})
             if outcome == "paused":
                 yield {"kind": "awaiting_human", "request": {"question": "Continue?"}}
             yield {"kind": "final", "content": "Completed answer"}
@@ -1480,11 +1549,21 @@ async def test_managed_stream_records_only_its_completed_checkpoint(
         # A separate invocation can commit another checkpoint before history is saved.
         later = empty_checkpoint()
         await writer.aput(_config("session"), later, {}, {})
-        if outcome == "disconnected":
+        if outcome in {"disconnected", "compacted_then_disconnected"}:
             await stream.aclose()
         else:
             async for _ in stream:
                 pass
+
+        if outcome == "compacted_then_disconnected":
+            messages = await history.get("session", "owner")
+            assert [message.channel for message in messages] == [
+                "final",
+                "tool_call",
+                "system_note",
+            ]
+            assert messages[-1].metadata.context_compaction == "automatic"
+            return
 
         async with engine.connect() as conn:
             saved = (

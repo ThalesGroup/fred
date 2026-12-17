@@ -9,9 +9,11 @@ export type RequestConversationContext = (
 
 export class ConversationContextError extends Error {
   readonly status: number;
+  readonly detail?: string;
 
-  constructor(status: number) {
+  constructor(status: number, detail?: string) {
     super("Conversation context request failed");
     this.status = status;
+    this.detail = detail;
   }
 }

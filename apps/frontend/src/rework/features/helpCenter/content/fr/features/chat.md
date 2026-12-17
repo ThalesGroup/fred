@@ -43,6 +43,10 @@ défini, l'effacement est immédiat.
 Dans une conversation longue, l'agent peut résumer les premiers échanges pour
 respecter la fenêtre de contexte du modèle choisi. Vous pouvez relire les
 messages d'origine dans la conversation.
+Le fil affiche **Contexte compacté automatiquement** avant la réponse qui
+utilise le résumé, ou **Contexte compacté avec /compact** après la dernière
+réponse quand vous lancez la commande. Ces repères restent visibles après
+rechargement.
 
 Quand elle est disponible, la couronne du compositeur indique le remplissage
 estimé du contexte. Survolez-la ou sélectionnez-la au clavier pour voir les

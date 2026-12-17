@@ -767,10 +767,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     ]),
     sessionId: chat.sessionId,
     profileId: chat.chatProfileId,
-    revision: chat.threadMessages.at(-1)?.id,
+    revision: chat.threadMessages[chat.threadMessages.length - 1]?.id,
     enabled: !chat.executionDisabled && !forkPending,
     busy: chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
     request: chat.conversationContext,
+    onCompacted: chat.markContextCompacted,
   });
   const composerInputDisabled =
     conversationContext.compacting ||

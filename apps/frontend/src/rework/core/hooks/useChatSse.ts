@@ -1050,7 +1050,18 @@ export function useChatSse(
         }
 
         case "status":
-          if (event.skill_load) {
+          if (event.status === "context_compacted") {
+            emit({
+              session_id: sessionId,
+              exchange_id: exchangeId,
+              rank: takeRank(event.rank),
+              timestamp: ts,
+              role: "system",
+              channel: "system_note",
+              parts: [],
+              metadata: { context_compaction: "automatic" },
+            });
+          } else if (event.skill_load) {
             const alreadyLoaded = readTurnMessages(turn).some(
               (message) =>
                 message.exchange_id === exchangeId &&
@@ -2049,7 +2060,14 @@ export function useChatSse(
         signal,
       });
       if (!compact && (response.status === 404 || response.status === 403)) return null;
-      if (!response.ok) throw new ConversationContextError(response.status);
+      if (!response.ok) {
+        const failure: { detail?: unknown } | null =
+          response.status === 409 ? await response.json().catch(() => null) : null;
+        throw new ConversationContextError(
+          response.status,
+          typeof failure?.detail === "string" ? failure.detail : undefined,
+        );
+      }
       return (await response.json()) as ConversationContextUsage;
     },
     [agentInstanceId, contextRoute, teamId],

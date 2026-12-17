@@ -26,6 +26,7 @@ import type { AttachmentImagePreviewRequest } from "@core/utils/fetchAttachmentI
 import { chatFailureMessages, isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
+import Icon from "@shared/atoms/Icon/Icon";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
@@ -33,6 +34,19 @@ import type { SkillSummary } from "../../../../../slices/controlPlane/controlPla
 import { hitlResponseKey } from "../toThreadMessages";
 import { TraceIncidentShare } from "../TraceIncidentShare";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
+import styles from "./ConversationThread.module.css";
+
+function ContextCompactionNotice({ manual = false }: { manual?: boolean }) {
+  const { t } = useTranslation();
+  return (
+    <p className={styles.contextNotice} role="status">
+      <span aria-hidden="true">
+        <Icon category="outlined" type="summarize" />
+      </span>
+      {t(manual ? "chatbot.contextUsage.manualNotice" : "chatbot.contextUsage.automaticNotice")}
+    </p>
+  );
+}
 
 interface ConversationThreadProps {
   readOnly?: boolean;
@@ -212,6 +226,7 @@ export const ConversationThread = memo(function ConversationThread({
           );
         return (
           <Fragment key={msg.id}>
+            {msg.contextCompactedBefore && <ContextCompactionNotice />}
             <AssistantTurn
               searchMatch={matched}
               searchMatchCall={searchMatch && matchedCall && { callId: matchedCall[0], key: searchMatch.key }}
@@ -254,6 +269,7 @@ export const ConversationThread = memo(function ConversationThread({
                 turnPending={msg.isStreaming}
               />
             )}
+            {msg.contextCompactedAfter && <ContextCompactionNotice manual />}
           </Fragment>
         );
       })}
