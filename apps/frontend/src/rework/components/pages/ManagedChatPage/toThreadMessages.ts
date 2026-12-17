@@ -210,19 +210,25 @@ export function marginalTokenUsage(
   };
 }
 
-export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
-  const total: TokenUsage = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
+export function conversationTokenTotals(messages: ThreadMessage[]) {
+  const total: TokenUsage & { hasCompleteBreakdown: boolean } = {
+    input_tokens: 0,
+    output_tokens: 0,
+    total_tokens: 0,
+    hasCompleteBreakdown: true,
+  };
 
-  for (const { tokenUsage, cacheReadTokens } of messages) {
+  for (const { tokenUsage, cacheReadTokens, incompleteTokenBreakdown } of messages) {
     if (!tokenUsage) continue;
     total.input_tokens += tokenUsage.input_tokens;
     total.output_tokens += tokenUsage.output_tokens;
+    total.total_tokens += tokenUsage.total_tokens;
+    total.hasCompleteBreakdown &&= !incompleteTokenBreakdown;
     if (cacheReadTokens !== undefined) {
       total.cache_read_tokens = (total.cache_read_tokens ?? 0) + cacheReadTokens;
     }
   }
 
-  total.total_tokens = total.input_tokens + total.output_tokens;
   return total;
 }
 
@@ -513,6 +519,7 @@ export function toThreadMessages(
       const uiParts: RawUiPart[] = [];
       const partKeys = new Set<string>();
       let tokenUsage: TokenUsage | null = null;
+      let incompleteTokenBreakdown = false;
       let cacheReadTokens: number | undefined;
       let contextTokens: number | null = null;
       for (const message of metadataMessages) {
@@ -521,9 +528,14 @@ export function toThreadMessages(
           const usage = meta.token_usage;
           tokenUsage ??= { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
           const inputTokens = usage.input_tokens ?? 0;
+          const outputTokens = usage.output_tokens ?? 0;
+          const directionalTotal = inputTokens + outputTokens;
+          // History defaults omitted totals to zero.
+          const reportedTotal = usage.total_tokens || directionalTotal;
           tokenUsage.input_tokens += inputTokens;
-          tokenUsage.output_tokens += usage.output_tokens ?? 0;
-          tokenUsage.total_tokens += usage.total_tokens ?? 0;
+          tokenUsage.output_tokens += outputTokens;
+          tokenUsage.total_tokens += reportedTotal;
+          incompleteTokenBreakdown ||= reportedTotal !== directionalTotal;
           const cached = usage.cache_read_tokens;
           if (cached != null && cached >= 0 && cached <= inputTokens) {
             cacheReadTokens = (cacheReadTokens ?? 0) + cached;
@@ -576,6 +588,7 @@ export function toThreadMessages(
         sources,
         uiParts,
         tokenUsage,
+        incompleteTokenBreakdown,
         cacheReadTokens,
         contextTokens,
         marginalTokenUsage: marginal,

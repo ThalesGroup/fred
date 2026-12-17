@@ -516,7 +516,7 @@ it("waits for history revalidation before targeting a search match from the cach
   expect(renderToStaticMarkup(page)).toContain('data-search-rank="0"');
 });
 
-it("shows one input with its cached portion and reconciles the output with the header total", () => {
+it("keeps the recorded total and shows one input with cache and one output when they reconcile", () => {
   const replies = [
     { context: 100, input: 300, output: 10 },
     { context: 150, input: 500, output: 20, cacheRead: 350 },
@@ -563,6 +563,20 @@ it("shows one input with its cached portion and reconciles the output with the h
     expect(tooltip()).toContain("chatbot.conversationTokenUsage.inputWithCache:1600/950");
     expect(tooltip()).toContain("chatbot.conversationTokenUsage.output:50");
     expect(tooltip()).not.toContain("chatbot.conversationTokenUsage.input:");
+
+    showReplies([
+      ...replies,
+      {
+        ...replies[2],
+        exchange_id: "exchange-3",
+        rank: 3,
+        metadata: { token_usage: { total_tokens: 125 } },
+      },
+    ]);
+    expect(counter(1775)).toBeDefined();
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.breakdownUnavailable");
+    expect(tooltip()).not.toContain("chatbot.conversationTokenUsage.inputWithCache");
+    expect(tooltip()).not.toContain("chatbot.conversationTokenUsage.output:");
   } finally {
     act(() => root.unmount());
     container.remove();

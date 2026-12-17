@@ -1160,21 +1160,27 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         <Tooltip
                           content={
                             <span className={styles.conversationTokenDetails}>
-                              <span>
-                                {conversationTokens.cache_read_tokens === undefined
-                                  ? t("chatbot.conversationTokenUsage.input", {
-                                      count: conversationTokens.input_tokens,
-                                    })
-                                  : t("chatbot.conversationTokenUsage.inputWithCache", {
-                                      count: conversationTokens.input_tokens,
-                                      cached: conversationTokens.cache_read_tokens,
+                              {conversationTokens.hasCompleteBreakdown ? (
+                                <>
+                                  <span>
+                                    {conversationTokens.cache_read_tokens === undefined
+                                      ? t("chatbot.conversationTokenUsage.input", {
+                                          count: conversationTokens.input_tokens,
+                                        })
+                                      : t("chatbot.conversationTokenUsage.inputWithCache", {
+                                          count: conversationTokens.input_tokens,
+                                          cached: conversationTokens.cache_read_tokens,
+                                        })}
+                                  </span>
+                                  <span>
+                                    {t("chatbot.conversationTokenUsage.output", {
+                                      count: conversationTokens.output_tokens,
                                     })}
-                              </span>
-                              <span>
-                                {t("chatbot.conversationTokenUsage.output", {
-                                  count: conversationTokens.output_tokens,
-                                })}
-                              </span>
+                                  </span>
+                                </>
+                              ) : (
+                                <span>{t("chatbot.conversationTokenUsage.breakdownUnavailable")}</span>
+                              )}
                               <span className={styles.conversationTokenHint}>
                                 {t("chatbot.conversationTokenUsage.totalHint")}
                               </span>

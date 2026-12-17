@@ -53,11 +53,11 @@ rechargement.
   disponible, survolez-la ou utilisez Tab pour l'atteindre et voir les
   jetons utilisés, le budget du modèle et le pourcentage restant. L'estimation
   se met à jour après une réponse, un changement de modèle ou `/compact`.
-- Le compteur de **jetons traités**, en haut du fil, additionne les entrées
-  et les sorties enregistrées pour les appels au modèle. L'historique compte à
-  chaque envoi. Survolez le compteur ou utilisez Tab pour voir le détail.
-  La ligne **Entrée** indique la part lue en cache quand la mesure est
-  disponible.
+- Le compteur de **jetons traités**, en haut du fil, additionne les totaux
+  déclarés pour les appels au modèle enregistrés. L'historique compte à
+  chaque envoi. Survolez le compteur ou utilisez Tab pour voir les entrées
+  et sorties lorsque leur détail est complet. La ligne **Entrée** indique
+  la part lue en cache quand la mesure est disponible.
 
 Les jetons lus depuis le cache du fournisseur font partie des jetons d'entrée
 et occupent de la place dans la fenêtre de contexte.

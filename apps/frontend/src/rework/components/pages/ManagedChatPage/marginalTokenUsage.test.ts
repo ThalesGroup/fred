@@ -164,10 +164,11 @@ describe("conversationTokenTotals", () => {
       input_tokens: 71993,
       output_tokens: 602,
       total_tokens: 72595,
+      hasCompleteBreakdown: true,
     });
   });
 
-  it("derives the total from input and output even when history reports a different total", () => {
+  it("preserves the reported total when the input and output figures leave tokens unaccounted for", () => {
     const [user, reply] = turn("e1", null, 20, 900);
     const messages = [
       user,
@@ -180,8 +181,25 @@ describe("conversationTokenTotals", () => {
     expect(conversationTokenTotals(toThreadMessages(messages, false))).toEqual({
       input_tokens: 900,
       output_tokens: 20,
-      total_tokens: 920,
+      total_tokens: 1000,
       cache_read_tokens: 100,
+      hasCompleteBreakdown: false,
+    });
+  });
+
+  it("checks each report before merging usage from the same exchange", () => {
+    const [user, reply] = turn("e1", null, 25, 100);
+    const messages = [
+      user,
+      { ...reply, metadata: { token_usage: { total_tokens: 100 } } },
+      { ...reply, rank: 2, metadata: { token_usage: { input_tokens: 100, output_tokens: 25, total_tokens: 25 } } },
+    ];
+
+    expect(conversationTokenTotals(toThreadMessages(messages, false))).toMatchObject({
+      input_tokens: 100,
+      output_tokens: 25,
+      total_tokens: 125,
+      hasCompleteBreakdown: false,
     });
   });
 });

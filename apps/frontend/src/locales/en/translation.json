@@ -1064,6 +1064,7 @@
       "input": "Input {{count, number}}",
       "inputWithCache": "Input {{count, number}} (including {{cached, number}} cached)",
       "output": "Output {{count, number}}",
+      "breakdownUnavailable": "The input and output breakdown is incomplete for this total.",
       "totalHint": "Cumulative tokens processed across the model calls recorded in this conversation. History counts each time it is sent."
     },
     "attachFiles": "Attach files",

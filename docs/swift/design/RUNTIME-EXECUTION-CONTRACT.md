@@ -4553,8 +4553,9 @@ shows status, duration and recorded SQL/results without tool token badges or a
 model-usage explanation paragraph. No tokenizer or additional provider request
 is introduced.
 
-The conversation header sums the input and output recorded across model calls.
-Its tooltip shows these subtotals and the cache reads included in the input.
+The conversation header sums the reported totals recorded across model calls.
+Its tooltip shows input and output when they reconcile with those totals and
+includes cache reads in the input.
 See the [chat UX](../ux/COMPONENT-UX.md) for the display behavior.
 
 The per-message figure is derived, not transported:
