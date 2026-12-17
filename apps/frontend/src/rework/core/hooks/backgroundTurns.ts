@@ -42,6 +42,7 @@ export type TurnHost = {
 
 export type LiveTurn = {
   sessionId: string;
+  exchangeId?: string;
   /** Route of the conversation, so it can be opened from any page. */
   teamId: string;
   agentInstanceId: string;

@@ -176,6 +176,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         <ThoughtTrace
           messages={traceMessages}
           done={!isStreaming}
+          groupToolAttempts
           pendingToolCallIds={pendingToolCallIds}
           hitlAnswerSummariesByCallId={hitlAnswerSummariesByCallId}
           searchMatchCall={searchMatchCall}

@@ -18,7 +18,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
 import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
-import type { TraceRow, TraceSummary } from "../../../../utils/traceUtils";
+import type { TraceEntry, TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
   formatLatencyMs,
   groupTraceEntries,
@@ -31,12 +31,16 @@ import {
 import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
+import type { ToolStatusPresentation } from "./TraceEntryRow/TraceEntryRow";
+import { ToolCallGroupRow } from "./ToolCallGroupRow";
+import { groupToolCallRows } from "./toolCallGroups";
+import type { GroupedTraceRow } from "./toolCallGroups";
 import styles from "./ThoughtTrace.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface ThoughtTraceProps {
   messages: ChatMessage[];
-  // False while the turn is still streaming; the trace auto-collapses once true.
+  // False while the turn is streaming. Approval pauses can end the stream.
   done?: boolean;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
@@ -45,6 +49,7 @@ interface ThoughtTraceProps {
   selectedEntryKey?: string;
   alwaysExpanded?: boolean;
   partialHistory?: boolean;
+  groupToolAttempts?: boolean;
 }
 
 /**
@@ -84,6 +89,7 @@ export function ThoughtTrace({
   selectedEntryKey,
   alwaysExpanded = false,
   partialHistory = false,
+  groupToolAttempts = false,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
@@ -105,10 +111,11 @@ export function ThoughtTrace({
   // array on each streamed frame, so this memo is invalidated for the WHOLE
   // conversation on every token — and traceRows flattens markdown. Behind the
   // toggle, a long history's collapsed traces cost nothing per token.
-  const rows = useMemo(
-    () => (expanded ? traceRows(entries).slice(initialSkillCount) : EMPTY_ROWS),
-    [entries, expanded, initialSkillCount],
-  );
+  const rows = useMemo<GroupedTraceRow[]>(() => {
+    if (!expanded) return EMPTY_ROWS;
+    const timeline = traceRows(entries).slice(initialSkillCount);
+    return groupToolAttempts ? groupToolCallRows(timeline, messages, initialSkillCount) : timeline;
+  }, [entries, expanded, groupToolAttempts, initialSkillCount, messages]);
   const readSteps = useMemo(
     () => (expanded ? documentReadTraceSteps(entries, partialHistory) : undefined),
     [entries, expanded, partialHistory],
@@ -116,6 +123,29 @@ export function ThoughtTrace({
   const hasActivities = entries.length > initialSkillCount;
 
   if (entries.length === 0) return null;
+
+  const renderEntry = (
+    entry: TraceEntry,
+    index: number | null,
+    toolStatus?: ToolStatusPresentation,
+    onRowDetached?: (row: HTMLDivElement) => void,
+  ) => {
+    const callId = entry.kind === "combo" ? toolCallId(entry.call) : undefined;
+    return (
+      <TraceEntryRow
+        key={traceEntryKey(entry)}
+        entry={entry}
+        index={index}
+        documentReadStep={readSteps?.get(entry)}
+        selected={traceEntryKey(entry) === selectedEntryKey}
+        pendingToolCallIds={pendingToolCallIds}
+        searchMatch={callId !== undefined && callId === searchMatchCall?.callId}
+        hitlAnswerSummary={callId === undefined ? undefined : hitlAnswerSummariesByCallId?.[callId]}
+        toolStatus={toolStatus}
+        onRowDetached={onRowDetached}
+      />
+    );
+  };
 
   const summaryText = (
     <span className={`${styles.summary} ${summary.running ? styles.summaryStreaming : ""}`}>{label}</span>
@@ -162,7 +192,7 @@ export function ThoughtTrace({
           tool steps alternate rather than being stacked into two lanes. */}
       {expanded && hasActivities && (
         <div className={styles.body}>
-          {rows.map(({ entry, lane, index, reasoningText, restated }) =>
+          {rows.map(({ entry, lane, index, reasoningText, restated, toolGroup }) =>
             lane === "reasoning" ? (
               <ReasoningRow
                 key={traceEntryKey(entry)}
@@ -171,19 +201,18 @@ export function ThoughtTrace({
                 restated={restated}
                 selected={traceEntryKey(entry) === selectedEntryKey}
               />
-            ) : (
-              <TraceEntryRow
+            ) : toolGroup ? (
+              <ToolCallGroupRow
                 key={traceEntryKey(entry)}
-                entry={entry}
+                group={toolGroup}
                 index={index}
-                documentReadStep={readSteps?.get(entry)}
-                selected={traceEntryKey(entry) === selectedEntryKey}
+                turnOpen={!done || summary.awaitingConfirmation}
                 pendingToolCallIds={pendingToolCallIds}
-                searchMatch={entry.kind === "combo" && toolCallId(entry.call) === searchMatchCall?.callId}
-                hitlAnswerSummary={
-                  entry.kind === "combo" ? hitlAnswerSummariesByCallId?.[toolCallId(entry.call)] : undefined
-                }
+                searchMatchCall={searchMatchCall}
+                renderAttempt={renderEntry}
               />
+            ) : (
+              renderEntry(entry, index)
             ),
           )}
         </div>

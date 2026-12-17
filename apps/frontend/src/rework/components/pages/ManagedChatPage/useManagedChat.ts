@@ -521,6 +521,7 @@ export function useManagedChat({
   const {
     messages: sessionMessages,
     waitResponse,
+    streamingExchangeId,
     waitingForContentExplanation,
     chatControls,
     capabilityPreparation,
@@ -692,8 +693,9 @@ export function useManagedChat({
 
   const forkFinalRank = sessionData?.fork_final_rank;
   const threadMessages = useMemo(
-    () => toThreadMessages(messages, waitResponse, forkFinalRank, attachments.persistedAttachments),
-    [messages, waitResponse, forkFinalRank, attachments.persistedAttachments],
+    () =>
+      toThreadMessages(messages, waitResponse, forkFinalRank, attachments.persistedAttachments, streamingExchangeId),
+    [messages, waitResponse, forkFinalRank, attachments.persistedAttachments, streamingExchangeId],
   );
   const inputCharacterCount = useMemo(() => countUnicodeCodePoints(input.trim()), [input]);
   const inputTooLong = maxChatInputChars !== undefined && inputCharacterCount > maxChatInputChars;

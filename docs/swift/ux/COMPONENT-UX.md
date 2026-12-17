@@ -744,6 +744,17 @@ reading label covers calls launched in parallel and replay windows that lack
 enough history to distinguish the step. A complete single read uses the usual
 row.
 
+In chat, consecutive calls with the same tool name share a row at the first
+call's position. Intermediate reasoning keeps its position in the timeline. The
+current group is green until another tool starts or the turn ends. A closed
+group remains green while results are outstanding and turns red only if every
+attempt failed. Approval pauses keep the turn open, and user cancellations
+have a distinct status.
+
+Expand a group to see each attempt's status and open its original detail
+drawer. Single calls open their details directly. Conversation search expands
+the group containing the selected result.
+
 #### Open UX issues
 
 - **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent

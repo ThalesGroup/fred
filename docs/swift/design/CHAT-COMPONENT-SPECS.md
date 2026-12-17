@@ -230,6 +230,11 @@ Rules (see `CHAT-UI-BACKLOG.md §1.6` for the full grouping algorithm):
 - only channels in `TRACE_CHANNELS` are shown
 - ordered by `rank` ascending
 
+In chat, the timeline groups successive entries with the same tool name
+within a turn. A different tool or the end of the turn closes the group.
+The [component UX](../ux/COMPONENT-UX.md#thoughttrace) defines its status
+indicator and attempt details.
+
 ### 1.3 Timer Logic
 
 ThoughtTrace records its own wall-clock elapsed time independently of backend

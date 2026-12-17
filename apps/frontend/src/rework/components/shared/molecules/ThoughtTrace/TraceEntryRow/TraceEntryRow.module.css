@@ -32,7 +32,7 @@
   user-select: none;
 }
 
-.skillRow {
+.rowButton {
   border: 0;
   background: transparent;
   width: 100%;
@@ -88,7 +88,8 @@
    continuous line. Trimming the sequence's two ends is ThoughtTrace's job:
    only it knows which row is first and last, now that reasoning rows sit in
    the same list. */
-.row::before {
+.row::before,
+.group::before {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -97,6 +98,37 @@
   background: var(--outline-muted);
   width: 1px;
   content: "";
+}
+
+.group {
+  --trace-marker-y: 16px;
+
+  position: relative;
+}
+
+.groupToggle::before,
+.attemptRow::before {
+  content: none;
+}
+
+.attemptRow {
+  margin-left: var(--spacing-l);
+}
+
+.attemptStatus {
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.groupChevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--on-surface-retreat);
 }
 
 .row:hover,
@@ -145,6 +177,19 @@
 }
 .dot_error {
   background: var(--error);
+}
+.dot_active {
+  background: var(--success);
+}
+.dot_muted {
+  background: var(--outline-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dot_active {
+    --pulse-color: var(--success);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
 }
 /* In-progress dots pulse by fading their own colour toward
    surface-container-low, never through opacity — opacity would let the

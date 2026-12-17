@@ -3771,6 +3771,8 @@
       "ariaLabel": "Agent reasoning trace",
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
+      "toolAttempts_one": "{{count}} attempt",
+      "toolAttempts_other": "{{count}} attempts",
       "details": "Details",
       "documentReadStep": {
         "start": "Starts reading",
@@ -3845,7 +3847,10 @@
         "tablesTruncated": "Partial result: other tables or documents may contain this value."
       },
       "toolStatus": {
+        "awaitingConfirmation": "Awaiting confirmation",
+        "cancelled": "Cancelled",
         "failure": "Failed",
+        "interrupted": "Interrupted",
         "running": "Running",
         "success": "Success",
         "unavailable": "Unavailable",
@@ -6797,7 +6802,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. When a document is read in parts, each reading step shows whether it starts the read, visits another passage, or reads the same passage again. Select a tool call to see what the tool was asked to do and what it returned."
+          "body": "Expand this summary to see the reasoning and the tools used. Consecutive calls to the same tool share a row. Expand it to see each attempt, then select an attempt to open its details. A single call opens its details directly."
         },
         "title": {
           "title": "Rename the conversation",

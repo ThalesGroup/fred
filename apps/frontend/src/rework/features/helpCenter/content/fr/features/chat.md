@@ -79,6 +79,17 @@ Utilisez l'icône de déconnexion pour retirer le compte externe.
 
 Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
 
+## Examiner les tentatives d'un outil
+
+Dépliez la trace d'exécution dans une réponse. Les appels consécutifs du même
+outil partagent une ligne. Sa pastille reste verte tant que le groupe est en
+cours. Quand l'agent passe à un autre outil ou termine son tour, la pastille
+passe au rouge si toutes les tentatives ont échoué.
+
+Dépliez un groupe pour voir le statut de chaque tentative. Sélectionnez une
+tentative pour voir sa requête et son résultat. Pour un appel unique,
+sélectionnez la ligne pour ouvrir directement son détail.
+
 ## Choisir les sources de la réponse
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,

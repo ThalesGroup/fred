@@ -74,6 +74,16 @@ the external account.
 
 Servers listed under **Enterprise SSO** share one sign-in session.
 
+## Inspecting tool attempts
+
+Expand the execution trace in a reply. Consecutive calls to the same tool
+share a row. Its indicator stays green while the group is in progress. When
+the agent moves to another tool or finishes the turn, the group can turn red
+once every attempt has reported a failure.
+
+Expand a group to see each attempt's status. Select an attempt to open its
+request and result. For a single call, select the row to open its details.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps
