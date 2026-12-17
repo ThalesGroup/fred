@@ -18,9 +18,8 @@ console**.
 
 ## Getting there
 
-**Profile menu** (bottom of the navigation panel) → **Administration**. Everyone
-lands on the first page they are allowed to see; two administrators therefore
-do not necessarily reach the same page.
+Select **Technical console** in the main navigation. The console opens the
+first administration page your roles give you access to.
 
 ## What is in it
 
@@ -197,8 +196,11 @@ The ZIP contains three Excel workbooks with English column headers.
 
 Names and email addresses come from the configured directory. Administrator
 names and email addresses appear in adjacent columns in both inventories.
-Blank usage cells mean there is no recorded value.
-Platform administrators and holders of the **Compliance officer** role
+Blank usage cells indicate missing values or an unavailable usage read. Check
+the source for each worksheet in **About**. Recent events can appear in one
+worksheet first because the period total and monthly detail are read separately.
+When the platform enforces relationship-based access control (ReBAC),
+platform administrators and holders of the **Compliance officer** role
 can download the export.
 
 A platform administrator can grant and revoke **Compliance officer** in

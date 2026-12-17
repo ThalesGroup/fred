@@ -5959,8 +5959,10 @@ The default filename `agents.xlsx` is used when the label yields an unusable
 name or collides with another archive entry. The authenticated bootstrap
 projects `compliance_officer` in `platform_roles`
 and reports `compliance_export_available` when ReBAC is enforced. The
-administration page uses both signals. A successful export
-emits `compliance.inventory.exported` with the actor and aggregate counts.
+administration page uses both signals. Each replica admits two concurrent
+exports from assembly through delivery. Further requests receive 429 until
+a slot frees up. A successful assembly emits `compliance.inventory.exported`
+with the actor and aggregate counts.
 
 - Teams use the collaborative team registry. The member count is the union
   of effective membership roles. Accepted administrators and editors are
@@ -5969,9 +5971,9 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   configured directory. The teams workbook contains one filterable row per
   team with the team name first and one column for each roster or agent list.
   Lists use pipe-delimited CSV when they exceed Excel's line break limit.
-  If a list exceeds the cell text limit or a contact wraps at the maximum
-  column width, the cell refers to **List details**, which contains the
-  complete list with a filter by team and list. Both
+  If a list exceeds the cell text limit or administrator contacts cannot be
+  displayed in aligned lines, the cell refers to **List details**, which
+  contains the complete list with a filter by team and list. Both
   inventories place administrator names beside their email addresses. The
   agent workbook uses paired continuation columns for overflowing contacts.
   [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits).
@@ -5985,10 +5987,10 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   saved selection or the template defaults. Active tools are the advertised
   catalog tools activated by that selection or inherited platform defaults,
   subject to the team's capability grants and the agent's current status.
-  The export reads one catalog per used runtime and resolves the candidate
-  grants once per team. A missing catalog or failed grant lookup marks the
-  affected tool data as unavailable. All workbooks omit internal inventory
-  and account IDs.
+  The export reads one catalog per used runtime and checks each distinct
+  team and tool pair with bounded concurrency. A missing catalog or failed
+  check marks the affected tool data as unavailable. All workbooks omit
+  internal inventory and account IDs.
 - `usage.xlsx` has filterable **Period** and **By month** sheets. Each lists
   one row per managed instance with its name and owning team. The active KPI
   store aggregates `agent.turn_completed` for the exported instances, by
@@ -6012,5 +6014,6 @@ emits `compliance.inventory.exported` with the actor and aggregate counts.
   input and output tokens. `Compute time (minutes)` sums the recorded duration
   of the KPI events. All workbooks use English data headers. Missing coverage remains
   blank. OpenSearch estimates distinct counts and PostgreSQL counts known IDs
-  exactly. If one aggregation fails, its cells stay blank and the other
-  aggregation remains available.
+  exactly. Period and monthly usage use independent reads of the same bounds,
+  so recently ingested events can appear in one view first. If one aggregation
+  fails, its cells stay blank and the other aggregation remains available.

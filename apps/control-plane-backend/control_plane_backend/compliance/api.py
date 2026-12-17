@@ -1,10 +1,11 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
-"""Download a point-in-time governance inventory and retained usage figures."""
+"""Download governance inventories and retained usage for a selected period."""
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from itertools import batched
@@ -12,6 +13,7 @@ from typing import Annotated, Literal
 
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import StreamingResponse
 from fred_core import ORGANIZATION_ID, KeycloakUser, OrganizationPermission, RebacEngine
 from fred_core.common import TeamId, is_personal_team_ref
 from fred_core.kpi.base_kpi_store import BaseKPIStore
@@ -61,8 +63,24 @@ logger = logging.getLogger(__name__)
 MAX_AGENT_MONTHS = 100_000
 # Limit the size of each KPI terms filter for large inventories.
 AGENT_IDS_PER_USAGE_QUERY = 10_000
-# Per-replica admission keeps repeated downloads from monopolizing shared pools.
-_exports = anyio.Semaphore(2)
+_exports = anyio.CapacityLimiter(2)
+_EXPORT_CHUNK_BYTES = 64 * 1024
+
+
+def _archive_response(data: bytes, generated_on: date) -> StreamingResponse:
+    async def chunks() -> AsyncIterator[bytes]:
+        for offset in range(0, len(data), _EXPORT_CHUNK_BYTES):
+            yield data[offset : offset + _EXPORT_CHUNK_BYTES]
+
+    return StreamingResponse(
+        chunks(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="compliance_{generated_on}.zip"',
+            "Content-Length": str(len(data)),
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def _usage_bounds(
@@ -217,6 +235,29 @@ def _read_result[T](result: T | BaseException) -> T:
     return result
 
 
+async def _reserve_export(
+    container: Annotated[ControlPlaneContainer, Depends(get_application_container)],
+    user: Annotated[KeycloakUser, Depends(require_own_credential)],
+) -> AsyncIterator[KeycloakUser]:
+    rebac = container.get_rebac_engine()
+    if not rebac.enabled:
+        raise HTTPException(403, "compliance_export_requires_rebac")
+    await rebac.check_user_permission_or_raise(
+        user,
+        OrganizationPermission.CAN_EXPORT_COMPLIANCE,
+        ORGANIZATION_ID,
+        consistency_token=RebacEngine.HIGHER_CONSISTENCY,
+    )
+    try:
+        _exports.acquire_nowait()
+    except anyio.WouldBlock as exc:
+        raise HTTPException(429, "compliance_export_busy") from exc
+    try:
+        yield user
+    finally:
+        _exports.release()
+
+
 @router.get(
     "/admin/compliance/export",
     operation_id="export_compliance_inventory",
@@ -226,7 +267,7 @@ def _read_result[T](result: T | BaseException) -> T:
 )
 async def export_compliance_inventory(
     container: Annotated[ControlPlaneContainer, Depends(get_application_container)],
-    user: Annotated[KeycloakUser, Depends(require_own_credential)],
+    user: Annotated[KeycloakUser, Depends(_reserve_export, scope="request")],
     months: Annotated[
         int | SkipJsonSchema[None],
         Query(
@@ -255,14 +296,6 @@ async def export_compliance_inventory(
 ) -> Response:
     """Authorize the caller before reading platform-wide identities and inventory."""
     rebac = container.get_rebac_engine()
-    if not rebac.enabled:
-        raise HTTPException(403, "compliance_export_requires_rebac")
-    await rebac.check_user_permission_or_raise(
-        user,
-        OrganizationPermission.CAN_EXPORT_COMPLIANCE,
-        ORGANIZATION_ID,
-        consistency_token=RebacEngine.HIGHER_CONSISTENCY,
-    )
     now = datetime.now(REPORT_ZONE)
     start, end = _usage_bounds(now, months, since, until)
     period = bucket_starts(
@@ -270,11 +303,6 @@ async def export_compliance_inventory(
     )
     if len(period) * len(MONTHLY_USAGE_COLUMNS) >= EXCEL_MAX_COLUMNS:
         raise HTTPException(413, "compliance_export_too_large")
-    try:
-        _exports.acquire_nowait()
-    except anyio.WouldBlock as exc:
-        raise HTTPException(429, "compliance_export_busy") from exc
-
     try:
         teams = sorted(
             (
@@ -285,15 +313,13 @@ async def export_compliance_inventory(
             key=lambda team: (team.name.casefold(), team.id),
         )
         team_ids = [team.id for team in teams]
-        agents_result, memberships_result = await asyncio.gather(
-            container.get_agent_instance_store().list_all(team_ids=team_ids),
-            team_memberships_for_inventory(rebac, team_ids),
-            return_exceptions=True,
+        agent_limit = MAX_AGENT_MONTHS // len(period)
+        agents = await container.get_agent_instance_store().list_all(
+            team_ids=team_ids, limit=agent_limit + 1
         )
-        agents = _read_result(agents_result)
-        memberships = _read_result(memberships_result)
-        if len(agents) * len(period) > MAX_AGENT_MONTHS:
+        if len(agents) > agent_limit:
             raise HTTPException(413, "compliance_export_too_large")
+        memberships = await team_memberships_for_inventory(rebac, team_ids)
         directory_ids = {
             uid
             for membership in memberships.values()
@@ -355,15 +381,6 @@ async def export_compliance_inventory(
             since=start.isoformat(),
             until=end.isoformat(),
         )
-        return Response(
-            archive,
-            media_type="application/zip",
-            headers={
-                "Content-Disposition": f'attachment; filename="compliance_{now.date()}.zip"',
-                "Cache-Control": "no-store",
-            },
-        )
+        return _archive_response(archive, now.date())
     except WorkbookTooWideError as exc:
         raise HTTPException(413, "compliance_export_too_large") from exc
-    finally:
-        _exports.release()

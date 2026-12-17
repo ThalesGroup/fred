@@ -151,6 +151,7 @@ export default function TimeRangeSelector({
   const { t, i18n } = useTranslation();
   const [isOpen, setIsOpen] = useState(false);
   const showDropdown = isOpen && !disabled;
+  const [openDay, setOpenDay] = useState<string>();
   const containerRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   // Opening lands on the selected preset, the dropdown's current choice.
@@ -170,6 +171,12 @@ export default function TimeRangeSelector({
   }, [isOpen]);
 
   useEffect(() => {
+    if (!showDropdown || !calendarTimeZone) return;
+    const timer = window.setInterval(() => setOpenDay(calendarDate(new Date(), calendarTimeZone)), 1_000);
+    return () => window.clearInterval(timer);
+  }, [calendarTimeZone, showDropdown]);
+
+  useEffect(() => {
     if (!isOpen) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsOpen(false);
@@ -184,11 +191,18 @@ export default function TimeRangeSelector({
     setIsOpen(false);
   };
 
-  const today = calendarTimeZone ? calendarDate(new Date(), calendarTimeZone) : undefined;
-  const selectPreset = (key: TimePresetKey, offset = 0) =>
-    applyAndClose(today ? resolveDatePreset(key, today, offset) : resolvePreset(key, offset));
-  const step = (direction: -1 | 1) =>
-    applyAndClose(today ? shiftDateRange(value, direction, today) : shiftTimeRange(value, direction));
+  const currentDay = () => (calendarTimeZone ? calendarDate(new Date(), calendarTimeZone) : undefined);
+  const today = showDropdown ? openDay : currentDay();
+  const selectPreset = (key: TimePresetKey, offset = 0, shownDay?: string) => {
+    const date = currentDay();
+    // The chosen timeline month stays fixed if the day changed while the panel was open.
+    const offsetFromToday = shownDay && date ? offset + calendarMonthOffset(shownDay, date) : offset;
+    applyAndClose(date ? resolveDatePreset(key, date, offsetFromToday) : resolvePreset(key, offset));
+  };
+  const step = (direction: -1 | 1) => {
+    const date = currentDay();
+    applyAndClose(date ? shiftDateRange(value, direction, date) : shiftTimeRange(value, direction));
+  };
 
   const applyCustom = (since: string, until: string) => applyAndClose({ since, until });
 
@@ -226,7 +240,10 @@ export default function TimeRangeSelector({
       <button
         type="button"
         className={styles.trigger}
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (!isOpen) setOpenDay(currentDay());
+          setIsOpen(!isOpen);
+        }}
         disabled={disabled}
         aria-haspopup="dialog"
         aria-expanded={showDropdown}
@@ -278,7 +295,7 @@ export default function TimeRangeSelector({
           <MonthStrip
             selectedOffset={selectedMonthOffset}
             today={today}
-            onSelect={(offset) => selectPreset("thisMonth", offset)}
+            onSelect={(offset) => selectPreset("thisMonth", offset, today)}
           />
         </div>
       )}

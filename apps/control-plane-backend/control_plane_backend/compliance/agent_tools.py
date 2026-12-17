@@ -91,12 +91,10 @@ async def agent_tools_for_inventory(
 ) -> dict[str, AgentToolInventory]:
     if not agents:
         return {}
-    templates, defaults = await asyncio.gather(
-        _load_templates(
-            deps.configuration.platform.runtime_catalog_sources,
-            {agent.source_runtime_id for agent in agents},
-        ),
-        list_agent_defaults(deps),
+    defaults = await list_agent_defaults(deps)
+    templates = await _load_templates(
+        deps.configuration.platform.runtime_catalog_sources,
+        {agent.source_runtime_id for agent in agents},
     )
     catalog_tools = {
         key: {

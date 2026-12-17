@@ -17,7 +17,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import TimeRangeSelector from "./TimeRangeSelector";
-import { resolvePreset, type TimePresetKey, type TimeRange } from "./timeRange.types";
+import { resolveDatePreset, resolvePreset, type TimePresetKey, type TimeRange } from "./timeRange.types";
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en-US" } }),
@@ -33,12 +33,19 @@ let container: HTMLDivElement;
 let root: Root;
 const onChange = vi.fn();
 
-function render(value: TimeRange, presetKeys?: TimePresetKey[]) {
+function render(value: TimeRange, presetKeys?: TimePresetKey[], calendarTimeZone?: string) {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
   act(() => {
-    root.render(<TimeRangeSelector value={value} onChange={onChange} presetKeys={presetKeys} />);
+    root.render(
+      <TimeRangeSelector
+        value={value}
+        onChange={onChange}
+        presetKeys={presetKeys}
+        calendarTimeZone={calendarTimeZone}
+      />,
+    );
   });
 }
 
@@ -47,7 +54,7 @@ const click = (el: HTMLElement) => act(() => el.click());
 const openDropdown = () => click(container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!);
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
   vi.setSystemTime(new Date(2026, 8, 16, 15, 30));
 });
 
@@ -116,6 +123,32 @@ describe("TimeRangeSelector", () => {
     openDropdown();
     expect(button("December 2025").getAttribute("aria-pressed")).toBe("true");
     expect(button("September 2026").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("preserves the displayed calendar month when clicked after midnight in the reporting zone", () => {
+    vi.setSystemTime(new Date("2026-10-31T22:59:59Z"));
+    render(resolveDatePreset("lastCompletedMonth", "2026-10-31"), ["lastCompletedMonth"], "Europe/Paris");
+    openDropdown();
+
+    vi.setSystemTime(new Date("2026-10-31T23:00:01Z"));
+    click(button("October 2026"));
+    expect(onChange).toHaveBeenCalledWith(resolveDatePreset("thisMonth", "2026-11-01", -1));
+  });
+
+  it("updates the maximum date and preserves the focused month while open", () => {
+    vi.setSystemTime(new Date("2026-10-31T22:59:59Z"));
+    render(resolveDatePreset("lastCompletedMonth", "2026-10-31"), ["lastCompletedMonth"], "Europe/Paris");
+    openDropdown();
+    const until = container.querySelectorAll<HTMLInputElement>('input[type="date"]')[1];
+    const october = button("October 2026");
+    act(() => october.focus());
+    expect(until.max).toBe("2026-10-31");
+
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    expect(until.max).toBe("2026-11-01");
+    expect(document.activeElement).toBe(button("October 2026"));
   });
 
   it("offers only the presets it is given, in their order", () => {

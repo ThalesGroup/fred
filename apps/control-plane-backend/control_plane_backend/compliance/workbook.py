@@ -447,17 +447,17 @@ def build_archive(
             join_values(column) if any(column) else ""
             for column in zip(*values, strict=True)
         )
-        # A contact that wraps at the maximum width would shift the entries below it.
-        contact_wraps = (
-            headers == ADMIN_CONTACT_HEADERS
-            and len(values) > 1
-            and any(
+        # Keep each contact pair visible on the same line in the team inventory.
+        paired_overflow = headers == ADMIN_CONTACT_HEADERS and (
+            compact
+            or len(values) > MAX_CONTACT_LINES
+            or any(
                 _contact_width(value) > EXCEL_MAX_COLUMN_WIDTH
                 for entry in values
                 for value in entry
             )
         )
-        if contact_wraps or any(
+        if paired_overflow or any(
             len(value.encode("utf-16-le")) // 2 > EXCEL_CELL_LENGTH for value in cells
         ):
             details.append((team.name, headers[0], values))
@@ -698,8 +698,15 @@ def build_archive(
             (
                 t("Blank usage cells", "Cellules d'usage vides"),
                 t(
-                    "No event or quantity recorded in the source. Full historical coverage is unverified.",
-                    "Aucun événement ou volume enregistré dans la source. La couverture historique complète reste à vérifier.",
+                    "No event or quantity is present in the retained data, or the usage read was unavailable. See the sources listed above.",
+                    "Aucun événement ou volume dans les données conservées, ou lecture de l'usage indisponible. Consultez les sources ci-dessus.",
+                ),
+            ),
+            (
+                t("Usage reads", "Lectures d'usage"),
+                t(
+                    "Period and By month read the same date range separately. Recently ingested events can appear in one view first.",
+                    "Période et Par mois lisent séparément les mêmes dates. Les événements intégrés récemment peuvent apparaître d'abord dans un seul onglet.",
                 ),
             ),
             (

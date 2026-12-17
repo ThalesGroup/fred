@@ -18,9 +18,8 @@ vivent dans la **console d'administration**.
 
 ## Y accéder
 
-**Menu profil** (en bas du panneau de navigation) → **Administration**. Chacun
-arrive sur la première page qu'il a le droit de voir ; deux administrateurs
-n'accèdent donc pas nécessairement à la même page.
+Sélectionnez **Console technique** dans la barre de navigation principale. La
+console ouvre la première page d'administration accessible à vos rôles.
 
 ## Ce qu'on y trouve
 
@@ -216,9 +215,13 @@ Le ZIP contient trois classeurs Excel dont les colonnes sont nommées en anglais
 
 Les noms et les e-mails proviennent de l'annuaire configuré. Ceux des
 administrateurs figurent dans deux colonnes côte à côte dans les inventaires.
-Une cellule d'usage vide signale une valeur absente des données enregistrées.
-Les administrateurs de la plateforme et les titulaires du rôle
-**Responsable conformité** peuvent télécharger l'export.
+Une cellule d'usage vide signale une valeur manquante ou une lecture indisponible.
+Consultez la source de chaque onglet dans **À propos**. Les totaux et le détail
+mensuel sont lus séparément. Un événement récent peut apparaître d'abord dans
+un seul onglet.
+Lorsque la plateforme applique le contrôle d'accès par relations (ReBAC), les
+administrateurs de la plateforme et les titulaires du rôle **Responsable
+conformité** peuvent télécharger l'export.
 
 Un administrateur de la plateforme peut attribuer et retirer ce rôle dans
 **Administration > Rôles plateforme**. Le rôle donne accès à la page

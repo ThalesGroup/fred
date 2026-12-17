@@ -1,6 +1,7 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
+import asyncio
 from csv import reader as csv_reader
 from datetime import date, datetime, timedelta
 from io import BytesIO
@@ -8,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from zipfile import ZipFile
 
+import anyio
 import pytest
 from control_plane_backend.agent_instances.store import AgentInstanceRecord
 from control_plane_backend.app.dependencies import get_application_container
@@ -200,17 +202,15 @@ def export_app(monkeypatch):
         if user.uid not in {"platform-admin", "compliance-officer"}:
             raise HTTPException(403)
 
+    async def has_permission(_team, _permission, capability, **_kwargs):
+        return capability.id != "retired-tool"
+
     rebac = Mock(
         enabled=True,
         list_direct_relations=AsyncMock(side_effect=relations),
         check_user_permission_or_raise=AsyncMock(side_effect=authorize),
-        lookup_resources=AsyncMock(
-            return_value=[
-                RebacReference(Resource.CAPABILITY, "team_wiki"),
-                RebacReference(Resource.CAPABILITY, "web_research"),
-            ]
-        ),
-        has_permission=AsyncMock(return_value=True),
+        lookup_resources=AsyncMock(return_value=[]),
+        has_permission=AsyncMock(side_effect=has_permission),
     )
     kpi_store = Mock(query=Mock(side_effect=kpi_rows))
     container = SimpleNamespace(
@@ -315,7 +315,9 @@ async def test_compliance_exports_inventories_period_totals_and_monthly_usage(
     assert response.status_code == 200
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["content-type"] == "application/zip"
-    agents.list_all.assert_awaited_once_with(team_ids=["north", "south"])
+    agents.list_all.assert_awaited_once_with(
+        team_ids=["north", "south"], limit=api.MAX_AGENT_MONTHS // 12 + 1
+    )
     directory.assert_awaited_once_with(
         {"admin", "editor", "analyst", "pending", "member", "creator", "last-editor"},
         None,
@@ -323,7 +325,15 @@ async def test_compliance_exports_inventories_period_totals_and_monthly_usage(
     catalog_fetch = agent_tools.fetch_runtime_template_catalog
     assert isinstance(catalog_fetch, AsyncMock)
     catalog_fetch.assert_awaited_once_with("http://runtime", include_non_public=True)
-    rebac.lookup_resources.assert_awaited_once()
+    rebac.lookup_resources.assert_not_awaited()
+    assert {
+        (call.args[0].id, call.args[2].id)
+        for call in rebac.has_permission.await_args_list
+    } == {
+        ("north", "team_wiki"),
+        ("north", "retired-tool"),
+        ("north", "web_research"),
+    }
     teams_filename = "teams.xlsx" if lang == "en" else "equipes.xlsx"
     teams_sheet = "Teams" if lang == "en" else "Équipes"
     inventory_sheet = "Inventory" if lang == "en" else "Inventaire"
@@ -534,7 +544,7 @@ async def test_compliance_preserves_known_assignments_during_catalog_outage(
         response = await client.get("/admin/compliance/export", params={"lang": "en"})
 
     assert response.status_code == 200
-    rebac.lookup_resources.assert_not_awaited()
+    rebac.has_permission.assert_not_awaited()
     with ZipFile(BytesIO(response.content)) as archive:
         inventory = load_workbook(BytesIO(archive.read("agents.xlsx")))["Inventory"]
     headers, active, suspended = inventory.values
@@ -554,7 +564,13 @@ async def test_compliance_keeps_other_teams_when_a_tool_grant_lookup_fails(
     south_agent = agent_store.list_all.return_value[1]
     south_agent.enabled = True
     south_agent.suspension_reason = None
-    rebac.lookup_resources.side_effect = TimeoutError
+
+    async def check_team(team, *_args, **_kwargs):
+        if team.id == "north":
+            raise TimeoutError
+        return True
+
+    rebac.has_permission.side_effect = check_team
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -571,6 +587,26 @@ async def test_compliance_keeps_other_teams_when_a_tool_grant_lookup_fails(
     )
     assert north[headers.index("Active tools")] == "Unavailable"
     assert south[headers.index("Active tools")] == "Documents"
+
+
+@pytest.mark.asyncio
+async def test_defaults_failure_does_not_start_catalog_work(export_app, monkeypatch):
+    app, *_ = export_app
+    monkeypatch.setattr(
+        agent_tools,
+        "list_agent_defaults",
+        AsyncMock(side_effect=RuntimeError("Defaults unavailable")),
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://test",
+    ) as client:
+        response = await client.get("/admin/compliance/export")
+
+    assert response.status_code == 500
+    catalog_fetch = agent_tools.fetch_runtime_template_catalog
+    assert isinstance(catalog_fetch, AsyncMock)
+    catalog_fetch.assert_not_awaited()
 
 
 @pytest.mark.parametrize("failed_grain", ["period", "month"])
@@ -608,6 +644,8 @@ async def test_compliance_keeps_usage_when_one_aggregation_fails(
         "Monthly usage source" if failed_grain == "month" else "Period totals source"
     )
     assert notes[source] == "Unavailable"
+    assert "unavailable" in notes["Blank usage cells"]
+    assert "separately" in notes["Usage reads"]
 
 
 @pytest.mark.parametrize(
@@ -708,7 +746,7 @@ async def test_compliance_keeps_admin_contacts_paired_at_the_excel_cell_limit(
     assert headers[start : start + 2] == admin_headers
     assert len(headers) == 13
     assert all(" (2)" not in str(header) for header in headers)
-    if limit in ("characters", "width"):
+    if limit is not None:
         assert north[start : start + 2] == ("Voir Détail des listes",) * 2
         details = teams["Détail des listes"]
         assert list(details.values) == [
@@ -719,10 +757,9 @@ async def test_compliance_keeps_admin_contacts_paired_at_the_excel_cell_limit(
             ),
         ]
     else:
-        separator = "|" if limit == "lines" else "\n"
         assert north[start : start + 2] == (
-            separator.join(names),
-            separator.join(emails),
+            "\n".join(names),
+            "\n".join(emails),
         )
         assert teams.sheetnames == ["Équipes"]
 
@@ -798,8 +835,11 @@ async def test_compliance_keeps_same_name_agents_and_omits_unresolved_account_id
     )
 
 
+@pytest.mark.parametrize("admin_count", [60, 260])
 @pytest.mark.asyncio
-async def test_team_workbook_keeps_long_rosters_in_fixed_columns(export_app):
+async def test_team_workbook_keeps_long_rosters_in_fixed_columns(
+    export_app, admin_count
+):
     app, rebac, _, _, directory, _ = export_app
     expected: dict[str, list[str]] = {"Team administrator email addresses": []}
     roles: list[tuple[str, RelationType]] = []
@@ -810,7 +850,8 @@ async def test_team_workbook_keeps_long_rosters_in_fixed_columns(export_app):
     ):
         names = expected.setdefault(header, [])
         role = relation.value.removeprefix("team_")
-        for index in range(260):
+        count = admin_count if relation == RelationType.TEAM_ADMIN else 260
+        for index in range(count):
             user_id = f"{role}-{index:03d}"
             name = f"Collaborative inventory {role} {index:03d}"
             if index == 97:
@@ -843,13 +884,27 @@ async def test_team_workbook_keeps_long_rosters_in_fixed_columns(export_app):
     assert response.status_code == 200
     with ZipFile(BytesIO(response.content)) as archive:
         workbook = load_workbook(BytesIO(archive.read("teams.xlsx")))
-    assert workbook.sheetnames == ["Teams"]
+    assert workbook.sheetnames == ["Teams", "List details"]
     headers, north, _ = workbook["Teams"].values
     assert len(headers) == 13
     fields = dict(zip(headers, north, strict=True))
-    for header, entries in expected.items():
-        assert next(csv_reader([str(fields[header])], delimiter="|")) == entries
-    assert fields["Number of team members"] == 780
+    admin_names = "Team administrator names"
+    admin_emails = "Team administrator email addresses"
+    assert fields[admin_names] == fields[admin_emails] == "See List details"
+    assert list(workbook["List details"].values) == [
+        ("Team name", "List", "Name", "Email address"),
+        *(
+            ("North", admin_names, name, email)
+            for name, email in zip(
+                expected[admin_names], expected[admin_emails], strict=True
+            )
+        ),
+    ]
+    for header in ("Team editor names", "Other team member names"):
+        assert (
+            next(csv_reader([str(fields[header])], delimiter="|")) == expected[header]
+        )
+    assert fields["Number of team members"] == admin_count + 520
 
 
 @pytest.mark.asyncio
@@ -881,6 +936,31 @@ async def test_team_workbook_preserves_long_agent_lists(export_app):
         ("Team name", "List", "Name"),
         *(("North", "Agent names", agent.display_name) for agent in agents),
     ]
+
+
+@pytest.mark.asyncio
+async def test_team_workbook_preserves_a_single_oversized_address(export_app):
+    app, _, _, _, directory, _ = export_app
+    address = f"{'W' * 50}@{'w' * 50}.{'w' * 50}.example.test"
+    directory.return_value["admin"].email = address
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.get("/admin/compliance/export", params={"lang": "en"})
+
+    assert response.status_code == 200
+    with ZipFile(BytesIO(response.content)) as archive:
+        workbook = load_workbook(BytesIO(archive.read("teams.xlsx")))
+    headers, north, _ = workbook["Teams"].values
+    start = headers.index("Team administrator names")
+    assert north[start : start + 2] == ("See List details",) * 2
+    assert list(workbook["List details"].values)[1] == (
+        "North",
+        "Team administrator names",
+        "Alice",
+        address,
+    )
 
 
 @pytest.mark.parametrize("until", ["2025-03-30", "now"])
@@ -968,14 +1048,69 @@ async def test_invalid_compliance_period_stops_before_reading_inventory(
 async def test_oversized_compliance_period_stops_before_reading_usage(
     export_app, monkeypatch, limit
 ):
-    app, *_, kpi_store = export_app
+    app, rebac, _, agents, _, kpi_store = export_app
     monkeypatch.setattr(api, limit, 1)
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         response = await client.get("/admin/compliance/export")
     assert response.status_code == 413
+    if limit == "MAX_AGENT_MONTHS":
+        agents.list_all.assert_awaited_once_with(team_ids=["north", "south"], limit=1)
+    else:
+        agents.list_all.assert_not_awaited()
+    rebac.list_direct_relations.assert_not_awaited()
     kpi_store.query.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_export_slot_follows_delivery_and_releases_on_cancel(
+    export_app, monkeypatch
+):
+    app, *_ = export_app
+
+    @app.middleware("http")
+    async def pass_through_middleware(request, call_next):
+        return await call_next(request)
+
+    slots = anyio.CapacityLimiter(1)
+    monkeypatch.setattr(api, "_exports", slots)
+    content = b"x" * (api._EXPORT_CHUNK_BYTES + 1)
+    monkeypatch.setattr(api, "build_archive", Mock(return_value=content))
+    delivery = asyncio.Event()
+
+    async def hold_delivery(scope, receive, send):
+        async def send_body(message):
+            if (
+                b"x-test-hold" in dict(scope["headers"])
+                and message["type"] == "http.response.body"
+                and message.get("body")
+            ):
+                assert len(message["body"]) == api._EXPORT_CHUNK_BYTES
+                delivery.set()
+                await asyncio.Future()
+            await send(message)
+
+        await app(scope, receive, send_body)
+
+    path = "/admin/compliance/export"
+    async with AsyncClient(
+        transport=ASGITransport(app=hold_delivery), base_url="http://test"
+    ) as client:
+        held = asyncio.create_task(client.get(path, headers={"x-test-hold": "true"}))
+        try:
+            await asyncio.wait_for(delivery.wait(), 5)
+            busy = await client.get(path)
+            assert busy.status_code == 429
+            assert busy.json()["detail"] == "compliance_export_busy"
+        finally:
+            held.cancel()
+            await asyncio.gather(held, return_exceptions=True)
+
+        recovered = await client.get(path)
+        assert recovered.content == content
+        assert recovered.headers["content-length"] == str(len(content))
+    assert slots.borrowed_tokens == 0
 
 
 @pytest.mark.parametrize(

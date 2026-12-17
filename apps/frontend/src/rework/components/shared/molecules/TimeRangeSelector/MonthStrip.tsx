@@ -114,7 +114,7 @@ export default function MonthStrip({ selectedOffset, today, onSelect }: MonthStr
           <div className={styles.yearMonths}>
             {months.map(({ offset, date }) => (
               <button
-                key={offset}
+                key={date.getTime()}
                 type="button"
                 className={`${styles.presetItem} ${styles.monthItem} ${offset === selectedOffset ? styles.active : ""}`}
                 aria-pressed={offset === selectedOffset}

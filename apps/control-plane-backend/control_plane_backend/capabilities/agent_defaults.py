@@ -108,13 +108,20 @@ async def allowed_agent_defaults(
 async def allowed_capability_candidates_by_team(
     deps: ProductServiceDependencies, candidates: dict[TeamId, set[str]]
 ) -> dict[TeamId, set[str] | None]:
-    """Resolve candidate permissions once per team during a bulk read."""
+    """Check only the candidate tools because ListObjects can truncate its response."""
+    rebac = deps.team_dependencies.rebac
     slots = asyncio.Semaphore(12)
 
     async def resolve(team_id: TeamId, ids: set[str]) -> tuple[TeamId, set[str] | None]:
         async with slots:
             try:
-                return team_id, await allowed_agent_defaults(deps, team_id, ids)
+                allowed: set[str] = set()
+                for capability_id in ids:
+                    if await can_team_use_capability(
+                        rebac, team_id, capability_id=capability_id
+                    ):
+                        allowed.add(capability_id)
+                return team_id, allowed
             except Exception:
                 logger.warning("Capability grants unavailable for team %s", team_id)
                 return team_id, None
