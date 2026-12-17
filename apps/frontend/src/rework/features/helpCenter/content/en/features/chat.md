@@ -40,6 +40,8 @@ immediate.
 In long conversations, the agent can summarize earlier exchanges to fit the
 selected model's context window. You can still read the original messages
 in the conversation.
+While the summary is in progress, a chat message identifies the compaction
+as automatic or manual.
 The conversation shows **Context compacted automatically** before the reply
 that used the summary, or **Context compacted with /compact** after the last
 reply when you run the command. These notices stay visible after reloading.

@@ -125,7 +125,11 @@ from fred_runtime.skills.catalog import PlatformSkills, build_skills_middleware
 from fred_runtime.support.reasoning_replay import with_openai_reasoning
 from fred_runtime.support.thinking import content_to_text
 
-from .middleware.context_compaction import ContextSummaryUsage, read_context_tool_result
+from .middleware.context_compaction import (
+    CONTEXT_COMPACTION_PROGRESS,
+    ContextSummaryUsage,
+    read_context_tool_result,
+)
 from .middleware.tool_call_recovery import (
     MAX_TOOL_CALL_RECOVERY_CHARS,
     MAX_TOOL_CALL_RECOVERY_NAME_CHARS,
@@ -838,7 +842,10 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                         )
                     elif isinstance(update, SteeredUserMessageRuntimeEvent) or (
                         isinstance(update, StatusRuntimeEvent)
-                        and update.skill_load is not None
+                        and (
+                            update.skill_load is not None
+                            or update.status == CONTEXT_COMPACTION_PROGRESS
+                        )
                     ):
                         yield update.model_copy(update={"sequence": sequence})
                         sequence += 1

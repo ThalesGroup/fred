@@ -966,6 +966,60 @@ async def test_oversized_reasoning_trace_is_budgeted_after_rehoming() -> None:
 
 
 @pytest.mark.asyncio
+async def test_tool_result_crosses_budget_before_automatic_compaction() -> None:
+    executions = 0
+    result = "Audit evidence " + "x" * 24_000
+
+    @tool
+    def search_corpus() -> str:
+        """Return a large result for the active exchange."""
+        nonlocal executions
+        executions += 1
+        return result
+
+    model = RecordingModel(
+        profile={"max_input_tokens": 6_000},
+        script=[
+            AIMessage(
+                content="", tool_calls=[_tool_call("search_corpus", {}, "large-result")]
+            ),
+            AIMessage("Summary of the first exchange"),
+            AIMessage("Final answer"),
+        ],
+    )
+    agent = _compile_agent(model, tools=[search_corpus], approval_enabled=False)
+    config = {"configurable": {"thread_id": "t-tool-compaction-progress"}}
+    history = [
+        HumanMessage("Prepare the audit plan", id="user-1"),
+        AIMessage("Retain the audit template.", id="reply-1"),
+        HumanMessage("Choose the report format", id="user-2"),
+        AIMessage("Use a Word document.", id="reply-2"),
+        HumanMessage("Search the corpus.", id="user-3"),
+    ]
+
+    progress = [
+        (update.detail, executions)
+        async for mode, update in agent.astream(
+            {"messages": history}, config=config, stream_mode=["custom", "updates"]
+        )
+        if mode == "custom"
+        and getattr(update, "status", None) == "context_compaction_progress"
+    ]
+
+    assert executions == 1
+    assert progress == [("started", 1), ("finished", 1)]
+    assert len(model.calls) == 3
+    preview = next(m for m in model.calls[-1] if isinstance(m, ToolMessage))
+    assert preview.tool_call_id == "large-result"
+    assert "read_context_tool_result" in preview.text
+    assert len(preview.text) < len(result)
+    snapshot = await agent.aget_state(config)
+    assert snapshot.values["context_summary"]["through_message_id"] == "reply-1"
+    saved = next(m for m in snapshot.values["messages"] if isinstance(m, ToolMessage))
+    assert saved.text == result
+
+
+@pytest.mark.asyncio
 async def test_large_active_result_keeps_its_call_and_can_be_read_in_pages() -> None:
     model = RecordingModel(
         script=[

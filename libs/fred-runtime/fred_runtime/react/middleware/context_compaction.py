@@ -15,6 +15,7 @@ from typing import Annotated, NotRequired, TypedDict
 
 from fred_core.kpi import BaseKPIWriter, KPIActor
 from fred_sdk.contracts.context import BoundRuntimeContext
+from fred_sdk.contracts.runtime import StatusRuntimeEvent
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import (
     ExtendedModelResponse,
@@ -64,6 +65,7 @@ from .vision_attachments import vision_request_retry
 logger = logging.getLogger(__name__)
 
 UNKNOWN_INPUT_TOKENS = 16_000
+CONTEXT_COMPACTION_PROGRESS = "context_compaction_progress"
 _CHARS_PER_TOKEN = 1.3
 _SUMMARY_INPUT_CHARS = 32_000
 _SUMMARY_CHARS = 2_400
@@ -505,13 +507,26 @@ class ContextCompactionMiddleware(AgentMiddleware):
             )
             if attempt != state.get("context_summary_attempt"):
                 updates["context_summary_attempt"] = attempt
-                summarized = await summarize_history(
-                    request,
-                    handler,
-                    summary_input.text,
-                    kpi=self._kpi,
-                    stream_usage=True,
+                write_progress = get_stream_writer()
+                write_progress(
+                    StatusRuntimeEvent(
+                        status=CONTEXT_COMPACTION_PROGRESS, detail="started"
+                    )
                 )
+                try:
+                    summarized = await summarize_history(
+                        request,
+                        handler,
+                        summary_input.text,
+                        kpi=self._kpi,
+                        stream_usage=True,
+                    )
+                finally:
+                    write_progress(
+                        StatusRuntimeEvent(
+                            status=CONTEXT_COMPACTION_PROGRESS, detail="finished"
+                        )
+                    )
                 if summarized:
                     summary_message = _summary_message(summarized)
                     candidate = [

@@ -6173,11 +6173,13 @@ they reconcile with the recorded totals. Cache reads appear in the input row.
 Reply badges can estimate the input added by each turn. Cached prompt tokens
 still occupy input space in the context window.
 
-`/compact` runs in place on an idle conversation. A successful command adds a
-notice after the latest reply. An automatic compaction adds a notice before
-the corresponding reply. These notices are part of the transcript and survive
-reload. Forking the reply before a manual compaction starts before its notice.
-The latest exchange, attachments and visible messages stay available.
+`/compact` runs in place on an idle conversation. While the summary runs, the
+thread shows a live status labeled automatic or manual. Successful manual
+compaction adds a notice after the latest reply. A committed automatic
+compaction adds a notice before the corresponding reply. These notices are
+part of the transcript and survive reload. Forking the reply before a manual
+compaction starts before its notice. The latest exchange, attachments and
+visible messages stay available.
 
 Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
 immediately through the same handler as a typed command. Typing the complete

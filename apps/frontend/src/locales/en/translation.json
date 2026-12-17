@@ -996,6 +996,8 @@
       "label": "Context window",
       "detail": "{{used}} k used of {{budget}} k ({{remaining}} remaining)",
       "hint": "Estimated size of the history kept for the next reply. Compaction can free up space.",
+      "automaticProgress": "Automatic context compaction in progress...",
+      "manualProgress": "Manual context compaction in progress...",
       "automaticNotice": "Context compacted automatically",
       "manualNotice": "Context compacted with /compact",
       "alreadyCompact": "There is no earlier context to compact",
@@ -6827,7 +6829,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges and shows a notice in the chat. Hover over the ring to see how much space the retained history takes up."
+          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges. The chat shows manual compaction in progress and confirms when it succeeds. Hover over the ring to see how much space the retained history takes up."
         },
         "skill": {
           "title": "Use a skill",

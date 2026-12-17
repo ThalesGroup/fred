@@ -48,7 +48,8 @@ its own, press **Enter** to run it.
 - `/compact` summarizes earlier exchanges in a supported conversation and
   keeps the latest exchange available in full. Wait for the current response
   or approval to finish before using it. The original messages and documents
-  stay accessible. A notice in the conversation confirms successful compaction.
+  stay accessible. The chat shows manual compaction in progress and confirms
+  when it succeeds.
   If the last reply has no checkpoint, continue the conversation before using
   `/compact`.
 - `/clear` asks for confirmation before deleting the conversation and starting

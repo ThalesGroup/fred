@@ -43,6 +43,8 @@ défini, l'effacement est immédiat.
 Dans une conversation longue, l'agent peut résumer les premiers échanges pour
 respecter la fenêtre de contexte du modèle choisi. Vous pouvez relire les
 messages d'origine dans la conversation.
+Pendant le résumé, un message dans le fil précise si la compaction est
+automatique ou manuelle.
 Le fil affiche **Contexte compacté automatiquement** avant la réponse qui
 utilise le résumé, ou **Contexte compacté avec /compact** après la dernière
 réponse quand vous lancez la commande. Ces repères restent visibles après

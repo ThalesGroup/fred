@@ -61,6 +61,7 @@ import {
   detachTurn,
   readTurnMessages,
   registerTurn,
+  setTurnContextCompacting,
   settleTurn,
   takeDetachedTurn,
   turnCallbacks,
@@ -1050,6 +1051,10 @@ export function useChatSse(
         }
 
         case "status": {
+          if (event.status === "context_compaction_progress") {
+            setTurnContextCompacting(turn, event.detail === "started");
+            break;
+          }
           const load = event.skill_load;
           let note: Pick<ChatMessage, "parts" | "metadata"> | undefined;
           if (event.status === "context_compacted") {

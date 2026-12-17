@@ -60,6 +60,25 @@ import { ConversationThread } from "./ConversationThread";
 import { toThreadMessages } from "../toThreadMessages";
 import type { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 
+it("labels an in-flight manual compaction in the conversation", () => {
+  const html = renderToStaticMarkup(
+    <ConversationThread
+      messages={[]}
+      sessionId="session"
+      pendingHitl={null}
+      isLoading={false}
+      isStreaming={false}
+      manualCompacting
+      scrollContainerRef={createRef<HTMLDivElement>()}
+      onHitlAnswer={() => {}}
+      hitlFreeText=""
+      onHitlFreeTextChange={() => {}}
+    />,
+  );
+  expect(html).toContain("chatbot.contextUsage.manualProgress");
+  expect(html).not.toContain("chatbot.contextUsage.manualNotice");
+});
+
 it("shows the automatic and manual compaction notices on either side of the forkable reply", () => {
   const exchange = { session_id: "session", exchange_id: "exchange", timestamp: new Date().toISOString() };
   const messages = toThreadMessages(

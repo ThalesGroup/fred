@@ -996,6 +996,8 @@
       "label": "Fenêtre de contexte",
       "detail": "{{used}} k utilisés sur {{budget}} k ({{remaining}} restant)",
       "hint": "Taille estimée de l'historique conservé pour le prochain échange. La compaction peut libérer de la place.",
+      "automaticProgress": "Compaction automatique du contexte en cours...",
+      "manualProgress": "Compaction manuelle du contexte en cours...",
       "automaticNotice": "Contexte compacté automatiquement",
       "manualNotice": "Contexte compacté avec /compact",
       "alreadyCompact": "Il n'y a pas d'échange plus ancien à compacter",
@@ -6827,7 +6829,7 @@
         },
         "menu": {
           "title": "La liste des commandes",
-          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents et affiche un repère dans le fil. Survolez la couronne pour voir la place occupée par l'historique conservé."
+          "body": "Les prompts et les skills s'ajoutent à votre message. Avec /, la rubrique Commandes permet de lancer directement /new, /fork ou /clear. La suppression demande confirmation. Quand /compact est disponible, il résume les échanges précédents. Le fil indique la compaction manuelle en cours puis sa réussite. Survolez la couronne pour voir la place occupée par l'historique conservé."
         },
         "skill": {
           "title": "Utiliser un skill",

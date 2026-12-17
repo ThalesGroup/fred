@@ -491,6 +491,24 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             ...presentedTodos.map((todo) => `${t(`rework.agentTodoPanel.status.${todo.status}`)}: ${todo.content}`),
           ].join(". ");
   const todoPanelSessionId = chat.sessionId ?? chat.messages[chat.messages.length - 1]?.session_id ?? null;
+  const conversationContext = useConversationContext({
+    scope: JSON.stringify([
+      teamId,
+      agentInstanceId,
+      navigationKey,
+      chat.sessionId,
+      chat.chatProfileId,
+      effectiveChatModel?.capability_id,
+    ]),
+    sessionId: chat.sessionId,
+    profileId: chat.chatProfileId,
+    revision: chat.threadMessages[chat.threadMessages.length - 1]?.id,
+    enabled: !chat.executionDisabled && !forkPending,
+    busy: chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
+    request: chat.conversationContext,
+    onCompacted: chat.markContextCompacted,
+  });
+  const followingLiveWork = chat.waitResponse || conversationContext.compacting;
 
   // Keeps the running turn in view. The key changes when the conversation is
   // replaced or a new user turn starts — the two moments the view jumps to the
@@ -506,7 +524,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     // Session id included: two conversations can hold the same number of turns,
     // and switching between them must still land at the bottom.
     turnKey: `${chat.sessionId ?? ""}:${userTurnCount}`,
-    isStreaming: chat.waitResponse,
+    isStreaming: followingLiveWork,
     hasAnswerText: Boolean(lastTurn?.isStreaming && lastTurn.text),
     traceCount: lastTurn?.traceMessages.length ?? 0,
     isAwaitingHuman: chat.pendingHitl != null,
@@ -515,7 +533,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   // ── Outline rail ────────────────────────────────────────────────────────
   // Frozen while a turn runs: the rail then takes no input, so it can never
   // write the conversation's scroll position while useChatAutoScroll owns it.
-  const outlineFrozen = chat.waitResponse || chat.pendingHitl != null;
+  const outlineFrozen = followingLiveWork || chat.pendingHitl != null;
   // Derived from the messages themselves, then handed back by identity when it
   // describes the same rail. The message list is replaced on every streamed
   // token, so compare turn IDs to keep the rail stable without ignoring
@@ -756,23 +774,6 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const hasToolControls = chat.chatControls.some(
     (control) => control.widget !== "attach_files" && !COMPOSER_CHIP_WIDGETS.has(control.widget),
   );
-  const conversationContext = useConversationContext({
-    scope: JSON.stringify([
-      teamId,
-      agentInstanceId,
-      navigationKey,
-      chat.sessionId,
-      chat.chatProfileId,
-      effectiveChatModel?.capability_id,
-    ]),
-    sessionId: chat.sessionId,
-    profileId: chat.chatProfileId,
-    revision: chat.threadMessages[chat.threadMessages.length - 1]?.id,
-    enabled: !chat.executionDisabled && !forkPending,
-    busy: chat.waitResponse || Boolean(chat.pendingHitl) || chat.isResumingHitl || chat.isRetryingSubmission,
-    request: chat.conversationContext,
-    onCompacted: chat.markContextCompacted,
-  });
   const composerInputDisabled =
     conversationContext.compacting ||
     forkPending ||
@@ -1311,6 +1312,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                         onSkipAllHitl={chat.handleSkipAllHitl}
                         isLoading={conversationUnresolved}
                         isStreaming={chat.waitResponse}
+                        manualCompacting={conversationContext.compacting}
                         scrollContainerRef={scrollContainerRef}
                         onHitlAnswer={chat.handleHitlAnswer}
                         maxChatInputChars={chat.maxChatInputChars}

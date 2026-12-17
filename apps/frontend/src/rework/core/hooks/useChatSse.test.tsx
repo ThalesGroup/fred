@@ -37,7 +37,7 @@
 //    bail before onTurnStarted, and must release the lock so a subsequent
 //    Send is not permanently blocked.
 
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -132,6 +132,7 @@ import {
   markSessionRead,
   subscribeBackgroundSettled,
   abortTurn,
+  useTurnContextCompacting,
   useTurnStatus,
   type TurnStatus,
 } from "./backgroundTurns";
@@ -181,12 +182,17 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
   let root: Root;
   let latest: ReturnType<typeof useChatSse>;
 
-  const mount = () => {
+  const mount = (extra?: ReactNode) => {
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
-      root.render(<TestHost onRender={(h) => (latest = h)} />);
+      root.render(
+        <>
+          <TestHost onRender={(h) => (latest = h)} />
+          {extra}
+        </>,
+      );
     });
   };
 
@@ -516,19 +522,37 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     },
   );
 
-  it("keeps the compaction status beside the reply when the final frame replaces the streamed text", async () => {
-    const events = [
-      { kind: "assistant_delta", delta: "Partial answer" },
-      { kind: "status", status: "context_compacted", rank: 1 },
-      { kind: "final", content: "Complete answer", rank: 2 },
-    ];
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
-    mount();
+  it("keeps automatic compaction progress transient and the committed notice beside the reply", async () => {
+    function Progress() {
+      return <span>{useTurnContextCompacting("session-1") ? "compacting" : "idle"}</span>;
+    }
+
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start: (sink) => (controller = sink) });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stream));
+    const emit = (event: object) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+    mount(<Progress />);
     try {
+      let sent!: Promise<unknown>;
       await act(async () => {
-        await latest.send("Question", "session-1");
+        sent = latest.send("Question", "session-1");
+        await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+        emit({ kind: "status", status: "context_compaction_progress", detail: "started" });
+      });
+      expect(container.textContent).toBe("compacting");
+      expect(latest.messages.every((message) => message.channel !== "system_note")).toBe(true);
+
+      await act(async () => {
+        emit({ kind: "status", status: "context_compaction_progress", detail: "finished" });
+      });
+      expect(container.textContent).toBe("idle");
+
+      await act(async () => {
+        emit({ kind: "assistant_delta", delta: "Partial answer" });
+        emit({ kind: "status", status: "context_compacted", rank: 1 });
+        emit({ kind: "final", content: "Complete answer", rank: 2 });
+        controller.close();
+        await sent;
       });
       expect(latest.messages.slice(-2)).toMatchObject([
         { rank: 1, channel: "system_note", metadata: { context_compaction: "automatic" } },
