@@ -14,17 +14,21 @@
 
 """Router tests: list/get/put/export happy paths + authz (404 missing, 403 foreign).
 
-The auth dependency and the store are both overridden so the routes run offline:
-`authenticate_request` returns a chosen `KeycloakUser`, and the store is the in-memory fake.
+The routes run offline: `authenticate_request` returns a chosen `KeycloakUser`, the
+store is the in-memory fake, and the runtime's real conversation-read check meets
+a bound conversation and a Control Plane answering through a mock transport.
 """
 
 from __future__ import annotations
 
 import asyncio
 import io
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 from urllib.parse import unquote
 
+import httpx
 import pytest
 from docx import Document
 from fastapi import FastAPI
@@ -34,9 +38,20 @@ from fred_capability_writable_document.router import build_router
 from fred_capability_writable_document.store import WritableDocumentRecord
 from fred_core import AssertedUser, KeycloakUser
 from fred_core.security.oidc import authenticate_request
+from fred_runtime.app import history_access
+from fred_runtime.runtime_context import RuntimeConfig, RuntimeContext
 from port_fakes import FakeWritableDocumentStore
 
 _PREFIX = "/capabilities/writable_document"
+_BEARER = "Bearer person-token"
+_SPACE = "11111111-1111-4111-8111-111111111111"
+_BINDING = {
+    "subject_id": "u-1",
+    "space_id": _SPACE,
+    "instance_id": "22222222-2222-4222-8222-222222222222",
+    "template_id": "33333333-3333-4333-8333-333333333333",
+    "runtime_id": "pod",
+}
 
 
 def _user(uid: str) -> KeycloakUser:
@@ -57,6 +72,49 @@ def _seed(fake: FakeWritableDocumentStore, **overrides) -> None:
     asyncio.run(fake.upsert(record))
 
 
+@dataclass
+class _ControlPlane:
+    """Answers the person's conversation read: 200 while they can read it."""
+
+    checkpointer: AsyncMock
+    status: int = 200
+    calls: list[httpx.Request] = field(default_factory=list)
+
+    def respond(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append(request)
+        return httpx.Response(
+            self.status,
+            json={
+                "session_id": "s-1",
+                "space_id": _SPACE,
+                "agent_instance_id": _BINDING["instance_id"],
+                "template_id": _BINDING["template_id"],
+                "runtime_id": "pod",
+            },
+        )
+
+
+@pytest.fixture(autouse=True)
+def control_plane(monkeypatch):
+    checkpointer = AsyncMock()
+    checkpointer.aget_conversation_binding.return_value = dict(_BINDING)
+    authority = _ControlPlane(checkpointer)
+    client = httpx.AsyncClient(transport=httpx.MockTransport(authority.respond))
+    context = RuntimeContext(
+        RuntimeConfig(
+            knowledge_flow_url="https://unused.invalid",
+            service_name="pod",
+            control_plane_url="https://cp.invalid/api",
+            control_plane_http_client=client,
+            history_store=AsyncMock(),
+            checkpointer=checkpointer,
+        )
+    )
+    monkeypatch.setattr(history_access, "get_runtime_context", lambda: context)
+    yield authority
+    asyncio.run(client.aclose())
+
+
 @pytest.fixture()
 def app_client():
     fake = FakeWritableDocumentStore()
@@ -64,7 +122,7 @@ def app_client():
     app = FastAPI()
     app.include_router(build_router(), prefix=_PREFIX)
     app.dependency_overrides[authenticate_request] = lambda: _user("u-1")
-    client = TestClient(app)
+    client = TestClient(app, headers={"Authorization": _BEARER})
     try:
         yield client, fake, app
     finally:
@@ -243,7 +301,7 @@ _ROUTES = [
     ],
 )
 def test_only_the_persons_own_credential_reaches_a_draft(
-    app_client, method: str, path: str, caller
+    app_client, control_plane, method: str, path: str, caller
 ) -> None:
     client, fake, app = app_client
     _seed(fake, user_id="u-1")
@@ -252,6 +310,49 @@ def test_only_the_persons_own_credential_reaches_a_draft(
     assert resp.status_code == 403
     assert resp.json() == {"detail": "Person credential required"}
     assert asyncio.run(fake.get("s-1", "doc-1")).content_md == "# Report\n\nBody"
+    assert control_plane.calls == []
+
+
+@pytest.mark.parametrize("method,path", _ROUTES)
+def test_a_draft_is_checked_against_the_persons_current_read(
+    app_client, control_plane, method: str, path: str
+) -> None:
+    client, fake, _app = app_client
+    _seed(fake, user_id="u-1")
+    resp = client.request(method, f"{_PREFIX}{path}", json={"content_md": "edit"})
+    assert resp.status_code == (204 if method == "DELETE" else 200)
+    [request] = control_plane.calls
+    assert request.url == f"https://cp.invalid/api/spaces/{_SPACE}/sessions/s-1"
+    assert request.headers["Authorization"] == _BEARER
+
+
+@pytest.mark.parametrize("method,path", _ROUTES)
+@pytest.mark.parametrize("refusal", [403, 404, 409])
+def test_a_person_who_lost_read_gets_the_historys_404(
+    app_client, control_plane, method: str, path: str, refusal: int
+) -> None:
+    client, fake, _app = app_client
+    _seed(fake, user_id="u-1")
+    control_plane.status = refusal
+    resp = client.request(method, f"{_PREFIX}{path}", json={"content_md": "edit"})
+    assert resp.status_code == 404
+    assert resp.json() == {"detail": "Conversation unavailable"}
+    assert resp.headers["Cache-Control"] == "no-store"
+    record = asyncio.run(fake.get("s-1", "doc-1"))
+    assert record is not None and record.content_md == "# Report\n\nBody"
+
+
+def test_listing_a_conversation_without_drafts_asks_no_one(
+    app_client, control_plane
+) -> None:
+    client, fake, _app = app_client
+    _seed(fake, user_id="u-2")  # another person's draft is not the caller's
+    control_plane.status = 404  # as before the first turn binds the conversation
+    resp = client.get(f"{_PREFIX}/sessions/s-1/documents")
+    assert resp.status_code == 200
+    assert resp.json() == []
+    assert control_plane.calls == []
+    control_plane.checkpointer.aget_conversation_binding.assert_not_awaited()
 
 
 def test_export_md_passthrough(app_client):

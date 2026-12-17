@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, create_autospec
 
 import pytest
 from fastapi.testclient import TestClient
+from fred_capability_writable_document import router as router_module
 from fred_capability_writable_document import store as store_module
 from fred_capability_writable_document.capability import WritableDocumentCapability
 from fred_capability_writable_document.store import (
@@ -17,6 +18,7 @@ from fred_core.common import get_config
 from fred_core.security import oidc
 from fred_runtime.app import agent_app
 from fred_runtime.app.config import AgentPodConfig
+from fred_runtime.app.history_access import require_history_person
 from fred_runtime.capabilities import CapabilityRegistry
 from fred_runtime.common.outbound_credentials import (
     get_delegation_runtime,
@@ -31,6 +33,7 @@ from fred_runtime.runtime_context import (
 from test_app_security import DELEGATED, PERSON, SERVICE, terms_app
 
 BASE = "/pod/capabilities/writable_document/sessions/session-a/documents"
+BEARER = {"Authorization": "Bearer person-token"}
 REQUESTS = [
     ("GET", BASE),
     ("GET", f"{BASE}/doc-a"),
@@ -73,6 +76,13 @@ def pod(monkeypatch):
     store.list_for_session.return_value = [store.get.return_value]
     store.upsert.side_effect = lambda record, *, require_existing=False: record
     monkeypatch.setattr(store_module, "_provider", lambda: store)
+
+    async def readable(session_id, caller, authorization, **_):
+        # Control Plane's read of the conversation is covered by the capability's
+        # router tests; the person-credential refusal stays the real one.
+        return require_history_person(caller, authorization)
+
+    monkeypatch.setattr(router_module, "authorize_history_read", readable)
     try:
         set_runtime_context(
             RuntimeContext(
@@ -103,7 +113,7 @@ def test_mount_refuses_before_capability_store(
 ):
     app, store = pod
     terms_app(subject, app=app, accepted=False, error=error)
-    client = TestClient(app)
+    client = TestClient(app, headers=BEARER)
     try:
         response = client.request(method, path, json={"content_md": "edit"})
     finally:
@@ -126,7 +136,7 @@ def test_mount_admits_owner_once(pod, method, path):
         return await authenticate()
 
     app.dependency_overrides[oidc.authenticate_request] = identity
-    client = TestClient(app)
+    client = TestClient(app, headers=BEARER)
     try:
         response = client.request(method, path, json={"content_md": "edit"})
     finally:
@@ -147,7 +157,7 @@ def test_mount_admits_owner_once(pod, method, path):
 def test_mount_refuses_a_run_or_workload_before_the_store(pod, method, path, subject):
     app, store = pod
     terms_app(subject, app=app)
-    client = TestClient(app)
+    client = TestClient(app, headers=BEARER)
     try:
         response = client.request(method, path, json={"content_md": "edit"})
     finally:
@@ -170,7 +180,7 @@ def test_mount_keeps_missing_then_foreign_owner_refusals(
         None if missing else replace(store.get.return_value, user_id="other-person")
     )
     terms_app(PERSON, app=app)
-    client = TestClient(app)
+    client = TestClient(app, headers=BEARER)
     try:
         response = client.request(method, path, json={"content_md": "edit"})
     finally:
@@ -186,7 +196,7 @@ def test_mount_lists_only_the_effective_persons_documents(pod):
         replace(store.get.return_value, document_id="foreign", user_id="other-person")
     )
     terms_app(PERSON, app=app)
-    client = TestClient(app)
+    client = TestClient(app, headers=BEARER)
     try:
         response = client.get(BASE)
     finally:
@@ -203,7 +213,7 @@ def test_mount_rejects_invalid_jwt_before_terms_or_store(
     app, engine, _ = terms_app(PERSON, app=app)
     del app.dependency_overrides[oidc.authenticate_request]
     monkeypatch.setattr(oidc, "KEYCLOAK_ENABLED", True)
-    client = TestClient(app)
+    client = TestClient(app, headers=BEARER)
     try:
         response = client.request(
             method,

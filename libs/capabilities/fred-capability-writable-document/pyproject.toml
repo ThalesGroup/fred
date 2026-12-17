@@ -9,6 +9,8 @@ authors = [{ name = "Thales", email = "noreply@thalesgroup.com" }]
 dependencies = [
   "fred-core>=5.0.0,<6",
   "fred-sdk[agents]>=5.0.0,<6",
+  # The router reuses the runtime's canonical conversation authorization.
+  "fred-runtime>=5.0.0,<6",
   "pydantic>=2.7.0,<3.0.0",
   "langchain-core>=0.3.0",
   "langchain>=0.3.0",
@@ -85,9 +87,4 @@ dev = [
   "pytest-cov>=6.2.1",
   "pytest-socket>=0.7.0",
   "ruff>=0.12.5",
-  # Test-only: the `CapabilityRegistry` boot-invariant test (RFC §7.1) lives in
-  # fred-runtime. NOT a [project.dependencies] entry — the store and the Alembic
-  # env read `storage.postgres` through fred-core, so nothing this package ships
-  # at runtime needs the pod.
-  "fred-runtime>=5.0.0,<6",
 ]
