@@ -1061,6 +1061,9 @@
       "sent_other": "{{count, number}} tokens envoyés",
       "total_one": "{{count, number}} jeton cumulé",
       "total_other": "{{count, number}} jetons cumulés",
+      "input": "Entrée {{count, number}}",
+      "output": "Sortie {{count, number}}",
+      "inputCache": "{{inputTokens, number}} jetons d'entrée des appels au modèle, dont {{readTokens, number}} lus en cache",
       "totalHint": "Somme des jetons d'entrée et de sortie affichés sous les réponses. Les échanges déjà résumés sont aussi comptés."
     },
     "attachFiles": "Joindre des fichiers",

@@ -1157,7 +1157,28 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                     </div>
                     <div className={styles.topBarRight}>
                       {conversationTokens.total_tokens > 0 && (
-                        <Tooltip text={t("chatbot.conversationTokenUsage.totalHint")}>
+                        <Tooltip
+                          content={
+                            <span className={styles.conversationTokenDetails}>
+                              <span>
+                                {t("chatbot.conversationTokenUsage.input", { count: conversationTokens.input_tokens })}
+                                {conversationTokens.promptCache && (
+                                  <span className={styles.conversationTokenCache}>
+                                    {t("chatbot.conversationTokenUsage.inputCache", conversationTokens.promptCache)}
+                                  </span>
+                                )}
+                              </span>
+                              <span>
+                                {t("chatbot.conversationTokenUsage.output", {
+                                  count: conversationTokens.output_tokens,
+                                })}
+                              </span>
+                              <span className={styles.conversationTokenHint}>
+                                {t("chatbot.conversationTokenUsage.totalHint")}
+                              </span>
+                            </span>
+                          }
+                        >
                           <span className={styles.conversationTokens} tabIndex={0}>
                             {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
                           </span>

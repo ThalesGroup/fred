@@ -86,10 +86,23 @@ vi.mock("react-i18next", () => ({
     // The values a command error is built from are part of the message.
     t: (
       key: string,
-      options?: { command?: string; limit?: number; used?: string; budget?: string; remaining?: string },
+      options?: {
+        command?: string;
+        limit?: number;
+        used?: string;
+        budget?: string;
+        remaining?: string;
+        count?: number;
+        inputTokens?: number;
+        readTokens?: number;
+      },
     ) => {
       if (key === "chatbot.contextUsage.detail")
         return `${options?.used} k / ${options?.budget} k (${options?.remaining} remaining)`;
+      if (key === "chatbot.conversationTokenUsage.inputCache")
+        return `${key}:${options?.readTokens}/${options?.inputTokens}`;
+      if (key.startsWith("chatbot.conversationTokenUsage.") && options?.count !== undefined)
+        return `${key}:${options.count}`;
       return key.startsWith("chatbot.commandMenu.runError") && options
         ? `${key}:${options.command ?? options.limit}`
         : key;
@@ -503,6 +516,59 @@ it("waits for history revalidation before targeting a search match from the cach
     isHistorySettled: true,
   };
   expect(renderToStaticMarkup(page)).toContain('data-search-rank="0"');
+});
+
+it("shows the cumulative input and output and the reported model cache share on hover", () => {
+  const replies = [
+    { context: 100, input: 300, output: 10 },
+    { context: 150, input: 500, output: 20, cacheRead: 350 },
+    { context: 165, input: 800, output: 20, cacheRead: 600 },
+  ].map<ChatMessage>(({ context, input, output, cacheRead }, rank) => ({
+    session_id: "session-1",
+    exchange_id: `exchange-${rank}`,
+    rank,
+    timestamp: "2026-12-17T14:00:00Z",
+    role: "assistant",
+    channel: "final",
+    parts: [{ type: "text", text: "Reply" }],
+    metadata: {
+      context_tokens: context,
+      token_usage: {
+        input_tokens: input,
+        output_tokens: output,
+        total_tokens: input + output,
+        cache_read_tokens: cacheRead,
+      },
+    },
+  }));
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const showReplies = (messages: ChatMessage[]) => {
+    chatValue = { ...baseChatValue(messages), threadMessages: toThreadMessages(messages, false) };
+    act(() => root.render(<ManagedChatPage />));
+  };
+  const counter = (total: number) =>
+    [...container.querySelectorAll('span[tabindex="0"]')].find(
+      (span) => span.textContent === `chatbot.conversationTokenUsage.total:${total}`,
+    );
+  const tooltip = () => document.querySelector('[role="tooltip"]')?.textContent;
+  try {
+    showReplies(replies.slice(0, 1));
+    act(() => counter(110)?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.input:100");
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.output:10");
+    expect(tooltip()).not.toContain("chatbot.conversationTokenUsage.inputCache");
+
+    showReplies(replies);
+    expect(counter(215)).toBeDefined();
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.input:165");
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.output:50");
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.inputCache:950/1300");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
 });
 
 describe("ManagedChatPage conversation files", () => {

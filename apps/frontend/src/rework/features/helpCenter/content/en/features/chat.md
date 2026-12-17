@@ -49,7 +49,9 @@ reply when you run the command. These notices stay visible after reloading.
   or use Tab to see the tokens used, the model's input budget and the percentage
   remaining. The estimate updates after a reply, a model change or `/compact`.
 - The **cumulative token count** at the top adds the input and output counts
-  shown under replies, including those from summarized exchanges.
+  shown under replies, including those from summarized exchanges. Hover over
+  the count or reach it with Tab to see the breakdown. Under **Input**, the
+  cache share uses the recorded input token counts from model calls.
 
 Tokens read from the provider's cache are part of the input and take up space
 in the context window.

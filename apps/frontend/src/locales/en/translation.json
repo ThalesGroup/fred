@@ -1061,6 +1061,9 @@
       "sent_other": "{{count, number}} tokens sent",
       "total_one": "{{count, number}} cumulative token",
       "total_other": "{{count, number}} cumulative tokens",
+      "input": "Input {{count, number}}",
+      "output": "Output {{count, number}}",
+      "inputCache": "{{inputTokens, number}} input tokens across model calls, including {{readTokens, number}} read from cache",
       "totalHint": "Adds the input and output token counts shown under replies, including those from summarized exchanges."
     },
     "attachFiles": "Attach files",

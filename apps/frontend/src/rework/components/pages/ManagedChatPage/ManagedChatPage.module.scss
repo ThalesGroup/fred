@@ -292,6 +292,24 @@
   white-space: nowrap;
 }
 
+.conversationTokenDetails {
+  display: grid;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-xs) var(--spacing-s);
+  max-inline-size: 34ch;
+}
+
+.conversationTokenCache,
+.conversationTokenHint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.conversationTokenCache {
+  display: block;
+  padding-inline-start: var(--spacing-xs);
+}
+
 /* ── Conversation stage — positioning context for the outline rail ───────
    Wraps the scroll container alone, not the composer below it: the rail
    centres itself on this box, and anchoring it on .mainColumn would push that

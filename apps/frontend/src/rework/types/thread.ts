@@ -50,11 +50,10 @@ export interface ThreadMessage {
    * renderer are skipped visually but stay present here.
    */
   uiParts: RawUiPart[];
-  /** Billed usage for the turn — every model call summed, which is what the
-   *  provider charges and what the conversation header totals. A ReAct turn
-   *  re-sends the whole context per call, so this legitimately counts the
-   *  same history several times. */
+  /** Provider usage summed across the model calls in the turn. */
   tokenUsage?: TokenUsage | null;
+  /** Model input and cache reads from the recorded turn usage. */
+  promptCache?: { inputTokens: number; readTokens: number };
   /** Context size at the end of the turn (#2403) — the anchor the next turn
    *  subtracts from to work out what it genuinely added. */
   contextTokens?: number | null;

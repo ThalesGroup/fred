@@ -211,8 +211,9 @@ export function marginalTokenUsage(
 }
 
 // Sum the figures shown under replies so readers can reconcile them with the header.
-export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
+export function conversationTokenTotals(messages: ThreadMessage[]) {
   const total: TokenUsage = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
+  let promptCache: ThreadMessage["promptCache"];
 
   for (const message of messages) {
     // Same fallback the badge applies: a turn with no marginal figure shows
@@ -222,9 +223,14 @@ export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
     total.input_tokens += shown.input_tokens;
     total.output_tokens += shown.output_tokens;
     total.total_tokens += shown.total_tokens;
+    if (message.promptCache) {
+      promptCache ??= { inputTokens: 0, readTokens: 0 };
+      promptCache.inputTokens += message.promptCache.inputTokens;
+      promptCache.readTokens += message.promptCache.readTokens;
+    }
   }
 
-  return total;
+  return { ...total, promptCache };
 }
 
 function dialogueText(message: ChatMessage): string {
@@ -514,15 +520,22 @@ export function toThreadMessages(
       const uiParts: RawUiPart[] = [];
       const partKeys = new Set<string>();
       let tokenUsage: TokenUsage | null = null;
+      let promptCache: ThreadMessage["promptCache"];
       let contextTokens: number | null = null;
       for (const message of metadataMessages) {
         const meta = message.metadata;
         if (meta?.token_usage) {
           const usage = meta.token_usage;
           tokenUsage ??= { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
-          tokenUsage.input_tokens += usage.input_tokens ?? 0;
+          const inputTokens = usage.input_tokens ?? 0;
+          tokenUsage.input_tokens += inputTokens;
           tokenUsage.output_tokens += usage.output_tokens ?? 0;
           tokenUsage.total_tokens += usage.total_tokens ?? 0;
+          if (inputTokens > 0 && usage.cache_read_tokens != null) {
+            promptCache ??= { inputTokens: 0, readTokens: 0 };
+            promptCache.inputTokens += inputTokens;
+            promptCache.readTokens += usage.cache_read_tokens;
+          }
         }
         if (typeof meta?.context_tokens === "number") {
           contextTokens = meta.context_tokens;
@@ -571,6 +584,7 @@ export function toThreadMessages(
         sources,
         uiParts,
         tokenUsage,
+        promptCache,
         contextTokens,
         marginalTokenUsage: marginal,
       });
