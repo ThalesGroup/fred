@@ -204,15 +204,8 @@ def test_export_docx(
 
 @pytest.mark.parametrize("format", ["docx", "md"])
 @pytest.mark.parametrize("owner", ["u-1", "u-2", None])
-@pytest.mark.parametrize("delegated", [False, True])
-def test_export_identity_and_access(
-    app_client, format: str, owner: str | None, delegated: bool
-) -> None:
-    client, fake, app = app_client
-    if delegated:
-        app.dependency_overrides[authenticate_request] = lambda: AssertedUser(
-            uid="u-1", client_id="workload", run_id="run-1", agent_id="agent-1"
-        )
+def test_export_identity_and_access(app_client, format: str, owner: str | None) -> None:
+    client, fake, _app = app_client
     if owner is not None:
         _seed(fake, user_id=owner)
     resp = client.get(
@@ -226,8 +219,39 @@ def test_export_identity_and_access(
         assert resp.text == "# Report\n\nBody"
     else:
         doc = Document(io.BytesIO(resp.content))
-        assert doc.core_properties.author == ("" if delegated else "u-1")
-        assert doc.core_properties.last_modified_by == ("" if delegated else "u-1")
+        assert doc.core_properties.author == "u-1"
+        assert doc.core_properties.last_modified_by == "u-1"
+
+
+_ROUTES = [
+    ("GET", "/sessions/s-1/documents"),
+    ("GET", "/sessions/s-1/documents/doc-1"),
+    ("PUT", "/sessions/s-1/documents/doc-1"),
+    ("DELETE", "/sessions/s-1/documents/doc-1"),
+    ("GET", "/sessions/s-1/documents/doc-1/export?format=md"),
+]
+
+
+@pytest.mark.parametrize("method,path", _ROUTES)
+@pytest.mark.parametrize(
+    "caller",
+    [
+        # A run speaking for the owner could otherwise reach every conversation.
+        AssertedUser(uid="u-1", client_id="workload", run_id="run-1", agent_id="a-1"),
+        KeycloakUser(uid="u-1", username="u-1", roles=["service_agent"]),
+        KeycloakUser(uid="u-1", username="u-1", roles=[], service_account=True),
+    ],
+)
+def test_only_the_persons_own_credential_reaches_a_draft(
+    app_client, method: str, path: str, caller
+) -> None:
+    client, fake, app = app_client
+    _seed(fake, user_id="u-1")
+    app.dependency_overrides[authenticate_request] = lambda: caller
+    resp = client.request(method, f"{_PREFIX}{path}", json={"content_md": "edit"})
+    assert resp.status_code == 403
+    assert resp.json() == {"detail": "Person credential required"}
+    assert asyncio.run(fake.get("s-1", "doc-1")).content_md == "# Report\n\nBody"
 
 
 def test_export_md_passthrough(app_client):

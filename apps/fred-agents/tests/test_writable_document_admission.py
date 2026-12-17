@@ -117,11 +117,10 @@ def test_mount_refuses_before_capability_store(
 
 
 @pytest.mark.parametrize("method,path", REQUESTS)
-@pytest.mark.parametrize("subject", [PERSON, DELEGATED])
-def test_mount_admits_owner_once(pod, method, path, subject):
+def test_mount_admits_owner_once(pod, method, path):
     app, store = pod
-    app, _, connection = terms_app(subject, app=app)
-    authenticate = AsyncMock(return_value=subject)
+    app, _, connection = terms_app(PERSON, app=app)
+    authenticate = AsyncMock(return_value=PERSON)
 
     async def identity():
         return await authenticate()
@@ -143,6 +142,24 @@ def test_mount_admits_owner_once(pod, method, path, subject):
         store.delete.assert_awaited_once_with("session-a", "doc-a", PERSON.uid)
 
 
+@pytest.mark.parametrize("method,path", REQUESTS)
+@pytest.mark.parametrize("subject", [DELEGATED, SERVICE])
+def test_mount_refuses_a_run_or_workload_before_the_store(pod, method, path, subject):
+    app, store = pod
+    terms_app(subject, app=app)
+    client = TestClient(app)
+    try:
+        response = client.request(method, path, json={"content_md": "edit"})
+    finally:
+        client.close()
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Person credential required"}
+    store.get.assert_not_awaited()
+    store.list_for_session.assert_not_awaited()
+    store.upsert.assert_not_awaited()
+    store.delete.assert_not_awaited()
+
+
 @pytest.mark.parametrize("method,path", REQUESTS[1:])
 @pytest.mark.parametrize("missing,status", [(False, 403), (True, 404)])
 def test_mount_keeps_missing_then_foreign_owner_refusals(
@@ -152,7 +169,7 @@ def test_mount_keeps_missing_then_foreign_owner_refusals(
     store.get.return_value = (
         None if missing else replace(store.get.return_value, user_id="other-person")
     )
-    terms_app(DELEGATED, app=app)
+    terms_app(PERSON, app=app)
     client = TestClient(app)
     try:
         response = client.request(method, path, json={"content_md": "edit"})
@@ -168,7 +185,7 @@ def test_mount_lists_only_the_effective_persons_documents(pod):
     store.list_for_session.return_value.append(
         replace(store.get.return_value, document_id="foreign", user_id="other-person")
     )
-    terms_app(DELEGATED, app=app)
+    terms_app(PERSON, app=app)
     client = TestClient(app)
     try:
         response = client.get(BASE)
