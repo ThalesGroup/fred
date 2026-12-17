@@ -88,6 +88,11 @@ one extracting and two waiting. This is not a global submission limit.
 
 ## What DevOps deploys
 
+For a worker reached by URL, see
+[remote Knowledge Flow extraction](../ops/REMOTE-KNOWLEDGE-FLOW-EXTRACTION.md).
+The base Temporal activities continue to serve the role queues and dispatch
+the configured profiles to an external extractor.
+
 | Mode | Worker layout | Purpose |
 | --- | --- | --- |
 | Everyday local development | One process serves all four roles/queues | Simple setup; profiles share resources |

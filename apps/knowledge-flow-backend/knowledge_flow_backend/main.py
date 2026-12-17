@@ -136,6 +136,19 @@ def create_app() -> FastAPI:
     docs_enabled = read_env_bool("PRODUCTION_FASTAPI_DOCS_ENABLED", default=True)
     logger.info("%s FastAPI docs/openapi endpoints enabled=%s", LOG_PREFIX, docs_enabled)
 
+    remote_router = None
+    remote_sweep = None
+    if configuration.remote_extraction is not None:
+        from functools import partial
+
+        from knowledge_flow_backend.features.scheduler.remote_attempts import RemoteAttempts
+        from knowledge_flow_backend.features.scheduler.remote_callbacks import remote_callback_router, sweep_remote_attempts
+
+        attempts = RemoteAttempts(application_context.get_pg_async_engine())
+        content = application_context.get_content_store()
+        remote_router = remote_callback_router(base_url, configuration.remote_extraction, attempts, content, artifacts_prefix=configuration.storage.tabular_store.artifacts_prefix)
+        remote_sweep = partial(sweep_remote_attempts, attempts, content)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         await enforce_account_status(application_context.get_rebac_engine())
@@ -199,9 +212,14 @@ def create_app() -> FastAPI:
                 retry_submissions = ingestion_scheduler.delivery().retry_pending
             task_sweeper_task = asyncio.create_task(run_reconcile_sweeper(_task_service, before_reconcile=retry_submissions))
 
+        remote_sweeper_task = asyncio.create_task(remote_sweep()) if remote_sweep else None
         try:
             yield
         finally:
+            if remote_sweeper_task:
+                remote_sweeper_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await remote_sweeper_task
             if task_sweeper_task:
                 task_sweeper_task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -334,6 +352,8 @@ def create_app() -> FastAPI:
     logger.info("%s All controllers registered.", LOG_PREFIX)
     app.include_router(monitoring_router)
     app.include_router(router)
+    if remote_router is not None:
+        app.include_router(remote_router)
     mcp_prefix = "/knowledge-flow/v1"
 
     mount_fastapi_tools(

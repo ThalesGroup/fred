@@ -60,7 +60,6 @@ class PdfMarkdownProcessor(BaseMarkdownProcessor):
     """
 
     DESCRIPTION = "PDF-to-Markdown converter"
-    BASE_FOLDER = "/tmp"
 
     def __init__(self) -> None:
         super().__init__()
@@ -333,7 +332,7 @@ class PdfMarkdownProcessor(BaseMarkdownProcessor):
         output_markdown_path = output_dir / "output.md"
 
         # Primary extraction: configured extractor
-        work_dir = tempfile.mkdtemp(dir=self.BASE_FOLDER)
+        work_dir = tempfile.mkdtemp()
         try:
             output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -351,6 +350,9 @@ class PdfMarkdownProcessor(BaseMarkdownProcessor):
         except ImportError:
             raise
         except Exception as e:
+            remote = get_configuration().remote_extractor
+            if remote is not None and remote.require_cuda:
+                raise
             logger.warning(f"PDF extraction failed, trying markitdown: {e}", exc_info=True)
         finally:
             self._remove_all_files(work_dir)

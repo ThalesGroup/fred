@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 from minio import Minio
 from minio.error import S3Error
 
+from knowledge_flow_backend.common.cancellation import raise_if_cancelled
 from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, DocumentFileSelector, FileMetadata, StoredObjectInfo
 
 logger = logging.getLogger(__name__)
@@ -152,6 +153,7 @@ class MinioStorageBackend(BaseContentStore):
 
         for file_path in local_path.rglob("*"):
             if file_path.is_file():
+                raise_if_cancelled("uploading document files")
                 relative_path = file_path.relative_to(local_path)
                 object_name = f"{document_uid}/{subfolder}/{relative_path}"
 

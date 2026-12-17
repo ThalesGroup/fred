@@ -20,7 +20,7 @@ from collections.abc import Collection
 from typing import Optional
 
 from fred_core import KeycloakUser
-from fred_core.documents.document_structures import DocumentMetadata, ProcessingStage, SourceType
+from fred_core.documents.document_structures import DocumentMetadata, ProcessingStage, ProcessingStatus, SourceType
 
 from knowledge_flow_backend.application_context import EXTENSION_CATEGORY, ApplicationContext
 from knowledge_flow_backend.common.processing_profile_context import coerce_processing_profile, processing_profile_scope
@@ -84,6 +84,9 @@ class IngestionService:
         indexed = previous.model_copy(deep=True)
 
         previous.processing.stages = {}
+        if self.context.get_config().remote_extraction is not None:
+            # Fence publication before replacing the original bytes at the same UID.
+            previous.set_stage_status(ProcessingStage.RAW_AVAILABLE, ProcessingStatus.IN_PROGRESS)
         if not await self.persist_progress(user, previous):
             # Deleted between the read above and this write: nothing to replace,
             # and nothing of ours to purge.

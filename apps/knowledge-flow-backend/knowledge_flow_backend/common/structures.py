@@ -38,6 +38,7 @@ from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, field_validator, 
 from pydantic.json_schema import WithJsonSchema
 
 from knowledge_flow_backend.common.model_api_keys import api_key_for_role
+from knowledge_flow_backend.common.remote_extraction import RemoteExtractionConfig, RemoteExtractorConfig
 
 """
 This module defines the top level data structures used by controllers, processors
@@ -1171,11 +1172,20 @@ class Configuration(BaseModel):
     library_output_processors: Optional[List[LibraryProcessorConfig]] = None
     content_storage: ContentStorageConfig = Field(..., description="Content Storage configuration")
     scheduler: SchedulerConfig
+    remote_extraction: RemoteExtractionConfig | None = None
+    remote_extractor: RemoteExtractorConfig | None = None
     processing: ProcessingConfig = Field(default_factory=ProcessingConfig, description="A collection of feature flags to enable or disable optional functionality.")
     document_sources: Dict[str, DocumentSourceConfig] = Field(default_factory=dict, description="Mapping of source_tag identifiers to push/pull source configurations")
     storage: StorageConfig
     mcp: MCPConfig = Field(default_factory=MCPConfig, description="Feature toggles for MCP-only endpoints and servers.")
     filesystem: FilesystemConfig = Field(..., description="Filesystem backend configuration.")
+
+    @model_validator(mode="after")
+    def require_remote_temporal_and_postgres(self) -> "Configuration":
+        """Validate locking and delivery dependencies at the base."""
+        if self.remote_extraction is not None and (self.storage.postgres.sqlite_path or not self.scheduler.enabled or self.scheduler.backend != SchedulerBackend.TEMPORAL):
+            raise ValueError("Remote extraction requires Temporal and PostgreSQL at the base")
+        return self
 
     @model_validator(mode="after")
     def require_reranker_credential(self) -> "Configuration":

@@ -121,6 +121,7 @@ async def to_thread_with_heartbeat(
     heartbeat_details: dict[str, Any] | None = None,
     heartbeat_interval_seconds: float = 5.0,
     drain_on_cancel: bool = False,
+    keep_until_stopped: bool = False,
     **kwargs: Any,
 ) -> T:
     """
@@ -190,6 +191,7 @@ async def to_thread_with_heartbeat(
                     thread_outcome,
                     heartbeat_details=heartbeat_details or {},
                     heartbeat_interval_seconds=heartbeat_interval_seconds,
+                    keep_until_stopped=keep_until_stopped,
                 )
             raise
         finally:
@@ -211,6 +213,7 @@ async def _drain_cancelled_thread(
     *,
     heartbeat_details: dict[str, Any],
     heartbeat_interval_seconds: float,
+    keep_until_stopped: bool = False,
 ) -> None:
     """Hold a cancelled activity open until its worker thread stops writing.
 
@@ -229,7 +232,7 @@ async def _drain_cancelled_thread(
     """
     loop = asyncio.get_running_loop()
     signalled_at = loop.time()
-    deadline = signalled_at + THREAD_CANCEL_DRAIN_MAX_SECONDS
+    deadline = float("inf") if keep_until_stopped else signalled_at + THREAD_CANCEL_DRAIN_MAX_SECONDS
     next_heartbeat = signalled_at + heartbeat_interval_seconds
     label = f"stage={heartbeat_details.get('stage', '?')} document_uid={heartbeat_details.get('document_uid', '?')}"
     while not thread_done.is_set():
@@ -243,7 +246,11 @@ async def _drain_cancelled_thread(
             return
         # Fine-grained tick so the drain notices the thread stopping within
         # ~250ms; heartbeats keep their own slower cadence.
-        await asyncio.sleep(min(0.25, heartbeat_interval_seconds, deadline - now))
+        try:
+            await asyncio.sleep(min(0.25, heartbeat_interval_seconds, deadline - now))
+        except asyncio.CancelledError:
+            if not keep_until_stopped:
+                raise
         if loop.time() >= next_heartbeat:
             _heartbeat_if_in_activity(heartbeat_details)
             next_heartbeat = loop.time() + heartbeat_interval_seconds

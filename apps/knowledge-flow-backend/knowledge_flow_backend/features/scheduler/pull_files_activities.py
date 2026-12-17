@@ -34,6 +34,7 @@ from knowledge_flow_backend.features.scheduler.kpi_utils import (
     emit_temporal_activity_result_kpis,
 )
 from knowledge_flow_backend.features.scheduler.logging_context import ingestion_activity
+from knowledge_flow_backend.features.scheduler.remote_publication import remote_publication
 from knowledge_flow_backend.features.scheduler.scheduler_structures import FileToProcess
 
 logger = logging.getLogger(__name__)
@@ -147,10 +148,14 @@ async def pull_input_process(
     from knowledge_flow_backend.features.ingestion.ingestion_service import get_ingestion_service
 
     ingestion_service = get_ingestion_service()
+    publication = remote_publication(ingestion_service, user, metadata, profile)
 
     try:
-        metadata.set_stage_status(ProcessingStage.PREVIEW_READY, ProcessingStatus.IN_PROGRESS)
-        raise_if_document_deleted(await ingestion_service.persist_progress(user, metadata=metadata), metadata.document_uid)
+        if publication is not None:
+            await publication.begin()
+        else:
+            metadata.set_stage_status(ProcessingStage.PREVIEW_READY, ProcessingStatus.IN_PROGRESS)
+            raise_if_document_deleted(await ingestion_service.persist_progress(user, metadata=metadata), metadata.document_uid)
 
         with tempfile.TemporaryDirectory(prefix=f"doc-{metadata.document_uid}-") as tmpdir:
             working_dir = pathlib.Path(tmpdir)
@@ -173,7 +178,7 @@ async def pull_input_process(
                 },
             )
 
-            await extract_document(
+            source_revision = await extract_document(
                 input_path=resolved_input_file,
                 output_dir=output_dir,
                 metadata=metadata,
@@ -193,20 +198,23 @@ async def pull_input_process(
                     },
                 ),
             )
-            await to_thread_with_heartbeat(
-                ingestion_service.save_output,
-                user,
-                metadata,
-                output_dir,
-                heartbeat_details={
-                    "stage": "pull_input_save_output",
-                    "document_uid": metadata.document_uid,
-                },
-            )
+            if publication is not None:
+                if source_revision is None:
+                    raise RuntimeError("Remote extraction did not provide a source revision")
+                await publication.publish(output_dir, source_revision, resolved_input_file.suffix.lower())
+            else:
+                await to_thread_with_heartbeat(
+                    ingestion_service.save_output,
+                    user,
+                    metadata,
+                    output_dir,
+                    heartbeat_details={"stage": "pull_input_save_output", "document_uid": metadata.document_uid},
+                )
 
-        if not ingestion_service.context.is_tabular_file(metadata.document_name):
-            metadata.mark_stage_done(ProcessingStage.PREVIEW_READY)
-        await ingestion_service.persist_progress(user, metadata=metadata)
+        if publication is None:
+            if not ingestion_service.context.is_tabular_file(metadata.document_name):
+                metadata.mark_stage_done(ProcessingStage.PREVIEW_READY)
+            await ingestion_service.persist_progress(user, metadata=metadata)
         logger.info("[SCHEDULER][ACTIVITY][PULL_INPUT_PROCESS] completed uid=%s", metadata.document_uid)
         emit_temporal_activity_result_kpis(
             phase="input",
@@ -217,9 +225,12 @@ async def pull_input_process(
         return metadata
     except Exception as exc:
         error_message = f"{type(exc).__name__}: {str(exc).strip() or 'No error message'}"
-        metadata.mark_stage_error(ProcessingStage.PREVIEW_READY, error_message)
         try:
-            await ingestion_service.persist_progress(user, metadata=metadata)
+            if publication is not None:
+                await publication.fail(error_message)
+            else:
+                metadata.mark_stage_error(ProcessingStage.PREVIEW_READY, error_message)
+                await ingestion_service.persist_progress(user, metadata=metadata)
         except Exception:
             logger.exception(
                 "[SCHEDULER][ACTIVITY][PULL_INPUT_PROCESS] failed to persist error state uid=%s",

@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import BinaryIO, List, Optional, cast  # Added 'cast' here
 
+from knowledge_flow_backend.common.cancellation import raise_if_cancelled
 from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, DocumentFileSelector, FileMetadata, StoredObjectInfo
 
 logger = logging.getLogger(__name__)
@@ -81,10 +82,15 @@ class FileSystemContentStore(BaseContentStore):
         shutil.copytree(input_dir, destination)
 
     def save_output(self, document_uid: str, output_dir: Path) -> None:
+        def copy_file(source: str, target: str) -> str:
+            raise_if_cancelled("copying document previews")
+            return shutil.copy2(source, target)
+
         destination = self.document_root / document_uid / "output"
+        raise_if_cancelled("replacing document previews")
         if destination.exists():
             shutil.rmtree(destination)
-        shutil.copytree(output_dir, destination)
+        shutil.copytree(output_dir, destination, copy_function=copy_file)
 
     def delete_content(self, document_uid: str) -> None:
         """

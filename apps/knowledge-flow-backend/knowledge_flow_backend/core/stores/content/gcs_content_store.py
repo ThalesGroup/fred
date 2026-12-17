@@ -25,6 +25,7 @@ from fred_core.common.gcs_client import build_gcs_client
 from google.auth.transport.requests import Request as GoogleAuthRequest
 from google.cloud.exceptions import NotFound
 
+from knowledge_flow_backend.common.cancellation import raise_if_cancelled
 from knowledge_flow_backend.core.stores.content.base_content_store import BaseContentStore, DocumentFileSelector, FileMetadata, StoredObjectInfo
 
 logger = logging.getLogger(__name__)
@@ -146,6 +147,7 @@ class GcsContentStore(BaseContentStore):
 
         for file_path in local_path.rglob("*"):
             if file_path.is_file():
+                raise_if_cancelled("uploading document files")
                 relative_path = file_path.relative_to(local_path)
                 object_name = f"{document_uid}/{subfolder}/{relative_path}"
                 self.document_bucket.blob(object_name).upload_from_filename(str(file_path))

@@ -1,0 +1,23 @@
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+USER root
+ARG USER_ID=1000
+ARG GROUP_ID=1000
+
+# Match Swift's locked Torch and ONNX Runtime versions with CUDA 13 wheels.
+RUN uv pip uninstall --python /app/venv/bin/python onnxruntime && \
+    uv pip install --python /app/venv/bin/python --no-cache \
+        --index https://download.pytorch.org/whl/cu130 \
+        'torch==2.13.0+cu130' 'torchvision==0.28.0+cu130' && \
+    uv pip install --python /app/venv/bin/python --no-cache 'onnxruntime-gpu==1.27.0'
+
+# ONNX Runtime's bindings need the wheel-provided CUDA runtime at import time.
+RUN python -c "import site; from pathlib import Path; print('\n'.join(str(p) for root in site.getsitepackages() for p in Path(root, 'nvidia').glob('*/lib')))" \
+        > /etc/ld.so.conf.d/fred-cuda.conf && \
+    ldconfig && \
+    python -c 'import torch; import onnxruntime; assert torch.version.cuda and "CUDAExecutionProvider" in onnxruntime.get_available_providers()'
+
+USER ${USER_ID}:${GROUP_ID}
+ENTRYPOINT ["uvicorn", "knowledge_flow_backend.main_extractor:create_app", "--factory"]
+CMD ["--host", "0.0.0.0", "--port", "8112"]

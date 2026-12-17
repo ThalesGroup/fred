@@ -10999,6 +10999,207 @@
                   "type": "object",
                   "additionalProperties": false
                 },
+                "remote_extraction": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Routes configured at the base installation.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "description": "Address and credentials of a worker selected by the base poller.",
+                            "properties": {
+                              "url": {
+                                "format": "uri",
+                                "minLength": 1,
+                                "title": "Url",
+                                "type": "string"
+                              },
+                              "token_env": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Token Env",
+                                "type": "string"
+                              },
+                              "ca_file": {
+                                "anyOf": [
+                                  {
+                                    "format": "path",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Ca File"
+                              }
+                            },
+                            "required": [
+                              "url",
+                              "token_env"
+                            ],
+                            "title": "ExtractionEndpoint",
+                            "type": "object"
+                          },
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "title": "Profiles",
+                          "type": "object"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "profiles",
+                        "callback_url"
+                      ],
+                      "title": "RemoteExtractionConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "remote_extractor": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Standalone worker settings, including the single trusted callback origin.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "items": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "title": "Profiles",
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "token_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Token Env",
+                          "type": "string"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "callback_ca_file": {
+                          "anyOf": [
+                            {
+                              "format": "path",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Callback Ca File"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        },
+                        "concurrency": {
+                          "default": 1,
+                          "exclusiveMinimum": 0,
+                          "title": "Concurrency",
+                          "type": "integer"
+                        },
+                        "max_workspace_bytes": {
+                          "default": 2147483648,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Workspace Bytes",
+                          "type": "integer"
+                        },
+                        "require_cuda": {
+                          "default": false,
+                          "title": "Require Cuda",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "profiles",
+                        "token_env",
+                        "callback_url"
+                      ],
+                      "title": "RemoteExtractorConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
                 "processing": {
                   "additionalProperties": false,
                   "properties": {
@@ -16327,6 +16528,207 @@
                   "type": "object",
                   "additionalProperties": false
                 },
+                "remote_extraction": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Routes configured at the base installation.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "description": "Address and credentials of a worker selected by the base poller.",
+                            "properties": {
+                              "url": {
+                                "format": "uri",
+                                "minLength": 1,
+                                "title": "Url",
+                                "type": "string"
+                              },
+                              "token_env": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Token Env",
+                                "type": "string"
+                              },
+                              "ca_file": {
+                                "anyOf": [
+                                  {
+                                    "format": "path",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Ca File"
+                              }
+                            },
+                            "required": [
+                              "url",
+                              "token_env"
+                            ],
+                            "title": "ExtractionEndpoint",
+                            "type": "object"
+                          },
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "title": "Profiles",
+                          "type": "object"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "profiles",
+                        "callback_url"
+                      ],
+                      "title": "RemoteExtractionConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "remote_extractor": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Standalone worker settings, including the single trusted callback origin.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "items": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "title": "Profiles",
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "token_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Token Env",
+                          "type": "string"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "callback_ca_file": {
+                          "anyOf": [
+                            {
+                              "format": "path",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Callback Ca File"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        },
+                        "concurrency": {
+                          "default": 1,
+                          "exclusiveMinimum": 0,
+                          "title": "Concurrency",
+                          "type": "integer"
+                        },
+                        "max_workspace_bytes": {
+                          "default": 2147483648,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Workspace Bytes",
+                          "type": "integer"
+                        },
+                        "require_cuda": {
+                          "default": false,
+                          "title": "Require Cuda",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "profiles",
+                        "token_env",
+                        "callback_url"
+                      ],
+                      "title": "RemoteExtractorConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
                 "processing": {
                   "additionalProperties": false,
                   "properties": {
@@ -21601,6 +22003,194 @@
                   "type": "object",
                   "additionalProperties": false
                 },
+                "remote_extraction": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Routes configured at the base installation.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "description": "Address and credentials of a worker selected by the base poller.",
+                            "properties": {
+                              "url": {
+                                "format": "uri",
+                                "minLength": 1,
+                                "title": "Url",
+                                "type": "string"
+                              },
+                              "token_env": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Token Env",
+                                "type": "string"
+                              },
+                              "ca_file": {
+                                "anyOf": [
+                                  {
+                                    "format": "path",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Ca File"
+                              }
+                            },
+                            "title": "ExtractionEndpoint",
+                            "type": "object"
+                          },
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "title": "Profiles",
+                          "type": "object"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        }
+                      },
+                      "title": "RemoteExtractionConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "remote_extractor": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Standalone worker settings, including the single trusted callback origin.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "items": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "title": "Profiles",
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "token_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Token Env",
+                          "type": "string"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "callback_ca_file": {
+                          "anyOf": [
+                            {
+                              "format": "path",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Callback Ca File"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        },
+                        "concurrency": {
+                          "default": 1,
+                          "exclusiveMinimum": 0,
+                          "title": "Concurrency",
+                          "type": "integer"
+                        },
+                        "max_workspace_bytes": {
+                          "default": 2147483648,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Workspace Bytes",
+                          "type": "integer"
+                        },
+                        "require_cuda": {
+                          "default": false,
+                          "title": "Require Cuda",
+                          "type": "boolean"
+                        }
+                      },
+                      "title": "RemoteExtractorConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
                 "processing": {
                   "additionalProperties": false,
                   "properties": {
@@ -26711,6 +27301,194 @@
                   "type": "object",
                   "additionalProperties": false
                 },
+                "remote_extraction": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Routes configured at the base installation.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "description": "Address and credentials of a worker selected by the base poller.",
+                            "properties": {
+                              "url": {
+                                "format": "uri",
+                                "minLength": 1,
+                                "title": "Url",
+                                "type": "string"
+                              },
+                              "token_env": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Token Env",
+                                "type": "string"
+                              },
+                              "ca_file": {
+                                "anyOf": [
+                                  {
+                                    "format": "path",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Ca File"
+                              }
+                            },
+                            "title": "ExtractionEndpoint",
+                            "type": "object"
+                          },
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "title": "Profiles",
+                          "type": "object"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        }
+                      },
+                      "title": "RemoteExtractionConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "remote_extractor": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Standalone worker settings, including the single trusted callback origin.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "items": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "title": "Profiles",
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "token_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Token Env",
+                          "type": "string"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "callback_ca_file": {
+                          "anyOf": [
+                            {
+                              "format": "path",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Callback Ca File"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        },
+                        "concurrency": {
+                          "default": 1,
+                          "exclusiveMinimum": 0,
+                          "title": "Concurrency",
+                          "type": "integer"
+                        },
+                        "max_workspace_bytes": {
+                          "default": 2147483648,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Workspace Bytes",
+                          "type": "integer"
+                        },
+                        "require_cuda": {
+                          "default": false,
+                          "title": "Require Cuda",
+                          "type": "boolean"
+                        }
+                      },
+                      "title": "RemoteExtractorConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
                 "processing": {
                   "additionalProperties": false,
                   "properties": {
@@ -31820,6 +32598,194 @@
                   "title": "SchedulerConfig",
                   "type": "object",
                   "additionalProperties": false
+                },
+                "remote_extraction": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Routes configured at the base installation.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "additionalProperties": {
+                            "additionalProperties": false,
+                            "description": "Address and credentials of a worker selected by the base poller.",
+                            "properties": {
+                              "url": {
+                                "format": "uri",
+                                "minLength": 1,
+                                "title": "Url",
+                                "type": "string"
+                              },
+                              "token_env": {
+                                "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                                "title": "Token Env",
+                                "type": "string"
+                              },
+                              "ca_file": {
+                                "anyOf": [
+                                  {
+                                    "format": "path",
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null,
+                                "title": "Ca File"
+                              }
+                            },
+                            "title": "ExtractionEndpoint",
+                            "type": "object"
+                          },
+                          "minProperties": 1,
+                          "propertyNames": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "title": "Profiles",
+                          "type": "object"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        }
+                      },
+                      "title": "RemoteExtractionConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "remote_extractor": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "Standalone worker settings, including the single trusted callback origin.",
+                      "properties": {
+                        "max_input_bytes": {
+                          "default": 104857600,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Input Bytes",
+                          "type": "integer"
+                        },
+                        "max_result_bytes": {
+                          "default": 536870912,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Result Bytes",
+                          "type": "integer"
+                        },
+                        "max_artifacts": {
+                          "default": 2048,
+                          "exclusiveMinimum": 0,
+                          "maximum": 2048,
+                          "title": "Max Artifacts",
+                          "type": "integer"
+                        },
+                        "profiles": {
+                          "items": {
+                            "enum": [
+                              "fast",
+                              "medium",
+                              "rich"
+                            ],
+                            "title": "IngestionProcessingProfile",
+                            "type": "string"
+                          },
+                          "minItems": 1,
+                          "title": "Profiles",
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "token_env": {
+                          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+                          "title": "Token Env",
+                          "type": "string"
+                        },
+                        "callback_url": {
+                          "format": "uri",
+                          "minLength": 1,
+                          "title": "Callback Url",
+                          "type": "string"
+                        },
+                        "callback_ca_file": {
+                          "anyOf": [
+                            {
+                              "format": "path",
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "default": null,
+                          "title": "Callback Ca File"
+                        },
+                        "allow_http": {
+                          "default": false,
+                          "title": "Allow Http",
+                          "type": "boolean"
+                        },
+                        "concurrency": {
+                          "default": 1,
+                          "exclusiveMinimum": 0,
+                          "title": "Concurrency",
+                          "type": "integer"
+                        },
+                        "max_workspace_bytes": {
+                          "default": 2147483648,
+                          "exclusiveMinimum": 0,
+                          "title": "Max Workspace Bytes",
+                          "type": "integer"
+                        },
+                        "require_cuda": {
+                          "default": false,
+                          "title": "Require Cuda",
+                          "type": "boolean"
+                        }
+                      },
+                      "title": "RemoteExtractorConfig",
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "processing": {
                   "additionalProperties": false,

@@ -26,7 +26,12 @@ from __future__ import annotations
 
 import json
 
+import pandas as pd
+
 from knowledge_flow_backend.application_context import ApplicationContext
+from knowledge_flow_backend.common.extraction_output import defer_table_publication
+from knowledge_flow_backend.core.stores.content.filesystem_content_store import FileSystemContentStore
+from knowledge_flow_backend.features.scheduler.remote_tables import publish_remote_tables
 from knowledge_flow_backend.features.tabular.artifacts import build_table_query_alias
 
 
@@ -87,6 +92,27 @@ def test_csv_export_is_not_registered(run_export):
     assert 'query_alias="' not in (r.output_dir / "output.md").read_text(encoding="utf-8")
 
 
+def test_remote_spreadsheet_keeps_parquet_until_base_publication(run_export, app_context, tmp_path, monkeypatch):
+    content = FileSystemContentStore(tmp_path / "documents", tmp_path / "objects")
+    monkeypatch.setattr(app_context, "get_content_store", lambda: content)
+    token = defer_table_publication.set(True)
+    try:
+        result = run_export(
+            [{"name": "Data", "cells": {"A1": "Produit", "B1": "Prix", "A2": "Pomme", "B2": 10, "A3": "Poire", "B3": 20}}],
+            extract_format="parquet",
+        )
+    finally:
+        defer_table_publication.reset(token)
+    [table] = _read_sidecar(result.output_dir)
+    assert (result.output_dir / table["path"]).is_file()
+    assert content.list_objects(f"tabular/datasets/{result.document_uid}/{table['source_revision']}/") == []
+    publish_remote_tables(result.output_dir, content, "tabular/datasets", document_uid=result.document_uid, source_revision=table["source_revision"])
+    assert not (result.output_dir / table["path"]).exists()
+    with content.get_object_stream(table["object_key"]) as parquet:
+        assert pd.read_parquet(parquet).iloc[:, 1].tolist() == [10, 20]
+    assert table["query_alias"] in (result.output_dir / "output.md").read_text()
+
+
 def test_colliding_sheet_aliases_are_deduplicated(run_export):
     # « Data 1 » et « Data_1 » se sanitizent tous deux en « data_1 » : les deux
     # feuilles portent une table t1 → même alias de base, dédupliqué en « _2 ».
@@ -102,6 +128,11 @@ def test_colliding_sheet_aliases_are_deduplicated(run_export):
     assert len(aliases) == 2
     assert len(set(aliases)) == 2
     assert aliases[1] == f"{aliases[0]}_2"
+    content = ApplicationContext.get_instance().get_content_store()
+    assert entries[0]["object_key"] != entries[1]["object_key"]
+    for entry, first_value in zip(entries, [1, 5], strict=True):
+        with content.get_object_stream(entry["object_key"]) as data:
+            assert pd.read_parquet(data).iloc[0, 0] == first_value
 
 
 def test_registration_survives_missing_application_context(run_export, monkeypatch):

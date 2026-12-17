@@ -41,6 +41,7 @@ import pathlib
 import signal
 import socket
 import sys
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
@@ -129,6 +130,7 @@ class ExtractionRequest:
     logging_context: str | None = None
     log_format: LogOutputFormat = "text"
     log_level: str = "INFO"
+    defer_publication: bool = False
 
 
 def _install_parent_death_signal(expected_parent_pid: int) -> None:
@@ -172,20 +174,34 @@ def _child_main(request: ExtractionRequest, result_pipe: Connection, parent_pid:
     try:
         from knowledge_flow_backend.application_context import ApplicationContext
         from knowledge_flow_backend.common.config_loader import load_configuration
+        from knowledge_flow_backend.common.extraction_device import require_extraction_cuda
+        from knowledge_flow_backend.common.extraction_output import defer_table_publication
         from knowledge_flow_backend.core.processing_pipeline_manager import ProcessingPipelineManager
 
         if request.config_file:
             os.environ["CONFIG_FILE"] = request.config_file
-        ApplicationContext(load_configuration())
+        if request.defer_publication:
+            scratch = pathlib.Path(request.output_dir).parent / "scratch"
+            scratch.mkdir()
+            tempfile.tempdir = str(scratch)
+            os.environ["TMPDIR"] = str(scratch)
+        configuration = load_configuration()
+        if request.defer_publication and configuration.remote_extractor and configuration.remote_extractor.require_cuda:
+            require_extraction_cuda()
+        ApplicationContext(configuration)
         # Build only the input pipeline. Individual processors may still open
         # their own services (for example, table storage for spreadsheets).
         manager = ProcessingPipelineManager.create_with_default(ApplicationContext.get_instance(), include_output=False)
-        manager.run_input(
-            input_path=pathlib.Path(request.input_path),
-            output_dir=pathlib.Path(request.output_dir),
-            metadata=DocumentMetadata.model_validate_json(request.metadata_json),
-            profile=request.profile,
-        )
+        token = defer_table_publication.set(request.defer_publication)
+        try:
+            manager.run_input(
+                input_path=pathlib.Path(request.input_path),
+                output_dir=pathlib.Path(request.output_dir),
+                metadata=DocumentMetadata.model_validate_json(request.metadata_json),
+                profile=request.profile,
+            )
+        finally:
+            defer_table_publication.reset(token)
     except BaseException as exc:  # noqa: BLE001 - child-process failure boundary
         # Report even SystemExit/KeyboardInterrupt to the parent, then exit with
         # failure. This process never resumes extraction after an exception.
@@ -263,6 +279,10 @@ async def run_extraction_in_process(
     target: Callable[..., None] = _child_main,
     start_method: str = "spawn",
 ) -> None:
+    if request.defer_publication:
+        # The standalone extractor has no base KPI sink or Temporal activity context.
+        await _run_extraction_in_process(request=request, budget_seconds=budget_seconds, heartbeat=heartbeat, target=partial(_child_with_logging, target=target), start_method=start_method)
+        return
     from knowledge_flow_backend.features.scheduler.kpi_utils import drain_extraction_kpis
 
     # Separate bounded datagrams keep telemetry independent of the outcome pipe.
@@ -608,7 +628,7 @@ async def extract_document(
     stage: str,
     started_at: float,
     in_process_fallback: Callable[[], Any],
-) -> None:
+) -> str | None:
     """Extract one document — the push and pull paths' single entry point, so
     neither can supervise it differently from the other.
 
@@ -626,15 +646,31 @@ async def extract_document(
 
         with processing_metrics_scope(processor_activity_timer):
             await in_process_fallback()
-        return
+        return None
 
     from knowledge_flow_backend.features.scheduler.fault_injection import inject_ingestion_fault
 
     await inject_ingestion_fault(stage="extraction", document_name=metadata.document_name, document_uid=metadata.document_uid)
 
     from knowledge_flow_backend.application_context import ApplicationContext
+    from knowledge_flow_backend.common.remote_extraction import routed_extraction_profile
 
-    app = ApplicationContext.get_instance().get_config().app
+    context = ApplicationContext.get_instance()
+    configuration = context.get_config()
+    budget = local_budget_seconds(
+        activity_timeout_seconds=_attempt_timeout_seconds(),
+        elapsed_seconds=asyncio.get_running_loop().time() - started_at,
+    )
+    selected = routed_extraction_profile(configuration, profile)
+    if selected is not None:
+        return await context.get_remote_extraction_dispatcher().extract(
+            input_path=input_path,
+            output_dir=output_dir,
+            metadata=metadata,
+            profile=selected,
+            budget_seconds=budget,
+        )
+    app = configuration.app
 
     request = ExtractionRequest(
         input_path=str(input_path),
@@ -655,10 +691,7 @@ async def extract_document(
     try:
         await run_extraction_in_process(
             request=request,
-            budget_seconds=local_budget_seconds(
-                activity_timeout_seconds=_attempt_timeout_seconds(),
-                elapsed_seconds=asyncio.get_running_loop().time() - started_at,
-            ),
+            budget_seconds=budget,
             heartbeat=_heartbeat,
         )
     except ExtractionStopUnconfirmed:
@@ -677,6 +710,7 @@ async def extract_document(
         if exc.permanent:
             raise exceptions.ApplicationError(str(exc), type="ExtractionPermanentError", non_retryable=True) from exc
         raise
+    return None
 
 
 def _attempt_timeout_seconds() -> int:

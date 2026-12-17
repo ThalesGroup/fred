@@ -49,6 +49,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 if TYPE_CHECKING:
     from sentence_transformers import CrossEncoder
 
+    from knowledge_flow_backend.features.scheduler.remote_dispatch import RemoteExtractionDispatcher
     from knowledge_flow_backend.features.vector_search.reranker import DocumentReranker
 
 from knowledge_flow_backend.common.model_api_keys import openai_api_key_for_model
@@ -305,6 +306,7 @@ class ApplicationContext:
     _content_store_instance: Optional[BaseContentStore] = None
     _embedder_instance: Optional[Embeddings] = None
     _document_reranker: Optional["DocumentReranker"] = None
+    _remote_extraction_dispatcher: "RemoteExtractionDispatcher | None" = None
     _kpi_writer: Optional[BaseKPIWriter] = None
     _rebac_engine: Optional[RebacEngine] = None
     _filesystem_instance: Optional[BaseFilesystem] = None
@@ -518,6 +520,17 @@ class ApplicationContext:
         if self._pg_async_engine is None:
             self._pg_async_engine = self._init_pg_async_engine()
         return self._pg_async_engine
+
+    def get_remote_extraction_dispatcher(self) -> "RemoteExtractionDispatcher":
+        """Reuse the base worker's database and HTTP pools for remote extraction."""
+        from knowledge_flow_backend.features.scheduler.remote_dispatch import RemoteExtractionDispatcher
+
+        config = self.configuration.remote_extraction
+        if config is None:
+            raise RuntimeError("Remote extraction is not configured")
+        if self._remote_extraction_dispatcher is None:
+            self._remote_extraction_dispatcher = RemoteExtractionDispatcher(config, self)
+        return self._remote_extraction_dispatcher
 
     def _init_pg_async_engine(self):
         pg_cfg = self.configuration.storage.postgres
@@ -1314,6 +1327,9 @@ class ApplicationContext:
         if self._document_reranker is not None:
             await self._document_reranker.close()
             self._document_reranker = None
+        if self._remote_extraction_dispatcher is not None:
+            await self._remote_extraction_dispatcher.close()
+            self._remote_extraction_dispatcher = None
         try:
             from fred_core.model import http_clients
 

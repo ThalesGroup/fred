@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: knowledge-flow-extractor
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: knowledge-flow-extractor
+  template:
+    metadata:
+      labels:
+        app: knowledge-flow-extractor
+    spec:
+      containers:
+        - name: extractor
+          image: registry.example/knowledge-flow-extractor:swift
+          command: ["uvicorn", "knowledge_flow_backend.main_extractor:create_app", "--factory", "--host", "0.0.0.0", "--port", "8112"]
+          env:
+            - name: CONFIG_FILE
+              value: /etc/worker/configuration.yaml
+            - name: KF_RICH_WORKER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: knowledge-flow-extractor-auth
+                  key: token
+            - name: TMPDIR
+              value: /var/run/extraction
+          ports:
+            - name: http
+              containerPort: 8112
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          volumeMounts:
+            - name: config
+              mountPath: /etc/worker
+              readOnly: true
+            - name: base-ca
+              mountPath: /run/ca
+              readOnly: true
+            - name: scratch
+              mountPath: /var/run/extraction
+          resources:
+            requests:
+              cpu: "4"
+              memory: 12Gi
+              ephemeral-storage: 2Gi
+            limits:
+              cpu: "4"
+              memory: 12Gi
+              ephemeral-storage: 3Gi
+      volumes:
+        - name: config
+          configMap:
+            name: knowledge-flow-extractor-config
+        - name: base-ca
+          secret:
+            secretName: knowledge-flow-extractor-base-ca
+            optional: true
+        - name: scratch
+          emptyDir:
+            sizeLimit: 2Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: knowledge-flow-extractor
+spec:
+  selector:
+    app: knowledge-flow-extractor
+  ports:
+    - name: http
+      port: 8112
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: knowledge-flow-extractor
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [extractor.example]
+      secretName: knowledge-flow-extractor-tls
+  rules:
+    - host: extractor.example
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: knowledge-flow-extractor
+                port:
+                  name: http

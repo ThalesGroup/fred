@@ -47,6 +47,7 @@ import pandas as pd
 from openpyxl import load_workbook
 from tabulate import tabulate
 
+from knowledge_flow_backend.common.extraction_output import defer_table_publication
 from knowledge_flow_backend.compat import openpyxl_patch  # noqa: F401
 from knowledge_flow_backend.core.processors.input.common.base_input_processor import (
     BaseMarkdownProcessor,
@@ -330,9 +331,9 @@ class ExcelProcessor(BaseMarkdownProcessor):
         #    (have an object_key); otherwise the local copy is the sole one.
         registered = bool(entries) and all(entry.get("object_key") for entry in entries)
         if registered:
-            shutil.rmtree(extract_dir, ignore_errors=True)
+            if not defer_table_publication.get():
+                shutil.rmtree(extract_dir, ignore_errors=True)
             extract_links: Optional[dict[str, str]] = None
-            _step("EXPORT", f"{len(entries)} extract(s) in the tabular store; local {extract_dir.name}/ removed (no duplication in output/)")
         else:
             extract_links = {entry["table_id"]: entry["path"] for entry in entries}
 
@@ -382,12 +383,19 @@ class ExcelProcessor(BaseMarkdownProcessor):
         """
         fmt = self.extract_format
         entries: list[dict] = []
+        filenames: set[str] = set()
         for t in tables:
             df = t.df
             if df is None or self._table_is_empty(t):
                 _step("EXPORT", f"{t.id} — empty, no {fmt} written")
                 continue
-            fname = f"{self._safe_filename(t.id)}.{fmt}"
+            stem = self._safe_filename(t.id)
+            fname = f"{stem}.{fmt}"
+            suffix = 2
+            while fname in filenames:
+                fname = f"{stem}_{suffix}.{fmt}"
+                suffix += 1
+            filenames.add(fname)
             dest = os.path.join(extract_dir, fname)
             if fmt == "csv":
                 # Fill NaN with "" and normalize in-cell line breaks so Excel
@@ -510,7 +518,7 @@ class ExcelProcessor(BaseMarkdownProcessor):
             logger.warning("[PROCESSOR][EXCEL] No ApplicationContext: skipping table registration for document %s", document_uid)
             return
 
-        content_store = context.get_content_store()
+        content_store = None if defer_table_publication.get() else context.get_content_store()
         artifacts_prefix = context.get_config().storage.tabular_store.artifacts_prefix
         source_revision = self._compute_source_revision(source_path)
         generated_at = utc_now_iso()
@@ -532,18 +540,18 @@ class ExcelProcessor(BaseMarkdownProcessor):
                 source_revision=source_revision,
                 table_file_name=local_file.name,
             )
-            stored = content_store.put_file(object_key, local_file, content_type="application/vnd.apache.parquet")
+            stored = content_store.put_file(object_key, local_file, content_type="application/vnd.apache.parquet") if content_store else None
             entry.update(
                 {
                     "dataset_uid": document_uid,
-                    "object_key": stored.key,
+                    "object_key": stored.key if stored else object_key,
                     "query_alias": query_alias,
                     "source_revision": source_revision,
                     "generated_at": generated_at,
-                    "file_size_bytes": stored.size,
+                    "file_size_bytes": stored.size if stored else local_file.stat().st_size,
                 }
             )
-            _step("EXPORT", f'{entry["table_id"]} — registered as "{query_alias}" at {stored.key}')
+            _step("EXPORT", f'{entry["table_id"]} — registered as "{query_alias}" at {entry["object_key"]}')
 
     @staticmethod
     def _write_tables_sidecar(sidecar_path: Path, entries: list[dict]) -> None:

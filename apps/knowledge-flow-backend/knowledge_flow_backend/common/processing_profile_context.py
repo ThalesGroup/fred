@@ -18,7 +18,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Iterator
 
-from knowledge_flow_backend.common.structures import IngestionProcessingProfile
+from fred_core.tasks.models import IngestionProcessingProfile
 
 _CURRENT_PROCESSING_PROFILE: ContextVar[IngestionProcessingProfile | None] = ContextVar(
     "knowledge_flow_processing_profile",
