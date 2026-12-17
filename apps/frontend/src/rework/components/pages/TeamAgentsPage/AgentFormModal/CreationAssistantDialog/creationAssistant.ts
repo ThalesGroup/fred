@@ -97,8 +97,15 @@ export function applyRecommendedCapabilities(
 }
 
 /** A proposal the user can tick in the review step, besides capabilities. */
-export type DraftItem = "systemPrompt" | "name" | "role" | "description";
-export const DRAFT_ITEMS: DraftItem[] = ["systemPrompt", "name", "role", "description"];
+export type DraftItem = "systemPrompt" | "name" | "role" | "description" | "usageStatement";
+export const DRAFT_ITEMS: DraftItem[] = ["systemPrompt", "name", "role", "description", "usageStatement"];
+
+/** The drafted value behind a proposal; the Engagement text is the result's `usage_statement`. */
+export function draftValue(result: AgentDraftResult, item: DraftItem): string {
+  if (item === "systemPrompt") return result.system_prompt;
+  if (item === "usageStatement") return result.usage_statement ?? "";
+  return result[item] ?? "";
+}
 
 /** The ticked proposals; an absent key leaves that part of the form unchanged. */
 export type AppliedDraft = {
@@ -106,6 +113,7 @@ export type AppliedDraft = {
   name?: string;
   role?: string;
   description?: string;
+  usageStatement?: string;
   capabilityIds?: string[];
 };
 
@@ -115,6 +123,7 @@ export type DraftTargets = {
   name: string;
   role: string;
   description: string;
+  usageStatement: string;
   capabilityIds: string[];
   /** The form's per-capability settings: Apply may change the document access sources. */
   capabilityConfigValues: Record<string, Record<string, unknown>>;
@@ -124,9 +133,7 @@ export type OverwrittenItem = DraftItem | "capabilities";
 
 /** The proposals the draft offers: non-empty values, and the prompt only when the template has a prompt field. */
 export function offeredDraftItems(result: AgentDraftResult, hasPromptField: boolean): DraftItem[] {
-  return DRAFT_ITEMS.filter((item) =>
-    item === "systemPrompt" ? hasPromptField && !!result.system_prompt.trim() : !!result[item]?.trim(),
-  );
+  return DRAFT_ITEMS.filter((item) => (item !== "systemPrompt" || hasPromptField) && !!draftValue(result, item).trim());
 }
 
 /** What Apply writes: ticked items only; capabilities only when at least one is ticked. */
@@ -136,10 +143,9 @@ export function selectedDraft(
   tickedCapabilityIds: string[],
 ): AppliedDraft {
   const draft: AppliedDraft = {};
-  if (ticked.has("systemPrompt")) draft.systemPrompt = result.system_prompt;
-  for (const item of ["name", "role", "description"] as const) {
-    const value = result[item];
-    if (ticked.has(item) && value) draft[item] = value;
+  for (const item of DRAFT_ITEMS) {
+    const value = draftValue(result, item);
+    if (ticked.has(item) && (item === "systemPrompt" || value)) draft[item] = value;
   }
   if (tickedCapabilityIds.length > 0) draft.capabilityIds = tickedCapabilityIds;
   return draft;

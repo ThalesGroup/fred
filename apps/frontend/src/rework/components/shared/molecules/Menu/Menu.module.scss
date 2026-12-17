@@ -38,12 +38,10 @@
   text-align: center;
 }
 
+/* Plain muted label, like the section titles of the MenuPopover menus. */
 .sectionTitle {
-  margin: var(--spacing-2xs) var(--spacing-xs);
-  border-radius: var(--radius-xs);
-  background: var(--surface-container-high);
-  padding: var(--spacing-2xs) var(--spacing-s);
-  color: var(--on-surface-retreat);
+  padding: var(--spacing-2xs) var(--spacing-s) var(--spacing-3xs);
+  color: var(--on-surface-muted);
   font: var(--font-label-small);
 }
 

@@ -37,8 +37,6 @@ export function MarkdownImageLabel({ alt }: { alt?: string }) {
 
 interface MarkdownRendererProps {
   text: string;
-  /** Optional native rendering for explicitly supported fenced blocks. */
-  codeBlockRenderer?: (code: string, language?: string) => React.ReactNode;
   imageRenderer?: React.ComponentType<{ src?: string; alt?: string }>;
   linkRenderer?: React.ComponentType<React.AnchorHTMLAttributes<HTMLAnchorElement>>;
   /** Keep document-provided diagrams inert, including their external assets. */
@@ -230,7 +228,6 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
   {
     text,
     imageRenderer,
-    codeBlockRenderer,
     linkRenderer,
     diagramsAsCode = false,
     localLinksAsText = false,
@@ -284,8 +281,6 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
         if (!codeNode) return <pre>{children}</pre>;
         const lang = fencedLanguage(codeNode);
         const code = hastText(codeNode).replace(/\n$/, "");
-        const custom = codeBlockRenderer?.(code, lang);
-        if (custom != null) return custom;
         if (!diagramsAsCode && (lang === "mindmap" || lang === "mindmap-json")) {
           return <MindMapBlock code={code} language={lang} />;
         }
@@ -340,7 +335,6 @@ export const MarkdownRenderer = forwardRef<HTMLDivElement, MarkdownRendererProps
       externalImagesAsLinks,
       localLinksAsText,
       imageRenderer,
-      codeBlockRenderer,
       linkRenderer,
       diagramsAsCode,
     ],

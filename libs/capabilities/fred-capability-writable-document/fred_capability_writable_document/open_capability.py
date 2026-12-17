@@ -27,6 +27,8 @@ from fred_sdk.contracts.capability import (
     EmptyModel,
 )
 from fred_sdk.contracts.context import (
+    ToolContentBlock,
+    ToolContentKind,
     ToolFailure,
     ToolFailureCode,
     ToolInvocationResult,
@@ -42,8 +44,15 @@ _TOOL_REF = "open_writable_document"
 
 
 def _error(message: str, code: ToolFailureCode) -> tuple[str, ToolInvocationResult]:
+    # A refusal of the call carries its reason on the call's row too; an unexpected
+    # failure's text stays with the model.
+    blocks = (
+        ()
+        if code is ToolFailureCode.unexpected
+        else (ToolContentBlock(kind=ToolContentKind.TEXT, text=message),)
+    )
     return message, ToolInvocationResult(
-        tool_ref=_TOOL_REF, failure=ToolFailure(code=code)
+        tool_ref=_TOOL_REF, failure=ToolFailure(code=code), blocks=blocks
     )
 
 

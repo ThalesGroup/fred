@@ -144,6 +144,13 @@
   // Above modals/drawers (z-index: 1300) since Select can open from inside
   // one; matches TaskDetailPopover, the other portaled floating popover.
   z-index: 1400;
+
+  // An open dropdown's list carries a thin primary border, tying it to the
+  // trigger's primary outline.
+  > [role="listbox"],
+  > [role="status"] {
+    border-color: var(--primary);
+  }
 }
 
 // With a search field the popover becomes the surface, so the field and the
@@ -152,7 +159,7 @@
   display: flex;
   flex-direction: column;
   box-shadow: var(--shadow-m);
-  border: 1px solid var(--outline-muted);
+  border: 1px solid var(--primary);
   border-radius: var(--radius-s);
   background-color: var(--surface-floating);
   overflow: hidden;

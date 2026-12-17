@@ -962,10 +962,78 @@ pub(crate) async fn create_page_in_transaction(
     create_page(conn, &super::index_pg::PostgresIndex, space, person, body)
         .await
         .map(|page| page.page.page_id)
-        .map_err(|error| match error {
-            Error::App(error) => error,
-            Error::Stale(_) => AppError::Conflict("The Wiki page changed.".into()),
-        })
+        .map_err(app_error)
+}
+
+/// Title-only rename of an ordinary page, same contract as `create_page_in_transaction`.
+/// The caller checked that no sibling holds the title.
+pub(crate) async fn rename_page_in_transaction(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    id: Uuid,
+    new_title: &str,
+) -> crate::error::AppResult<()> {
+    let new_title = title(new_title).map_err(app_error)?;
+    sqlx::query(
+        "update wiki_page set title=$3,updated_by=$4,updated_at=clock_timestamp()
+         where page_id=$1 and space_id=$2 and kind='page'",
+    )
+    .bind(id)
+    .bind(space)
+    .bind(new_title)
+    .bind(person)
+    .execute(&mut *conn)
+    .await?;
+    let current = page(conn, space, id).await.map_err(app_error)?;
+    super::index_pg::PostgresIndex
+        .project(conn, space, &current)
+        .await
+        .map_err(app_error)
+}
+
+/// Rewrites an ordinary page's text from its current text as a new published
+/// revision, same contract as `create_page_in_transaction`. The page row is
+/// locked first: a concurrent save waits for the transaction instead of making
+/// this edit stale between its read and its write.
+pub(crate) async fn edit_page_in_transaction(
+    conn: &mut PgConnection,
+    space: Uuid,
+    person: &str,
+    id: Uuid,
+    edit: impl FnOnce(&str) -> Option<String>,
+) -> crate::error::AppResult<()> {
+    sqlx::query("select 1 from wiki_page where page_id=$1 and space_id=$2 for update")
+        .bind(id)
+        .bind(space)
+        .execute(&mut *conn)
+        .await?;
+    let current = page(conn, space, id).await.map_err(app_error)?;
+    // The edit may decline: the page then stays as it is.
+    let Some(content_md) = edit(&current.content_md) else {
+        return Ok(());
+    };
+    write_content(
+        conn,
+        &super::index_pg::PostgresIndex,
+        space,
+        person,
+        id,
+        UpdateWikiContentRequest {
+            content_md,
+            base_revision_id: current.revision_id,
+        },
+    )
+    .await
+    .map(drop)
+    .map_err(app_error)
+}
+
+fn app_error(error: Error) -> AppError {
+    match error {
+        Error::App(error) => error,
+        Error::Stale(_) => AppError::Conflict("The Wiki page changed.".into()),
+    }
 }
 
 /// Current published file copies are shared Wiki sources, never private proposals.

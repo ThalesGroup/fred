@@ -35,6 +35,7 @@ const scope = () => attachmentUploadScope(identity.actor, "personal", "session")
 function receipt(key: string, status: UploadReceipt["status"] = "stored"): UploadReceipt {
   return {
     request_key: key,
+    kind: "upload",
     status,
     document_id: status === "stored" ? "doc" : null,
     space_id: "personal",

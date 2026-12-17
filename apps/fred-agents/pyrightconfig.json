@@ -20,6 +20,7 @@
     "../../libs/capabilities/fred-capability-memory",
     "../../libs/capabilities/fred-capability-documents",
     "../../libs/capabilities/fred-capability-document-access",
+    "../../libs/capabilities/fred-capability-business-process",
     "../../libs/capabilities/fred-capability-mcp"
   ]
 }

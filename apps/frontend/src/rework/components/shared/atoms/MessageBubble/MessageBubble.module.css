@@ -41,3 +41,12 @@
   padding: var(--spacing-xs) 0;
   color: var(--on-surface);
 }
+
+/* A narrow side panel: the user's bubble takes the whole width, with a
+   tighter inset. */
+:global([data-chat-layout="panel"]) .user {
+  flex: 1;
+  align-self: stretch;
+  padding: var(--spacing-xs) var(--spacing-s);
+  max-width: none;
+}

@@ -31,6 +31,9 @@ Two packs choose where it looks; turn on one or both:
 - **Space documents** - the agent searches the documents of the space where it
   is used, and those of its home space (team or organization), then cites the
   useful passages. You can restrict it to specific folders of its home space.
+  This pack also turns on [Document folders](/help/en/features/capabilities#document-folders): the agent
+  can organize the documents of the conversation's space, always with your
+  approval.
 
 An agent sees nothing else: a project agent reads only the project's documents,
 never the team's; a team agent used in its team reads only the team's. A team
@@ -39,7 +42,7 @@ given.
 
 With either pack, the agent can also read document text or collect the
 information you ask for. The ways of reading are
-detailed on [Resources](/help/en/features/resources).
+detailed on [Documents](/help/en/features/resources).
 
 **Its limits** - in its home space, the search sees only the libraries
 attached to the agent. An attachment stays in its conversation and is never
@@ -157,6 +160,92 @@ nothing was kept: turn on reasoning or choose a more capable model.
 keeps it and applies it in the following conversations, including those of
 your colleagues.
 
+### Project process
+
+**What it does** — in a project that follows a process, the agent knows where
+the work stands: the phases and activities, what is done or in progress, the
+decision points, who decides them and their decisions, the expected
+documents and the deliverables already linked. It puts a document in an activity's deliverables folder
+(**Deliverables**, or **Livrables** in a process associated in French): an
+attachment, a file it has just produced or a project document. It can also
+offer to link that document to an expected deliverable.
+
+**Activities have a number** — the agent names them by their number, as in
+the process view: "1.2" is the second activity of phase 1. You can do the
+same: "put the report in activity 1.2".
+
+**You stay in control** — filing a document and linking it to a deliverable
+are two steps, each on its own card, as in **Document folders**. For the link,
+the card reads for example: "Link “report.docx” to the deliverable “DCE
+summary” of activity 1.1". **Link** makes the link, as from the process page;
+**Refuse** changes nothing. If another document is already linked, the card
+names the one it replaces. If the document was deleted meanwhile, the card
+says the process no longer takes this link.
+
+**Inputs too** — on an activity card, each input has its own **Link a
+document**. Link the document the activity starts from, the tender file for
+example: the agent launched from that card then knows which document you mean.
+An input that is an earlier activity's deliverable shares that deliverable's
+link. When the process names no inputs, the agent receives the deliverables of
+activities done upstream and every expected document already linked.
+
+**With your rights** — the agent acts on your behalf. If you can only view the
+project, it tells you where the process stands but files and links nothing.
+
+**How to turn it on** — in the agent's **Capabilities** tab, turn on
+**Project process**, and **Document folders** too so that it can file
+documents: with **Project process** alone, it reads the process and asks you
+to save the file yourself. Agents created by applying a process to a project
+already have both. A team agent that has it works in each of its projects that
+follows a process; elsewhere, it says there is no process.
+
+**Its limits** — the agent files a copy: the original stays where it was. It
+does not move activities forward and makes no decision: finishing, skipping,
+reopening and deciding stay on the process page.
+
+**An example** — "Put the summary you just wrote in the deliverables of
+activity 1.1." The agent files it, then asks whether to link it to the
+deliverable "DCE summary".
+
+### Document folders
+
+**What it does** — the agent browses the folders of the conversation's space,
+creates a folder and saves a document in it: an attachment, a file it produced,
+a document it is writing or a document of the space. It can also add a new
+version of a document of the space from one of these files: the document keeps
+its name, folder and links, and the previous version stays available. It can
+also rename, move to another folder of the space, or delete a document or a
+folder.
+
+**Always with your approval** — before each creation, save, new version, rename,
+move or deletion, a card shows you the action, the name of the document or folder,
+the folder it is in and the space. **Save**, **Create**, **Add version**,
+**Rename**, **Move** or **Delete** does it with your rights; **Refuse** changes nothing. One card covers
+one action; if it fails for a moment, **Try again** runs it again, otherwise it
+closes and the agent is told why.
+
+**Where drafts live** — a document the agent is writing stays in the
+conversation, visible in the **Files** panel, until someone saves it. You can
+also save it yourself from that panel.
+
+**How to turn it on** — in the agent's **Capabilities** tab, turn on the
+**Space documents** pack, which includes it. To turn it on alone, or to take it
+out of the pack, switch to the **Advanced** view and use the **Document
+folders** switch.
+
+**Its limits** — the agent acts only in the conversation's space, and only if
+you can add documents there; otherwise it tells you why it changed nothing. It
+saves a copy: if the name is taken, the copy gets a number, and the agent can
+then propose a new version of the existing document instead, even while it is
+still being analysed. If the document changed between its proposal and your
+approval, the new version is not added: ask the agent again. It deletes only a folder with no
+document in it, its empty subfolders going with it; for a folder holding
+documents, it tells you and proposes nothing. A deleted document disappears as
+if you had deleted it yourself.
+
+**An example** — "File the minutes you just wrote in the Meetings folder." The
+agent shows you the card; you accept, and the document appears in the folder.
+
 ## Document production
 
 ### Generate a Word document
@@ -175,7 +264,7 @@ through."
 
 **What it does** — the agent fills a PowerPoint template you uploaded onto the
 agent. Each place to fill is a marker placed in a slide and described in that
-slide's comments; a marker may expect text, or an image taken from a resource
+slide's comments; a marker may expect text, or an image taken from a Documents
 folder.
 
 **Its limits** — the agent fills a template, it does not design a presentation:
@@ -256,7 +345,7 @@ slide the look of another, ask for "the same layout as slide 3". The other
 slides stay as they were.
 
 **Pictures** — the agent takes pictures from a folder of your team's
-resources: name the folder in your request ("the pictures in Images/Sites").
+documents: name the folder in your request ("the pictures in Images/Sites").
 Only template slides with a picture area show one. A file that is not a usable
 picture is left out, and **What was built** says so.
 

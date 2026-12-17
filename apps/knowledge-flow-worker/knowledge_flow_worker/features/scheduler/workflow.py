@@ -63,13 +63,23 @@ def _wf_document_uid(file: Any) -> str | None:
     return None
 
 
-def _wf_child_id(prefix: str, file: Any, file_index: int) -> str:
+# Child workflow ids are scoped to their submission from this patch on. Histories
+# recorded before it replay with the ids they started.
+CHILD_IDS_PER_SUBMISSION = "child-ids-per-submission"
+
+
+def _wf_child_id(prefix: str, file: Any, file_index: int, submission: str) -> str:
     """
-    Build a deterministic, collision-resistant child workflow id.
+    Build a deterministic, collision-resistant child workflow id, unique to its
+    submission (the parent workflow id): two submissions of one document, such as
+    a new version's processing started while the run it superseded is still being
+    cancelled, never compete for one child id.
     """
     display_name = _wf_get(file, "display_name", None) or "unknown"
     doc_uid = _wf_document_uid(file) or f"idx-{file_index}"
     raw = f"{prefix}|{file_index}|{display_name}|{doc_uid}"
+    if workflow.patched(CHILD_IDS_PER_SUBMISSION):
+        raw = f"{raw}|{submission}"
     digest = hashlib.sha256(raw.encode()).hexdigest()[:12]
     return f"{prefix}-{file_index}-{digest}"
 
@@ -313,7 +323,7 @@ async def _wf_run_parent_pipeline(
             handle = await workflow.start_child_workflow(
                 child_workflow_run,
                 args=[workflow_id, file, file_index],
-                id=_wf_child_id(child_prefix, file, file_index),
+                id=_wf_child_id(child_prefix, file, file_index, workflow_id),
                 retry_policy=RetryPolicy(maximum_attempts=1),
             )
             await handle
@@ -510,7 +520,7 @@ class ProcessPushFile:
         metadata = await workflow.execute_child_workflow(
             GetPushFileMetadata.run,
             args=[file],
-            id=_wf_child_id("GetPushFileMetadata", file, file_index),
+            id=_wf_child_id("GetPushFileMetadata", file, file_index, workflow_id),
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
 
@@ -524,13 +534,13 @@ class ProcessPushFile:
                 _wf_timeout_seconds(_wf_get(file, "input_activity_timeout_seconds")),
                 _wf_timeout_seconds(_wf_get(file, "heartbeat_timeout_seconds"), default_seconds=300),
             ],
-            id=_wf_child_id("PushInputProcess", file, file_index),
+            id=_wf_child_id("PushInputProcess", file, file_index, workflow_id),
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
         await workflow.execute_child_workflow(
             OutputProcess.run,
             args=[file, metadata],
-            id=_wf_child_id("OutputProcess", file, file_index),
+            id=_wf_child_id("OutputProcess", file, file_index, workflow_id),
             retry_policy=RetryPolicy(maximum_attempts=1),
         )
         workflow.logger.info("Completed file: %s", display_name)

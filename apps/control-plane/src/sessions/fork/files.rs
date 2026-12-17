@@ -6,7 +6,7 @@ use super::*;
 use crate::documents::{
     self, SourceUpload, Storage,
     conversation::{OutputAttempt, OutputWrite},
-    models::{Destination, FileMetadata, UploadRow},
+    models::{Destination, FileMetadata, UploadKind, UploadRow},
 };
 
 #[derive(Default, Serialize, ToSchema)]
@@ -382,6 +382,11 @@ pub(super) async fn copy(
                         retry_of: previous.as_ref().map(|p| p.0),
                         target: None,
                         source: None,
+                        // Forks copy bytes from the source conversation; never resent from a device.
+                        kind: UploadKind::Copy,
+                        keep_replaced: None,
+                        fingerprint: None,
+                        provenance: None,
                     },
                 )
                 .await?,

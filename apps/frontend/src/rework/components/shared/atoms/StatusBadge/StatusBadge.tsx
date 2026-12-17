@@ -14,7 +14,7 @@
 
 import styles from "./StatusBadge.module.css";
 
-export type StatusBadgeTone = "success" | "error" | "warning" | "info" | "tertiary" | "neutral";
+export type StatusBadgeTone = "primary" | "success" | "error" | "warning" | "info" | "tertiary" | "neutral";
 
 export interface StatusBadgeProps {
   label: string;
@@ -22,6 +22,7 @@ export interface StatusBadgeProps {
 }
 
 const toneClass: Record<StatusBadgeTone, string> = {
+  primary: styles.tonePrimary,
   success: styles.toneSuccess,
   error: styles.toneError,
   warning: styles.toneWarning,

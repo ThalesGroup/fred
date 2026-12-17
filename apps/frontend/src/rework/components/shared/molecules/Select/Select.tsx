@@ -73,8 +73,8 @@ export interface SelectProps<T> {
   emptyMessage?: string;
   /** Adds a filter field at the top of the menu, for long lists. */
   search?: { placeholder: string; noMatchMessage: string };
-  /** Repeats the selected label in a tooltip, for labels the trigger may cut.
-   *  Off for short options that always fit, such as a sort menu. */
+  /** Repeats the selected label in a tooltip. Off by default: tooltips belong
+   *  on icon buttons, not on values; opt in only where a label may be cut. */
   valueTooltip?: boolean;
 }
 
@@ -99,7 +99,7 @@ export default function Select<T>({
   size,
   emptyMessage,
   search,
-  valueTooltip = true,
+  valueTooltip = false,
 }: SelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -353,7 +353,7 @@ export default function Select<T>({
         >
           <div className={styles["state-layer"]}>
             {selectedOption?.icon && <Icon {...selectedOption.icon} />}
-            {/* One line; unless disabled, the Fred Tooltip exposes the full label on hover or focus. */}
+            {/* One line; with `valueTooltip`, a tooltip exposes the full label on hover or focus. */}
             <span className={styles["value"]}>{selectedOption ? selectedOption.label : placeholder}</span>
             <span className={styles["icon"]} aria-hidden="true">
               <Icon category={"outlined"} type={"arrow_drop_down"} />

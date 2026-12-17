@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WikiShareFile } from "./wikiFileShare";
+import type { CopyableConversationFile } from "../conversationFileSource";
 
 const state = vi.hoisted(() => ({
   propose: vi.fn(),
@@ -25,7 +25,7 @@ import { ConversationFilesWikiDialog } from "./ConversationFilesWikiDialog";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReturnType<typeof createRoot>;
 let container: HTMLDivElement;
-let files: WikiShareFile[];
+let files: CopyableConversationFile[];
 const prefix = "chatbot.sessionAttachments.share.";
 async function render(session = "session") {
   await act(async () =>
@@ -70,7 +70,7 @@ beforeEach(() => {
   files = ["one.pdf", "two.docx"].map((name) => ({
     key: name,
     name,
-    prepareWikiShare: vi.fn(async () => ({ document_id: name })),
+    prepareSource: vi.fn(async () => ({ document_id: name })),
   }));
   vi.stubGlobal("crypto", {
     randomUUID,
@@ -108,7 +108,7 @@ describe("conversation files to Wiki", () => {
     await click(button("common.cancel"));
     expect(state.close).toHaveBeenCalled();
     expect(state.propose).not.toHaveBeenCalled();
-    expect(files[0].prepareWikiShare).not.toHaveBeenCalled();
+    expect(files[0].prepareSource).not.toHaveBeenCalled();
     expect(document.querySelector("pre")).toBeNull();
   });
   it("creates a destination as part of publishing, not while typing or cancelling", async () => {
@@ -147,7 +147,7 @@ describe("conversation files to Wiki", () => {
     await click(button("common.retry"));
     expect(state.propose).toHaveBeenCalledTimes(3);
     expect(state.propose.mock.calls[2][0]).toEqual(first);
-    expect(files[1].prepareWikiShare).toHaveBeenCalledTimes(1);
+    expect(files[1].prepareSource).toHaveBeenCalledTimes(1);
   });
   it("reopens after a lost response with the exact saved request, despite a changed source", async () => {
     files = [files[0]];
@@ -162,12 +162,12 @@ describe("conversation files to Wiki", () => {
     const first = state.propose.mock.calls[0][0];
     act(() => root.unmount());
     root = createRoot(container);
-    files[0].prepareWikiShare = vi.fn(async () => ({ document_id: "changed" }));
+    files[0].prepareSource = vi.fn(async () => ({ document_id: "changed" }));
     await render();
     await choose();
     await click(button(prefix + "publish"));
     expect(state.propose.mock.calls[1][0]).toEqual(first);
-    expect(files[0].prepareWikiShare).not.toHaveBeenCalled();
+    expect(files[0].prepareSource).not.toHaveBeenCalled();
   });
   it("replays a lost creation response when the now-existing destination is selected", async () => {
     files = [files[0]];
@@ -192,13 +192,13 @@ describe("conversation files to Wiki", () => {
     await choose();
     await click(button(prefix + "publish"));
     expect(state.propose.mock.calls[1][0]).toEqual(first);
-    expect(files[0].prepareWikiShare).toHaveBeenCalledTimes(1);
+    expect(files[0].prepareSource).toHaveBeenCalledTimes(1);
   });
   it.each(["save_failed", "save_pending"])("refuses an unsaved source: %s", async (code) => {
     files = [
       {
         ...files[0],
-        prepareWikiShare: async () => {
+        prepareSource: async () => {
           throw { data: { code } };
         },
       },
@@ -221,7 +221,7 @@ describe("conversation files to Wiki", () => {
     await click(button(prefix + "publish"));
     expect(document.body.textContent).toContain(prefix + "changed");
     await click(button("common.retry"));
-    expect(files[0].prepareWikiShare).toHaveBeenCalledTimes(2);
+    expect(files[0].prepareSource).toHaveBeenCalledTimes(2);
     expect(state.propose.mock.calls[0][0]["Idempotency-Key"]).not.toBe(
       state.propose.mock.calls[1][0]["Idempotency-Key"],
     );

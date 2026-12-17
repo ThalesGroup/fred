@@ -1,0 +1,169 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.kicker {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small-emphasized);
+  text-transform: uppercase;
+}
+
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-xs) var(--spacing-s);
+}
+
+.pending {
+  border-style: dashed;
+  border-color: var(--outline-variant);
+}
+
+.icon {
+  display: flex;
+  flex: none;
+  padding-top: var(--spacing-3xs);
+  color: var(--on-surface-retreat);
+}
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--on-surface);
+  font: var(--font-label-large);
+}
+
+.label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Its action, such as linking a document, at the end of the name's row. */
+.action {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.secondary {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+/* An agent on one compact row: who it is, then its origin and Chat. */
+.agentCard {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-m);
+  background-color: var(--surface-container-highest);
+  padding: var(--spacing-xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-s);
+  min-width: 0;
+}
+
+.agentPresentation {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.agentIcon {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-ms);
+  background-color: var(--primary-container);
+  width: var(--spacing-xl);
+  height: var(--spacing-xl);
+  color: var(--on-primary-container);
+  font-size: 1.125rem;
+}
+
+.agentCard[data-reachable="false"] .agentIcon {
+  background-color: var(--surface-container-lowest);
+  color: var(--on-surface-retreat);
+}
+
+.agentIdentity {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.agentName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--secondary);
+  font: var(--font-body-medium-emphasized);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agentCard[data-reachable="false"] .agentName {
+  color: var(--on-surface-retreat);
+}
+
+.agentActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+/* A phase's, an activity's or a checkpoint's description: three lines at most, so
+   the work below stays in sight. Never shrunk by a scrolling parent: clipped, it
+   would shrink to nothing. */
+.description {
+  display: -webkit-box;
+  flex: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+/* Under the panel's scrolling body, across its width: the primary action stays on the
+   right, a lone one too, a secondary one on the left. */
+.actionBar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-xs);
+  border-top: 1px solid var(--outline-muted);
+  padding: var(--spacing-s) var(--spacing-m);
+}
+
+.actionBar > :only-child {
+  margin-left: auto;
+}

@@ -35,7 +35,7 @@ Three zones:
 
 - **The navigation panel**, on the left: your personal space, the team
   marketplace, this help centre, and — once a team is selected — its agents,
-  prompts, resources and settings.
+  prompts, documents and settings.
 - **The work area**, in the middle: the current page or conversation.
 - **The profile menu**, bottom left: your profile, support, sign-out.
 

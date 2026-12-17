@@ -29,10 +29,17 @@ sont disponibles, choisissez-en un d'abord.
 
 ## Les agents des espaces parents
 
-Dans un projet, la page **Agents** montre aussi les agents de l'équipe qui le
-contient et de son organisation. Dans une équipe, elle montre aussi ceux de
-l'organisation. Vous ne voyez que les agents activés des espaces dont vous
-êtes membre.
+Dans une équipe, la page **Agents** montre aussi les agents de l'organisation.
+Vous ne voyez que les agents activés des espaces dont vous êtes membre.
+
+Un projet ne montre que les agents qu'il utilise : les siens, dont ceux créés
+par son processus, et les agents de l'équipe qu'on y a ajoutés. Pour en
+ajouter, ouvrez la flèche à droite de **Créer agent**, choisissez **Ajouter un agent de l'équipe**, cochez les agents
+voulus puis **Ajouter**. Pour en retirer un, ouvrez le menu de sa carte et
+choisissez **Retirer du projet** : l'agent reste dans l'équipe, il n'est
+simplement plus utilisable dans les conversations du projet. Ajouter ou
+retirer un agent demande le même droit que créer un agent dans le projet.
+Un agent que le processus du projet utilise ne peut pas être retiré.
 
 Quand la liste mélange plusieurs provenances, une étiquette à côté de l'icône
 d'information indique d'où vient chaque agent : **Organisation**, **Équipe** ou
@@ -57,9 +64,36 @@ nombre.
   l'espace de cet agent. Vous enregistrez cette copie avec l'agent : modifier
   le prompt source ne met pas à jour ses instructions (voir
   [Les prompts](/help/fr/features/prompts)).
-- **Les ressources** — les bibliothèques de documents que l'agent peut
+- **Les documents** — les bibliothèques de documents que l'agent peut
   consulter. Sans rattachement, il ne voit aucun document.
 - **Les fonctions** — ce qu'il sait faire au-delà de répondre.
+
+## L'onglet Engagement : relire avant d'activer
+
+L'onglet **Engagement** décrit le **cas d'usage** de l'agent : à quoi il sert,
+pour qui, avec quelles données, et ce qu'une erreur de sa part peut entraîner.
+L'équipe chargée de la sécurité de votre organisation s'appuie sur ce texte.
+L'assistant de création peut vous en proposer un ; un agent créé par un
+processus en reçoit un rédigé automatiquement.
+
+Ce texte doit être **relu par une personne** avant que l'agent puisse servir.
+Sous le texte, cochez **J'ai relu et validé ce contenu**, puis enregistrez :
+
+- À la création, l'agent est créé **activé** si la case est cochée, et
+  **désactivé** sinon. Il n'est jamais bloqué : vous pouvez le relire plus
+  tard.
+- Une fois validé, l'onglet indique **Validé par** la personne qui a coché la
+  case, avec la date et l'heure. Toute personne qui peut modifier l'agent peut
+  le valider.
+- **Modifier le texte** retire la validation : la case se décoche et, si vous
+  enregistrez sans la cocher à nouveau, l'agent est désactivé. Cochez-la avant
+  d'enregistrer pour qu'il reste activé.
+- Tant que le texte n'est pas validé, l'agent ne peut pas être activé : sa
+  carte affiche **Engagement à valider** et **Activer** reste grisé dans son
+  menu **⋮**.
+
+Les agents qui existaient avant cette règle sont considérés comme validés :
+l'onglet indique **Validé avant la mise en place de la validation**.
 
 ## Le modèle de langage conseillé
 
@@ -216,7 +250,7 @@ réglages de l'agent.
 
 **Ce qui est remis à zéro** : les choix propres à l'équipe d'origine — une
 bibliothèque, un dossier ou des documents choisis. La capacité reste activée,
-mais elle porte désormais sur les ressources de la nouvelle équipe. Un agent
+mais elle porte désormais sur les documents de la nouvelle équipe. Un agent
 qui lisait le wiki de son équipe lira celui de l'équipe qui reçoit la copie.
 
 **Ce qui est recréé** : les fichiers de configuration, comme un modèle
@@ -325,6 +359,9 @@ une équipe sans accès au type d'agent ne peut pas être choisie.
 l'équipe qui publie ne lui parviennent pas, et vos modifications ne leur
 parviennent pas non plus. Si le nom est déjà pris, la copie est numérotée,
 par exemple `Analyste (copie 1)`.
+
+La copie arrive **désactivée** : relisez et validez son onglet **Engagement**
+pour pouvoir l'activer (voir plus haut).
 
 Une fois l'import fait, la fenêtre liste, pour chaque équipe, ce qu'il faut y
 régler à nouveau : les bibliothèques, documents et dossiers que l'agent doit

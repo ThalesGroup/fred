@@ -66,6 +66,10 @@ export interface TooltipProps {
    *  for a panel that reads as its own card rather than a hint attached to the
    *  trigger. */
   gapPx?: number;
+  /** Wait this long on hover before showing: for a tooltip over text being read,
+   *  which should not pop up as the pointer merely passes. Keyboard focus shows
+   *  it at once. */
+  openDelayMs?: number;
   /** Stretch the trigger wrapper to its parent's width (e.g. a whole menu row). */
   fill?: boolean;
   /** Attach directly to one element, preserving its layout and ref. */
@@ -121,6 +125,7 @@ export const Tooltip = ({
   interactive = false,
   placement = "top",
   gapPx = TOOLTIP_GAP_PX,
+  openDelayMs,
   fill = false,
   asChild = false,
   target,
@@ -160,12 +165,22 @@ export const Tooltip = ({
   // between the trigger and the panel without the panel disappearing under it.
   // `clearTimeout(undefined)` is a documented no-op, so no null guard is needed.
   const hideTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(hideTimer.current), []);
+  const showTimer = useRef<number | undefined>(undefined);
+  useEffect(
+    () => () => {
+      window.clearTimeout(hideTimer.current);
+      window.clearTimeout(showTimer.current);
+    },
+    [],
+  );
   const handleMouseEnter = useCallback(() => {
     window.clearTimeout(hideTimer.current);
-    setIsHovering(true);
-  }, []);
+    window.clearTimeout(showTimer.current);
+    if (openDelayMs) showTimer.current = window.setTimeout(() => setIsHovering(true), openDelayMs);
+    else setIsHovering(true);
+  }, [openDelayMs]);
   const handleMouseLeave = useCallback(() => {
+    window.clearTimeout(showTimer.current);
     if (!interactive) {
       setIsHovering(false);
       return;

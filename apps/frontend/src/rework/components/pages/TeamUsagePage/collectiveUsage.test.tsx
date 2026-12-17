@@ -71,6 +71,7 @@ const space = (id: string, kind: MySpace["kind"], roles: MySpace["roles"], org =
   path: [org, id],
   description: null,
   personal_owner: kind === "personal" ? "alice" : null,
+  has_process: false,
 });
 let memberships: MySpace[];
 let membershipStatus: number;

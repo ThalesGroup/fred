@@ -178,7 +178,7 @@ async fn marketplace_and_wiki_reservations_require_their_request_fingerprint() {
         .bind(org).execute(&pool).await.unwrap();
     for purpose in ["wiki", "marketplace"] {
         for fingerprint in [None, Some("invalid".to_owned()), Some("a".repeat(64))] {
-            let result = sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,purpose,reserved_bytes,request_fingerprint) values($1,$1,'alice',$2,$2,$2,'copy.pptx','application/octet-stream',1,repeat('a',64),$1::text,'pending',clock_timestamp()+interval '5 minutes',$3,1,$4)")
+            let result = sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,purpose,reserved_bytes,request_fingerprint,kind) values($1,$1,'alice',$2,$2,$2,'copy.pptx','application/octet-stream',1,repeat('a',64),$1::text,'pending',clock_timestamp()+interval '5 minutes',$3,1,$4,'upload')")
                 .bind(Uuid::new_v4()).bind(org).bind(purpose).bind(&fingerprint).execute(&pool).await;
             if fingerprint.as_ref().is_some_and(|value| value.len() == 64) {
                 assert_eq!(result.unwrap().rows_affected(), 1);

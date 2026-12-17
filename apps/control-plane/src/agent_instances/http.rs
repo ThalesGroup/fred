@@ -52,6 +52,11 @@ pub struct UpdateAgentInstanceRequest {
     pub role: Option<String>,
     #[schema(min_length = 1)]
     pub usage_statement: Option<String>,
+    /// True records the caller as the Engagement's reviewer, at the server time;
+    /// false withdraws the review and disables the agent. A changed
+    /// `usage_statement` without true clears the review and disables the agent.
+    /// Enabling an agent whose Engagement is not reviewed is refused with 409.
+    pub usage_validated: Option<bool>,
     /// Omitted keeps the saved list; [] clears it; same rules as on creation.
     #[schema(max_items = 3)]
     pub starter_prompts: Option<Vec<String>>,
@@ -92,6 +97,14 @@ pub struct ManagedAgentInstanceSummary {
     pub description: Option<String>,
     pub role: String,
     pub usage_statement: String,
+    /// The person who reviewed the Engagement; null with a review time means the
+    /// agent predates the review.
+    #[schema(required = true)]
+    pub usage_validated_by: Option<String>,
+    pub usage_validated_by_name: Option<String>,
+    /// Null until a person reviews the Engagement; the agent cannot be enabled before.
+    #[schema(required = true)]
+    pub usage_validated_at: Option<DateTime<Utc>>,
     pub starter_prompts: Vec<String>,
     /// The creation assistant rewrites the starter prompts when the agent is saved.
     pub starter_prompts_auto: bool,
@@ -119,7 +132,11 @@ pub struct ManagedAgentInstanceSummary {
 async fn resolve_authors(s: &AppState, items: &mut [ManagedAgentInstanceSummary]) {
     let subjects = items
         .iter()
-        .flat_map(|item| [item.created_by.clone(), item.updated_by.clone()])
+        .flat_map(|item| {
+            [item.created_by.clone(), item.updated_by.clone()]
+                .into_iter()
+                .chain(item.usage_validated_by.clone())
+        })
         .collect();
     let names = async {
         crate::api::organization_directory(s)?
@@ -133,6 +150,10 @@ async fn resolve_authors(s: &AppState, items: &mut [ManagedAgentInstanceSummary]
     for item in items {
         item.created_by_name = names.get(&item.created_by).cloned();
         item.updated_by_name = names.get(&item.updated_by).cloned();
+        item.usage_validated_by_name = item
+            .usage_validated_by
+            .as_ref()
+            .and_then(|subject| names.get(subject).cloned());
     }
 }
 
@@ -143,7 +164,7 @@ pub enum AgentInstanceStatus {
     Disabled,
 }
 
-fn record_to_summary(
+pub(crate) fn record_to_summary(
     record: AgentInstance,
     managed_offers: &[agents::catalog::StoredCapability],
 ) -> AppResult<ManagedAgentInstanceSummary> {
@@ -199,6 +220,9 @@ fn record_to_summary(
         description: record.description,
         role: tuning.role,
         usage_statement: tuning.usage_statement,
+        usage_validated_by: record.usage_validated_by,
+        usage_validated_by_name: None,
+        usage_validated_at: record.usage_validated_at,
         // Agents saved before the mode existed: those without prompts get them generated.
         starter_prompts_auto: tuning
             .starter_prompts_auto
@@ -226,6 +250,8 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         .routes(utoipa_axum::routes!(create_agent_instance))
         .routes(utoipa_axum::routes!(list_agent_instances))
         .routes(utoipa_axum::routes!(list_inherited_agent_instances))
+        .routes(utoipa_axum::routes!(list_team_agent_candidates))
+        .routes(utoipa_axum::routes!(add_team_agent, remove_team_agent))
         .routes(utoipa_axum::routes!(get_agent_instance))
         .routes(utoipa_axum::routes!(update_agent_instance))
         .routes(utoipa_axum::routes!(delete_agent_instance))
@@ -373,6 +399,7 @@ async fn list_agent_instances(
 #[derive(Serialize, ToSchema)]
 pub struct InheritedAgentInstances {
     /// Enabled instances of readable ancestor spaces, nearest ancestor first; at most 100 rows.
+    /// A project lists only the team agents it added.
     #[schema(max_items = 100)]
     pub items: Vec<ManagedAgentInstanceSummary>,
 }
@@ -395,19 +422,113 @@ async fn list_inherited_agent_instances(
     AdmittedUser(user): AdmittedUser,
     ApiPath(space_id): ApiPath<Uuid>,
 ) -> AppResult<Json<InheritedAgentInstances>> {
+    inherited(&s, &user.uid, space_id, Permission::Read, false)
+        .await
+        .map(Json)
+}
+
+/// Enabled team agents the project has not added yet, for a person who may add them.
+#[utoipa::path(
+    get, path = "/spaces/{space_id}/agent-instances/inherited/candidates",
+    params(("space_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = InheritedAgentInstances),
+        (status = 400, body = crate::error::ErrorBody),
+        (status = 401, body = crate::error::ErrorBody),
+        (status = 403, body = crate::error::ErrorBody),
+        (status = 404, body = crate::error::ErrorBody),
+        (status = 500, body = crate::error::ErrorBody),
+        (status = 503, body = crate::error::ErrorBody)
+    )
+)]
+async fn list_team_agent_candidates(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath(space_id): ApiPath<Uuid>,
+) -> AppResult<Json<InheritedAgentInstances>> {
+    inherited(&s, &user.uid, space_id, Permission::Write, true)
+        .await
+        .map(Json)
+}
+
+/// Adds a team agent to the project; the same right as creating an agent there.
+#[utoipa::path(
+    put, path = "/spaces/{space_id}/agent-instances/inherited/{agent_instance_id}",
+    params(("space_id" = Uuid, Path), ("agent_instance_id" = Uuid, Path)),
+    responses(
+        (status = 204),
+        (status = 400, body = crate::error::ErrorBody),
+        (status = 401, body = crate::error::ErrorBody),
+        (status = 403, body = crate::error::ErrorBody),
+        (status = 404, body = crate::error::ErrorBody),
+        (status = 409, body = crate::error::ErrorBody),
+        (status = 500, body = crate::error::ErrorBody),
+        (status = 503, body = crate::error::ErrorBody)
+    )
+)]
+async fn add_team_agent(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath((space_id, agent_instance_id)): ApiPath<(Uuid, Uuid)>,
+) -> AppResult<StatusCode> {
+    let (mut tx, space) =
+        spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
+    super::link_to_project(&mut tx, &user.uid, &space, agent_instance_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes a team agent from the project; the agent stays in its team.
+#[utoipa::path(
+    delete, path = "/spaces/{space_id}/agent-instances/inherited/{agent_instance_id}",
+    params(("space_id" = Uuid, Path), ("agent_instance_id" = Uuid, Path)),
+    responses(
+        (status = 204),
+        (status = 400, body = crate::error::ErrorBody),
+        (status = 401, body = crate::error::ErrorBody),
+        (status = 403, body = crate::error::ErrorBody),
+        (status = 404, body = crate::error::ErrorBody),
+        (status = 409, body = crate::error::ErrorBody),
+        (status = 500, body = crate::error::ErrorBody),
+        (status = 503, body = crate::error::ErrorBody)
+    )
+)]
+async fn remove_team_agent(
+    State(s): State<AppState>,
+    AdmittedUser(user): AdmittedUser,
+    ApiPath((space_id, agent_instance_id)): ApiPath<(Uuid, Uuid)>,
+) -> AppResult<StatusCode> {
+    let (mut tx, space) =
+        spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
+    super::unlink_from_project(&mut tx, &space, agent_instance_id).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ancestor agents of the space (a project's linked or candidate team agents).
+async fn inherited(
+    s: &AppState,
+    subject: &str,
+    space_id: Uuid,
+    permission: Permission,
+    candidates: bool,
+) -> AppResult<InheritedAgentInstances> {
     let mut tx = s.pool.begin().await?;
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let space = authorization::authorize(&mut *tx, &user.uid, space_id, Permission::Read).await?;
+    let space = authorization::authorize(&mut *tx, subject, space_id, permission).await?;
+    if candidates {
+        super::require_project(&space)?;
+    }
     require_instance_space(space.kind)?;
     // Path is ancestors then self; only ancestors the person can read cascade down.
     let ancestors = &space.path[..space.path.len().saturating_sub(1)];
-    let readable = authorization::readable_path(&mut *tx, &user.uid, ancestors, None).await?;
+    let readable = authorization::readable_path(&mut *tx, subject, ancestors, None).await?;
     if readable.is_empty() {
-        return Ok(Json(InheritedAgentInstances { items: Vec::new() }));
+        return Ok(InheritedAgentInstances { items: Vec::new() });
     }
-    let mut records = super::list_inherited(&mut *tx, &readable, space.organization).await?;
+    let mut records = super::list_inherited(&mut *tx, &readable, &space, candidates).await?;
     super::refresh_readiness(&mut tx, &space, &mut records, None).await?;
     let managed_offers = agents::catalog::capabilities(
         &mut *tx,
@@ -420,8 +541,8 @@ async fn list_inherited_agent_instances(
         .map(|record| record_to_summary(record, &managed_offers))
         .collect::<AppResult<Vec<_>>>()?;
     tx.commit().await?;
-    resolve_authors(&s, &mut items).await;
-    Ok(Json(InheritedAgentInstances { items }))
+    resolve_authors(s, &mut items).await;
+    Ok(InheritedAgentInstances { items })
 }
 
 #[utoipa::path(
@@ -617,7 +738,16 @@ async fn update_agent_instance(
     let discovery_changed = body
         .discoverable
         .is_some_and(|discoverable| discoverable != current.discoverable);
+    let previous_engagement = super::engagement_text(&current.tuning.0).map(str::to_owned);
     tuning::apply_update(&mut current, &body, template.as_ref(), capabilities)?;
+    super::review_engagement(
+        &mut current,
+        previous_engagement.as_deref(),
+        body.usage_validated,
+        body.status.as_ref(),
+        &user.uid,
+        Utc::now(),
+    )?;
     if let Some(discoverable) = body.discoverable {
         current.discoverable = discoverable;
     }
@@ -653,7 +783,8 @@ async fn update_agent_instance(
         record.configuration_revision == current.configuration_revision
             && !discovery_changed
             && body.starter_prompts.is_none()
-            && body.starter_prompts_auto.is_none(),
+            && body.starter_prompts_auto.is_none()
+            && body.usage_validated.is_none(),
     )
     .await?;
     crate::documents::powerpoint::word::saved_agent(

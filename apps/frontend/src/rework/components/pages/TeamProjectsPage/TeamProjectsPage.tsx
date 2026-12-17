@@ -41,14 +41,13 @@ export default function TeamProjectsPage() {
   });
   const access = useSpaceAccess(teamId ?? "", "manage");
   const mySpaces = useMySpacesQuery().currentData;
-  const team = mySpaces?.find((space) => space.id === teamId);
   const [creating, setCreating] = useState(false);
   const [sort, setSort] = useState<ProjectSort>("created");
   // currentData never carries a previous team's answer; a refetch keeps the cards in place.
   const projects = query.isError ? undefined : query.currentData && sortProjects(query.currentData, sort);
 
   return (
-    <div className={styles.page}>
+    <div className={styles.page} data-shell-scroll="none">
       <PageHeader
         title={t("rework.teamProjects.title")}
         subtitle={t("rework.teamProjects.subtitle")}
@@ -96,34 +95,34 @@ export default function TeamProjectsPage() {
       ) : projects.length === 0 ? (
         <PageEmptyState icon="assignment" message={t("rework.teamProjects.empty")} />
       ) : (
-        [
-          { key: "mine", items: projects.filter((project) => project.is_member) },
-          { key: "others", items: projects.filter((project) => !project.is_member) },
-        ].map(
-          ({ key, items }) =>
-            items.length > 0 && (
-              <section key={key} className={styles.section} aria-labelledby={`team-projects-${key}`}>
-                <h2 id={`team-projects-${key}`} className={styles.sectionTitle}>
-                  {t(`rework.teamProjects.${key}`)}
-                </h2>
-                <ul className={styles.list}>
-                  {items.map((project) => (
-                    <li key={project.id}>
-                      <ProjectRow
-                        project={project}
-                        roles={mySpaces?.find((space) => space.id === project.id)?.roles}
-                        onJoined={() => void query.refetch()}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ),
-        )
+        <div className={styles.scroll}>
+          {[
+            { key: "mine", items: projects.filter((project) => project.is_member) },
+            { key: "others", items: projects.filter((project) => !project.is_member) },
+          ].map(
+            ({ key, items }) =>
+              items.length > 0 && (
+                <section key={key} className={styles.section} aria-labelledby={`team-projects-${key}`}>
+                  <h2 id={`team-projects-${key}`} className={styles.sectionTitle}>
+                    {t(`rework.teamProjects.${key}`)}
+                  </h2>
+                  <ul className={styles.list}>
+                    {items.map((project) => (
+                      <li key={project.id}>
+                        <ProjectRow
+                          project={project}
+                          roles={mySpaces?.find((space) => space.id === project.id)?.roles}
+                          onJoined={() => void query.refetch()}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ),
+          )}
+        </div>
       )}
-      {creating && teamId && (
-        <ProjectCreationModal teamId={teamId} teamName={team?.name} onClose={() => setCreating(false)} />
-      )}
+      {creating && teamId && <ProjectCreationModal teamId={teamId} onClose={() => setCreating(false)} />}
     </div>
   );
 }

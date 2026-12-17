@@ -1,30 +1,30 @@
 ---
-title: Resources
+title: Documents
 order: 30
 description: Upload the team's documents, organize them, understand how an agent reads them.
 icon: folder
 ---
 
-# Resources
+# Documents
 
-**Resources** are your team's documents. They are what lets an agent talk about
+The **Documents** page gathers your team's documents. They are what lets an agent talk about
 _your_ content and show you the passages it relies on.
 
-> Uploading, renaming or deleting a document requires the **Editor** role. Any
+> Uploading, renaming, moving or deleting a document requires the **Editor** role. Any
 > member can browse them and question an agent that uses them.
 
 ## The team corpus
 
-The **Resources** page holds the **team corpus**: the document base shared
+The **Documents** page holds the **team corpus**: the document base shared
 between its members.
 
 Documents go into **libraries**, like folders. Create a library first, then
 upload your documents into it.
 
-The **Corpus** panel shows the whole tree: open it from its button, left of the
-list. Click a folder to
-show it in the list, double-click to expand or collapse it, and double-click a
-file to open it. You can fold the panel away and widen it by dragging its edge.
+The **Corpus** panel shows the folder tree: open it from its button, left of the
+list. Click a folder to show it in the list, with its files, and double-click to
+expand or collapse it. You can fold the panel away and widen it by dragging its
+edge.
 
 > **A document uploaded outside a library will never be used by an agent.** It
 > is the first point to check when a document seems ignored.
@@ -77,9 +77,9 @@ heaviest attachments and save it again.
 If the target library already holds a document of the same name, the platform says so
 **before** sending anything, and lets you choose:
 
-- **Replace**: the existing document keeps its place and its links, only its
-  content changes. Everything that cited it keeps working, and now points at the
-  new version.
+- **Replace**: your file becomes a new version of the document already there,
+  which keeps its name, folder and links; the previous version stays available
+  for a while (see below).
 - **Skip**: your file is left out of the import, and the document already there
   is untouched.
 
@@ -150,7 +150,7 @@ came from: **Uploaded**, **Generated** by an agent, or **Shared**.
 
 ## Managing documents
 
-From the corpus: **rename**, **preview**, **delete**, or **exclude from search**
+From the corpus: **rename**, **move**, **preview**, **delete**, or **exclude from search**
 — the agent then stops taking it into account without the document disappearing,
 and you can include it again.
 
@@ -159,6 +159,74 @@ name on the clipboard.
 
 Each team has a **storage allowance**, whose usage the page shows. Near the
 limit, an upload can be refused: tidy up, or ask a team Admin for an increase.
+
+### Renaming a document
+
+Open the document's actions, then **Rename**. It stays the same document:
+whatever cited it (a process, a conversation, a wiki page) still finds it, and
+agents now cite it under its new name.
+
+- The file extension (**.pdf**, **.docx**…) does not change.
+- Two documents in the same folder cannot share a name: pick another one.
+- A document being processed can be renamed once processing is done.
+
+### Moving a document or a folder
+
+Open the document's or folder's actions, then **Move to…**, and choose the
+folder that receives it; a folder can also go to the top level. A folder moves
+with everything it holds. The document stays the same document: whatever cited
+it (a process, a conversation, a wiki page) still finds it.
+
+- A move stays in the same space. For another space, use **Copy to…**.
+- The destination must not already hold an item with the same name: rename it
+  first.
+- A folder cannot go inside itself or one of its subfolders.
+- A document being analysed, or entering or leaving search, moves once that is
+  done.
+- A document used by search leaves it for a few moments while search files it
+  in its new place, then the agent finds it again.
+- Folders a knowledge base fills neither move nor receive anything moved.
+
+### Copying a document into another folder
+
+Open the document's actions, then **Copy to…**. Choose the folder that receives
+the copy: in the same space, or in another space of your organization (a project,
+your personal space…) where you have the **Editor** role. Being able to read the
+original is enough: a member can copy a team document into their own space.
+
+- The copy is a new document. The original stays where it is, and changing or
+  deleting one does not affect the other.
+- If the folder already holds a document with the same name, the copy gets a
+  number, for example **Report (2).pdf**. The confirmation message gives the name
+  it received.
+- The copy is analysed like a document you uploaded, with the same setting as the
+  original. An agent can use it once the analysis is done.
+- It counts against the storage of the space that receives it.
+
+### Adding a new version of a document
+
+Open the document's actions, then **Manage versions**. Drop the new file: it replaces
+the document's content, and the document stays the same document. Its name, its
+folder and what cited it (a process, a conversation, a wiki page) do not change.
+
+- The new version keeps the file type (**.pdf**, **.docx**…).
+- It is analysed like a document you uploaded. Until the analysis is done, agents
+  use the previous version; if the analysis fails, nothing changes.
+- Previous versions stay in the list for the space's retention period (one week,
+  unless set otherwise): you can **download** or **restore** them. Restoring a
+  version adds it as the newest version: nothing is erased.
+- Only the current version counts against the space's storage.
+- You can add a version while the document is still being analysed, for
+  example to correct a file you just uploaded: the analysis under way stops and
+  the new version is analysed instead. Search never shows the old content.
+- If the document's analysis failed, add a corrected version: it is analysed the
+  same way, with nothing else to start.
+- Versions are added one at a time. A document filled by a knowledge base is
+  updated from its source.
+
+The **Added by** column shows who added each document. When an agent filed it
+with a person's approval, it says so: for example **Alice via Legal
+assistant**.
 
 ## How an agent reads your documents
 

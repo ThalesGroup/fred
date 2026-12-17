@@ -15,6 +15,7 @@ const form = () => ({
   role: INSTANCE.role,
   description: INSTANCE.description ?? "",
   usageStatement: INSTANCE.usage_statement,
+  usageValidated: true,
   starterPrompts: INSTANCE.starter_prompts,
   starterPromptsAuto: INSTANCE.starter_prompts_auto,
   recommendedModel: INSTANCE.recommended_model ?? null,
@@ -40,6 +41,24 @@ describe("Weaver form fidelity", () => {
       expect(request).not.toHaveProperty("logical_name");
     },
   );
+  it("creates enabled only when the Engagement was reviewed", () => {
+    expect(createAgentRequest(buildAgentFormSubmitPayload(form(), TEMPLATE)).usage_validated).toBe(true);
+    const unreviewed = buildAgentFormSubmitPayload({ ...form(), usageValidated: false }, TEMPLATE);
+    expect(createAgentRequest(unreviewed).usage_validated).toBe(false);
+  });
+  it("sends the review with a changed Engagement and when the review changes", () => {
+    const reviewed = buildAgentFormSubmitPayload({ ...form(), usageStatement: "New use" }, TEMPLATE);
+    expect(updateAgentRequest(reviewed, INSTANCE)).toEqual({ usage_statement: "New use", usage_validated: true });
+    const unreviewed = buildAgentFormSubmitPayload(
+      { ...form(), usageStatement: "New use", usageValidated: false },
+      TEMPLATE,
+    );
+    expect(updateAgentRequest(unreviewed, INSTANCE)).toEqual({ usage_statement: "New use", usage_validated: false });
+    const pending = { ...INSTANCE, usage_validated_at: null, usage_validated_by: null };
+    expect(updateAgentRequest(buildAgentFormSubmitPayload(form(), TEMPLATE), pending)).toEqual({
+      usage_validated: true,
+    });
+  });
   it("omits tuning when an edit is reverted before a metadata save", () => {
     const payload = buildAgentFormSubmitPayload(
       { ...form(), displayName: "New", tuningValues: { ...INSTANCE.tuning_field_values } },

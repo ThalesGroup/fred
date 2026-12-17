@@ -38,6 +38,7 @@ from langgraph.types import interrupt
 
 from fred_runtime.runtime_support.run_scope import in_nested_run
 from fred_runtime.runtime_support.tool_approval import (
+    DELEGATED_APPROVAL_REFUSAL,
     CapabilityHitlBinding,
     GatedToolCall,
     ToolApproval,
@@ -90,12 +91,15 @@ class FredHitlMiddleware(AgentMiddleware):
         approval_policy: ToolApprovalPolicy,
         available_tool_names: Collection[str],
         capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+        proposing_tools: Collection[str] = (),
     ) -> None:
         super().__init__()
         self._binding = binding
         self._available_tool_names = frozenset(available_tool_names)
         self._approval = ToolApproval(
-            approval_policy=approval_policy, capability_hitl=capability_hitl
+            approval_policy=approval_policy,
+            capability_hitl=capability_hitl,
+            proposing_tools=proposing_tools,
         )
 
     @hook_config(can_jump_to=["model", "end"])
@@ -188,17 +192,11 @@ class FredHitlMiddleware(AgentMiddleware):
         return None
 
 
-# What a run that cannot reach a person reads when it calls a gated tool anyway
-# (the tool is hidden from it, but a prompt or a result may still name it).
+# What a native child reads when it calls a gated tool anyway (the tool is hidden
+# from it, but a prompt or a result may still name it).
 _NATIVE_CHILD_REFUSAL = (
     "This tool requires human approval, which is unavailable in a delegated "
     "task. Ask the parent agent to run it directly."
-)
-_DELEGATED_REFUSAL = (
-    "This tool needs a person's approval, which an agent called by another "
-    "agent cannot get: it was not run, and nothing it would do was done. "
-    "In your answer, say what you prepared and that this step still needs "
-    "the user."
 )
 
 
@@ -213,6 +211,7 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
         approval_policy: ToolApprovalPolicy,
         available_tool_names: Collection[str],
         capability_hitl: Mapping[str, CapabilityHitlBinding] | None = None,
+        proposing_tools: Collection[str] = (),
     ) -> None:
         super().__init__(
             binding=binding,
@@ -220,15 +219,19 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             available_tool_names=available_tool_names,
             capability_hitl=capability_hitl,
         )
-        # Nobody can approve here: a required tool is never waived through.
+        # Nobody can approve here: a required tool is never waived through, and a
+        # tool that would ask the person is stopped.
         self._approval = ToolApproval(
             approval_policy=approval_policy,
             capability_hitl=capability_hitl,
             waive_required=False,
+            proposing_tools=proposing_tools,
         )
         # Built inside the callee task, so this reads the run it gates.
         self._delegated = in_nested_run()
-        self._refusal = _DELEGATED_REFUSAL if self._delegated else _NATIVE_CHILD_REFUSAL
+        self._refusal = (
+            DELEGATED_APPROVAL_REFUSAL if self._delegated else _NATIVE_CHILD_REFUSAL
+        )
 
     async def awrap_model_call(
         self,
@@ -251,6 +254,7 @@ class DeepChildHitlMiddleware(FredHitlMiddleware):
             return not (
                 self._approval.requires_human_approval(name)
                 or (bound is not None and bound.spec.require)
+                or name in self._approval.proposing_tools
             )
 
         kept = [tool for tool in request.tools if visible(tool)]

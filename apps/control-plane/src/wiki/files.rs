@@ -14,7 +14,9 @@ use crate::{
     documents::{
         Storage, conflict,
         copies::CopyContent,
-        exceeded, in_progress,
+        exceeded,
+        exports::Draft,
+        in_progress,
         models::{FileMetadata, UploadStatus},
         replayed, unavailable,
     },
@@ -87,25 +89,18 @@ pub(super) async fn propose(
     })?;
     // Resolve only the configured pod of the checked conversation; no SQL lock
     // survives the authenticated export. The spool has no durable pathname.
-    let (parts, mut exported) = if body.writable_document.is_some() || body.workspace_file.is_some()
-    {
-        let endpoint = export_endpoint(state, &mut access, &body).await?;
-        access
-            .target(
-                &body,
-                body.title
-                    .as_deref()
-                    .or_else(|| {
-                        body.workspace_file
-                            .as_ref()
-                            .and_then(|source| source.path.rsplit('/').next())
-                    })
-                    .unwrap_or("document.md"),
-                false,
+    let (parts, mut exported) = if let Some(draft) = &body.draft {
+        let (name, endpoint) = export_endpoint(state, &mut access, draft, &body).await?;
+        access.target(&body, &name, false).await?;
+        access.tx.commit().await?;
+        let spool = draft
+            .export(
+                storage,
+                &endpoint,
+                &name,
+                headers.get(axum::http::header::AUTHORIZATION),
             )
             .await?;
-        access.tx.commit().await?;
-        let spool = export_source(storage, &endpoint, &body, headers).await?;
         let part = Part {
             content_id: None,
             object_key: None,
@@ -174,18 +169,9 @@ pub(super) async fn propose(
 
 /// Sources are identities checked by their owner, never browser download URLs.
 fn validate_source(body: &ProposeWikiFileRequest, query: &Query) -> Result<()> {
-    let count = usize::from(body.document_id.is_some())
-        + usize::from(body.writable_document.is_some())
-        + usize::from(body.workspace_file.is_some());
-    if count != 1 {
+    if body.document_id.is_some() == body.draft.is_some() {
         return Err(invalid("Name exactly one conversation source."));
     }
-    let digest_ok = |digest: &str| {
-        digest.len() == 64
-            && digest
-                .bytes()
-                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-    };
     if body.destination_title.is_some()
         && (query.delegation.agent.is_some()
             || body.slug.is_some()
@@ -195,174 +181,49 @@ fn validate_source(body: &ProposeWikiFileRequest, query: &Query) -> Result<()> {
             "Only a person creates a destination for new files.",
         ));
     }
-    if (body.writable_document.is_some() || body.workspace_file.is_some())
-        && (query.delegation.agent.is_some()
+    if let Some(draft) = &body.draft {
+        draft.validate()?;
+        if query.delegation.agent.is_some()
             || body.expected_content_id.is_some()
             || body.slug.is_some()
             || body.base_revision_id.is_some()
-            || (body.parent_slug.is_none() && body.destination_title.is_none()))
-    {
-        return Err(invalid("An exported document requires a destination page."));
-    }
-    if let Some(source) = &body.writable_document
-        && (!body.title.as_deref().is_some_and(|name| {
-            name.ends_with(if source.format == Some(WritableWikiFormat::Docx) {
-                ".docx"
-            } else {
-                ".md"
-            })
-        }) || source.document_id.is_empty()
-            || source.document_id.len() > 128
-            || !source
-                .document_id
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
-            || !digest_ok(&source.sha256))
-    {
-        return Err(invalid(
-            "An editable document requires its identity, saved digest and export name.",
-        ));
-    }
-    if let Some(source) = &body.workspace_file
-        && (source.path.len() > 4096
-            || source.path.contains('\\')
-            || source.path.contains(':')
-            || source.path.chars().any(char::is_control)
-            || source
-                .path
-                .split('/')
-                .any(|part| part.is_empty() || matches!(part, "." | ".." | ".deep"))
-            || !digest_ok(&source.sha256))
-    {
-        return Err(invalid("Invalid conversation workspace source."));
+            || (body.parent_slug.is_none() && body.destination_title.is_none())
+        {
+            return Err(invalid("An exported document requires a destination page."));
+        }
+        if draft.digest().is_none() {
+            return Err(invalid(
+                "A draft is shared with the SHA-256 of the content the person saw.",
+            ));
+        }
     }
     Ok(())
 }
 
+/// The draft's exported name and its pod route, for the checked conversation.
 async fn export_endpoint(
     state: &AppState,
     access: &mut Access,
+    draft: &Draft,
     body: &ProposeWikiFileRequest,
-) -> Result<reqwest::Url> {
+) -> Result<(String, reqwest::Url)> {
     let runtime: String =
         sqlx::query_scalar("select runtime_id from session_metadata where session_id=$1")
             .bind(access.session)
             .fetch_one(&mut *access.tx)
             .await?;
-    let pod = state
-        .agent_catalog
-        .runtime_catalog_sources
-        .iter()
-        .find(|pod| pod.enabled && pod.runtime_id == runtime)
-        .ok_or_else(unavailable)?;
-    let mut url = reqwest::Url::parse(&pod.base_url).map_err(|_| unavailable())?;
     let session = access
         .session
-        .ok_or_else(|| invalid("Missing conversation"))?
-        .to_string();
-    if let Some(source) = &body.writable_document {
-        url.path_segments_mut()
-            .map_err(|_| unavailable())?
-            .pop_if_empty()
-            .extend([
-                "capabilities",
-                "writable_document",
-                "sessions",
-                &session,
-                "documents",
-                &source.document_id,
-                "export",
-            ]);
-        url.query_pairs_mut()
-            .append_pair(
-                "format",
-                if source.format == Some(WritableWikiFormat::Docx) {
-                    "docx"
-                } else {
-                    "md"
-                },
-            )
-            .append_pair("expected_sha256", &source.sha256);
-    } else if let Some(source) = &body.workspace_file {
-        url.path_segments_mut()
-            .map_err(|_| unavailable())?
-            .pop_if_empty()
-            .extend(["agents", "sessions", &session, "workspace", "content"]);
-        url.query_pairs_mut().append_pair("path", &source.path);
-    }
-    Ok(url)
-}
-
-async fn export_source(
-    storage: &Storage,
-    endpoint: &reqwest::Url,
-    body: &ProposeWikiFileRequest,
-    headers: &HeaderMap,
-) -> Result<crate::documents::Spool> {
-    let client = crate::agents::catalog_client().map_err(|_| unavailable())?;
-    let mut request = client.get(endpoint.clone()).timeout(storage.deadline());
-    // Forward only the authenticated person's bearer to the platform-approved pod.
-    if let Some(token) = headers.get(axum::http::header::AUTHORIZATION) {
-        request = request.header(axum::http::header::AUTHORIZATION, token);
-    }
-    let mut response = request.send().await.map_err(|_| unavailable())?;
-    match response.status() {
-        StatusCode::OK => {}
-        StatusCode::FORBIDDEN => return Err(AppError::Forbidden.into()),
-        StatusCode::NOT_FOUND => return Err(AppError::NotFound.into()),
-        StatusCode::CONFLICT => return Err(content_changed()),
-        _ => return Err(unavailable().into()),
-    }
-    let source_digest = response
-        .headers()
-        .get("x-source-sha256")
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
-    let limit = storage.config.limits.file_bytes.min(32 * 1024 * 1024) as usize;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|_| unavailable())? {
-        if chunk.len() > limit.saturating_sub(bytes.len()) {
-            return Err(AppError::problem(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "file_too_large",
-                "The document exceeds the upload limit",
-            )
-            .into());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
-    let (name, mime, digest) = if let Some(source) = &body.writable_document {
-        (
-            body.title.as_deref().unwrap_or("document.md"),
-            if source.format == Some(WritableWikiFormat::Docx) {
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            } else {
-                "text/markdown"
-            },
-            &source.sha256,
-        )
-    } else if let Some(source) = &body.workspace_file {
-        (
-            source.path.rsplit('/').next().ok_or_else(unavailable)?,
-            "text/plain",
-            &source.sha256,
-        )
-    } else {
-        return Err(invalid("Missing export source"));
-    };
-    let actual_digest = if body
-        .writable_document
-        .as_ref()
-        .is_some_and(|source| source.format == Some(WritableWikiFormat::Docx))
-    {
-        source_digest.ok_or_else(unavailable)?
-    } else {
-        format!("{:x}", Sha256::digest(&bytes))
-    };
-    if actual_digest != *digest {
-        return Err(content_changed());
-    }
-    Ok(storage.spool_bytes(name, mime, &bytes).await?)
+        .ok_or_else(|| invalid("Missing conversation"))?;
+    let name = draft.file_name(
+        match draft {
+            Draft::WritableDocument { .. } => body.title.as_deref(),
+            _ => None,
+        },
+        "A Wiki file",
+    )?;
+    let endpoint = draft.endpoint(&state.agent_catalog, &runtime, session, &name)?;
+    Ok((name, endpoint))
 }
 
 /// Versioned JSON array: UUIDs are canonical, slugs stay exact, titles use the
@@ -373,55 +234,19 @@ fn request_fingerprint(
     session: Option<Uuid>,
     body: &ProposeWikiFileRequest,
 ) -> Result<String> {
-    let title = body.title.as_deref().map(title).transpose()?;
-    if body.workspace_file.is_some()
-        || body.destination_title.is_some()
-        || body
-            .writable_document
-            .as_ref()
-            .is_some_and(|s| s.format == Some(WritableWikiFormat::Docx))
-    {
-        let request = serde_json::json!([
-            "wiki.conversation_file.v2",
-            space,
-            session,
-            body.document_id,
-            body.expected_content_id,
-            body.writable_document
-                .as_ref()
-                .map(|s| (&s.document_id, &s.sha256, &s.format)),
-            body.workspace_file.as_ref().map(|s| (&s.path, &s.sha256)),
-            title,
-            body.parent_slug,
-            body.destination_title
-                .as_deref()
-                .map(super::title)
-                .transpose()?,
-            body.slug,
-            body.base_revision_id,
-        ]);
-        return Ok(format!("{:x}", Sha256::digest(request.to_string())));
-    }
-    if let Some(source) = &body.writable_document {
-        let request = serde_json::json!([
-            "wiki.writable_file.v1",
-            space,
-            session,
-            source.document_id,
-            source.sha256,
-            title,
-            body.parent_slug,
-        ]);
-        return Ok(format!("{:x}", Sha256::digest(request.to_string())));
-    }
     let request = serde_json::json!([
-        "wiki.propose_file.v1",
+        "wiki.conversation_file.v3",
         space,
         session,
         body.document_id,
         body.expected_content_id,
-        title,
+        body.draft,
+        body.title.as_deref().map(title).transpose()?,
         body.parent_slug,
+        body.destination_title
+            .as_deref()
+            .map(super::title)
+            .transpose()?,
         body.slug,
         body.base_revision_id,
     ]);
@@ -529,12 +354,14 @@ async fn publish(
             target.title.as_deref(),
             target.parent,
             "",
-            body.writable_document
-                .as_ref()
-                .map(|source| source.document_id.as_str()),
-            body.workspace_file
-                .as_ref()
-                .map(|source| source.path.as_str()),
+            match &body.draft {
+                Some(Draft::WritableDocument { document_id, .. }) => Some(document_id.as_str()),
+                _ => None,
+            },
+            match &body.draft {
+                Some(Draft::WorkspaceFile { path, .. }) => Some(path.as_str()),
+                _ => None,
+            },
         )
         .await?;
     let proposal = access.settle(id).await?;

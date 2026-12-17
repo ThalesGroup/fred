@@ -773,6 +773,8 @@ pub(super) async fn prepare_install(
         description: package.description.clone(),
         role: Some(package.role.clone()),
         usage_statement: package.usage_statement.clone(),
+        // The importing team reviews the Engagement before enabling its copy.
+        usage_validated: None,
         starter_prompts: Some(package.starter_prompts.clone()),
         starter_prompts_auto: package.starter_prompts_auto,
         tuning_field_values: Some(

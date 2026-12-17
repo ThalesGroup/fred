@@ -39,6 +39,7 @@ import {
   uiPartsOf,
 } from "../../../utils/traceUtils";
 import { hitlAnswerSummary, type HitlAnswerSummary } from "../../../utils/hitlAnswerSummary";
+import { AGENT_ACTION_STAGE } from "@rework/features/agentActions/agentActionStage";
 
 function isUserMessage(m: ChatMessage): boolean {
   return m.role === "user" && (m.channel as string) !== "hitl_response";
@@ -140,18 +141,23 @@ function pairHitlHistory(messages: ChatMessage[]): HitlHistoryPair[] {
   const requests = messages.filter((m) => (m.channel as string) === "hitl_request");
   const responses = messages.filter((m) => (m.channel as string) === "hitl_response");
   const legacyResponses = responses.filter((candidate) => !hitlResponsePart(candidate)?.occurrence_id);
-  const responsesByOccurrence = new Map<string, ChatMessage>();
+  // In order: a node looping in one exchange, or a reused tool call id, pauses again
+  // with the same occurrence, and its answer is the next one for that occurrence.
+  const responsesByOccurrence = new Map<string, ChatMessage[]>();
   for (const response of responses) {
     const occurrenceId = hitlResponsePart(response)?.occurrence_id;
-    if (occurrenceId && !responsesByOccurrence.has(occurrenceId)) {
-      responsesByOccurrence.set(occurrenceId, response);
-    }
+    if (!occurrenceId) continue;
+    const answers = responsesByOccurrence.get(occurrenceId);
+    if (answers) answers.push(response);
+    else responsesByOccurrence.set(occurrenceId, [response]);
   }
   let legacyResponseIndex = 0;
 
   return requests.map((request) => {
     const occurrenceId = hitlRequestPart(request)?.occurrence_id;
-    const response = occurrenceId ? responsesByOccurrence.get(occurrenceId) : legacyResponses[legacyResponseIndex++];
+    const response = occurrenceId
+      ? responsesByOccurrence.get(occurrenceId)?.shift()
+      : legacyResponses[legacyResponseIndex++];
     return { request, response };
   });
 }
@@ -534,7 +540,8 @@ export function toThreadMessages(
       if (hitlRespMsg) {
         const responsePart = hitlResponsePart(hitlRespMsg);
         // Rebuild cancellations after reload; real or optimistic results take precedence.
-        if (responsePart?.choice_id === "cancel") {
+        // A refused agent action has the tool's own result.
+        if (responsePart?.choice_id === "cancel" && requestPart?.stage !== AGENT_ACTION_STAGE) {
           for (const call of requestPart?.pending_calls ?? []) {
             if (!call.tool_call_id || resolvedCallIds.has(call.tool_call_id)) continue;
             traceMessages.push({
@@ -548,6 +555,9 @@ export function toThreadMessages(
             resolvedCallIds.add(call.tool_call_id);
           }
         }
+        // An agent action's past card shows how it ended; the choice alone would read
+        // Accepted for a failure, or Refused for a card that was only closed.
+        if (requestPart?.stage === AGENT_ACTION_STAGE) continue;
         result.push({
           id: `${eid}:hitl_resp:${pairId}`,
           historyRanks: [hitlRespMsg.rank],

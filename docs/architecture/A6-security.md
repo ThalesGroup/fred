@@ -349,6 +349,27 @@ are not connected under it.
 Companion to [what an assistant may write](03-security.md#37-what-an-assistant-may-write).
 A delegated call writes no space content. Wiki routes refuse a delegated Write;
 a delegated proposal is a draft bound to the conversation of the admitted turn.
+The documents MCP reads folders with the person's rights. Its folder creation,
+saves, new versions, renames, moves and deletions, and the process MCP's deliverable link, are agent actions: the delegated
+call validates the input with the person's rights and inserts a proposal bound to
+the live conversation of the asserted agent (`agent_action`), which is
+conversation state, not space content. Its identity is the invocation (the
+runtime's graph task and tool call id from the call's `_meta`) plus a digest of the
+input; a call without both ids is refused. The call answered after the run resumed
+names the proposal (`fred/agent_action_id`), read by id within the same conversation,
+person and input. The runtime also holds the person's own bearer, which `HumanActor`
+cannot tell from the browser's: the runtime must never call a person route
+(acceptance, refusal, folder or document writes) with it, and no runtime code does. Only the conversation's owner, with their own
+token, reads, accepts or refuses it (`/agent-actions/{id}`, `403` for a workload,
+`404` for anyone else). Every route that writes a space's documents or folders,
+including starting a document's processing and changing whether search sees it,
+takes the person as a `HumanActor` extractor, so a workload token is refused
+(`403 delegated_write_refused`) before the handler runs. The process draft is the
+accepted exception. Acceptance executes the stored request with their rights then,
+never anything the browser sends, and `Write` is checked again. The agent recorded
+on a copy comes only from an accepted proposal. The delegated tool reads
+the outcome by proposal; the call after the run resumed may only close an
+undecided proposal.
 The person submits with their own token; `Read` allows submission and `Write`
 allows publication. The admitted turn only reads the outcome.
 Agent memory is the one delegated mutation of instance state: the delegated
@@ -405,8 +426,11 @@ primitive reads only Control Plane-owned `cp_read` views. The SQL `visible` fact
 combines publication and lifecycle: no first-publication content is available,
 while a previous published generation remains available during reprocessing unless
 retirement or search-inclusion state makes it unavailable. Python applies the
-authorized corpus, explicit selection and conversation ownership, then verifies
-chunk ordinals against the published generation. It does not reconstruct lifecycle
+authorized corpus, explicit selection and conversation ownership to the document's
+current space and folder, never to the placement copied into the index, then
+verifies chunk ordinals against the published generation. A moved document is
+therefore never returned for its old place; it is out of search while its index
+takes the new placement ([moves](A9-documents.md#moving-documents-and-folders)). It does not reconstruct lifecycle
 policy or read the Control Plane tables. Markdown,
 summary, extraction and tabular access use the same scope boundary. A dependency
 failure returns an unavailable error, never an unrestricted or fabricated empty

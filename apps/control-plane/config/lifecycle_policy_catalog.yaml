@@ -2,6 +2,7 @@ version: v1
 space_policies:
   purge:
     default:
-      # One minute, as on k3d (values-weaver.yaml): local spaces are purged quickly.
-      retention: PT1M
+      # Five minutes locally: short enough to watch a purge, long enough to restore
+      # a replaced version or a deleted document by hand. Production keeps P7D.
+      retention: PT5M
     rules: []

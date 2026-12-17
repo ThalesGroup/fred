@@ -1,0 +1,135 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-l);
+  min-height: 0;
+}
+
+/* Reading fills the card: only the process scrolls, never the shell. */
+.readingPage {
+  height: 100%;
+}
+
+/* The card has no bottom padding here: the scroller carries it, so the last block never
+ * touches the edge. It spills into the card's side insets, holding them as its own
+ * padding: the scrollbar sits at the edge, and a block can run out to it (the graph). */
+.readingScroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  margin: 0 calc(-1 * var(--spacing-m));
+  padding: 0 var(--spacing-m) var(--spacing-m);
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* A scrolling column never squeezes its blocks to fit. */
+.readingScroll > * {
+  flex-shrink: 0;
+}
+
+/* The list page keeps its filter tabs close to the title. */
+.listPage {
+  gap: var(--spacing-s);
+}
+
+/* The editor fills the page card: a compact head, then the pane takes the rest. */
+.editorPage {
+  gap: var(--spacing-s);
+  height: 100%;
+}
+
+/* The toggle and the title on the left, the status and actions on the right. */
+.editorHead {
+  display: flex;
+  position: sticky;
+  top: 0;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs) var(--spacing-xs);
+  z-index: 1;
+  background-color: var(--surface-main);
+}
+
+/* One step under the page header's title: the editor gives the room to its panes. */
+.editorTitle {
+  flex: 1 1 200px;
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--on-surface);
+  font: var(--font-title-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editorActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-left: auto;
+}
+
+.editorStatus {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.title {
+  margin: 0;
+  color: var(--on-surface);
+  font: var(--font-headline-small);
+}
+
+.subtitle {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+/* The editor pane, and later the assistant panel beside it. */
+.workspace {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: var(--spacing-s);
+  min-height: 0;
+}
+
+.loading {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  align-items: center;
+}
+
+.journalList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journalEntry {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3xs) var(--spacing-xs);
+  color: var(--on-surface);
+  font: var(--font-body-medium);
+}
+
+.journalMeta {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}

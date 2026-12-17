@@ -129,8 +129,14 @@ struct PodInventory {
 }
 
 impl PodInventory {
-    fn snapshot(self, runtime_id: &str) -> Result<catalog::CatalogSnapshot> {
+    fn snapshot(mut self, runtime_id: &str) -> Result<catalog::CatalogSnapshot> {
         ensure!(self.complete, "incomplete inventory");
+        // The process assistant's capability is never an offer: only the platform
+        // agent carries it, configured at each turn.
+        let platform = crate::process::ASSISTANT_CAPABILITY;
+        self.capabilities.retain(|entry| entry.id != platform);
+        self.template_capabilities
+            .retain(|link| link.capability_id != platform);
         for entry in &self.capabilities {
             ensure!(
                 !entry.id.starts_with("skill:")

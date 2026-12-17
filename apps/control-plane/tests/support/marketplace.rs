@@ -124,6 +124,13 @@ async fn marketplace_space_rights_snapshots_and_installation_retries() {
         let body = json!({"source_space_id":personal.id,"source_resource_id":resource,"kind":kind,"expected_revision":revision});
         let key = Uuid::new_v4();
         // Force both requests past their absent-key read before either inserts its proposal.
+        // A prompt proposal first creates the usage counter its foreign key requires, so
+        // the second prompt request waits on the first one's counter row, not on the gate.
+        let proposal_gate = if kind == "prompt" {
+            "^insert into (marketplace_proposal|prompt_usage)\\("
+        } else {
+            "^insert into marketplace_proposal\\("
+        };
         let mut gate = e.pool.begin().await.unwrap();
         sqlx::query("lock table marketplace_proposal in share mode")
             .execute(&mut *gate)
@@ -138,7 +145,7 @@ async fn marketplace_space_rights_snapshots_and_installation_retries() {
         tokio::pin!(submissions);
         tokio::select! {
             result = &mut submissions => panic!("submissions bypassed the insert gate: {result:?}"),
-            () = wait_for_relation_waiters(&e.pool, "marketplace_proposal", 2) => {}
+            () = wait_for_content_waiters(&e.pool, proposal_gate, 2) => {}
         }
         gate.rollback().await.unwrap();
         let (left, right) = submissions.await;
@@ -1171,17 +1178,6 @@ async fn marketplace_native_ralph_uses_local_owner_and_independent_installation(
             .1,
         installed
     );
-}
-
-async fn wait_for_relation_waiters(pool: &PgPool, relation: &str, count: i64) {
-    tokio::time::timeout(Duration::from_secs(3), async {
-        loop {
-            let waiting: i64 = sqlx::query_scalar("select count(*) from pg_locks where database=(select oid from pg_database where datname=current_database()) and relation=$1::text::regclass and not granted")
-                .bind(relation).fetch_one(pool).await.unwrap();
-            if waiting >= count { break; }
-            tokio::task::yield_now().await;
-        }
-    }).await.expect("both submissions must reach the insert gate");
 }
 
 async fn wait_for_content_waiters(pool: &PgPool, pattern: &str, count: i64) {

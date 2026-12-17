@@ -113,6 +113,173 @@ is not an executable workflow or compliance certification.
 See the [component reference](../../apps/control-plane/README.md#business-process-work-organization-mvp)
 for the supported journey and limits.
 
+## Business processes (schema 2)
+
+A business process is one YAML document: roles, phases with the phases or
+checkpoints they follow (`needs`), activities, optional checkpoints between
+phases or between the activities of a phase or an activity, and optional
+completion criteria and final deliverables. Phases and
+activities share one work shape (name, short `description`, Markdown
+`guidance`, `owner` and `contributors` role keys, agent, inputs, deliverables,
+nested `activities` and the `checkpoints` between them); a phase adds
+`optional`, an activity `required`. A leaf's `updates` (deliverables of earlier
+work it would revise) is reserved: accepted and checked, but nothing uses it yet.
+Activities nest at most two levels under a phase. Work without activities is a
+leaf, the only thing people act on, a phase included; a parent carries no agent,
+inputs nor deliverables and reads its status from its children. Keys are unique
+across phases, activities and checkpoints. Numbers (`1`, `1.2`, `1.2.1`) come
+from the YAML order and are never stored. An activity's `needs` names activities
+beside it (same parent) that come first: an order shown as "after 1.2", validated
+against cycles, never a lock; it may also name a checkpoint beside it, which
+does lock it. `guidance`, also on the process, checkpoints and
+roles, holds the know-how agents read (20,000 characters at most); the light
+state tools leave it out. A process guides people and agents
+and shares progress; checkpoints are the only decisions it records and the only
+thing that holds work back. The text is the single source:
+Control Plane stores it verbatim, comments included, and validates it on every
+save with the pure `fred-business-process` library (`process` module). An invalid
+draft is saved but cannot be published or applied.
+
+- `process_definition` holds a team's draft and its optimistic revision.
+  Publishing appends an immutable `process_version` numbered by the server; the
+  first publication fixes the process key, which stays reserved after archiving.
+  The editor creates the draft with its first change, so an abandoned "new
+  process" leaves no row. Deleting a team process archives it (`archived_at`):
+  it leaves the list and can no longer be associated, while the versions stay
+  for the projects that applied them, whose copies never depend on the team row.
+- `process_instance` is a project's single copy: the applied revision the project
+  works on, a draft it adjusts, role assignments, stored facts (activities
+  finished, skipped or started, checkpoint decisions, deliverable links), a state
+  revision and its language. Statuses shown in the UI are derived, never stored
+  (only the process status is denormalized for lists): a leaf is in progress
+  once started from its card, once a deliverable is linked or once a document
+  sits in its deliverables folder, whoever saved it. A parent, phase or
+  activity, reads its status from its children: to do while all are, done once
+  every owed child is done or skipped with one done and every checkpoint
+  between its activities is decided, skipped when all were skipped, in progress
+  otherwise. Nothing changed in a team reaches a project without an explicit
+  association.
+- `process_event` is the immutable journal. Each decision carries a request id,
+  unique per project, so a retried request returns the current state.
+
+A checkpoint is a named decision point between phases, a top-level entry next
+to the phases sharing their key namespace: what it waits for (`needs`,
+required: phases or checkpoints beside it, so decisions can follow one
+another), its decider
+roles (`by`, one or a list; none means any writer), criteria, required
+deliverables (`requires`, produced by required activities or earlier checkpoints
+upstream, or expected documents) and its own `deliverables`, such as its
+minutes. Phases may list checkpoints in their `needs`; parallel phases converge
+on one checkpoint that needs them all. Validation refuses cycles, unknown keys
+and requirements nothing upstream produces. A checkpoint can be decided at any
+time once the checkpoints it comes after are decided Go or Go with conditions:
+its `requires` are shown to the committee with those not linked yet, never
+in its way. Until a checkpoint is decided Go or Go with conditions, every phase
+downstream of it through `needs` is locked with all its work at any depth: the
+domain refuses finishing, skipping, starting, reopening its leaves and linking their deliverables
+(409 Conflict, also through the project MCP tools), and the view lists the
+checkpoints holding each phase (`locked_by`). A phase following another without
+a checkpoint is never locked; checkpoints themselves and expected documents are
+never locked. One person records the committee's decision, with no vote per
+member: Go, Go with conditions (conditions required) or No-Go (comment
+required), the day and a comment; the minutes are one of the checkpoint's deliverables, linked like any
+other. The record is a fact of the checkpoint in the instance state, written
+with the state revision. A No-Go marks the process stopped (`no_go`) and keeps
+the phases after it locked. Reopening a checkpoint, with a reason, clears that
+decision only and locks those phases again; the journal and a "decision
+cancelled" Wiki line remain. The process is done once the phases it owes are done (an
+optional phase nobody started is not owed) and every checkpoint is decided.
+
+A phase, or an activity with activities, may hold its own `checkpoints`: the
+same decision, one level down, between its activities. Their `needs` name
+activities beside them; an activity beside them naming one in its `needs`,
+directly or through other activities there, is locked with all its work until
+that checkpoint is decided Go or Go with conditions, and a No-Go stops the
+process. Nothing outside that parent waits for it, and it waits for its
+parent: while the work holding it is locked, it cannot be decided, reopened
+nor have its deliverables linked. A decision completes its parent without
+counting as work done: a parent whose activities were all skipped stays
+skipped. Their deliverables get a
+folder of their own under `Decisions` and are upstream of the work after them.
+The UI draws each phase's content with the top-level graph layout, recursively,
+these checkpoints as diamonds on the lines between activities.
+
+`initialize-schema` upgrades stored definitions after the migrations, in one
+idempotent transaction that keeps YAML comments: each former phase `gate`
+becomes a checkpoint after its phase; activity `review_by` and `completion.by`
+are removed from drafts, versions and applied copies; an activity awaiting
+validation or validated becomes done, phase decisions and the final validation
+are dropped, and the leftover activities of a decided phase become skipped so
+the phase still reads done. Migration 0018 maps the former `to_validate` status
+to `done`; old journal kinds stay readable. A pasted YAML still holding a retired
+key is rejected by `deny_unknown_fields` with a message saying what changed.
+The same upgrade renames the retired `context` key of phases and activities to
+`guidance` in place, values and comments kept. Migration 0019 merges each
+instance's folder and Wiki page maps, formerly split by phase and activity, into
+one `work` map keyed like the process.
+
+A leaf receives every deliverable of done work or a decided checkpoint upstream
+(any other leaf of its phase, at any depth, the checkpoints between activities
+it comes after, and the phases and checkpoints its phase transitively needs,
+never itself) and every linked expected document. Declared `inputs` narrow that set and require each entry; only they
+signal a missing input. The `fred-business-process` library computes this once
+for the view, the project MCP tool and the warnings.
+
+Process roles grant no space right: deciding requires the role and Write on the
+project at that moment, and only people decide. Only project members who can
+write hold a role. A role may stay without a member, even one that decides: the
+process is still associated or applied, with a warning, and that role's decisions
+wait for an assignee. Agents a process specifies are
+created as ordinary project agents when a person associates or applies it; their
+references become `project/<logical name>`. A process never modifies or deletes
+an agent or a document. Team agents a process names join the project only when
+the applying person reads the team and the agent is enabled, as when added by hand.
+
+Any writer finishes, skips or reopens an activity, finishing included when
+deliverables are missing; a reopened done activity is in progress again, a
+reopened skipped one to do. Deciding a checkpoint belongs to its `by` roles (any
+writer without one); reopening it to those roles or the project Owner. Links
+never freeze: a link counts only while its document is a live project document,
+so after a deletion the deliverable reads as not linked, while past decisions
+and the journal stay. Applying a draft is never refused: changes touching work
+or a decided checkpoint are listed to confirm. Each activity's Wiki page keeps a
+follow-up log of finishes ("Done on … by …") and reopenings, lines written for
+former validations staying, and each phase's page the decisions of the
+checkpoints after it; it never vetoes an action: at the page size limit the
+platform drops its own oldest lines, never people's text, and otherwise skips
+the line, the journal remaining the record.
+
+What the platform writes in the project's content (a folder per phase and
+activity, nested and numbered like the process, each leaf's inputs and
+deliverables folders, the `Decisions` folder holding one folder per checkpoint
+with deliverables, the follow-up section and its lines) is in the process's
+language, French or English. The association fixes it: the language the person
+saved in their preferences, else the one the interface shows them (French when
+their browser's first language is French, English otherwise). It is stored on
+`process_instance` and never changes, so a later application by someone else
+never renames those folders into another language and a page never mixes two
+languages; agents created at an application are drafted in it too. Follow-up
+lines are dated in the Europe/Paris time zone, whoever reads the page, so one
+page shows one calendar.
+
+The project MCP offers `read_process_state`, the light view with numbers,
+statuses, `after` orders, inputs and deliverables, and `read_process_element`:
+one phase, activity, checkpoint (between phases or activities) or role in full,
+with its guidance, the guidance of the process and of what holds it; a phase or
+activity also lists the checkpoints it comes after with their decision and
+conditions (`checkpoints_before`). The interface shows an element's own
+guidance only: its path leads to the rest, where an agent, which cannot
+navigate, gets the chain in one read. The tool also returns its owner,
+contributor or deciding roles,
+and its inputs, deliverables and children.
+
+An agent with the project process capability files a deliverable the same way as
+documents: it saves a copy into the activity's deliverables folder, then proposes to
+link it. A process agent is therefore created with the document folders tools as
+well, when the organization offers them, so the two capabilities ship together. The person accepts or refuses each step on its card; the link is their own
+decision, journaled like a link made from the process page. Agents never finish,
+skip or decide: those stay the people's actions.
+
 ## How instructions reach the model
 
 Each space can describe its work: goals, constraints, vocabulary and rules.

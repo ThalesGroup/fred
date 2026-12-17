@@ -942,6 +942,8 @@ export type AgentDraftResult = {
   name?: string | null;
   role?: string | null;
   system_prompt: string;
+  /** Proposed Engagement text (uses, users, data, risks); None when the model gave none. */
+  usage_statement?: string | null;
 };
 export type AgentDraftCapabilityCandidate = {
   description?: string;

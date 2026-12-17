@@ -28,13 +28,13 @@
 /* Fixed width: PageHeader sizes its actions to their content, so a percentage
    width here resolved after that sizing and pushed the toolbar onto two lines. */
 .searchBar {
-  width: 250px;
+  width: 180px;
 }
 
 /* Fixed width so the control does not resize as the selected option changes
    length — a toolbar that reflows on every pick is hard to aim at. */
 .sortSelect {
-  min-width: 200px;
+  min-width: 170px;
 }
 
 /* Shown in place of the list when a query matches nothing — distinct from

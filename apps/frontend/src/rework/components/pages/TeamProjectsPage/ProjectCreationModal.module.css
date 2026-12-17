@@ -3,36 +3,47 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-/* Sections on the left, the selected section's form on the right; the SettingsModal
-   card bounds and centers the whole layout. */
-.layout {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--spacing-l);
-}
-
-/* As wide as its labels. */
-.nav {
-  flex: none;
-}
-
+/* Two columns: the project's identity and process on the left, its owners on the right. */
 .form {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--spacing-m);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--spacing-s) var(--spacing-l);
   min-width: 0;
 }
 
-.heading {
-  padding-top: var(--spacing-s);
+.column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.fullRow {
+  grid-column: 1 / -1;
+}
+
+/* Stacked on a narrow window, in the same reading order. */
+@media (max-width: 767px) {
+  .form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.label {
   color: var(--on-surface);
-  font: var(--font-title-small);
+  font: var(--font-label-large);
 }
 
 .hint {
   color: var(--on-surface-retreat);
-  font: var(--font-body-medium);
+  font: var(--font-body-small);
 }
 
 .error {
@@ -40,10 +51,37 @@
   font: var(--font-body-medium);
 }
 
-/* Matches NavigationMenu, whose items become one scrolling row above the form. */
-@media (max-width: 767px) {
-  .layout {
-    flex-direction: column;
-    align-items: stretch;
-  }
+/* Creation progress: one line per step, the running one with a spinner. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.step[data-state="running"] {
+  color: var(--on-surface);
+}
+
+.step[data-state="done"] .stepIcon {
+  color: var(--success);
+}
+
+.stepIcon {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  width: var(--spacing-l);
+  height: var(--spacing-l);
 }

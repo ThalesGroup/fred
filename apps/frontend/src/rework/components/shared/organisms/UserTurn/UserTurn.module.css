@@ -49,3 +49,9 @@ button.delivery {
 .turn:focus-within .actions {
   opacity: 1;
 }
+
+/* A narrow side panel keeps the bubble alone on its row: no actions. More
+   specific than `.bar`, which it must override here. */
+:global([data-chat-layout="panel"]) .actions {
+  display: none;
+}

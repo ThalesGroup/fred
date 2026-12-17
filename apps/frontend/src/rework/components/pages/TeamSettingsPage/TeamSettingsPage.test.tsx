@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   manage: true,
   read: false,
   settled: true,
+  hasProcess: true,
   section: "members",
   grant: vi.fn(),
   revoke: vi.fn(),
@@ -38,7 +39,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({
     currentData: h.spacesLoading
       ? undefined
-      : [{ id: "pilote", name: "Pilote", kind: h.kind, roles: ["member", "owner"] }],
+      : [{ id: "pilote", name: "Pilote", kind: h.kind, roles: ["member", "owner"], has_process: h.hasProcess }],
     isError: h.spacesError,
   }),
   useSpaceMembersQuery: (...args: unknown[]) => {
@@ -77,6 +78,7 @@ beforeEach(() => {
   h.manage = true;
   h.read = true;
   h.settled = true;
+  h.hasProcess = true;
   h.section = "members";
   h.blocked = {};
   vi.clearAllMocks();
@@ -167,7 +169,7 @@ it("offers no add dialog in a personal space, which accepts no one else", async 
 
 it.each([
   ["team", "projects"],
-  ["project", "agents"],
+  ["project", "overview"],
   ["personal", "agents"],
 ])("lands a reader of a %s space on %s", async (kind, destination) => {
   h.kind = kind;
@@ -176,6 +178,15 @@ it.each([
   await render(true);
   expect(container.textContent).toBe(`navigate:/team/pilote/${destination}`);
   expect(h.grant).not.toHaveBeenCalled();
+});
+
+it("lands a reader of a project without a process on its agents", async () => {
+  h.kind = "project";
+  h.read = true;
+  h.manage = false;
+  h.hasProcess = false;
+  await render(true);
+  expect(container.textContent).toBe("navigate:/team/pilote/agents");
 });
 
 it("waits for the organization kind and never falls through to agents after a failed lookup", async () => {

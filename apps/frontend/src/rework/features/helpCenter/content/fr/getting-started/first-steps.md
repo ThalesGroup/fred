@@ -37,7 +37,7 @@ Trois zones :
 
 - **Le panneau de navigation**, à gauche : votre espace personnel, la
   marketplace des équipes, ce centre d'aide, et — une fois une équipe
-  sélectionnée — ses agents, ses prompts, ses ressources et ses réglages.
+  sélectionnée — ses agents, ses prompts, ses documents et ses réglages.
 - **La zone de travail**, au centre : la page ou la conversation en cours.
 - **Le menu profil**, en bas à gauche : votre profil, le support, la
   déconnexion.

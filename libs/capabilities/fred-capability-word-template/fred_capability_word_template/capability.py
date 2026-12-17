@@ -41,6 +41,7 @@ from fred_sdk.contracts.capability import (
     SidePanelSpec,
     UploadedFile,
 )
+from fred_sdk.contracts.capability.drafts import ConversationDrafts
 from fred_sdk.contracts.capability.fork import CapabilityForkState
 from fred_sdk.contracts.capability.preparation import (
     CapabilityObjects,
@@ -76,6 +77,7 @@ from fred_capability_word_template.store import (
     WordTemplateImage,
     WordTemplateSession,
     WordTemplateSnapshot,
+    get_word_template_store,
 )
 from fred_capability_word_template.tools import (
     build_tools,
@@ -146,6 +148,15 @@ class WordTemplateCapability(
         from .preparation import bind_objects
 
         bind_objects(objects)
+
+    async def conversation_drafts(
+        self, session_id: str, user_id: str, agent_instance_id: str
+    ) -> ConversationDrafts:
+        # Its one document exists once a template was chosen, as its download needs.
+        state = await get_word_template_store().get_session(session_id)
+        if state is None or state.base is None or state.user_id != user_id:
+            return ConversationDrafts(kind="word_template")
+        return ConversationDrafts(kind="word_template", refs=frozenset({session_id}))
 
     async def capture_fork_state(
         self, session_id: str, user_id: str, agent_instance_id: str

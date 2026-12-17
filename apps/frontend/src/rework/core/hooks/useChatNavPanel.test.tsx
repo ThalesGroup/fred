@@ -5,13 +5,19 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ChatNavPanelProvider, useChatNavPanel, useChatNavRoom } from "./useChatNavPanel";
+import { ChatNavPanelProvider, useChatNavPanel, useChatNavRoom, usePageNavFold } from "./useChatNavPanel";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let panel: ReturnType<typeof useChatNavPanel> & ReturnType<typeof useChatNavRoom>;
+let pageFold: ReturnType<typeof usePageNavFold>;
+let folding = false;
 function Probe() {
   panel = { ...useChatNavPanel(), ...useChatNavRoom() };
+  return folding ? <PageFold /> : null;
+}
+function PageFold() {
+  pageFold = usePageNavFold();
   return null;
 }
 
@@ -19,6 +25,7 @@ const root = createRoot(document.createElement("div"));
 
 beforeEach(() => {
   localStorage.clear();
+  folding = false;
   act(() =>
     root.render(
       <ChatNavPanelProvider key={Math.random()}>
@@ -67,5 +74,30 @@ describe("useChatNavPanel beside a viewer", () => {
     expect(panel.collapsed).toBe(false);
     act(() => panel.releaseRoom());
     expect(panel.collapsed).toBe(false);
+  });
+});
+
+describe("usePageNavFold", () => {
+  const render = (withFold: boolean) => {
+    folding = withFold;
+    act(() =>
+      root.render(
+        <ChatNavPanelProvider>
+          <Probe />
+        </ChatNavPanelProvider>,
+      ),
+    );
+  };
+
+  it("folds for the page, persists nothing and unfolds when the page leaves", () => {
+    render(true);
+    act(() => pageFold.toggle());
+    expect(panel.pageFolded).toBe(true);
+    expect(pageFold.folded).toBe(true);
+    expect(panel.collapsed).toBe(false);
+    expect(localStorage.getItem("chat-nav-panel-collapsed")).not.toBe("true");
+
+    render(false);
+    expect(panel.pageFolded).toBe(false);
   });
 });

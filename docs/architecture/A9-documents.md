@@ -22,8 +22,9 @@ derived result. `document_current` is the existing joined read view.
 
 A folder has one immutable space and at most one parent in that space. Paths
 contain UUIDs, not display names. Renaming changes one label without rewriting
-descendants or permissions. Sibling folder names are unique. Document placement
-is immutable and its folder belongs to the same space.
+descendants or permissions. Sibling folder names are unique. A document's space is
+immutable and its folder belongs to the same space; a drive document and a folder
+move only inside it ([Moving documents and folders](#moving-documents-and-folders)).
 
 Citation display reuses the bounded publication check in
 [`verify_candidates`](../../libs/fred-core/fred_core/documents/access.py): the
@@ -31,6 +32,163 @@ document name, conversation placement and readable ancestor names come from
 `cp_read`, not indexed storage paths. The
 [search contract](../../apps/knowledge-flow-backend/README.md) exposes this
 provenance without adding a tag catalogue or changing access decisions.
+
+A document's name is a mutable label of the same identity. An editor's rename
+([`documents::rename`](../../apps/control-plane/src/documents/rename.rs)) runs in one
+short transaction under the organization guard, like a folder rename. It keeps the
+filename rules of an upload and the lowercase extension, which selects processing.
+It refuses a name held in the same folder by a live document or a pending upload,
+and waits for processing or a pending replacement to finish, since that work carries
+the old name. Repeating the current name changes nothing. The `document.renamed`
+audit event records the actor. Indexed chunks keep the name they were written with;
+search results take the current name from the `cp_read.document_visibility` facts
+that already verify each hit, so a rename needs no re-indexing.
+
+A copy into a folder
+([`Storage::copy_to_folder`](../../apps/control-plane/src/documents/copies.rs))
+is a new document with its own identity and object; the source stays where it is.
+It needs Read on the source and Write on the destination, both in one organization.
+A conversation's attachment or produced file is a source only through that
+conversation of its owner. The copy reuses the upload journal: it verifies the
+source bytes outside SQL, reserves quota and a name under the shared content
+guard, transfers, then publishes and admits the requested processing like an
+upload. A name taken by a live document or a pending upload gets the first free
+number, `name (2).ext`; when a concurrent writer takes that name first, the pending-name
+unique index refuses the reservation and the copy tries the next free one, a bounded
+number of times. The request key and a fingerprint of the request identify the receipt,
+so a replay answers the same copy even though the stored name may differ. Replaying the
+key of a failed copy retries it: the new attempt gets its own journal key, linked to the
+failed one by `retry_of`, and later replays answer the last attempt. With a conversation, the journal row keeps the conversation, its agent and
+the agent's name at that time (`origin_session_id`, `agent_instance_id`,
+`agent_name`, without foreign keys) only for an accepted agent action, taken from its
+stored proposal, never for a person's own copy; a document's ID is the ID of its first
+upload, so the listing reads that provenance directly.
+
+A new version of a drive document
+([`documents/versions.rs`](../../apps/control-plane/src/documents/versions.rs))
+reuses the copy steps: a file uploaded to `POST /documents/{id}/versions`, or a
+source given to `POST /documents/{id}/versions/copies` (another document, one of the
+document's kept versions, which restores it, or a conversation's file or draft) is
+admitted, verified, reserved, transferred and published like a copy, but as a
+replacement upload of the document (`target_document_id`, `expected_content_id`).
+It needs Write on the document's space, keeps the document's ID, name and folder,
+requires its extension, and refuses a document a knowledge base manages. Under the
+document's row lock, the reservation refuses a version while another version is on its
+way (`version_pending`, SQL `document_version_pending`, one pending writer per document)
+or an inclusion command is unconfirmed (`retrieval_pending`), and, with `replaces`, when
+another version became current (`content_changed`). Processing in flight does not hold
+a version: the reservation supersedes it. In its own transaction, before reserving the
+version's bytes, it ends the run `failed` with `superseded`, so the growth that run
+reserved is released before the version's own counts. That outcome is final
+(`document_processing_identity`) and publication requires a succeeded run
+(`document_current_valid`), so the superseded run never publishes, whatever its worker
+does later; its next claim or write is refused, and its candidate content and
+generations are cleaned like any failed run's. A run that was ever dispatched gets
+`cancel_due_at`: the dispatcher asks Temporal to cancel its workflow, again later until
+Temporal answers or the run's deadline ends it, so the worker stops early. The worker's
+child workflow ids are scoped to their submission, so the version's run never waits for
+the cancelled one to close. Content changes lock in one order
+(`documents::lock_content`): the document's run in flight, the document, then the
+storage budgets the accounting triggers update; a reservation, a version's storage and
+a publication therefore never wait for each other in a cycle. A run that published
+before the reservation took the lock simply left a newer current version, which the version then replaces as usual. Renames,
+moves and deletions still wait for processing (`document_busy`). One rule, read with the
+document (`documents::versions::Replaced::profile`), gives the profile a version is
+processed with, whether a person uploads it, restores a kept version or accepts an
+agent's card: the published index's profile, or else that of the document's latest run,
+whatever became of it (failed, superseded or in flight). Only a document never processed
+takes a stored-only version, in the publication transaction. Any other has the version
+processed as a candidate that becomes current only when its
+processing publishes, so search never mixes versions and the superseded generation is
+cleaned like any other. The replaced content gets
+`replaced_at` and stays until `cleanup_after`, set from the upload's
+`keep_replaced`, the space's deletion retention resolved when the version was
+reserved; the `document_version` view lists the current content and those kept.
+Only the current content counts in the space's quota; kept versions are bytes
+awaiting purge, like deleted documents. So during the retention a space can hold
+more physical bytes than its quota (quick versions of a large file each keep the
+previous one); the cleanup backlog counts them only once due, and storage
+monitoring, not the logical quota, watches them, as the agreed quota design asks. `GET /documents/{id}/versions` and
+`/versions/{version_id}/content` need Read. The `document.version_added` audit
+event names the actor and, for an accepted agent action, its agent.
+
+A conversation draft is a copy source too
+([`documents/exports.rs`](../../apps/control-plane/src/documents/exports.rs)): an
+editable document (Markdown, or Word when the name ends in `.docx`), the Word template
+document, or a workspace file. Control Plane exports it from the conversation's pod
+with the person's bearer, bounded by the file size limit, and checks the digest the
+person saw when one is given. A workspace file takes the type its name gives, as a
+browser types an upload, since the pod serves every workspace file as plain text.
+The Wiki's file sharing takes the same `Draft` and uses the same export, and the
+conversation's Files panel prepares one source for both.
+
+Agents reach these operations through the native
+[documents MCP](../../apps/control-plane/src/documents/mcp.rs)
+(`/spaces/{space}/documents/mcp`, capability `document_organization`), bound to the
+admitted conversation like the other native services. `list_folder` reads with the
+person's rights and has no card. `create_folder`, `save_to_folder`,
+`add_version`, `rename_document`, `rename_folder`, `move_document`, `move_folder`,
+`delete_document` and `delete_folder`, like the
+process MCP's `propose_deliverable_link`, never write: they propose an
+[agent action](../../apps/control-plane/src/agent_actions/mod.rs), and the tool then
+reads what became of it.
+
+An agent action (`agent_action`) is validated by the domain that owns the tool, with
+the person's rights, then stored as a normalized request and a frozen preview: the
+space, the folder and its path, the source and the final name, a numbered name when
+the name is taken, the version a new version replaces, the new name of a rename, the destination of a
+move, the subfolders a folder deletion removes, or the activity and deliverable of a
+link. A rename, a move, a deletion or a new version is validated by running the
+people's domain core in a transaction of the person's under the shared content guard,
+rolled back: acceptance runs the same core again under the organization's exclusive
+lock, so proposing never stalls the organization's writers. The same refusals
+(`name_conflict`, `processing_active`, `retrieval_pending`, `version_pending`,
+`knowledge_base_managed`, `folder_cycle`, `move_too_large`, `folder_not_empty`,
+`upload_pending`) reach the agent with their
+status and text, as every native refusal does (`403`, `404`, `409`, `422`), except that
+work under way on a document is worded for a conversation (`agent_actions::for_the_model`):
+it outlasts the answer, so the model is told to propose the change again in a later
+message, and that processing alone holds no new version. A version proposed while the
+document is processing gets its card, the run being superseded only on acceptance. An
+unchanged name or place is answered done. It belongs to the live
+conversation of the asserted agent and is identified by the invocation (the
+runtime's graph task and tool call id, from the call's `_meta`) and a digest of the
+input, so a replayed call finds it again; the call answered after the run resumed
+names the proposal and is read by id. A folder already there, or a link already in place,
+is answered done with no proposal. Its status moves forward only: `proposed`, then
+`refused`, `abandoned` (the run resumed with no decision) or one execution: each
+attempt starts `executing` and ends `done` or `failed`. Only a transient failure (work
+under way on a document or an import in its folder, a concurrent change `conflict`, a
+`corpus_reindex_running`, a transfer interrupted, lapsed, stalled or still running)
+can be retried, at most 20 attempts. An outage or a lapsed credential is no refusal:
+it reaches the person as its HTTP error, and a transfer it cut short is recorded
+`interrupted` from the upload journal, whatever code the journal holds. Any other
+failure is final: accepting it again is `409 agent_action_closed`,
+refusing it changes nothing, and the card answers the pause so the agent reads why.
+Accepting a done
+action answers it again. An undecided proposal reads as expired seven days after it was made.
+Acceptance runs under the organization lock then the row lock: a folder is created;
+a rename, a move or a deletion runs the people's core under the organization's exclusive
+lock, a deletion writing the same `deletion` receipt and retention as a person's
+(a folder only with no document and no pending upload in its subtree, its empty
+subfolders removed with it); or the link is journaled as the person's process decision with the proposal's id as
+request id, in the transaction that marks it done. Once it committed, a rename, a move
+or a deletion logs the domain's own audit event (`document.renamed`,
+`document.moved`, `folder.moved`, `deletion.accepted`) as the person's change does,
+with the agent whose card they accepted. A copy or a version never holds a
+transaction across its transfer: it is marked `executing`, stored under the upload key
+of that attempt, then finished, and an interrupted copy is reconciled from its upload
+journal. An attempt with no upload after the upload lease is failed as `interrupted`
+under the proposal's row lock, which the attempt's reservation holds shared until it
+commits: a late reservation then refuses, so whatever the timing, a failed attempt
+stores nothing and a retry never makes a second copy. A
+refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
+`quota_exceeded`, `process_refused` with the process's reason…), and
+`content_changed` when what the card named changed since: its folder or parent and its
+name, and, for a deletion or a version, the version it removes or replaces. A decision the proposal no longer takes is a
+`409` (`agent_action_expired`, `agent_action_closed`, `agent_action_done`,
+`agent_action_in_progress`, `conversation_deleted`). Deleting the conversation
+removes its proposals; the provenance written on a copy stays.
 
 ## Authority
 
@@ -66,7 +224,7 @@ Separate requests are live views; concurrent changes can shift offset boundaries
 
 Folder creation/rename stores labels in NFC without surrounding whitespace, then
 accepts 1..255 Unicode scalar values and rejects separators and controls. Sibling
-uniqueness compares that stored form among active siblings. Placement stays fixed.
+uniqueness compares that stored form among active siblings.
 The folder deletion implementation now uses the existing lifecycle receipt:
 [`Lifecycle::accept_folder`](../../apps/control-plane/src/lifecycle/store.rs)
 retires the selected subtree atomically under the exclusive organization guard.
@@ -96,13 +254,61 @@ sources cover [SQL lifecycle and parent/child ownership](../../apps/control-plan
 [concurrent HTTP waiters](../../apps/control-plane/tests/integration.rs) and
 [recreation followed by original-file purge](../../apps/control-plane/tests/support/document_storage.rs).
 
+## Moving documents and folders
+
+[`documents::moves`](../../apps/control-plane/src/documents/moves.rs) moves a live drive
+document to another folder of its space (`PUT /documents/{id}/folder`), or a folder
+under another folder of its space or to its top level (`PUT /folders/{id}/parent`).
+Both need Write on the space and run in one short transaction under the exclusive
+organization lock, like a rename; the `document.moved` and `folder.moved` audit
+events record the actor. Identity, name, contents, processing results and versions
+stay, so links from processes, conversations and the Wiki stay valid. A folder move
+rewrites the UUID paths of its subtree, retired subfolders included, in one statement.
+
+Search never trusts the placement the index copies into each chunk (`space_id`,
+`folder_path`): every hit is verified against `cp_read.document_visibility`, by
+document, current space and current folder (`fred_core.documents.access`), so a
+reader or a folder-scoped agent of the old place never gets a moved document. The
+index uses its copy only to narrow candidates. A document in search therefore moves
+with a new inclusion command that keeps its inclusion (`retrievable::reproject`), in
+the move's transaction: it is out of search while the worker writes the new placement
+on its chunks, then is found where it now is. The deferred `document_moved` and
+`folder_moved` triggers refuse a move that leaves a document in search without that
+command. That command is in nobody's name: the move was already authorized, so the
+mover losing Write does not strand it.
+
+Every inclusion command ends. The commit wakes the processing dispatcher, which
+delivers every unconfirmed command and visits it again until it ends
+(`dispatch::Retrievals`); the workflow id is the command's id and SQL fences the
+writer, so a lost delivery only delays the document's return to search. A run that
+failed is started again after a delay that doubles each time, up to 30 minutes. A
+command the worker can never apply (an uncertain writer, a projection that does not
+verify, an author who lost Write) is abandoned: it ends `failed`, the document stays
+out of search, and including it again starts a new command. Deleting a document ends
+a command no writer claimed yet, and is refused while a writer holds one
+(`processing_active`): a deleted document holds no command. Anyone with Write asking for the same inclusion
+is answered from the same command, which then goes on in their name while no writer
+has claimed it.
+
+Refusals change nothing: `name_conflict` (a live document or pending upload of that
+name, or a sibling folder), `processing_active` (processing or an inclusion command
+under way anywhere in the moved subtree, since that work copies the placement),
+`knowledge_base_managed` (a managed document, a managed folder, or into one),
+`folder_cycle` (into itself or below it), more than 15 levels, `move_too_large` (a
+folder holding more than 200 documents in search: one command each),
+`corpus_reindex_running` when something in search moves, and `other_space` (`422`).
+Moves stay in one space: another space has its own quota owner, and processes and the
+Wiki refer to a space's own documents; a document goes there as a copy.
+
 ## Creating an original
 
 An editor selects files in the existing drawer, including drop and nested-folder
 destinations. Each upload targets a named manager folder. The advisory preflight
 reports current conflicts and quota; the server makes the final decision under
 the organization lock. The drawer starts nonconflicting files and retains conflicts
-for explicit skipping. Replacement is visibly unavailable. Each file has an
+for explicit skipping, or for an explicit replacement: the person then adds the
+file as a new version of the document already there (below), never by overwriting
+it. Each file has an
 independent outcome, so one failure does not undo another successful upload.
 
 The server accepts one multipart file per request, up to the configured ceiling
@@ -195,7 +401,9 @@ creation date. Reload finds the same identity. Statistics and quota use manager'
 registry and reservations. Storage and processing have separate outcomes; neither
 implies search/chat availability. With processing configured, existing row/bulk
 processing actions and the upload drawer's fast/medium/rich choices use manager.
-Replacement, document deletion and bulk ZIP remain unavailable. The separate
+An editor deletes a document through `DELETE /documents/{id}`, which records a
+durable deletion receipt with a retention deadline before the purge. Bulk ZIP
+remains unavailable. The separate
 knowledge-base consumer retains its existing service bindings.
 
 Individual download checks current read permission and streams the original with
@@ -249,10 +457,10 @@ These are the persisted `status` values for one attempt:
 stateDiagram-v2
     [*] --> pending: Processing request committed
     pending --> running: First activity claims preparation
-    pending --> failed: Delivery deadline or workflow failure
+    pending --> failed: Delivery deadline, workflow failure or a new version
     running --> running: Next stage or activity retry
     running --> succeeded: Final manifest verified and published
-    running --> failed: Execution deadline or workflow failure
+    running --> failed: Execution deadline, workflow failure or a new version
     succeeded --> [*]
     failed --> [*]
 
@@ -287,7 +495,7 @@ successor per failure prevent competing starts. Each attempt freezes its source
 content, publication snapshot, Python policy and profile settings. Original quota
 is charged once. Public admission still refuses a document with a successful
 attempt; the schema's ability to retain several successes does not expose
-reprocessing or replacement to users.
+reprocessing to users. A new version is the only replacement a person makes.
 
 The [processing schema](../../apps/control-plane/migrations/0001_schema.sql)
 prepares those internal transitions. `content_id` and `expected_content_id` are
@@ -301,7 +509,7 @@ positive growth reserved until processing becomes terminal. Successful publicati
 changes current content and generation atomically only if both expected values
 still match. Failure retains the previous publication, releases the reservation
 and schedules candidate cleanup. The managed-mirror boundary below consumes this
-foundation; human source-replacement admission remains unavailable.
+foundation, and so does a person's processed new version.
 
 The dispatcher, a background task of `control-plane serve`, is woken when an
 admission commits and otherwise polls. It leases due SQL intents, never-delivered
@@ -559,7 +767,7 @@ integration; it is separate from Deep's workspace and delivered-file catalogue.
 | Concern | Implementation entry |
 | --- | --- |
 | Agent writing and revision; stored content | [`capability.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/capability.py) and [`store.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/store.py) in `fred-capability-writable-document` |
-| Authorized download and Word conversion | [`router.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/router.py) and [`docx_export.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/docx_export.py) in the same package |
+| Authorized download and Word conversion | [`router.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/router.py) and [`docx_export.py`](../../libs/capabilities/fred-capability-writable-document/fred_capability_writable_document/docx_export.py) in the same package. Like the Word template and workspace drafts, every route takes only the person's own bearer and asks Control Plane whether the person can still read the conversation (the history's 404 otherwise); a listing with no draft of theirs answers empty without asking. |
 | Editor, launcher and conversation files | Frontend [`useWritableDocuments.ts`](../../apps/frontend/src/rework/features/capabilities/writable_document/useWritableDocuments.ts) merges the persisted list and live snapshots by document identity and timestamp; [`plugin.ts`](../../apps/frontend/src/rework/features/capabilities/writable_document/plugin.ts) contributes the drawer entries through the existing UI plugin index. |
 | Opening and export from conversation files | [`useWritableDocumentFiles.tsx`](../../apps/frontend/src/rework/features/capabilities/writable_document/useWritableDocumentFiles.tsx) reuses editor selection, side-panel requests and authenticated downloads. Listing creates no copy or Control Plane catalogue entry. |
 | Conversation files to Wiki | [`ConversationFilesWikiDialog.tsx`](../../apps/frontend/src/rework/features/teamWiki/ConversationFilesWikiDialog.tsx) shares a selection to one existing or inline-created page with independent retry receipts. [`wiki/files.rs`](../../apps/control-plane/src/wiki/files.rs) reuses authenticated catalogue/export reads and the upload journal; the [Wiki schema](../../apps/control-plane/migrations/0001_schema.sql) protects source identity and copied bytes. No intermediate conversation output is created. |

@@ -136,6 +136,7 @@ def _model(**kwargs: Any) -> _StructuredModel:
         "name": "Comparateur d'offres",
         "role": "Compare les offres fournisseurs",
         "description": "Aide les acheteurs à comparer des offres.",
+        "usage_statement": "Finalité : comparer des offres.\nUtilisateurs : les acheteurs.",
         "system_prompt": "You are a buyer's assistant.\n\n## Mission\n- Compare offers.",
         "capability_ids": ["document_access"],
     }
@@ -201,7 +202,28 @@ def test_generates_prompt_and_keeps_only_offered_ids(kpi) -> None:
         "Compare les offres fournisseurs",
     )
     assert result.description == "Aide les acheteurs à comparer des offres."
+    assert result.usage_statement == (
+        "Finalité : comparer des offres.\nUtilisateurs : les acheteurs."
+    )
     assert model.methods == ["json_schema"]
+
+
+def test_usage_statement_keeps_its_lines_and_is_capped(kpi) -> None:
+    model = _model(
+        answer={
+            "usage_statement": "## Engagement\n- **Finalité** : comparer\n\n"
+            "- Risques : <tools></tools>" + "erreur " * 400
+        }
+    )
+
+    result = _generate(model, _request())
+
+    assert result.usage_statement is not None
+    lines = result.usage_statement.split("\n")
+    assert lines[:2] == ["Engagement", "Finalité : comparer"]
+    assert lines[2].startswith("Risques : erreur")
+    assert len(result.usage_statement) <= 2000
+    assert result.usage_statement.endswith("erreur")
 
 
 def test_short_fields_are_cleaned_and_cut_on_a_word_boundary(kpi) -> None:
@@ -228,11 +250,19 @@ def test_short_fields_are_cleaned_and_cut_on_a_word_boundary(kpi) -> None:
 
 
 def test_blank_short_fields_become_none(kpi) -> None:
-    model = _model(answer={"name": "  ", "role": '""', "description": "**"})
+    model = _model(
+        answer={
+            "name": "  ",
+            "role": '""',
+            "description": "**",
+            "usage_statement": " \n- \n",
+        }
+    )
 
     result = _generate(model, _request())
 
     assert (result.name, result.role, result.description) == (None, None, None)
+    assert result.usage_statement is None
 
 
 def test_a_word_longer_than_the_cap_is_hard_cut(kpi) -> None:
@@ -252,7 +282,14 @@ def test_messages_carry_description_capabilities_and_language(kpi) -> None:
     assert "- id `document_access`: Documents - Search" in str(human.content)
     assert "- id `web_search`: Web" in str(human.content)
     assert "Agent name: Comparateur" in str(human.content)
-    assert "name, role, description and prompt in français" in str(human.content)
+    assert "usage statement and prompt in français" in str(human.content)
+    assert "Where the agent is created" not in str(human.content)
+    assert "information security team" in str(system.content)
+
+
+def test_messages_state_who_uses_the_agent_from_the_space_kind() -> None:
+    _, human = creation_assistant.build_draft_messages(_request(), None, "project")
+    assert "a project space: the project's members use the agent" in str(human.content)
 
 
 def test_reserved_tags_are_stripped_from_the_prompt(kpi) -> None:
@@ -265,8 +302,8 @@ def test_reserved_tags_are_stripped_from_the_prompt(kpi) -> None:
 
 # Pinned together: editing the default without bumping the date would hide the
 # change from admins who overrode it.
-_DEFAULT_PROMPT_SHA256 = "f3d94715ca465c21145929631d77fba1d318c22de0c01260145807d908bf9adf"  # pragma: allowlist secret
-_DEFAULT_PROMPT_REVISED_AT = "2026-12-07"
+_DEFAULT_PROMPT_SHA256 = "e7eeefcc90d4e2b1fce312cd336bb75cbfdf224113fef7c28c179e5178a6f36a"  # pragma: allowlist secret
+_DEFAULT_PROMPT_REVISED_AT = "2026-12-11"
 
 
 def test_default_prompt_edit_bumps_its_revision_date() -> None:
@@ -385,6 +422,7 @@ def test_streaming_model_is_called_whole_without_serializer_warnings(kpi) -> Non
     answer = {
         "system_prompt": "You help.",
         "capability_ids": [],
+        "usage_statement": "Purpose: answers HR questions.",
         "description": "Answers HR questions.",
         "role": "HR assistant",
         "name": "Hélia",
@@ -605,6 +643,7 @@ async def test_draft_admits_once_with_workload_identity_and_preserves_policy(
         == f"/api/spaces/{admission.space.id}/agent-templates/{admission.template_id}/creation-assistant/runtime"
     )
     assert "Write the agent in français" in model.seen[0][0].content
+    assert "the team's members use the agent" in model.seen[0][1].content
     assert model.schemas == [creation_assistant._GeneratedDraft.model_json_schema()]
     with pytest.raises(AuthorityLostError):
         authorities[0].check()

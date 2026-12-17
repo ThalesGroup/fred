@@ -11,7 +11,10 @@ pub mod http;
 mod index_pg;
 pub(crate) mod lifecycle;
 mod store;
-pub(crate) use store::{create_page_in_transaction, published_file_sources};
+pub(crate) use store::{
+    create_page_in_transaction, edit_page_in_transaction, published_file_sources,
+    rename_page_in_transaction,
+};
 
 #[cfg(test)]
 use crate::test_database;
@@ -299,18 +302,17 @@ pub struct ProposeWikiEditRequest {
     pub base_revision_id: Uuid,
 }
 
-/// Copy a conversation output, or an authenticated editable-document export.
+/// Copy a conversation output, or a conversation draft exported from its pod.
 /// Outputs support a new entry or a new version of `slug` on `base_revision_id`.
-/// Exported documents require a saved-content SHA-256 and a destination page.
+/// Drafts carry the SHA-256 the person saw and need a destination page; a written
+/// document is exported as Word when `title` ends with `.docx`, else as Markdown.
 /// Editors can create a named destination with the first successful copy.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProposeWikiFileRequest {
-    /// Exactly one source: catalogue document, editable document, or workspace file.
+    /// Exactly one source: a conversation's attachment or output, or a draft.
     pub document_id: Option<Uuid>,
-    pub writable_document: Option<WritableWikiSource>,
-    /// A path in the checked conversation workspace, never a URL.
-    pub workspace_file: Option<WorkspaceWikiSource>,
+    pub draft: Option<crate::documents::exports::Draft>,
     /// Create or use a page with this name under parent_slug, on confirmation.
     /// Editors only. The page and the first successful file appear together.
     pub destination_title: Option<String>,
@@ -320,32 +322,6 @@ pub struct ProposeWikiFileRequest {
     pub base_revision_id: Option<Uuid>,
     pub title: Option<String>,
     pub parent_slug: Option<String>,
-}
-
-/// The capability owns the source; Control Plane retrieves its authenticated export.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WritableWikiSource {
-    pub document_id: String,
-    /// Default Markdown; Word is exported by the document owner.
-    pub format: Option<WritableWikiFormat>,
-    /// SHA-256 of the saved Markdown at preparation (UTF-8), before export.
-    pub sha256: String,
-}
-
-#[derive(Deserialize, Serialize, ToSchema, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum WritableWikiFormat {
-    Md,
-    Docx,
-}
-
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WorkspaceWikiSource {
-    pub path: String,
-    /// SHA-256 of the selected bytes, checked against the authenticated source.
-    pub sha256: String,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -384,8 +360,11 @@ fn invalid(message: &str) -> Error {
     AppError::Unprocessable(message.into()).into()
 }
 
+/// Characters an ordinary Wiki page holds.
+pub(crate) const MAX_PAGE_CHARS: usize = 100_000;
+
 pub(crate) fn content(text: &str, rules: bool) -> Result<()> {
-    let max = if rules { 4_000 } else { 100_000 };
+    let max = if rules { 4_000 } else { MAX_PAGE_CHARS };
     if text.contains('\0') || text.chars().count() > max {
         return Err(invalid("Wiki text is too long or contains NUL characters."));
     }
@@ -397,8 +376,7 @@ pub(crate) fn title(value: &str) -> Result<String> {
 }
 /// A file title is its name with extension; renaming or versioning keeps the extension.
 fn same_extension(title: &str, name: &str) -> Result<()> {
-    let extension = |value: &str| value.rsplit_once('.').map(|(_, e)| e.to_lowercase());
-    if extension(title) != extension(name) {
+    if !crate::documents::names::same_extension(title, name) {
         return Err(invalid("A Wiki file keeps its file extension."));
     }
     Ok(())

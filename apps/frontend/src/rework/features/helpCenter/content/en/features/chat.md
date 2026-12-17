@@ -42,7 +42,7 @@ immediate.
 You can attach a file to a message: the agent takes it into account **for the
 duration of that conversation**, and cannot reach it from another one. For a
 lasting, shared document, use the team's
-[resources](/help/en/features/resources).
+[Documents](/help/en/features/resources) page.
 
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.
@@ -100,7 +100,7 @@ even when it already contains text: see
 ## Mentioning an agent
 
 When the agent can ask other agents (of the space or of the spaces containing
-it, such as a project's team and organization), type `@` in the input field to list them, then pick one: its name
+it; in a project, only the team agents added to it), type `@` in the input field to list them, then pick one: its name
 appears as a badge in your message. The mention tells the agent you want that
 agent's help; the agent decides whether to ask it. Remove the badge to cancel
 the mention. Hover the badge to see which space the agent comes from, useful
@@ -170,6 +170,35 @@ When a generated file opens in the right-hand panel, select **Expand panel**
 The left sidebar stays visible if it was open. Select **Restore split view**
 to return to the panel's previous width. In narrow windows the panel already
 fills the screen.
+
+To keep a file with the space's documents, open the conversation's **Files**
+panel, then, in the file's actions, **Save to resources**. Choose the folder: a
+copy is filed there and analysed like a document you uploaded. This works for
+an attachment, a produced file or a document still being written. Until you
+save it, a draft stays in the conversation.
+
+## Accepting what the agent proposes
+
+An agent files nothing in the space without you. When it wants to create,
+rename, move or delete a folder, save, rename, move or delete a document, add a new version
+of a document or link a document to a deliverable of the process, a card appears
+in the conversation. It names the space, the folder and the name the document or
+folder will have, and the agent that asks. Its button (**Create**, **Save**,
+**Rename**, **Move**, **Delete**, **Add version** or **Link**) does it with your rights at
+that moment; **Refuse** changes nothing, and the agent is told.
+
+On a deletion card, the **Delete** button is red: check the name before you
+accept. A deleted document disappears from the space and from search, as if you
+had deleted it yourself.
+
+If the action fails for a moment, for example because the document is being
+analysed, the card says why and stays open: **Try again** runs the same action
+again. If it cannot succeed, for example because the folder is gone, you can no
+longer edit the space, or the agent never wrote the document, the card says why
+and closes: the agent is told and carries on. If the document or folder changed
+since the agent proposed it, nothing is done: ask the agent again. A card left unanswered expires after seven days, without changing
+anything. A card that can no longer act, because it is done, refused, expired or
+failed for good, only offers **Close**.
 
 If something goes wrong, see
 [Common problems](/help/en/troubleshooting/common-problems).

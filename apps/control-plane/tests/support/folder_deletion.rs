@@ -36,34 +36,37 @@ async fn retired_documents_do_not_reserve_folder_names_or_change_cleanup_ownersh
     grant(&e, org.id, Role::Member, "reader").await;
     grant(&e, team.id, Role::Member, "reader").await;
     let l = lifecycle();
-    let old = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into())
+    let old = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into(), ())
         .await
         .unwrap();
     let doc = document(team.id, Some(old.id), "same.pdf");
     environment::insert_document(&e.pool, &doc).await.unwrap();
     assert!(matches!(
-        l.accept_folder(&e.pool, "writer", old.id, false).await,
-        Err(AppError::Conflict(_))
+        l.accept_folder(&e.pool, "writer", old.id, false, ()).await,
+        Err(AppError::Problem {
+            code: "folder_not_empty",
+            ..
+        })
     ));
     let doc_receipt = l
-        .accept_document(&e.pool, "writer", doc.id, None, false)
+        .accept_document(&e.pool, "writer", doc.id, None, false, ())
         .await
         .unwrap();
     assert!(matches!(
-        l.accept_folder(&e.pool, "reader", old.id, false).await,
+        l.accept_folder(&e.pool, "reader", old.id, false, ()).await,
         Err(AppError::Forbidden)
     ));
     let retired = l
-        .accept_folder(&e.pool, "writer", old.id, true)
+        .accept_folder(&e.pool, "writer", old.id, true, ())
         .await
         .unwrap();
     assert!(db::folder(&e.pool, old.id).await.is_err());
     assert!(
-        spaces::create_folder(&e.pool, "writer", team.id, Some(old.id), "late".into())
+        spaces::create_folder(&e.pool, "writer", team.id, Some(old.id), "late".into(), ())
             .await
             .is_err()
     );
-    let fresh = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into())
+    let fresh = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into(), ())
         .await
         .unwrap();
     assert_ne!(fresh.id, old.id);
@@ -73,7 +76,7 @@ async fn retired_documents_do_not_reserve_folder_names_or_change_cleanup_ownersh
         .await
         .unwrap();
     assert!(
-        spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into())
+        spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into(), ())
             .await
             .is_err()
     );
@@ -98,7 +101,7 @@ async fn retired_documents_do_not_reserve_folder_names_or_change_cleanup_ownersh
     sweep(&e, retired.id).await;
     sweep(&e, retired.id).await;
     let completed = l
-        .accept_folder(&e.pool, "writer", old.id, false)
+        .accept_folder(&e.pool, "writer", old.id, false, ())
         .await
         .unwrap();
     assert_eq!(completed.id, retired.id);
@@ -119,18 +122,29 @@ async fn parent_retirement_preserves_child_receipt_deadline_and_recreated_subtre
     grant(&e, org.id, Role::Member, "writer").await;
     grant(&e, team.id, Role::Editor, "writer").await;
     let l = lifecycle();
-    let parent = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into())
+    let parent = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into(), ())
         .await
         .unwrap();
-    let child = spaces::create_folder(&e.pool, "writer", team.id, Some(parent.id), "child".into())
-        .await
-        .unwrap();
+    let child = spaces::create_folder(
+        &e.pool,
+        "writer",
+        team.id,
+        Some(parent.id),
+        "child".into(),
+        (),
+    )
+    .await
+    .unwrap();
     assert!(matches!(
-        l.accept_folder(&e.pool, "writer", parent.id, true).await,
-        Err(AppError::Conflict(_))
+        l.accept_folder(&e.pool, "writer", parent.id, true, ())
+            .await,
+        Err(AppError::Problem {
+            code: "folder_not_empty",
+            ..
+        })
     ));
     let child_receipt = l
-        .accept_folder(&e.pool, "writer", child.id, false)
+        .accept_folder(&e.pool, "writer", child.id, false, ())
         .await
         .unwrap();
     sqlx::query("update deletion set due_at=now()+interval '1 hour' where id=$1")
@@ -140,23 +154,29 @@ async fn parent_retirement_preserves_child_receipt_deadline_and_recreated_subtre
         .unwrap();
     let child_due = receipt(&e, child_receipt.id).await.due_at;
     let parent_receipt = l
-        .accept_folder(&e.pool, "writer", parent.id, true)
+        .accept_folder(&e.pool, "writer", parent.id, true, ())
         .await
         .unwrap();
     assert_eq!(
-        l.accept_folder(&e.pool, "writer", child.id, false)
+        l.accept_folder(&e.pool, "writer", child.id, false, ())
             .await
             .unwrap()
             .id,
         child_receipt.id
     );
-    let fresh = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into())
+    let fresh = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into(), ())
         .await
         .unwrap();
-    let fresh_child =
-        spaces::create_folder(&e.pool, "writer", team.id, Some(fresh.id), "child".into())
-            .await
-            .unwrap();
+    let fresh_child = spaces::create_folder(
+        &e.pool,
+        "writer",
+        team.id,
+        Some(fresh.id),
+        "child".into(),
+        (),
+    )
+    .await
+    .unwrap();
     sweep(&e, parent_receipt.id).await;
     sweep(&e, child_receipt.id).await;
     assert_ne!(
@@ -180,7 +200,7 @@ async fn parent_retirement_preserves_child_receipt_deadline_and_recreated_subtre
     assert!(db::folder(&e.pool, fresh_child.id).await.is_ok());
     // A space cleanup must not steal a folder job's manifest or retention.
     let retired = l
-        .accept_folder(&e.pool, "writer", fresh.id, false)
+        .accept_folder(&e.pool, "writer", fresh.id, false, ())
         .await
         .unwrap();
     let space = l.accept(&e.pool, "root", team.id, false).await.unwrap();
@@ -201,25 +221,29 @@ async fn folder_purge_waits_for_failed_upload_quiescence_and_cleanup() {
     grant(&e, org.id, Role::Member, "writer").await;
     grant(&e, team.id, Role::Editor, "writer").await;
     let l = lifecycle();
-    let folder = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into())
+    let folder = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into(), ())
         .await
         .unwrap();
     sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
         .bind(org.id).bind(team.id).execute(&e.pool).await.unwrap();
     let upload = Uuid::new_v4();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,put_pending) values($1,$1,'writer',$2,$3,$4,$3,'pending.pdf','application/pdf',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1,true)")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,put_pending,kind) values($1,$1,'writer',$2,$3,$4,$3,'pending.pdf','application/pdf',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1,true,'upload')")
         .bind(upload).bind(org.id).bind(team.id).bind(folder.id).execute(&e.pool).await.unwrap();
     assert!(matches!(
-        l.accept_folder(&e.pool, "writer", folder.id, false).await,
-        Err(AppError::Conflict(_))
+        l.accept_folder(&e.pool, "writer", folder.id, false, ())
+            .await,
+        Err(AppError::Problem {
+            code: "upload_pending",
+            ..
+        })
     ));
     sqlx::query("update document_upload set status='failed',completed_at=now(),error_code='fixture' where id=$1")
         .bind(upload).execute(&e.pool).await.unwrap();
     let retired = l
-        .accept_folder(&e.pool, "writer", folder.id, false)
+        .accept_folder(&e.pool, "writer", folder.id, false, ())
         .await
         .unwrap();
-    let fresh = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into())
+    let fresh = spaces::create_folder(&e.pool, "writer", team.id, None, "DRH".into(), ())
         .await
         .unwrap();
     sweep(&e, retired.id).await;

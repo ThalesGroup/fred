@@ -63,6 +63,7 @@ function document(ready = false, status: "running" | "succeeded" | "failed" = "r
 function receipt(key: string): UploadReceipt {
   return {
     request_key: key,
+    kind: "upload",
     document_id: "doc",
     name: "table.csv",
     mime: "text/csv",

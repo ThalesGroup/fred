@@ -14,5 +14,9 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   useRenameFolderMutation: () => [vi.fn()],
   useDeleteFolderMutation: () => [vi.fn()],
   useDeleteDocumentMutation: () => [vi.fn()],
+  useRenameDocumentMutation: () => [vi.fn()],
+  useCopyDocumentMutation: () => [vi.fn()],
+  useMoveDocumentMutation: () => [vi.fn()],
+  useMoveFolderMutation: () => [vi.fn()],
   useSetRetrievableMutation: () => [vi.fn()],
 }));

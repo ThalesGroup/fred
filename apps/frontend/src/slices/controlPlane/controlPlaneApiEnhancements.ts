@@ -23,6 +23,7 @@ import {
   type OrganizationDetail,
   type Allowed,
   type SpaceCheck,
+  type AgentActionKind,
 } from "./controlPlaneOpenApi";
 
 import { KeyCloakService } from "../../security/KeycloakService";
@@ -216,6 +217,22 @@ const mcpInvalidates = (_result: unknown, _error: unknown, { spaceId }: { spaceI
     "SpaceCapabilityPolicies",
   ] as const;
 
+// What each write to a space's documents and folders changes, whether the person makes it
+// or accepts an agent's proposal of it: accepting a card refreshes what the matching
+// mutation does.
+const WRITES = {
+  "folder.create": ["Folders"],
+  "folder.rename": ["Folders"],
+  "folder.move": ["Folders", "Documents"],
+  "folder.delete": ["Folders", "KnowledgeBases"],
+  "document.copy": ["Documents", "DocumentUploads"],
+  "document.version": ["Documents", "DocumentUploads"],
+  "document.rename": ["Documents"],
+  "document.move": ["Documents"],
+  "document.delete": ["Documents"],
+  "process.link_deliverable": ["ProjectProcess"],
+} as const satisfies Record<AgentActionKind, readonly string[]>;
+
 // The generator types binary fields as Blob, but sends the enclosing object as
 // JSON. Adapt only the transport; URL, method, arguments and result stay generated.
 export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
@@ -261,8 +278,90 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "McpConnections",
     "McpOAuthConnections",
     "SpaceCapabilityPolicies",
+    "Processes",
+    "ProjectProcess",
+    "AgentActions",
   ],
   endpoints: {
+    // Team process list: creating, publishing or archiving changes its rows.
+    processList: { providesTags: (_result, _error, { spaceId }) => [{ type: "Processes", id: spaceId }] },
+    processGet: { providesTags: (_result, _error, { processId }) => [{ type: "Processes", id: processId }] },
+    processCreate: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+    },
+    // A saved draft changes the row's draft state. The detail is loaded once by
+    // the editor and kept in sync from the save answers, so it is not refetched.
+    processSaveDraft: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "Processes", id: spaceId }]),
+    },
+    processPublish: {
+      invalidatesTags: (_result, error, { spaceId, processId }) =>
+        error
+          ? []
+          : [
+              { type: "Processes", id: spaceId },
+              { type: "Processes", id: processId },
+            ],
+    },
+    processArchive: {
+      invalidatesTags: (_result, error, { spaceId, processId }) =>
+        error
+          ? []
+          : [
+              { type: "Processes", id: spaceId },
+              { type: "Processes", id: processId },
+            ],
+    },
+    // A project's process, refreshed for every reader once it changes. Its draft
+    // saves are not listed: the editor keeps the draft from the save answers and
+    // reloads it when it opens.
+    processGetProject: {
+      providesTags: (_result, _error, { spaceId }) => [{ type: "ProjectProcess", id: spaceId }],
+    },
+    processAct: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "ProjectProcess", id: spaceId }]),
+    },
+    processAssignRoles: {
+      invalidatesTags: (_result, error, { spaceId }) => (error ? [] : [{ type: "ProjectProcess", id: spaceId }]),
+    },
+    // A project's process: associating counts in its team's list and gives the
+    // project its overview (`has_process` in memberships); both associating and
+    // applying may create `process/` agents in the project, and its Resources
+    // folders and Wiki pages.
+    processAssociate: {
+      invalidatesTags: (_result, error, { spaceId }) =>
+        error
+          ? []
+          : [
+              "Processes",
+              "MySpaces",
+              { type: "ProjectProcess", id: spaceId },
+              { type: "AgentInstances", id: spaceId },
+              { type: "Wiki", id: spaceId },
+              "Folders",
+            ],
+    },
+    processApply: {
+      invalidatesTags: (_result, error, { spaceId }) =>
+        error
+          ? []
+          : [
+              { type: "ProjectProcess", id: spaceId },
+              { type: "AgentInstances", id: spaceId },
+              { type: "Wiki", id: spaceId },
+              "Folders",
+            ],
+    },
+    // Creates the activity's page in the project wiki.
+    processOpenActivityPage: {
+      invalidatesTags: (_result, error, { spaceId }) =>
+        error
+          ? []
+          : [
+              { type: "ProjectProcess", id: spaceId },
+              { type: "Wiki", id: spaceId },
+            ],
+    },
     platformUiSettings: { providesTags: ["PlatformUiSettings"] },
     setPlatformUiSettings: { invalidatesTags: (_result, error) => (error ? [] : ["PlatformUiSettings"]) },
     getTraceConsent: {
@@ -919,6 +1018,16 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     // Agents callable from a space (#3799): its own and its ancestors', read fresh by each picker.
     listCallableAgents: { keepUnusedDataFor: 0 },
     listInheritedAgentInstances: { keepUnusedDataFor: 0, providesTags: ["AgentInstances"] },
+    // A project's team agents: adding or removing one refreshes every agent list.
+    listTeamAgentCandidates: { keepUnusedDataFor: 0, providesTags: ["AgentInstances"] },
+    addTeamAgent: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, error) => (error ? [] : ["AgentInstances"]),
+    },
+    removeTeamAgent: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, error) => (error ? [] : ["AgentInstances"]),
+    },
     getAgentInstance: {
       providesTags: (_result, _error, { spaceId, agentInstanceId }) => [
         { type: "AgentInstances", id: `${spaceId}:${agentInstanceId}` },
@@ -976,23 +1085,24 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: (_result, error, { organizationId }) =>
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
-    getCreationAssistantSettings: {
+    getAssistantSettings: {
       providesTags: (_result, _error, { organizationId }) => [
         { type: "OrganizationPrompts", id: organizationId },
         { type: "OrganizationModels", id: organizationId },
       ],
     },
-    patchCreationAssistantSettings: {
+    patchAssistantSettings: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: (_result, error, { organizationId }) =>
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
-    resetCreationAssistantPrompt: {
+    resetAssistantPrompt: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: (_result, error, { organizationId }) =>
         error ? [] : [{ type: "OrganizationPrompts", id: organizationId }],
     },
     draftAgent: { extraOptions: { retryUnauthorized: false } },
+    processAssistantCreateConversation: { extraOptions: { retryUnauthorized: false } },
     suggestStarterPrompts: { extraOptions: { retryUnauthorized: false } },
     organizationModels: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
@@ -1136,10 +1246,37 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         }
       },
     },
-    createFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders"] },
-    renameFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders"] },
-    deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Documents"] },
-    deleteFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: ["Folders", "KnowledgeBases"] },
+    createFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.create"] },
+    renameFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.rename"] },
+    deleteDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.delete"] },
+    renameDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.rename"] },
+    copyDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.copy"] },
+    moveDocument: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.move"] },
+    moveFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.move"] },
+    versions: { providesTags: ["Documents"], keepUnusedDataFor: 0 },
+    addVersion(endpoint) {
+      endpoint.extraOptions = { retryUnauthorized: false };
+      endpoint.invalidatesTags = WRITES["document.version"];
+      const query = endpoint.query!;
+      endpoint.query = (args) => {
+        const request = query(args);
+        const body = new FormData();
+        body.append("file", args.fileUpload.file);
+        return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 2_000_000 };
+      };
+    },
+    copyVersion: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["document.version"] },
+    // The card and its prompt read one proposal; a decision changes it, and an accepted one
+    // what the person's own write of the same kind changes.
+    agentAction: { providesTags: (_result, _error, { id }) => [{ type: "AgentActions", id }] },
+    acceptAgentAction: {
+      invalidatesTags: (result, _error, { id }) => [
+        { type: "AgentActions", id },
+        ...(result ? WRITES[result.kind] : []),
+      ],
+    },
+    refuseAgentAction: { invalidatesTags: (_result, _error, { id }) => [{ type: "AgentActions", id }] },
+    deleteFolder: { extraOptions: { retryUnauthorized: false }, invalidatesTags: WRITES["folder.delete"] },
     createPersonalSpace: {
       extraOptions: { retryUnauthorized: false },
     },
@@ -1273,6 +1410,9 @@ export const {
   useListAgentInstancesQuery,
   useListCallableAgentsQuery,
   useListInheritedAgentInstancesQuery,
+  useListTeamAgentCandidatesQuery,
+  useAddTeamAgentMutation,
+  useRemoveTeamAgentMutation,
   useGetAgentInstanceQuery,
   useCreateAgentInstanceMutation,
   useUpdateAgentInstanceMutation,
@@ -1280,9 +1420,9 @@ export const {
   useSpaceAgentTemplatesQuery,
   useOrganizationSupervisionQuery,
   useTeamSupervisionQuery,
-  useGetCreationAssistantSettingsQuery,
-  usePatchCreationAssistantSettingsMutation,
-  useResetCreationAssistantPromptMutation,
+  useGetAssistantSettingsQuery,
+  usePatchAssistantSettingsMutation,
+  useResetAssistantPromptMutation,
   useDraftAgentMutation,
   useSuggestStarterPromptsMutation,
   useGetCommonPromptSettingsQuery,
@@ -1337,6 +1477,16 @@ export const {
   useRenameFolderMutation,
   useDeleteFolderMutation,
   useDeleteDocumentMutation,
+  useRenameDocumentMutation,
+  useCopyDocumentMutation,
+  useMoveDocumentMutation,
+  useMoveFolderMutation,
+  useVersionsQuery,
+  useAddVersionMutation,
+  useCopyVersionMutation,
+  useAgentActionQuery,
+  useAcceptAgentActionMutation,
+  useRefuseAgentActionMutation,
   useMeQuery,
   useGetTeamAvatarQuery,
   usePutTeamAvatarMutation,
@@ -1364,6 +1514,25 @@ export const {
   useOnboardingStatusQuery,
   useAcceptTermsMutation,
   useBootstrapPlatformAdminMutation,
+  useProcessListQuery,
+  useProcessCreateMutation,
+  useProcessArchiveMutation,
+  useProcessGetQuery,
+  useLazyProcessGetQuery,
+  useProcessAssistantGetQuery,
+  useProcessAssistantCreateConversationMutation,
+  useProcessSaveDraftMutation,
+  useProcessPublishMutation,
+  useProcessValidateMutation,
+  useProcessAvailableQuery,
+  useProcessGetProjectQuery,
+  useProcessAssociateMutation,
+  useProcessSaveProjectDraftMutation,
+  useProcessPreviewApplyMutation,
+  useProcessApplyMutation,
+  useProcessActMutation,
+  useProcessAssignRolesMutation,
+  useProcessOpenActivityPageMutation,
 } = enhancedControlPlaneApi;
 
 // authorizeSpace as a query: the last answer stays cached through rechecks and page changes.

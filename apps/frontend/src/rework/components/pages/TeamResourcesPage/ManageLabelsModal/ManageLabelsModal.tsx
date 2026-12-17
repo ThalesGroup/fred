@@ -54,10 +54,10 @@ interface ManageLabelsModalProps {
  * failed refetch only means the suggestion list may be stale; it never
  * reverts the mutation that already succeeded.
  *
- * Hand-rolls the Portal/overlay/dialog shell (same as the sibling
- * `RenameModal`) instead of the shared `Dialog` molecule: `Dialog` assumes a
- * confirm/cancel pair, but every action here already applies immediately —
- * see COMPONENT-UX.md for when reusing it would start paying off.
+ * Hand-rolls the Portal/overlay/dialog shell instead of the shared `Dialog`
+ * molecule: `Dialog` assumes a confirm/cancel pair, but every action here
+ * already applies immediately — see COMPONENT-UX.md for when reusing it would
+ * start paying off.
  */
 export default function ManageLabelsModal({ open, onClose, doc, onMutate }: ManageLabelsModalProps) {
   const { t } = useTranslation();

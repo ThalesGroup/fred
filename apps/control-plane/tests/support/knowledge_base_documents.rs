@@ -86,28 +86,6 @@ async fn upload_source(
     )
     .await
 }
-async fn finish_source(p: &Processing, task: Uuid) {
-    let row = store::row(&p.pool, task).await.unwrap();
-    let work = row.work(p.installation);
-    for stage in [Stage::Preparation, Stage::Extraction] {
-        let descriptor = p
-            .claim(claim(&work, stage, Uuid::new_v4(), 1))
-            .await
-            .unwrap();
-        commit(p, &descriptor, &[("policy.json", b"{}")], 0).await;
-    }
-    let descriptor = p
-        .claim(claim(&work, Stage::Indexing, Uuid::new_v4(), 1))
-        .await
-        .unwrap();
-    commit(
-        p,
-        &descriptor,
-        &[("output.md", b"result"), ("metadata.json", b"{}")],
-        0,
-    )
-    .await;
-}
 fn task(receipt: &Value) -> Uuid {
     Uuid::parse_str(receipt["task_id"].as_str().unwrap()).unwrap()
 }
@@ -209,6 +187,12 @@ async fn knowledge_base_replacement_retains_publication_and_retries_with_new_tra
         .await;
     assert_eq!(status, 409, "{refusal}");
     assert_eq!(refusal["code"], "knowledge_base_managed");
+    let (status, refusal) =
+        super::document_versions::add(&d, "writer", document, "v.txt", b"manual").await;
+    assert_eq!(
+        (status, refusal["code"].as_str()),
+        (409, Some("knowledge_base_managed"))
+    );
     assert_eq!(
         d.upload("writer", "manual.txt", b"manual", Uuid::new_v4(), None)
             .await

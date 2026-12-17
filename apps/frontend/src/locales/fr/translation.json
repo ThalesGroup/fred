@@ -1067,6 +1067,14 @@
       "loading": "Chargement du diagramme...",
       "unavailable": "Cette révision du diagramme est indisponible.",
       "empty": "Aucun diagramme. Demandez à l'agent de créer un diagramme technique."
+    },
+    "project_process": {
+      "name": "Processus du projet",
+      "description": "Suivre le processus d’un projet : lire où en sont les phases et les activités, ranger des documents dans les dossiers des livrables et les relier aux livrables attendus, après votre accord."
+    },
+    "document_organization": {
+      "name": "Dossiers de documents",
+      "description": "Permet à l'assistant de parcourir les dossiers de l'espace, de créer ou déplacer un dossier, d'y enregistrer, renommer, déplacer ou supprimer un document, toujours après votre accord."
     }
   },
   "chatbot": {
@@ -1178,6 +1186,7 @@
       "geoUnavailable": "La carte n'a pas pu être affichée. Les noms des points restent accessibles ci-dessous."
     },
     "aiDisclaimer": "Cet assistant s'appuie sur l'IA et peut se tromper. Vérifiez les informations importantes.",
+    "aiDisclaimerShort": "Cet assistant s'appuie sur l'IA et peut se tromper.",
     "conversationTokenUsage": {
       "cached_one": "{{count, number}} token servi depuis le cache du fournisseur",
       "cached_other": "{{count, number}} tokens servis depuis le cache du fournisseur",
@@ -1305,7 +1314,7 @@
       "turnScope": "Sélection du tour, limitée au périmètre de l'agent",
       "space": "Espace",
       "clearSelection": "Vider la sélection",
-      "title": "Définir les ressources accessibles",
+      "title": "Définir les documents accessibles",
       "resetTooltip": "Réinitialiser"
     },
     "composerSettings": {
@@ -1457,6 +1466,14 @@
         "atRoot": "À la racine du Wiki",
         "notReady": "Certains éléments sélectionnés ne sont pas encore disponibles pour une publication au Wiki.",
         "selection": "Sélection : {{count}}"
+      },
+      "save": {
+        "action": "Enregistrer dans les ressources",
+        "title_one": "Enregistrer ce fichier dans les ressources",
+        "title_other": "Enregistrer {{count}} fichiers dans les ressources",
+        "confirm": "Enregistrer",
+        "done_one": "Enregistré dans {{folder}}",
+        "done_other": "{{count}} fichiers enregistrés dans {{folder}}"
       }
     },
     "sessionTitleEditor": {
@@ -2304,7 +2321,8 @@
         "network": "Impossible de joindre le serveur. Vérifiez votre connexion.",
         "server": "Le serveur n’a pas pu traiter la demande. Réessayez plus tard.",
         "unexpected": "La demande n’a pas pu être traitée.",
-        "capabilityUnavailable": "Une capacité ou connexion sélectionnée est indisponible. Vérifiez sa disponibilité et les autorisations de l'espace."
+        "capabilityUnavailable": "Une capacité ou connexion sélectionnée est indisponible. Vérifiez sa disponibilité et les autorisations de l'espace.",
+        "engagementNotValidated": "Validez d'abord le contenu de l'onglet Engagement de l'agent pour pouvoir l'activer."
       },
       "templateUploadsUnavailable": "L'envoi d'un modèle propre à l'agent n'est pas encore raccordé. Utilisez le modèle partagé de la plateforme ou le modèle intégré."
     },
@@ -3548,6 +3566,8 @@
       },
       "activate": "Activer",
       "catalogWarning": "Dérive de configuration MCP — recréer pour résoudre",
+      "engagementPending": "Engagement à valider avant activation",
+      "engagementPendingToggle": "Validez d'abord l'onglet Engagement de l'agent",
       "chat": "Discuter",
       "deactivate": "Désactiver",
       "edit": "Modifier",
@@ -3621,6 +3641,7 @@
       "unexpectedError": "Une erreur inattendue s'est produite.",
       "missingTeamId": "Identifiant d'équipe manquant dans la route.",
       "moreMenu": "Plus d'actions",
+      "removeFromProject": "Retirer du projet",
       "preparing": "En préparation — l'agent redeviendra disponible automatiquement dans quelques minutes. Rien à faire de votre côté.",
       "preparingDetail": "En préparation — {{detail}} L'agent redeviendra disponible automatiquement dans quelques minutes.",
       "preparationFailed": "Indisponible — une capacité utilisée par cet agent n'a pas pu préparer sa configuration : {{detail}} Modifiez l'agent pour corriger le problème.",
@@ -4184,6 +4205,14 @@
         "unavailable": "Indisponible",
         "unknown": "Inconnu"
       },
+      "processEdit": {
+        "activity_renamedAt": "Activité {{position}} renommée en « {{name}} »",
+        "phase_renamedAt": "Phase {{position}} renommée en « {{name}} »",
+        "change": "{{kind}} : « {{name}} »",
+        "changeAt": "{{kind}} {{position}} : « {{name}} »",
+        "many_one": "{{count}} modification : {{kinds}}",
+        "many_other": "{{count}} modifications : {{kinds}}"
+      },
       "toolLabels": {
         "platform": {
           "askUser": "Demande de précision",
@@ -4274,6 +4303,21 @@
           "platformOps": {
             "postgres_list_tables": "Consultation des données disponibles",
             "postgres_run_query": "Consultation de la base de données"
+          },
+          "processAuthoring": {
+            "read_process": "Lecture du processus",
+            "edit_process": "Modification du processus"
+          },
+          "projectProcess": {
+            "read_process_state": "Lecture du processus du projet",
+            "read_process_element": "Lecture d’un élément du processus",
+            "file_deliverable": "Rangement d’un livrable",
+            "propose_deliverable_link": "Proposition de lien vers un livrable"
+          },
+          "documentOrganization": {
+            "list_folder": "Parcours des dossiers",
+            "create_folder": "Création d'un dossier",
+            "save_to_folder": "Enregistrement d'un document"
           }
         },
         "deep": {
@@ -4717,14 +4761,14 @@
     "resources": {
       "documentsUnavailable": "L'import de documents n'est pas encore disponible dans cet espace.",
       "managerRead": {
-        "denied": "Vous n'avez pas accès à ces ressources.",
+        "denied": "Vous n'avez pas accès à ces documents.",
         "missing": "Cet espace ou ce dossier est introuvable.",
-        "unavailable": "Les ressources n'ont pas pu être chargées. Veuillez réessayer.",
+        "unavailable": "Les documents n'ont pas pu être chargés. Veuillez réessayer.",
         "page": "Page {{page}}"
       },
       "workspaceTitle": "Fichiers",
-      "pageTitle": "Ressources de l'équipe",
-      "pageSubtitle": "Gérer les ressources locales, manuellement ajoutées à l'équipe",
+      "pageTitle": "Documents de l'équipe",
+      "pageSubtitle": "Gérer les documents locaux, manuellement ajoutés à l'équipe",
       "storageQuota": "Stockage",
       "roots": {
         "resources": "Corpus d'équipe",
@@ -4770,6 +4814,8 @@
         "back": "Revenir au dossier précédent",
         "delete": "Supprimer",
         "deleteDisabledWhileProcessing": "Indisponible tant que l’ingestion est en attente ou en cours",
+        "renameDisabledWhileProcessing": "Indisponible tant que le document est en cours de traitement",
+        "moveDisabledWhileProcessing": "Indisponible tant que le document est en cours de traitement ou d'entrée ou de sortie de la recherche",
         "download": "Télécharger",
         "includeInSearch": "Inclure à la recherche",
         "manageLabels": "Gérer les labels",
@@ -4794,10 +4840,13 @@
         "copyName": "Copier le nom",
         "relaunchIngestion": "Relancer l'ingestion",
         "rename": "Renommer",
-        "searchable": "Exclure de la recherche"
+        "searchable": "Exclure de la recherche",
+        "copyTo": "Copier vers…",
+        "moveTo": "Déplacer vers…",
+        "versions": "Gérer les versions"
       },
       "confirm": {
-        "deleteManagerDocument": "Supprimer « {{name}} » ? Il disparaît immédiatement des ressources ; son contenu est effacé ensuite.",
+        "deleteManagerDocument": "Supprimer « {{name}} » ? Il disparaît immédiatement de Documents ; son contenu est effacé ensuite.",
         "deleteManagerDocuments": "Supprimer les {{count}} documents sélectionnés ? Ils disparaissent immédiatement ; leur contenu est effacé ensuite.",
         "deleteManagerMixed": "Supprimer {{docCount}} document(s) et {{folderCount}} dossier(s) ? Un dossier contenant encore des documents sera conservé.",
         "deleteManagerFolder": "Supprimer \"{{name}}\" et ses sous-dossiers ? Rien ne sera supprimé si un document est présent.",
@@ -4845,6 +4894,7 @@
         "resize": "Redimensionner l'arborescence",
         "expand": "Déplier {{name}}",
         "collapse": "Replier {{name}}",
+        "path": "Emplacement",
         "loadMore": "Charger plus de fichiers",
         "retry": "Réessayer le chargement"
       },
@@ -4870,8 +4920,7 @@
       "renameModal": {
         "title": "Renommer",
         "nameLabel": "Nom",
-        "save": "Enregistrer",
-        "error": "Impossible de renommer"
+        "save": "Enregistrer"
       },
       "labelsModal": {
         "title": "Gérer les labels",
@@ -4883,7 +4932,7 @@
         "removeAriaLabel": "Retirer le label « {{label}} »",
         "close": "Fermer"
       },
-      "loading": "Chargement des ressources...",
+      "loading": "Chargement des documents...",
       "preview": {
         "title": "Aperçu du document",
         "tabsAria": "Mode d'affichage",
@@ -4937,8 +4986,8 @@
         "download": "Télécharger",
         "excludeFromSearch": "Exclure de la recherche",
         "includeInSearch": "Inclure à la recherche",
-        "relaunchIngestion_one": "Relancer l'ingestion de {{count}} ressource",
-        "relaunchIngestion_other": "Relancer l'ingestion de {{count}} ressources"
+        "relaunchIngestion_one": "Relancer l'ingestion de {{count}} document",
+        "relaunchIngestion_other": "Relancer l'ingestion de {{count}} documents"
       },
       "stats": {
         "toggle": "Statistiques",
@@ -4958,7 +5007,7 @@
           "other": "Autres"
         }
       },
-      "title": "Ressources",
+      "title": "Documents",
       "toast": {
         "bulkExcludeError": "Impossible d'exclure la sélection de la recherche",
         "copyNameError": "Impossible de copier le nom",
@@ -4966,24 +5015,60 @@
         "bulkExcludeNothing": "Les éléments sélectionnés sont déjà exclus de la recherche",
         "bulkExcludedFromSearch": "{{count}} document(s) exclu(s) de la recherche",
         "deleteFolderError": "Impossible de supprimer le dossier",
-        "deleteFolderNotEmpty": "Ce dossier ou ses sous-dossiers contiennent encore des documents. Retirez-les avant de réessayer.",
         "deleteFolderSuccess": "Dossier supprimé",
         "downloadEmpty": "Les dossiers sélectionnés ne contiennent aucun document à télécharger",
         "downloadError": "Impossible de télécharger les fichiers sélectionnés",
         "relaunchError": "Impossible de relancer l'ingestion",
         "relaunchStarted_one": "Ingestion relancée",
-        "relaunchStarted_other": "Ingestion relancée pour {{count}} ressources"
+        "relaunchStarted_other": "Ingestion relancée pour {{count}} documents"
       },
-      "pageTitlePersonal": "Vos ressources personnelles",
-      "pageSubtitlePersonal": "Gérez vos ressources locales, manuellement ajoutée à votre espace personnel.",
+      "pageTitlePersonal": "Vos documents personnels",
+      "pageSubtitlePersonal": "Gérez vos documents locaux, manuellement ajoutés à votre espace personnel.",
       "relaunchProfileHelp": "Choisissez un profil pour les documents dont le profil d’ingestion initial est inconnu. Les autres conservent leur profil initial.",
       "relaunchProfileLabel": "Profil d’ingestion",
       "managerCreate": {
         "denied": "Vous n'avez plus le droit de créer des dossiers ici.",
         "conflict": "Un dossier de ce nom existe déjà ici.",
-        "missing": "Le dossier de destination est indisponible. Actualisez les ressources.",
+        "missing": "Le dossier de destination est indisponible. Actualisez les documents.",
         "invalid": "Le nom du dossier ou la profondeur est invalide.",
-        "unavailable": "La création n'a pas pu être confirmée. Actualisez les ressources avant de réessayer."
+        "unavailable": "La création n'a pas pu être confirmée. Actualisez les documents avant de réessayer."
+      },
+      "addedVia": "{{person}} via {{agent}}",
+      "copyDialog": {
+        "title": "Copier « {{name}} »",
+        "space": "Espace",
+        "personalSpace": "Mon espace personnel",
+        "folders": "Dossiers",
+        "subfolders": "Sous-dossiers",
+        "noSubfolders": "Aucun sous-dossier.",
+        "root": "Racine",
+        "chooseFolder": "Choisissez le dossier qui recevra la copie.",
+        "readOnly": "Vous ne pouvez pas ajouter de documents ici.",
+        "confirm": "Copier",
+        "copied": "Copié dans {{folder}}",
+        "copiedAs": "Copié dans {{folder}} sous le nom « {{name}} »"
+      },
+      "moveDialog": {
+        "title": "Déplacer « {{name}} »",
+        "confirm": "Déplacer",
+        "chooseFolder": "Choisissez le dossier qui le recevra.",
+        "here": "Il est déjà ici.",
+        "moved": "Déplacé dans {{folder}}"
+      },
+      "versions": {
+        "title": "Versions de « {{name}} »",
+        "list": "Versions du document",
+        "drop": "Déposez la nouvelle version, ou cliquez pour la choisir",
+        "sameType": "Même type de fichier : {{extension}}",
+        "adding": "Ajout de la version…",
+        "current": "Version actuelle",
+        "keptUntil": "Conservée jusqu'au {{date}}",
+        "download": "Télécharger cette version",
+        "restore": "Rétablir cette version",
+        "added": "Nouvelle version ajoutée",
+        "restored": "Version rétablie",
+        "processing": "Elle remplacera la version actuelle une fois analysée.",
+        "cap": "Seules les {{count}} versions les plus récentes sont listées."
       }
     },
     "save": "Sauvegarder",
@@ -4997,7 +5082,7 @@
         "title": "Control plane non accessible"
       },
       "knowledgeService": {
-        "description": "Démarrez le service knowledge-flow pour accéder aux ressources.",
+        "description": "Démarrez le service knowledge-flow pour accéder aux documents.",
         "title": "Service de connaissance non démarré"
       }
     },
@@ -5086,7 +5171,7 @@
         "marketplace": "Marketplace",
         "menu": {
           "apps": "Apps",
-          "resources": "Ressources",
+          "resources": "Documents",
           "wiki": "Wiki",
           "knowledgeBases": "Bases de connaissance",
           "projects": "Projets"
@@ -5698,6 +5783,22 @@
         "firstCreate": "Créer",
         "loading": "Chargement des {{agentsNicknamePlural}}...",
         "noAgent": "Créez votre premier {{agentsNicknameSingular}} pour commencer.",
+        "noAgentProject": "Créez un agent pour ce projet ou ajoutez un agent de l'équipe.",
+        "addTeamAgent": "Ajouter un agent de l'équipe",
+        "addMenu": "Autres options d'ajout",
+        "addTeamAgentDialog": {
+          "title": "Ajouter des agents de l'équipe",
+          "subtitle": "Les agents choisis deviennent utilisables dans ce projet. Ils restent gérés par l'équipe.",
+          "confirm": "Ajouter",
+          "empty": "Tous les agents de l'équipe sont déjà dans ce projet.",
+          "loading": "Chargement des agents de l'équipe...",
+          "selectedCount_one": "{{count}} agent sélectionné sera ajouté au projet",
+          "selectedCount_other": "{{count}} agents sélectionnés seront ajoutés au projet"
+        },
+        "addTeamAgentSuccess_one": "{{count}} agent ajouté au projet",
+        "addTeamAgentSuccess_other": "{{count}} agents ajoutés au projet",
+        "removeFromProjectSuccess": "« {{name}} » retiré du projet. Il reste disponible dans l'équipe.",
+        "removeFromProjectUsedByProcess": "Le processus du projet utilise cet agent : il ne peut pas être retiré du projet.",
         "inheritedUnavailable": "Certains agents des espaces parents sont indisponibles.",
         "originHint": {
           "organization": "Ceci est un agent partagé au sein de toute l'organisation",
@@ -5724,7 +5825,7 @@
         "subtitle": "Les {{agentsNicknamePlural}} utilisables par l'équipe.",
         "subtitleProject": "Les {{agentsNicknamePlural}} utilisables dans le projet.",
         "subtitlePersonal": "Vos {{agentsNicknamePlural}}, pour votre seul usage.",
-        "searchPlaceholder": "Rechercher des {{agentsNicknamePlural}}...",
+        "searchPlaceholder": "Nom, description...",
         "clearSearch": "Effacer la recherche",
         "emptySearch": "Aucun résultat pour cette recherche.",
         "sort": {
@@ -5770,7 +5871,7 @@
             },
             "teamDocuments": {
               "title": "Documents de l'espace",
-              "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation)."
+              "description": "Recherche dans les documents de l'espace où l'agent est utilisé, et dans les documents de son espace d'origine (équipe ou organisation). Range aussi les documents de l'espace de la conversation, toujours après votre accord."
             },
             "teamWiki": {
               "title": "Accès au Wiki de l'équipe",
@@ -5825,7 +5926,13 @@
           "usageStatement": {
             "label": "Cas d'usage",
             "intro": "Afin de garantir la conformité de votre agent aux normes et règlementations en vigueur, veuillez décrire en détail la raison-d'être de cet agent, ses utilisations envisagées et les risques associés.",
-            "placeholder": "Finalité, utilisateurs cibles, acteurs impactés, données exploitées, productions/livrables, impacts en cas d'erreur de l'agent..."
+            "placeholder": "Finalité, utilisateurs cibles, acteurs impactés, données exploitées, productions/livrables, impacts en cas d'erreur de l'agent...",
+            "review": {
+              "checkbox": "J'ai relu et validé ce contenu",
+              "validatedBy": "Validé par {{user}} le {{date}} - {{time}}",
+              "legacy": "Validé avant la mise en place de la validation",
+              "pending": "Tant que ce contenu n'est pas validé, l'agent reste désactivé."
+            }
           },
           "recommendedModel": {
             "label": "Modèle conseillé",
@@ -5850,19 +5957,20 @@
         "creationAssistant": {
           "open": "Assistant",
           "title": "Assistant de création",
-          "intro": "Décrivez avec vos mots ce que votre agent doit faire : son rôle, sa mission, son public, ses contraintes… L'assistant propose un nom, un rôle, une description, des instructions (le prompt système) et des capacités. Vous choisissez ce que vous gardez.",
+          "intro": "Décrivez avec vos mots ce que votre agent doit faire : son rôle, sa mission, son public, ses contraintes… L'assistant propose un nom, un rôle, une description, des instructions (le prompt système), des capacités et le texte de l'onglet Engagement. Vous choisissez ce que vous gardez.",
           "descriptionLabel": "Ce que doit faire votre agent",
           "descriptionPlaceholder": "Exemple : un assistant pour l'équipe RH qui répond aux questions des salariés sur les congés et la mutuelle à partir de nos documents internes. Ton cordial, réponses courtes, toujours citer le document source. Ne jamais donner d'avis juridique.",
           "generate": "Proposer",
           "loading": "Préparation des propositions…",
           "apply": "Appliquer",
           "editDescription": "Modifier la description",
-          "identityHeading": "Identité proposée",
+          "identityHeading": "Identité et engagement proposés",
           "promptHeading": "Prompt système proposé",
           "fields": {
             "name": "Nom",
             "role": "Rôle",
-            "description": "Description"
+            "description": "Description",
+            "usageStatement": "Engagement"
           },
           "capabilitiesHeading": "Capacités recommandées",
           "noCapabilities": "Aucune capacité recommandée : l'agent répondra avec ses seules instructions.",
@@ -5877,6 +5985,7 @@
               "name": "Nom",
               "role": "Rôle",
               "description": "Description",
+              "usageStatement": "Engagement",
               "capabilities": "Sélection des capacités"
             }
           },
@@ -6204,7 +6313,8 @@
       "tabs": {
         "aria": "Prompts de l'organisation",
         "system": "Prompt commun",
-        "creationAssistant": "Assistant de création"
+        "creationAssistant": "Assistant de création",
+        "processAssistant": "Assistant processus"
       },
       "creationAssistant": {
         "title": "Assistant de création",
@@ -6242,14 +6352,39 @@
       "adoptDefault": "Adopter ce défaut",
       "useDefault": "Copier ce défaut dans l'éditeur",
       "defaultPreview": "Prompt commun par défaut",
-      "loadFailed": "Impossible de charger les prompts de l'organisation."
+      "loadFailed": "Impossible de charger les prompts de l'organisation.",
+      "processAssistant": {
+        "title": "Assistant processus",
+        "badgeDefault": "Par défaut",
+        "badgeCustom": "Personnalisé",
+        "subtitle": "L'assistant processus aide les équipes à écrire leurs processus, dans l'éditeur. Voici les instructions qu'il suit. Il lit et modifie le brouillon ouvert et les fichiers joints à sa conversation.",
+        "hint": "Adaptez les instructions à votre organisation. Restaurer le défaut rétablit le texte de la plateforme et conserve le modèle et le raisonnement.",
+        "viewDefault": "Voir le défaut",
+        "hideDefault": "Masquer le défaut",
+        "empty": "La consigne ne peut pas être vide.",
+        "reset": "Rétablir le texte par défaut",
+        "resetConfirm": {
+          "title": "Rétablir le texte par défaut ?",
+          "message": "Vos instructions personnalisées seront supprimées. L'assistant processus utilisera à nouveau le texte de la plateforme. Le modèle et le raisonnement sont conservés."
+        },
+        "resetDone": "Texte par défaut rétabli.",
+        "resetFailed": "Impossible de rétablir le texte par défaut.",
+        "saved": "Réglages de l'assistant processus enregistrés.",
+        "saveFailed": "Impossible d'enregistrer les réglages de l'assistant processus.",
+        "model": {
+          "label": "Modèle",
+          "default": "Modèle de création par défaut",
+          "missing": "{{id}} (ne peut plus être sélectionné)"
+        },
+        "reasoning": {
+          "label": "Raisonnement",
+          "unsupported": "Le raisonnement n'est pas autorisé pour ce modèle."
+        },
+        "newDefault": "Un texte par défaut plus récent est disponible. Consultez-le, puis enregistrez à nouveau votre texte pour l'acquitter."
+      }
     },
     "wiki": {
       "title": "Wiki",
-      "betaBadge": {
-        "label": "Beta",
-        "tooltip": "Ceci est une proposition, pas encore une fonctionnalité figée. Nous recueillons vos retours avant de nous engager sur sa conception — dites-nous ce qui fonctionne ou pas."
-      },
       "resizeRail": "Redimensionner la liste des pages",
       "newPage": "Nouvelle page",
       "missingTeam": "Identifiant d'équipe manquant dans l'URL.",
@@ -7108,7 +7243,7 @@
       "errorCode": "Code d'erreur",
       "firstPage": "Première page",
       "coverageTitle": "Périmètre de cet historique",
-      "coverage": "Imports, chaque tentative de traitement conservée et suppressions de documents ou de dossiers. Un original stocké n'est pas encore indexé. Les suppressions peuvent être prévues, en reprise ou bloquées ; bloquée ne signifie pas annulée. L'historique des imports et traitements suit la conservation des documents et peut être retiré lors de la purge. Les reçus de suppression restent conservés. Préparations des agents, évaluations et provisionnement ne sont pas inclus. La relance d'un traitement se fait depuis Ressources lorsqu'elle est disponible.",
+      "coverage": "Imports, chaque tentative de traitement conservée et suppressions de documents ou de dossiers. Un original stocké n'est pas encore indexé. Les suppressions peuvent être prévues, en reprise ou bloquées ; bloquée ne signifie pas annulée. L'historique des imports et traitements suit la conservation des documents et peut être retiré lors de la purge. Les reçus de suppression restent conservés. Préparations des agents, évaluations et provisionnement ne sont pas inclus. La relance d'un traitement se fait depuis Documents lorsqu'elle est disponible.",
       "kinds": {
         "upload": "Stockage de l'original",
         "processing": "Traitement documentaire",
@@ -7127,7 +7262,8 @@
       "batchLimit": "Sélectionnez au maximum 200 fichiers.",
       "fileLimit": "Chaque original est limité à 100 Mio.",
       "unavailable": "Le stockage documentaire est temporairement indisponible.",
-      "nameConflict": "Ces noms existent déjà : {{names}}. Retirez-les de la sélection ou renommez les fichiers locaux.",
+      "replaceAddsVersion": "Ces noms existent déjà : {{names}}. Remplacer ajoute votre fichier comme nouvelle version du document, qui garde son nom et ses liens ; la version précédente reste disponible un temps. Ignorer écarte le fichier.",
+      "nameArriving": "« {{name}} » est encore en cours d'import : attendez la fin pour le remplacer.",
       "noProcessing": "Le traitement est indisponible pour ces originaux.",
       "storedHint": "Les originaux sont stockés et téléchargeables. Ils ne sont pas indexés pour la recherche.",
       "queued": "En attente d'envoi",
@@ -7147,6 +7283,7 @@
         "capacity_exceeded": "La capacité de traitement est atteinte. Réessayez plus tard.",
         "delivery_unknown": "Le traitement n'a pas démarré dans le délai prévu. Vous pouvez le relancer.",
         "deadline_exceeded": "Le traitement a dépassé le délai autorisé. Vous pouvez le relancer.",
+        "superseded": "Une nouvelle version a remplacé ce contenu avant la fin de son traitement.",
         "worker_failed": "Le traitement a échoué. L'original est conservé et peut être retraité."
       }
     },
@@ -7652,19 +7789,31 @@
     },
     "projectCreation": {
       "title": "Nouveau projet",
-      "subtitle": "Le projet est créé dans l'équipe {{team}}.",
-      "sectionsAria": "Sections du projet",
-      "sections": {
-        "parameters": "Paramètres",
-        "members": "Membres"
-      },
-      "validation": "Certains champs sont à compléter.",
-      "membersHint": "Ajoutez des membres de l'équipe. Ils deviennent membres du projet ; ajoutez-leur un rôle si besoin. Vous n'êtes membre du projet que si vous vous ajoutez.",
       "ownerRequired": "Le projet doit avoir au moins un responsable.",
       "notEligible": "Une personne choisie n'est plus membre de l'équipe.",
       "failed": "Impossible de créer le projet. Réessayez.",
-      "avatarFailed": "Le projet est créé, mais son avatar n'a pas pu être enregistré. Vous pourrez l'ajouter dans ses paramètres.",
-      "nameRequired": "Saisissez un nom de 180 caractères au plus."
+      "nameRequired": "Saisissez un nom de 180 caractères au plus.",
+      "process": {
+        "label": "Processus métier",
+        "none": "Aucun",
+        "teamSection": "Processus de l'équipe",
+        "agents_one": "{{count}} agent sera créé dans le projet",
+        "agents_other": "{{count}} agents seront créés dans le projet",
+        "teamAgents_one": "{{count}} agent de l'équipe sera ajouté au projet",
+        "teamAgents_other": "{{count}} agents de l'équipe seront ajoutés au projet"
+      },
+      "owners": {
+        "label": "Responsables",
+        "hint": "Parmi les membres de l'équipe ; chacun est aussi éditeur."
+      },
+      "steps": {
+        "label": "Création en cours",
+        "project": "Création du projet",
+        "process": "Application du processus « {{name}} »",
+        "processAgents_one": "Application du processus « {{name}} » et création de {{count}} agent",
+        "processAgents_other": "Application du processus « {{name}} » et création de {{count}} agents"
+      },
+      "processFailed": "Le projet est créé, mais le processus n'a pas pu être associé. Réessayez depuis les paramètres du projet, rubrique Processus."
     },
     "delegatedConversation": {
       "close": "Fermer l'échange",
@@ -7891,7 +8040,7 @@
           "body": "Les agents partagés par l'équipe : ouvrez-en un pour discuter. Les Éditeurs les créent et les configurent pour tous les membres."
         },
         "resources": {
-          "title": "Ressources",
+          "title": "Documents",
           "body": "Les documents de l'équipe, rangés en dossiers, que ses agents peuvent consulter pour vous répondre."
         },
         "prompts": {
@@ -7990,7 +8139,7 @@
         },
         "capabilities": {
           "title": "Capacités de base",
-          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'espace pour chercher dans ses ressources... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
+          "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'espace pour chercher dans ses documents... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
           "title": "Direction l'accueil",
@@ -8020,7 +8169,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour que l'agent soit activé. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -8187,7 +8336,7 @@
         "summary": "Deux façons : importer vos documents pour qu'un agent y cherche (RAG), ou les joindre à une conversation.",
         "intro": {
           "title": "Deux façons de consulter vos documents",
-          "body": "1. Le RAG : vous importez vos documents dans vos ressources, et un agent y cherche les passages utiles à chaque question, en citant ses sources. Idéal pour une base de référence durable.\n\n2. La pièce jointe : si la capacité Pièces jointes est activée, vous ajoutez un fichier à une conversation avec le bouton +, et l'agent le lit pour cette conversation seulement. Idéal pour un document ponctuel.\n\nCe parcours vous guide pas à pas dans la première : le RAG."
+          "body": "1. Le RAG : vous importez vos fichiers dans Documents, et un agent y cherche les passages utiles à chaque question, en citant ses sources. Idéal pour une base de référence durable.\n\n2. La pièce jointe : si la capacité Pièces jointes est activée, vous ajoutez un fichier à une conversation avec le bouton +, et l'agent le lit pour cette conversation seulement. Idéal pour un document ponctuel.\n\nCe parcours vous guide pas à pas dans la première : le RAG."
         },
         "download": {
           "title": "Le document d'exemple",
@@ -8202,8 +8351,8 @@
           "body": "Cliquez sur Espace personnel : vos documents y restent privés."
         },
         "openPage": {
-          "title": "Vos ressources",
-          "body": "Cliquez sur Ressources : c'est là que vivent vos documents."
+          "title": "Vos documents",
+          "body": "Cliquez sur Documents : c'est là que vivent vos documents."
         },
         "newFolder": {
           "title": "Un dossier pour l'exemple",
@@ -8269,7 +8418,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour que l'agent soit activé. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -8371,149 +8520,570 @@
       "visibility": "Privé. Transmis à chaque agent avec qui vous échangez.",
       "unavailable": "Votre contexte n'a pas pu être chargé."
     },
-    "businessProcess": {
-      "projectRequired": "Ouvrez un projet pour consulter son processus métier.",
-      "loadError": "Impossible de charger le processus métier. Vérifiez votre accès et réessayez.",
-      "status": "État",
-      "method": "Processus métier",
-      "version": "Version",
-      "addEvidence": "Choisir des preuves",
-      "category": "Catégorie",
-      "remove": "Retirer",
-      "noEvidence": "Aucune preuve adoptée.",
-      "explanation": "Justification",
-      "adoptEvidence": "Adopter la sélection",
-      "unavailableEvidence": "Preuve indisponible ({{id}})",
-      "reload": "Recharger",
-      "revision": "Révision {{revision}}",
-      "decidedBy": "Par {{person}}, le {{date}}",
-      "decisionComment": "Motif de la décision",
-      "searchReviewer": "Rechercher une personne",
-      "refineReviewer": "Affinez la recherche.",
-      "membersError": "Impossible de charger les membres du projet."
-    },
     "workspace": {
-      "editOrganization": "Modifier avec l’agent",
-      "editOrganizationPrompt": "Je souhaite modifier le processus métier de ce projet. Lis son processus métier enregistré et sa page Wiki source, puis demande-moi les changements souhaités. Préserve les données du suivi et propose la modification de cette même page pour confirmation dans le dialogue.",
-      "reset": "Réinitialiser le processus métier",
-      "resetHelp": "Le processus métier, son suivi et ses décisions seront supprimés. Les documents, dossiers, pages Wiki et conversations seront conservés. Vous pourrez ensuite organiser à nouveau ce projet avec un agent.",
-      "title": "Processus métier",
-      "author": "Définir le processus métier avec un agent",
-      "organizePrompt": "Aide-moi à organiser le travail dans ce projet. Commençons par mes documents et mes besoins, puis propose-moi un processus métier à valider.",
       "confirmProject": "La validation par un éditeur enregistre et utilise ce processus métier dans ce projet.",
-      "openWiki": "Wiki du projet",
-      "published": "Processus métier enregistré",
-      "noDefinitions": "Aucun processus métier enregistré.",
-      "openDefinition": "Voir dans le Wiki",
-      "contents": "Processus métier et sources",
-      "preview": "Prévisualiser l’application",
-      "apply": "Utiliser dans ce projet",
-      "applyHelp": "Cette action humaine conserve la définition publiée et crée ses dossiers et pages. Elle ne modifie aucun droit, ne valide aucune pièce et n’enregistre aucune décision. Les nouvelles versions du processus métier ne remplaceront pas cette copie.",
-      "previewHelp": "Les textes initiaux des pages sont modifiables. Les vues lisent le registre du projet : leurs faits se corrigent dans ce registre. Les contextes ne déclenchent aucune action automatique. Les choix proposés et les questions ouvertes restent visibles après application.",
-      "sources": "Sources et versions",
-      "unbound": "Source non rattachée",
-      "organization": "Dossiers et pages Wiki",
-      "projected": "Vue du registre : {{view}}",
-      "editable": "Texte modifiable",
-      "contexts": "Contextes déclarés",
-      "context": "Contexte d’utilisation",
-      "roles": "Responsabilités",
-      "fields": "Questions de cadrage",
-      "documents": "Pièces et usages",
-      "guidance": "Consignes",
-      "origin": {
-        "source": "Issu d’une source",
-        "proposal": "Choix local proposé"
-      },
-      "expectations": {
-        "expected": "Attendu",
-        "conditional": "Conditionnel",
-        "to_confirm": "À confirmer"
-      },
-      "views": {
-        "case": "Informations du projet",
-        "evidence": "Pièces",
-        "decisions": "Décisions",
-        "questions": "Questions"
-      },
-      "snapshot": "Processus métier enregistré · Révision {{revision}} du projet.",
-      "editState": "Étapes et rôles",
-      "recordDecision": "Enregistrer une décision",
-      "unset": "Non renseigné",
-      "evidenceHelp": "Chaque pièce conserve sa version et son usage par contexte. Sa présence ne vaut pas validation. Une appréciation est un fait déclaré ; une décision formelle est enregistrée séparément.",
-      "fieldStatuses": {
-        "proposed": "Proposé",
-        "adopted": "Adopté"
-      },
-      "evidenceStatuses": {
-        "present": "Présent",
-        "to_review": "À revoir",
-        "validated": "Validé par un humain",
-        "not_applicable": "Non applicable"
-      },
-      "questionStatuses": {
-        "open": "Ouvert",
-        "resolved": "Résolu"
-      },
-      "noDecisions": "Aucune décision enregistrée.",
-      "decisionHelp": "Votre identité authentifiée et la date seront enregistrées avec le motif, les contextes et les versions de pièces sélectionnés. Cette entrée conserve votre décision déclarée ; elle ne confère aucune habilitation métier et ne remplace pas une signature.",
-      "decisionTitle": "Objet de la décision",
-      "outcome": "Décision déclarée",
-      "editHelp": "Les informations enregistrées ici sont confirmées par vous.",
-      "roleHelp": "Attribuer une responsabilité ne modifie pas les droits d’accès.",
-      "adoptAnswer": "Adopter la réponse proposée",
-      "projectionHelp": "Vue du registre partagé, chargée à l’ouverture. Rechargez pour consulter les modifications récentes.",
-      "openRegister": "Ouvrir le processus métier",
-      "projectionError": "Le registre ne peut pas être actualisé. Aucun état potentiellement périmé n’est présenté comme à jour.",
-      "noWorkspace": "Aucun processus métier enregistré pour ce projet.",
-      "conflict": "Le registre a changé. Fermez cette fenêtre, rechargez le registre puis rapprochez vos modifications de la version courante.",
-      "resources": "Documents du projet",
-      "save": "Enregistrer les informations",
-      "openAssistants": "Ouvrir les assistants de cet espace",
-      "generalScope": "Portée générale",
       "incompletePack": "Les consignes sont activées, mais la lecture des deux sources documentaires et les propositions Wiki ne sont pas toutes configurées. Préparez les outils disponibles ; les capacités indisponibles restent signalées dans la liste.",
-      "prepareTools": "Préparer les outils",
-      "pageUnavailable": "Page indisponible",
-      "home": "Accueil",
-      "currentContext": "Étapes actives",
-      "myRole": "Mon rôle",
-      "toConfirm": "À préciser",
-      "unassigned": "Non attribué",
-      "checkIn": "Faire le point avec l’agent",
-      "chooseAssistant": "Choisir un assistant",
-      "checkInPrompt": "Fais le point sur ce projet à partir de son processus métier enregistré et du registre partagé : étape déclarée, mon rôle, puis une prochaine action. Réponds brièvement et signale les informations manquantes. Ne modifie rien.",
-      "dashboard": {
-        "contextFilter": "Vue par contexte",
-        "allContexts": "Tous les contextes",
-        "active": "En cours",
-        "consult": "Consulter",
-        "linked": "Pièces liées",
-        "expectedUses_one": "Sur {{count}} usage attendu",
-        "expectedUses_other": "Sur {{count}} usages attendus",
-        "linkedHint": "Usages attendus avec au moins une version accessible liée. Ce nombre ne mesure ni la conformité ni l’avancement du processus.",
-        "evidenceUses": "Usages à revoir ou versions indisponibles",
-        "review": "À examiner",
-        "overview": "Vue d’ensemble",
-        "attention": "À traiter",
-        "setup": "Préciser les étapes et mon rôle",
-        "setupHint": "À confirmer dans le suivi partagé",
-        "unlinked": "Sans pièce liée",
-        "answer": "Répondre",
-        "configure": "Renseigner",
-        "examine": "Examiner",
-        "noAttention": "Aucun point à traiter enregistré dans cette vue.",
-        "more": "Voir les {{count}} points",
-        "less": "Réduire",
-        "recentDecision": "Décision récente",
-        "actions": "Actions",
-        "unavailable": "Version indisponible",
-        "noEvidenceUses": "Aucune pièce prévue dans cette vue.",
-        "noQuestions": "Aucune question dans cette vue.",
-        "updateEvidence": "Renseigner les pièces",
-        "link": "Relier",
-        "openQuestions": "Questions ouvertes",
-        "historical": "Appréciation historique : version indisponible"
+      "prepareTools": "Préparer les outils"
+    },
+    "processes": {
+      "nav": {
+        "processes": "Processus",
+        "progress": "Avancement"
+      },
+      "and": "et",
+      "backToEditor": "Revenir à l'éditeur",
+      "count": {
+        "phases_one": "{{count}} phase",
+        "phases_other": "{{count}} phases",
+        "agents_one": "{{count}} agent",
+        "agents_other": "{{count}} agents",
+        "projects_one": "{{count}} projet",
+        "projects_other": "{{count}} projets"
+      },
+      "list": {
+        "title": "Processus",
+        "subtitle": "Les processus métier que les projets de l'équipe peuvent associer",
+        "create": "Nouveau processus",
+        "filterLabel": "Filtrer les processus",
+        "filters": {
+          "all": "Tous",
+          "published": "Publiés",
+          "drafts": "Brouillons"
+        },
+        "teamSection": "Processus de l'équipe",
+        "columns": {
+          "process": "Processus",
+          "structure": "Structure",
+          "version": "Version",
+          "usedBy": "Utilisé par"
+        },
+        "structure": "{{phases}} · {{agents}}",
+        "published": "v{{version}} publiée",
+        "draft": "v{{version}} brouillon",
+        "invalid": "À corriger",
+        "noProject": "Aucun projet",
+        "notPublished": "Non publié",
+        "empty": "Aucun processus",
+        "emptyHelp": "Décrivez un processus métier que les projets de l'équipe pourront associer.",
+        "deleteTitle": "Supprimer « {{name}} » ?",
+        "deleteMessage_zero": "Le processus disparaît de l'équipe et ne peut plus être associé à un projet.",
+        "deleteMessage_one": "Le processus disparaît de l'équipe et ne peut plus être associé à un projet. Le projet qui l'utilise n'est pas touché : il garde sa version, son suivi, ses livrables et ses décisions.",
+        "deleteMessage_other": "Le processus disparaît de l'équipe et ne peut plus être associé à un projet. Les {{count}} projets qui l'utilisent ne sont pas touchés : ils gardent leur version, leur suivi, leurs livrables et leurs décisions.",
+        "deleteConfirm": "Supprimer",
+        "deleteCancel": "Annuler",
+        "deleted": "Processus supprimé",
+        "actions": "Actions pour {{name}}",
+        "menuDelete": "Supprimer"
+      },
+      "editor": {
+        "title": "Processus",
+        "back": "Retour aux processus de l'équipe",
+        "untitled": "Processus sans nom",
+        "draftOf": "Brouillon de la version {{version}}",
+        "valid": "YAML valide",
+        "invalid": "YAML invalide",
+        "tabsLabel": "Affichage du processus",
+        "tabView": "Vue",
+        "tabYaml": "YAML",
+        "synced": "Vue et YAML synchronisés · les deux sont modifiables",
+        "staleView": "Le YAML contient une erreur : la vue montre la dernière version valide, en lecture seule.",
+        "noView": "Corrigez le YAML pour afficher la vue.",
+        "yamlLabel": "YAML du processus",
+        "roles": "Rôles",
+        "unordered": "Dans une phase, les activités se suivent de gauche à droite ; celles empilées se mènent en parallèle.",
+        "parallel": "En parallèle",
+        "phase": "Phase {{number}}",
+        "phaseKind": "Phase",
+        "activity": "Activité",
+        "optional": "Facultative",
+        "noNeeds": "Sans phase avant",
+        "after": "Après {{phases}}",
+        "everyone": "Tout le monde",
+        "agents_one": "Agent conseillé",
+        "agents_other": "Agents conseillés",
+        "deliverables": "Livrables attendus",
+        "readBrief": "Lire le brief",
+        "remove": "Retirer {{name}}",
+        "emptyView": "Ce processus est vide. Décrivez-le dans l'onglet YAML.",
+        "saving": "Enregistrement…",
+        "saved": "Enregistré",
+        "unsaved": "Modifications non enregistrées",
+        "saveFailed": "Non enregistré",
+        "conflict": "Le processus a été modifié ailleurs : sa dernière version a été rechargée.",
+        "activityNumber": "Activité {{number}}",
+        "noCheckpoint": "Pas de point de décision après « {{name}} ».",
+        "addCheckpoint": "Ajouter un point de décision",
+        "addCheckpointAfter": "Ajouter un point de décision après « {{name}} »",
+        "activityFlow": "Activités de « {{name}} »",
+        "checkpointDefaultName": "Point de décision",
+        "removeCheckpoint": "Retirer le point de décision {{name}}",
+        "addDecider": "Ajouter un décideur",
+        "addDeciderTo": "Ajouter un décideur à {{name}}"
+      },
+      "agent": {
+        "teamHint": "Agent existant de l'équipe, identifié pour ce rôle",
+        "toCreate": "À créer",
+        "toCreateHint": "Cet agent sera créé dans le projet par l'assistant",
+        "missing": "Introuvable",
+        "missingHint": "Agent introuvable ou désactivé : l'activité reste réalisable sans lui",
+        "toValidate": "À valider",
+        "toValidateHint": "L'agent existe mais son engagement doit être validé avant qu'il puisse servir",
+        "validate": "Valider l'engagement"
+      },
+      "checks": {
+        "title": "Vérifications",
+        "none": "Aucun problème détecté",
+        "error": "Erreur",
+        "warning": "Avertissement",
+        "line": "ligne {{line}}",
+        "suggestions": "Valeurs proches : {{values}}"
+      },
+      "publish": {
+        "title": "Publier la version {{version}}",
+        "confirm": "Publier",
+        "changesSince": "Changements depuis la version {{version}}",
+        "first": "Première version de ce processus.",
+        "agentsProposed_one": "{{count}} agent sera proposé à la création dans chaque projet qui applique ce processus.",
+        "agentsProposed_other": "{{count}} agents seront proposés à la création dans chaque projet qui applique ce processus.",
+        "projectsStay_one": "Le projet associé à la version {{version}} y reste.",
+        "projectsStay_other": "Les {{count}} projets associés à la version {{version}} y restent.",
+        "immutable": "Une version publiée ne se modifie plus.",
+        "done": "Version {{version}} publiée"
+      },
+      "settings": {
+        "title": "Processus",
+        "follows": "Le projet suit ce processus. Son avancement se pilote depuis la vue d'ensemble.",
+        "openOverview": "Ouvrir la vue d'ensemble"
+      },
+      "associate": {
+        "title": "Associer un processus métier",
+        "confirm": "Associer",
+        "createOwnConfirm": "Créer",
+        "processes": "Processus",
+        "none": "Aucun processus publié dans vos équipes.",
+        "team": "Équipe {{team}}",
+        "projectOnly": "Ce projet uniquement",
+        "createOwn": "Créer un processus propre au projet",
+        "createOwnHelp": "Ouvre l'éditeur · visible seulement dans ce projet",
+        "role": "rôle {{role}}",
+        "roles": "Rôles du processus",
+        "rolesHelp": "Un rôle peut rester sans membre : ses décisions attendront qu’on l’assigne.",
+        "addMember": "Ajouter un membre",
+        "addMemberTo": "Ajouter un membre au rôle {{role}}",
+        "removeMember": "Retirer {{name}}",
+        "done": "Processus associé au projet",
+        "ownTitle": "Créer le processus du projet",
+        "unassignedWarning": "Sans membre : {{roles}}. Leurs décisions attendront qu’un membre soit assigné.",
+        "external": "Sans membre · rôle externe",
+        "corpusHelp": "Crée un dossier par phase et par activité dans les documents du projet, et une page wiki par phase.",
+        "noMemberDeciding": "Sans membre · ses décisions attendront"
+      },
+      "apply": {
+        "title": "Appliquer au projet",
+        "confirm": "Appliquer au projet",
+        "changes_one": "{{count}} changement",
+        "changes_other": "{{count}} changements",
+        "toConfirmCount_one": "{{count}} à confirmer",
+        "toConfirmCount_other": "{{count}} à confirmer",
+        "agentsCount_one": "{{count}} agent à créer",
+        "agentsCount_other": "{{count}} agents à créer",
+        "toConfirm": "À confirmer",
+        "direct": "Appliqués sans impact",
+        "agentsTitle": "Agents à créer dans le projet",
+        "agentsHelp": "Ils sont créés dans le projet après votre confirmation. Leurs instructions sont écrites automatiquement à partir de ce que le processus attend d'eux, et ils restent désactivés jusqu'à la validation de leur engagement. Retirez ceux dont vous ne voulez pas.",
+        "noAgent": "Aucun agent ne sera créé.",
+        "onlyProject": "Seule la copie du projet change. Les changements sont notés dans le journal du projet.",
+        "onlyProjectFrom": "Seule la copie du projet change : le processus {{source}} de l'équipe reste inchangé. Les changements sont notés dans le journal du projet.",
+        "done": "Changements appliqués au projet",
+        "create": "Crée {{items}}.",
+        "createFolders_one": "{{count}} dossier dans les documents du projet",
+        "createFolders_other": "{{count}} dossiers dans les documents du projet",
+        "createPages_one": "{{count}} page dans le wiki du projet",
+        "createPages_other": "{{count}} pages dans le wiki du projet",
+        "rename": "Renomme {{items}}.",
+        "renameFolders_one": "{{count}} dossier",
+        "renameFolders_other": "{{count}} dossiers",
+        "renamePages_one": "{{count}} page",
+        "renamePages_other": "{{count}} pages",
+        "and": " et "
+      },
+      "project": {
+        "title": "Vue d'ensemble",
+        "process": "Processus",
+        "chatDraft": "Activité {{number}} « {{name}} » : ",
+        "chatDraftPhase": "Phase {{number}} « {{name}} » : ",
+        "adjust": "Ajuster processus",
+        "closeEditor": "Fermer l'éditeur",
+        "noMember": "sans membre",
+        "phases": "Phases",
+        "progress": "{{done}} étape(s) sur {{total}} terminée(s)",
+        "end": "Fin",
+        "endName": "Processus terminé",
+        "comment": "Commentaire",
+        "inputs": "Entrants",
+        "projectDocument": "Document du projet",
+        "launchAgent": "Lancer l'agent",
+        "deliverables": "Livrables attendus · {{count}}",
+        "linked": "Relié · {{name}}",
+        "linkDocument": "Relier un document",
+        "finalDeliverables": "Livrables finaux",
+        "stateChanged": "Le processus a changé entre-temps : la vue a été mise à jour.",
+        "unlinkDocument": "Retirer le lien",
+        "linkTitle": "Relier un document",
+        "linkConfirm": "Relier",
+        "linkExpected": "Livrable attendu : {{name}}",
+        "deletesDeliverable": "« {{name}} » est le livrable « {{deliverable}} » de l'activité {{activity}} : une fois supprimé, ce livrable n'a plus de document relié.",
+        "deletesPhaseDeliverable": "« {{name}} » est le livrable « {{deliverable}} » de la phase {{phase}} : une fois supprimé, ce livrable n'a plus de document relié.",
+        "deletesCheckpointDeliverable": "« {{name}} » est le livrable « {{deliverable}} » du point de décision « {{checkpoint}} » : une fois supprimé, ce livrable n'a plus de document relié.",
+        "deletesExpected": "« {{name}} » est le document attendu « {{deliverable}} » du processus : une fois supprimé, il n'a plus de document relié.",
+        "linkSearch": "Rechercher un document",
+        "linkClearSearch": "Effacer la recherche",
+        "linkFolders": "Dossiers du projet",
+        "linkDocuments": "Documents",
+        "linkRoot": "Documents du projet",
+        "linkCount_one": "{{count}} document",
+        "linkCount_other": "{{count}} documents",
+        "linkResults_one": "{{count}} document trouvé",
+        "linkResults_other": "{{count}} documents trouvés",
+        "linkSearching": "Recherche dans les documents du projet…",
+        "linkNoMatch": "Aucun document ne correspond à « {{query}} ».",
+        "linkEmptyFolder": "Aucun document dans ce dossier.",
+        "linkHint": "Double-clic pour relier directement.",
+        "decidedBy": "Réservé au rôle {{role}}",
+        "deciderOnly": "Réservé au rôle {{role}} ou au Responsable du projet",
+        "noGoConfirm": "Un No-Go arrête le processus : le travail qui suit reste verrouillé. La décision pourra être rouverte.",
+        "locked": "Verrouillée tant que « {{names}} » n'a pas conclu à un Go",
+        "opensAfter": "S'ouvre après la décision « {{names}} »",
+        "openDocument": "Ouvrir le document",
+        "inputMissing": "Ce document n'est pas encore associé",
+        "wikiPage": "Page wiki",
+        "createWikiPage": "Créer la page wiki",
+        "inputPending": "Relié, en attente de la fin de son activité",
+        "stopped": "Processus arrêté",
+        "stoppedBy": "Le point de décision « {{checkpoint}} » a conclu à un No-Go : le travail qui le suit reste verrouillé.",
+        "guidance": "Consignes",
+        "owner": "Porteur : {{role}}",
+        "contributors": "Contributeurs : {{roles}}",
+        "after": "Après {{numbers}}",
+        "closeDetail": "Fermer le détail",
+        "resizeDetail": "Redimensionner le détail",
+        "noProcess": "Ce projet ne suit pas encore de processus.",
+        "sparsePhase": "Le processus ne décrit pas encore cette phase : ni description, ni agent, ni livrable attendu. Elle se mène et se termine comme les autres.",
+        "sparseActivity": "Le processus ne décrit pas encore cette activité : ni description, ni agent, ni livrable attendu. Elle se mène et se termine comme les autres."
+      },
+      "checkpoint": {
+        "title": "Point de décision",
+        "state": {
+          "upcoming": "À venir",
+          "go": "Go",
+          "go_with_conditions": "Go sous conditions",
+          "no_go": "No-Go"
+        },
+        "after": "Après {{phases}}",
+        "what": "Ce que vérifie ce point de décision",
+        "deciders": "Décideurs",
+        "criteria": "Critères",
+        "requires": "Entrants",
+        "excused": "Activité ignorée : ce livrable n'est plus attendu",
+        "decision": "Décision",
+        "recordedBy": "Décision du {{date}}, enregistrée par {{name}}",
+        "conditions": "Conditions",
+        "form": "Décision à enregistrer",
+        "outcome": "Issue de la décision",
+        "decidedOn": "Date de la décision",
+        "record": "Enregistrer la décision",
+        "dateRequired": "Indiquez la date de la décision",
+        "conditionsRequired": "Indiquez les conditions du Go",
+        "commentRequired": "Un No-Go demande un commentaire",
+        "reopenReason": "Indiquez la raison de la réouverture",
+        "reopenHint": "Rouvrir annule cette décision : le point de décision attend une nouvelle décision, et les phases qui suivent sont de nouveau verrouillées.",
+        "missing": "Pas encore reliés : {{names}}. Vous pouvez décider quand même."
+      },
+      "actions": {
+        "finish_activity": "Terminer",
+        "reopen_activity": "Rouvrir",
+        "skip_activity": "Ignorer",
+        "decide_go": "Go",
+        "decide_go_with_conditions": "Go sous conditions",
+        "decide_no_go": "No-Go",
+        "reopen_checkpoint": "Rouvrir la décision"
+      },
+      "phaseStatus": {
+        "todo": "À faire",
+        "in_progress": "En cours",
+        "done": "Terminée",
+        "skipped": "Ignorée"
+      },
+      "activityStatus": {
+        "todo": "À faire",
+        "in_progress": "En cours",
+        "done": "Terminée",
+        "skipped": "Ignorée"
+      },
+      "processStatus": {
+        "running": "En cours",
+        "done": "Terminé",
+        "no_go": "No-Go"
+      },
+      "changeKinds": {
+        "phase_added": "Phase ajoutée",
+        "phase_removed": "Phase retirée",
+        "activity_added": "Activité ajoutée",
+        "activity_removed": "Activité retirée",
+        "activity_renamed": "Activité renommée",
+        "process_written": "Processus écrit",
+        "phase_renamed": "Phase renommée",
+        "role_added": "Rôle ajouté",
+        "role_removed": "Rôle retiré",
+        "needs_added": "Phase précédente ajoutée",
+        "needs_removed": "Phase précédente retirée",
+        "needs_changed": "Enchaînement modifié",
+        "checkpoint_changed": "Point de décision modifié",
+        "agent_changed": "Agent conseillé modifié",
+        "agent_specified": "Agent spécifié",
+        "guidance_changed": "Consignes modifiées",
+        "label_changed": "Libellé modifié",
+        "deliverable_added": "Livrable ajouté",
+        "deliverable_removed": "Livrable retiré",
+        "task_added": "Tâche ajoutée",
+        "agent_removed": "Agent retiré",
+        "agent_spec_changed": "Agent modifié",
+        "inputs_changed": "Entrants modifiés",
+        "process_changed": "Processus modifié",
+        "phase_removed_with_work": "Phase retirée",
+        "phase_changed": "Phase modifiée",
+        "activity_changed": "Activité modifiée",
+        "activity_moved": "Activité déplacée",
+        "activity_removed_with_work": "Activité retirée",
+        "role_changed": "Rôle modifié",
+        "phase_moved": "Phase déplacée",
+        "phase_split_with_work": "Phase découpée en activités",
+        "activity_split_with_work": "Activité découpée en activités",
+        "deliverable_link_removed": "Livrable retiré",
+        "agent_to_create": "Agent à créer",
+        "team_agent_added": "Agent de l'équipe ajouté au projet",
+        "team_agent_unavailable": "Agent de l'équipe introuvable",
+        "role_without_member": "Rôle sans membre",
+        "checkpoint_added": "Point de décision ajouté",
+        "checkpoint_removed": "Point de décision retiré",
+        "required_changed": "Activité rendue obligatoire ou facultative",
+        "decided_checkpoint_changed": "Point de décision décidé modifié",
+        "decided_checkpoint_removed": "Point de décision décidé retiré"
+      },
+      "errors": {
+        "create": "Impossible de créer le processus",
+        "retry": "Réessayez dans un instant.",
+        "load": "Impossible de charger le processus",
+        "reload": "Recharger",
+        "notFound": "Ce processus est introuvable ou archivé.",
+        "save": "Impossible d'enregistrer le brouillon",
+        "action": "Impossible d'enregistrer cette action",
+        "associate": "Impossible d'associer le processus",
+        "preview": "Impossible de préparer l'application au projet",
+        "available": "Impossible de lister les processus publiés",
+        "roles": "Impossible d'enregistrer les rôles",
+        "wikiPage": "Impossible d'ouvrir la page wiki",
+        "delete": "Impossible de supprimer le processus"
+      },
+      "journal": {
+        "title": "Historique",
+        "kinds": {
+          "associated": "Processus associé",
+          "applied": "Changements appliqués",
+          "roles_assigned": "Rôles attribués",
+          "activity_started": "Activité commencée",
+          "activity_cancelled": "Démarrage annulé",
+          "activity_finished": "Activité terminée",
+          "activity_validated": "Activité validée",
+          "activity_reopened": "Activité rouverte",
+          "activity_skipped": "Activité ignorée",
+          "phase_validated": "Phase validée",
+          "phase_go": "Go",
+          "phase_no_go": "No-Go",
+          "phase_skipped": "Phase ignorée",
+          "phase_reopened": "Phase rouverte",
+          "process_completed": "Processus terminé",
+          "deliverable_linked": "Livrable relié",
+          "deliverable_unlinked": "Lien du livrable retiré",
+          "checkpoint_go": "Go",
+          "checkpoint_go_with_conditions": "Go sous conditions",
+          "checkpoint_no_go": "No-Go",
+          "checkpoint_reopened": "Décision rouverte"
+        },
+        "close": "Fermer"
+      },
+      "changeConsequences": {
+        "phase_removed_with_work": "Le travail déjà fait dans cette phase sort du processus.",
+        "activity_removed_with_work": "Le travail déjà fait sur cette activité sort du processus.",
+        "phase_split_with_work": "Ce qui a été enregistré sur cette phase sort du processus ; ses dossiers gardent leurs documents.",
+        "activity_split_with_work": "Ce qui a été enregistré sur cette activité sort du processus ; ses dossiers gardent leurs documents.",
+        "deliverable_link_removed": "Le lien vers le document est retiré ; le document reste dans le projet.",
+        "agent_to_create": "Cet agent sera créé dans le projet.",
+        "team_agent_unavailable": "Cet agent n'existe plus dans l'équipe : il est retiré du processus.",
+        "role_without_member": "Ses décisions attendront qu’un membre soit assigné.",
+        "decided_checkpoint_changed": "Sa décision reste valable.",
+        "decided_checkpoint_removed": "Sa décision reste dans l’historique du projet."
+      },
+      "roles": {
+        "title": "Rôles du processus",
+        "noMemberFor": "Aucun membre pour le rôle {{role}}",
+        "add": "Ajouter un membre au rôle {{role}}",
+        "none": "Personne",
+        "edit": "Éditer les rôles",
+        "close": "Fermer",
+        "more_one": "+{{count}} rôle",
+        "more_other": "+{{count}} rôles",
+        "guidance": "Consignes du rôle {{role}}"
+      },
+      "assistant": {
+        "title": "Assistant processus",
+        "open": "Assistant",
+        "close": "Fermer l'assistant",
+        "resize": "Redimensionner l'assistant",
+        "placeholder": "Décrivez ce qu'il faut changer…",
+        "welcomeTitle": "Décrivez votre façon de travailler",
+        "welcomeTeam": "L'assistant écrit le processus avec vous : phases, activités, rôles, livrables et agents. Joignez vos documents de référence, il s'en sert pour proposer. Chaque modification apparaît aussitôt dans la vue.",
+        "welcomeProject": "L'assistant adapte le processus de ce projet avec vous. Joignez vos documents, il s'en sert pour proposer. Chaque modification apparaît aussitôt dans la vue ; l'application au projet reste votre décision.",
+        "documentsRead": "Documents lus",
+        "documentPending": "en cours de lecture",
+        "documentUnreadable": "illisible",
+        "working": "L'assistant modifie le brouillon…",
+        "unavailable": "Assistant indisponible",
+        "unavailableHelp": "L'assistant ne peut pas être ouvert ici pour le moment. Vous pouvez continuer à modifier le processus."
       }
+    },
+    "agentActions": {
+      "folder": {
+        "create": {
+          "title": "Créer un dossier",
+          "question": "L'agent demande à créer un dossier dans cet espace.",
+          "accept": "Créer",
+          "summary": "Créer le dossier « {{name}} » dans {{folder}} ({{space}})"
+        },
+        "rename": {
+          "title": "Renommer un dossier",
+          "question": "L'agent demande à renommer un dossier de cet espace.",
+          "accept": "Renommer",
+          "summary": "Renommer le dossier « {{name}} » en « {{newName}} » dans {{folder}} ({{space}})"
+        },
+        "move": {
+          "title": "Déplacer un dossier",
+          "question": "L'agent demande de déplacer un dossier, avec tout son contenu, ailleurs dans cet espace.",
+          "accept": "Déplacer",
+          "summary": "Déplacer le dossier « {{name}} » de {{folder}} vers {{destination}} ({{space}})"
+        },
+        "delete": {
+          "title": "Supprimer un dossier",
+          "question": "L'agent demande à supprimer un dossier vide de cet espace, avec ses sous-dossiers.",
+          "accept": "Supprimer",
+          "summary": "Supprimer le dossier « {{name}} » de {{folder}} ({{space}})"
+        }
+      },
+      "document": {
+        "copy": {
+          "title": "Enregistrer un document",
+          "question": "L'agent demande à enregistrer un document dans cet espace.",
+          "accept": "Enregistrer",
+          "summary": "Enregistrer « {{name}} » dans {{folder}} ({{space}})"
+        },
+        "version": {
+          "title": "Nouvelle version d'un document",
+          "question": "L'agent demande à ajouter une nouvelle version d'un document de cet espace.",
+          "accept": "Ajouter la version",
+          "summary": "Nouvelle version de « {{name}} » dans {{folder}} ({{space}})"
+        },
+        "rename": {
+          "title": "Renommer un document",
+          "question": "L'agent demande à renommer un document de cet espace.",
+          "accept": "Renommer",
+          "summary": "Renommer « {{name}} » en « {{newName}} » dans {{folder}} ({{space}})"
+        },
+        "move": {
+          "title": "Déplacer un document",
+          "question": "L'agent demande de déplacer un document dans un autre dossier de cet espace. Il garde son nom, son contenu et ses liens.",
+          "accept": "Déplacer",
+          "summary": "Déplacer « {{name}} » de {{folder}} vers {{destination}} ({{space}})"
+        },
+        "delete": {
+          "title": "Supprimer un document",
+          "question": "L'agent demande à supprimer un document de cet espace. Il disparaît immédiatement ; son contenu est effacé ensuite.",
+          "accept": "Supprimer",
+          "summary": "Supprimer « {{name}} » de {{folder}} ({{space}})"
+        }
+      },
+      "process": {
+        "link_deliverable": {
+          "title": "Relier un livrable",
+          "question": "L'agent demande à relier un document à un livrable du processus du projet.",
+          "accept": "Relier",
+          "summary": "Relier « {{name}} » au livrable « {{deliverable}} » de l'activité {{activity}}",
+          "summaryPhase": "Relier « {{name}} » au livrable « {{deliverable}} » de la phase {{phase}}",
+          "summaryCheckpoint": "Relier « {{name}} » au livrable « {{deliverable}} » du point de décision « {{checkpoint}} »",
+          "replaces": "Remplace « {{name}} »"
+        }
+      },
+      "source": {
+        "document": "Une copie de « {{name}} », un document de cet espace.",
+        "attachment": "Une copie du fichier « {{name}} », joint à cette conversation.",
+        "produced": "Une copie du fichier « {{name}} », créé dans cette conversation.",
+        "written": "Le document rédigé dans cette conversation.",
+        "word_template": "Le document Word de cette conversation.",
+        "workspace_file": "Une copie du fichier « {{name}} » de cette conversation."
+      },
+      "numbered": "Ce nom est déjà pris : il sera enregistré sous « {{name}} ».",
+      "subfolders_one": "Avec son sous-dossier, vide lui aussi.",
+      "subfolders_other": "Avec ses {{count}} sous-dossiers, vides eux aussi.",
+      "processed": "Il sera préparé pour la recherche, comme un import.",
+      "refuse": "Refuser",
+      "retry": "Réessayer",
+      "unavailable": "Cette demande ne peut plus être lue.",
+      "status": {
+        "done": "C'est fait.",
+        "inProgress": "En cours…",
+        "expired": "Cette demande a expiré : rien n'a changé.",
+        "refused": "Refusé : rien n'a changé.",
+        "abandoned": "Aucune réponse n'a été donnée : rien n'a changé.",
+        "conversationDeleted": "Cette conversation a été supprimée : rien n'a changé."
+      },
+      "proposedBy": "Proposé par {{agent}}"
+    },
+    "writeFailure": {
+      "access_changed": "Vos droits sur cet espace ont changé entre-temps : rien n'a été enregistré.",
+      "conflict": "Quelque chose a changé entre-temps : rien n'a changé. Réessayez.",
+      "content_changed": "Le document a changé entre-temps. Rien n'a changé.",
+      "content_changed_agent": "L'élément visé par cette demande a changé depuis la proposition de l'agent. Rien n'a changé ; redemandez à l'agent.",
+      "draft_not_found": "Ce document n'a pas été rédigé dans la conversation, ou n'y est plus. Rien n'a changé.",
+      "corpus_reindex_running": "La recherche de l'organisation est en cours de reconstruction. Réessayez une fois terminé.",
+      "dependency_unavailable": "Le service est momentanément indisponible. Réessayez dans un instant.",
+      "extension_changed": "Le type du fichier changerait : rien n'a changé. Gardez le type de fichier du document.",
+      "file_too_large": "Ce fichier dépasse la taille autorisée.",
+      "folder_cycle": "Un dossier ne peut pas aller dans lui-même ni dans un de ses sous-dossiers. Rien n'a changé.",
+      "folder_not_empty": "Ce dossier ou ses sous-dossiers contiennent encore des documents : rien n'a été supprimé. Retirez-les d'abord.",
+      "forbidden": "Vous ne pouvez pas modifier les documents de cet espace. Rien n'a changé.",
+      "idempotency_conflict": "Cette demande a déjà servi pour une autre modification. Rien n'a changé ; recommencez.",
+      "interrupted": "L'opération a été interrompue. Réessayez.",
+      "invalid": "Cette demande n'est pas valable. Rien n'a changé.",
+      "invalid_agent": "Cette demande n'est plus valable : rien n'a changé. Redemandez à l'agent.",
+      "invalid_fields": "Ce nom n'est pas valide : évitez « / », « \\ » et les caractères invisibles. Rien n'a changé.",
+      "knowledge_base_managed": "Ce document est alimenté par une base de connaissances : il se met à jour depuis sa source. Rien n'a changé.",
+      "knowledge_base_managed_folder": "Ce dossier est alimenté par une base de connaissances : son contenu ne change que depuis sa source. Rien n'a changé.",
+      "move_too_large": "Ce dossier contient trop de documents recherchables pour être déplacé d'un coup. Rien n'a changé.",
+      "name_conflict": "Ce nom est déjà pris dans ce dossier. Rien n'a changé.",
+      "not_found": "Le document, le dossier ou la version n'existe plus. Rien n'a changé.",
+      "other": "L'opération n'a pas pu aboutir. Réessayez.",
+      "other_space": "Documents et dossiers ne se déplacent que dans leur espace. Rien n'a changé.",
+      "process_refused": "Le processus n'accepte pas ce lien pour le moment. Rien n'a changé.",
+      "processing_active": "Le document est en cours d'analyse, reçoit une nouvelle version, ou entre dans la recherche ou en sort. Réessayez une fois terminé.",
+      "processing_active_folder": "Un document de ce dossier est en cours d'analyse, reçoit une nouvelle version, ou entre dans la recherche ou en sort. Réessayez une fois terminé.",
+      "quota_exceeded": "Le stockage de l'espace est plein. Libérez de la place, puis réessayez.",
+      "retrieval_pending": "Le document est en train d'entrer dans la recherche ou d'en sortir. Réessayez une fois terminé.",
+      "transfer_capacity": "Trop de transferts sont en cours. Réessayez dans un instant.",
+      "upload_expired": "L'enregistrement a trop attendu : rien n'a changé. Recommencez.",
+      "upload_in_progress": "Ce fichier est encore en cours d'envoi. Réessayez dans un instant.",
+      "upload_interrupted": "L'opération a été interrompue avant l'enregistrement : rien n'a changé. Réessayez.",
+      "upload_pending": "Un import est en cours dans ce dossier. Réessayez une fois terminé.",
+      "upload_timeout": "L'enregistrement a pris trop de temps : rien n'a changé. Réessayez.",
+      "version_pending": "Une autre nouvelle version de ce document est en cours d'enregistrement. Réessayez une fois terminé."
     }
   },
   "runtime": {

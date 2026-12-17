@@ -47,6 +47,13 @@
   font: var(--font-body-medium);
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--spacing-s);
+}
+
 .icon {
   display: flex;
   justify-content: center;

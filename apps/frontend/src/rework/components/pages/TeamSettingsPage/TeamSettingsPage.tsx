@@ -35,6 +35,7 @@ import SpaceContextSettings from "@shared/organisms/SpaceContextSettings/SpaceCo
 import TeamActivity from "./TeamActivity";
 import { SpaceOffers } from "./SpaceOffers";
 import { SpaceModels } from "./SpaceModels";
+import { ProjectProcessSettings } from "./ProjectProcessSettings";
 
 const userLabel = ({ user }: SpaceMember) => memberLabel(user);
 // Named by platform and organization governance, never by the organization's owners.
@@ -50,6 +51,7 @@ export default function TeamSettingsPage() {
 
   if (section === "activity") return <TeamActivity key={teamId} spaceId={teamId} />;
   if (section === "offers") return <SpaceOffers key={teamId} spaceId={teamId} />;
+  if (section === "process") return <ProjectProcessSettings key={teamId} spaceId={teamId} />;
   if (section !== "members") return <Navigate to={`/team/${teamId}/settings/members`} replace />;
   return <TeamMembers key={teamId} spaceId={teamId} />;
 }

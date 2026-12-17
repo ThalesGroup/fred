@@ -7,7 +7,7 @@ use crate::{
     domain::{Permission, Role, Space, SpaceKind},
     error::{AppError, AppResult},
     roles::PlatformPermission,
-    spaces,
+    spaces::{self, Join, Joined},
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -132,7 +132,7 @@ pub(crate) async fn reserved<'e>(
     .await?)
 }
 impl Lifecycle {
-    /// Retire an empty live subtree without taking ownership of document or
+    /// Retire an empty live subtree, with `join`, without taking ownership of document or
     /// child-folder deletions already in progress. Names are released at commit.
     pub async fn accept_folder(
         &self,
@@ -140,6 +140,7 @@ impl Lifecycle {
         actor: &str,
         id: Uuid,
         empty_only: bool,
+        mut join: impl Join<Receipt>,
     ) -> AppResult<Receipt> {
         // Resolve by identity, including receipts after physical purge. The
         // parent in a folder receipt is its owning space, as for documents.
@@ -152,6 +153,7 @@ impl Lifecycle {
         .await?;
         let (mut tx, space) =
             spaces::governance_mutation(pool, actor, space_id, Permission::Write).await?;
+        join.begin(&mut tx).await?;
         // Recheck after the exclusive organization lock: another request may
         // have retired this folder (or its ancestor) while we were waiting.
         if let Some(receipt) = sqlx::query_as::<_, Receipt>(
@@ -162,15 +164,46 @@ impl Lifecycle {
         .fetch_optional(&mut *tx)
         .await?
         {
+            let joined = join.written(&mut tx, &receipt).await?;
+            tx.commit().await?;
+            joined.committed();
             return Ok(receipt);
         }
-        db::folder(&mut *tx, id).await?;
+        let receipt = self
+            .accept_folder_in(&mut tx, actor, &space, id, empty_only)
+            .await?;
+        let joined = join.written(&mut tx, &receipt).await?;
+        tx.commit().await?;
+        let agent = joined.committed();
+        let change = crate::documents::Change::FolderDeleted {
+            folder: id,
+            operation: receipt.id,
+        };
+        change.audit(space_id, actor, agent);
+        Ok(receipt)
+    }
+
+    /// Retires live folder `id` of `space` and its live subfolders, in the caller's
+    /// transaction under the exclusive organization lock: none may hold a live document or
+    /// a pending upload, nor, with `empty_only`, a live child folder. A folder already
+    /// retired is not found.
+    pub(crate) async fn accept_folder_in(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        actor: &str,
+        space: &Space,
+        id: Uuid,
+        empty_only: bool,
+    ) -> AppResult<Receipt> {
+        let folder = db::folder(&mut **tx, id).await?;
+        if folder.space_id != space.id {
+            return Err(AppError::NotFound);
+        }
         let managed: bool = sqlx::query_scalar("with recursive subtree as (select id from folder where id=$1 union all select f.id from folder f join subtree p on f.parent_id=p.id) select exists(select 1 from kb_instance i join subtree f on f.id=i.folder_id)")
-            .bind(id).fetch_one(&mut *tx).await?;
+            .bind(id).fetch_one(&mut **tx).await?;
         if managed {
-            return Err(crate::documents::conflict(
-                "knowledge_base_managed",
-                "A managed source folder cannot be deleted manually",
+            return Err(crate::knowledge_bases::documents::managed(
+                "folder, or one of its subfolders,",
             ));
         }
 
@@ -191,34 +224,40 @@ impl Lifecycle {
                 exists(select 1 from folder where parent_id=$1 and deletion_id is null)",
         )
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
         if uploads {
-            return Err(AppError::Conflict(
-                "folder has pending document uploads".into(),
+            return Err(crate::documents::conflict(
+                "upload_pending",
+                "Documents are being uploaded into this folder or its subfolders; try again once that is done.",
             ));
         }
         if documents || (empty_only && children) {
-            return Err(AppError::Conflict("folder is not empty".into()));
+            return Err(crate::documents::conflict(
+                "folder_not_empty",
+                if documents {
+                    "This folder, or one of its subfolders, still holds documents: delete or move them first."
+                } else {
+                    "This folder still holds subfolders."
+                },
+            ));
         }
         let requested_at = Utc::now();
-        let (due_at, rule) = self.deadline(&space, requested_at, false)?;
+        let (due_at, rule) = self.deadline(space, requested_at, false)?;
         let operation = Uuid::new_v4();
-        let receipt = sqlx::query_as(
+        let receipt: Receipt = sqlx::query_as(
             "insert into deletion (id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at,rule_id)
              values ($1,$2,'folder',$3,$4,$5,$6,$7,$8) returning *",
         )
-        .bind(operation).bind(id).bind(space_id).bind(space.organization).bind(actor)
-        .bind(requested_at).bind(due_at).bind(rule).fetch_one(&mut *tx).await?;
+        .bind(operation).bind(id).bind(space.id).bind(space.organization).bind(actor)
+        .bind(requested_at).bind(due_at).bind(rule).fetch_one(&mut **tx).await?;
         sqlx::query(
             "with recursive subtree as (
                 select id from folder where id=$1 and deletion_id is null
                 union all select f.id from folder f join subtree p on f.parent_id=p.id where f.deletion_id is null
              ) update folder set deletion_id=$2 where id in (select id from subtree)",
         )
-        .bind(id).bind(operation).execute(&mut *tx).await?;
-        tx.commit().await?;
-        tracing::info!(target: "fred.security.audit", audit_event="deletion.accepted", target_kind="folder", operation_id=%operation, folder_id=%id, space_id=%space_id, actor_uid=actor, "Folder deletion accepted");
+        .bind(id).bind(operation).execute(&mut **tx).await?;
         Ok(receipt)
     }
 
@@ -244,6 +283,7 @@ impl Lifecycle {
         document_id: Uuid,
         conversation: Option<(Uuid, Uuid)>,
         immediate: bool,
+        mut join: impl Join<Receipt>,
     ) -> AppResult<Receipt> {
         if immediate && conversation.is_some() {
             return Err(AppError::Forbidden);
@@ -286,6 +326,7 @@ impl Lifecycle {
                 },
             )
             .await?;
+            join.begin(&mut tx).await?;
             if immediate {
                 authorization::require_platform(&mut *tx, actor, PlatformPermission::DeleteSpace)
                     .await?;
@@ -293,7 +334,9 @@ impl Lifecycle {
             if let Some(session) = session {
                 crate::sessions::owned(&mut *tx, space_id, actor, session).await?;
             }
+            let joined = join.written(&mut tx, &receipt).await?;
             tx.commit().await?;
+            joined.committed();
             return Ok(receipt);
         }
         if !self.config.enabled {
@@ -322,6 +365,7 @@ impl Lifecycle {
             },
         )
         .await?;
+        join.begin(&mut tx).await?;
         if immediate {
             authorization::require_platform(&mut *tx, actor, PlatformPermission::DeleteSpace)
                 .await?;
@@ -329,12 +373,6 @@ impl Lifecycle {
         if let Some(session) = session {
             crate::sessions::owned(&mut *tx, space_id, actor, session).await?;
         }
-        let creator: Option<String> = sqlx::query_scalar(
-            "select created_by from document where id = $1 and deletion_id is null for update",
-        )
-        .bind(document_id)
-        .fetch_optional(&mut *tx)
-        .await?;
         // A concurrent acceptance may have retired the row while we waited for the lock.
         if let Some(receipt) = sqlx::query_as::<_, Receipt>(
             "select * from deletion where target_id = $1 and target_kind = 'document'",
@@ -346,20 +384,53 @@ impl Lifecycle {
             if immediate && receipt.actor_subject != actor {
                 return Err(AppError::NotFound);
             }
+            let joined = join.written(&mut tx, &receipt).await?;
             tx.commit().await?;
+            joined.committed();
             return Ok(receipt);
         }
-        let creator = creator.ok_or(AppError::NotFound)?;
+        let receipt = self
+            .accept_document_in(&mut tx, actor, &space, document_id, session, immediate)
+            .await?;
+        let joined = join.written(&mut tx, &receipt).await?;
+        tx.commit().await?;
+        let agent = joined.committed();
+        let change = crate::documents::Change::DocumentDeleted {
+            document: document_id,
+            operation: receipt.id,
+        };
+        change.audit(space_id, actor, agent);
+        Ok(receipt)
+    }
+
+    /// Retires live document `document_id` of `space`, placed in conversation `session` or
+    /// in its folders, in the caller's transaction under the exclusive organization lock:
+    /// not one a knowledge base manages, and only its creator's for an immediate deletion.
+    pub(crate) async fn accept_document_in(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        actor: &str,
+        space: &Space,
+        document_id: Uuid,
+        session: Option<Uuid>,
+        immediate: bool,
+    ) -> AppResult<Receipt> {
+        let creator: String = sqlx::query_scalar(
+            "select created_by from document where id = $1 and space_id = $2
+                and session_id is not distinct from $3 and purpose in ('source', 'output')
+                and deletion_id is null for update",
+        )
+        .bind(document_id)
+        .bind(space.id)
+        .bind(session)
+        .fetch_one(&mut **tx)
+        .await?;
         if immediate && creator != actor {
             return Err(AppError::Forbidden);
         }
-        crate::knowledge_bases::documents::require_manual_document(&mut *tx, document_id).await?;
-        let receipt = self
-            .retire_document(&mut tx, actor, &space, document_id, session, immediate)
-            .await?;
-        tx.commit().await?;
-        tracing::info!(target: "fred.security.audit", audit_event="deletion.accepted", target_kind="document", operation_id=%receipt.id, document_id=%document_id, space_id=%space_id, actor_uid=actor, "Document deletion accepted");
-        Ok(receipt)
+        crate::knowledge_bases::documents::require_manual_document(&mut **tx, document_id).await?;
+        self.retire_document(tx, actor, space, document_id, session, immediate)
+            .await
     }
 
     /// Shared retirement after the caller has established its human or admitted workload scope.
@@ -386,18 +457,17 @@ impl Lifecycle {
                 "document deletion is disabled by configuration".into(),
             ));
         }
-        let active: bool = sqlx::query_scalar(
-            "select exists(select 1 from document_processing where document_id = $1 and status in ('pending', 'running')) or exists(select 1 from document_upload where target_document_id=$1 and status='pending')",
+        // A writer holding an inclusion command finishes first; one no writer claimed yet
+        // ends with the document: a deleted document holds no inclusion command.
+        let writing: bool = sqlx::query_scalar(
+            "select document_busy(id) or (retrievable_pending and retrieval_phase<>'ready')
+             from document where id=$1",
         )
         .bind(document_id)
         .fetch_one(&mut **tx)
         .await?;
-        if active {
-            return Err(AppError::problem(
-                axum::http::StatusCode::CONFLICT,
-                "processing_active",
-                "document processing is active",
-            ));
+        if writing {
+            return Err(crate::processing::conflict("processing_active"));
         }
         let space_id = space.id;
         let requested_at = Utc::now();
@@ -407,7 +477,10 @@ impl Lifecycle {
             .bind(operation).bind(document_id).bind(TargetKind::Document).bind(space_id).bind(space.organization).bind(actor).bind(requested_at).bind(due_at).bind(rule).bind(session).fetch_one(&mut **tx).await?;
         // The database adjusts used storage bytes and schedules obsolete content cleanup.
         sqlx::query(
-            "update document set deletion_id = $2, purge_after = clock_timestamp() where id = $1",
+            "update document set deletion_id = $2, purge_after = clock_timestamp(),
+                retrieval_id = null, retrieval_actor = null, retrieval_target = null,
+                retrieval_phase = null, retrieval_confirmed = null
+             where id = $1",
         )
         .bind(document_id)
         .bind(operation)

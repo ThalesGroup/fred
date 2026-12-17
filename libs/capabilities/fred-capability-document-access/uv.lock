@@ -722,6 +722,7 @@ source = { editable = "." }
 dependencies = [
     { name = "fred-core" },
     { name = "fred-sdk", extra = ["agents"] },
+    { name = "langchain" },
     { name = "langchain-core" },
     { name = "pydantic" },
 ]
@@ -758,6 +759,7 @@ requires-dist = [
     { name = "detect-secrets", marker = "extra == 'dev'", specifier = ">=1.5.0" },
     { name = "fred-core", editable = "../../fred-core" },
     { name = "fred-sdk", extras = ["agents"], editable = "../../fred-sdk" },
+    { name = "langchain", specifier = ">=0.3.0" },
     { name = "langchain-core", specifier = ">=0.3.0" },
     { name = "pydantic", specifier = ">=2.7.0,<3.0.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.4.2" },

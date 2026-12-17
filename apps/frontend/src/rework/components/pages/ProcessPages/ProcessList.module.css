@@ -1,0 +1,164 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-m);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--spacing-xs);
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-title-medium);
+}
+
+/* Header and rows share the same four columns, then a column for a row's actions. */
+.table {
+  display: grid;
+  grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-m);
+}
+
+.header,
+.rows,
+.row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+
+.header {
+  padding: 0 var(--spacing-m);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+}
+
+/* Only the columns come from the table: the rows keep their own spacing. */
+.rows {
+  row-gap: var(--spacing-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  border-radius: var(--radius-m);
+  background-color: var(--surface-container);
+  padding: var(--spacing-m);
+  color: var(--on-surface);
+}
+
+.row:hover {
+  background-color: var(--surface-container-high);
+}
+
+.row:has(.open:focus-visible) {
+  outline: 2px solid var(--primary);
+}
+
+/* The process name opens it; its click area stretches over the whole tile. */
+.open {
+  display: block;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  min-width: 0;
+  color: inherit;
+  text-align: left;
+}
+
+.open::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  content: "";
+}
+
+.open:focus-visible {
+  outline: none;
+}
+
+/* Above the stretched click area. */
+.actions {
+  display: flex;
+  position: relative;
+  justify-content: flex-end;
+}
+
+.main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.name {
+  display: block;
+  overflow: hidden;
+  font: var(--font-title-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.description {
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cell {
+  font: var(--font-body-medium);
+}
+
+.draft {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.versions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2xs) var(--spacing-xs);
+}
+
+@media (max-width: 767px) {
+  .table {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .header {
+    display: none;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--spacing-xs);
+  }
+
+  .row > :not(.actions) {
+    grid-column: 1;
+  }
+
+  .actions {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

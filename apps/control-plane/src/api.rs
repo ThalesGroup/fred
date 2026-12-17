@@ -304,6 +304,9 @@ struct MySpace {
     space: Space,
     /// Roles held directly on this space.
     roles: Vec<Role>,
+    /// A project following a business process: its overview shows it and is its
+    /// landing page. Always false for other kinds.
+    has_process: bool,
 }
 
 #[utoipa::path(
@@ -327,6 +330,7 @@ async fn my_spaces(
                 organization_id: m.space.organization,
                 space: m.space,
                 roles: m.roles,
+                has_process: m.has_process,
             })
             .collect(),
     ))
@@ -590,11 +594,18 @@ struct CreateFolder {
 )]
 async fn create_folder(
     State(s): State<AppState>,
-    AdmittedUser(CurrentUser { uid: user, .. }): AdmittedUser,
+    person: authorization::HumanActor,
     ApiJson(req): ApiJson<CreateFolder>,
 ) -> AppResult<(StatusCode, Json<Folder>)> {
-    let folder =
-        spaces::create_folder(&s.pool, &user, req.space_id, req.parent_id, req.name).await?;
+    let folder = spaces::create_folder(
+        &s.pool,
+        person.uid(),
+        req.space_id,
+        req.parent_id,
+        req.name,
+        (),
+    )
+    .await?;
     Ok((StatusCode::CREATED, Json(folder)))
 }
 
@@ -620,17 +631,45 @@ struct Rename {
 )]
 async fn rename_folder(
     State(s): State<AppState>,
-    AdmittedUser(CurrentUser { uid: user, .. }): AdmittedUser,
+    person: authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<Rename>,
 ) -> AppResult<StatusCode> {
-    let folder = db::folder(&s.pool, id).await?;
-    let (mut tx, _) =
-        spaces::governance_mutation(&s.pool, &user, folder.space_id, Permission::Write).await?;
-    db::folder(&mut *tx, id).await?;
-    crate::knowledge_bases::documents::require_manual_folder(&mut *tx, id).await?;
-    db::rename_folder(&mut *tx, id, &spaces::folder_name(&req.name)?).await?;
-    tx.commit().await?;
+    spaces::rename_folder(&s.pool, person.uid(), id, &req.name, ()).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+struct FolderParent {
+    /// A folder of the same space, or null for its top level; the current parent changes
+    /// nothing.
+    parent_id: Option<Uuid>,
+}
+
+/// Move a folder, with its subfolders and documents, under another folder of its space or
+/// to its top level. Documents in search leave it until their index follows.
+#[utoipa::path(
+    put, path = "/folders/{id}/parent",
+    params(("id" = Uuid, Path)),
+    request_body = FolderParent,
+    responses(
+        (status = 204, description = "Moved, or already there"),
+        (status = 401, description = "Request failed", body = crate::error::ErrorBody),
+        (status = 403, description = "Request failed", body = crate::error::ErrorBody),
+        (status = 404, description = "Unknown folder or parent", body = crate::error::ErrorBody),
+        (status = 409, description = "`name_conflict`: a folder beside the destination has this name; `processing_active`: a document of the folder is being processed or changing search inclusion; `knowledge_base_managed`; `move_too_large`; `corpus_reindex_running`", body = crate::error::ErrorBody),
+        (status = 422, description = "`other_space`, `folder_cycle`, or more than 15 levels", body = crate::error::ErrorBody),
+        (status = 500, description = "Request failed", body = crate::error::ErrorBody),
+    )
+)]
+async fn move_folder(
+    State(s): State<AppState>,
+    person: authorization::HumanActor,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<FolderParent>,
+) -> AppResult<StatusCode> {
+    crate::documents::moves::move_folder(&s.pool, person.uid(), id, req.parent_id, ()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -659,13 +698,13 @@ struct DeleteFolderQuery {
 )]
 async fn delete_folder(
     State(s): State<AppState>,
-    AdmittedUser(CurrentUser { uid: user, .. }): AdmittedUser,
+    person: authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<DeleteFolderQuery>,
 ) -> AppResult<(StatusCode, Json<crate::lifecycle::Receipt>)> {
     let receipt = s
         .lifecycle
-        .accept_folder(&s.pool, &user, id, query.empty_only)
+        .accept_folder(&s.pool, person.uid(), id, query.empty_only, ())
         .await?;
     Ok(crate::lifecycle::deletion_response(&s.lifecycle.config, receipt, false).await)
 }
@@ -1259,7 +1298,10 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state.clone())
         .split_for_parts()
         .0
-        .merge(crate::business_process::mcp::routes(state))
+        .merge(crate::business_process::mcp::routes(state.clone()))
+        .merge(crate::process::assistant_mcp_routes(state.clone()))
+        .merge(crate::process::project_mcp_routes(state.clone()))
+        .merge(crate::documents::mcp::routes(state))
 }
 
 /// One registration list serves both the runtime router and the OpenAPI contract.
@@ -1274,6 +1316,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::applications::routes())
         .merge(crate::capability_preparation::routes())
         .merge(crate::knowledge_bases::routes())
+        .merge(crate::agent_actions::http::routes())
         .merge(crate::agent_instances::http::routes())
         .merge(crate::agent_instances::memory::routes())
         .merge(crate::prompts::http::routes())
@@ -1284,6 +1327,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::marketplaces::routes())
         .merge(crate::wiki::http::routes())
         .merge(crate::business_process::http::routes())
+        .merge(crate::process::routes())
         .merge(crate::sessions::routes())
         .merge(crate::conversation_traces::routes())
         .merge(crate::analytics::routes())
@@ -1296,6 +1340,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::lifecycle::conversation_retention::routes())
         .routes(routes!(grant, revoke))
         .routes(routes!(rename_folder, delete_folder))
+        .routes(routes!(move_folder))
         .routes(routes!(authorize_document))
         .routes(routes!(authorize_scope))
         .merge(crate::documents::http::routes())

@@ -458,11 +458,29 @@ describe("Select search", () => {
   });
 });
 
-it("shows the full value from the trigger focus without an extra tab stop inside the control", () => {
+it("shows no tooltip on the selected value by default", () => {
   render(
     <Select
       size="medium"
       value="long"
+      options={[{ key: "long", value: "long", label: "A long selected label" }]}
+      onChange={vi.fn()}
+    />,
+  );
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    trigger().focus();
+  });
+  expect(document.querySelector('[role="tooltip"]')).toBeNull();
+  expect(trigger().hasAttribute("title")).toBe(false);
+});
+
+it("shows the full value from the trigger focus when opted in, without an extra tab stop inside the control", () => {
+  render(
+    <Select
+      size="medium"
+      value="long"
+      valueTooltip
       options={[{ key: "long", value: "long", label: "A long selected label" }]}
       onChange={vi.fn()}
     />,

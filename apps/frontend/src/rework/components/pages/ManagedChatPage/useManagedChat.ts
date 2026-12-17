@@ -32,7 +32,10 @@ import { useDispatch, useSelector } from "react-redux";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { enhancedControlPlaneApi } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { ExecutionPreparation } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  ExecutionPreparation,
+  ManagedAgentInstanceSummary,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useComposerSettings } from "./useComposerSettings";
 import { DOCUMENT_SELECTION_SUPPORTED } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
 import { useLocation, useSearchParams } from "react-router-dom";
@@ -79,11 +82,16 @@ type StagedHitlAnswer = {
   skipped: boolean;
 };
 
+// A pause is its interrupt and its occurrence, as the runtime claims its answer: a graph
+// node looping in one exchange, or a provider reusing a tool call id, pauses again with
+// the same occurrence under a new interrupt.
 function hitlKey(event: RuntimeAwaitingHumanEvent): string {
+  const { interrupt_id, occurrence_id, question } = event.payload;
   return [
     event.session_id,
     event.exchange_id,
-    event.payload.occurrence_id ?? event.payload.interrupt_id ?? event.payload.question,
+    interrupt_id ?? "",
+    occurrence_id ?? (interrupt_id ? "" : question),
   ].join(":");
 }
 
@@ -114,9 +122,22 @@ interface UseManagedChatParams {
   teamId: string;
   agentInstanceId: string;
   spaceId?: string;
+  /** An agent no list shows (the platform's process assistant), given by its page. */
+  agent?: ManagedAgentInstanceSummary;
+  /** Registers a new conversation in its page's own way (linked to what the page edits). */
+  createSession?: (sessionId: string) => Promise<unknown>;
+  /** Runs before a new turn is sent; false keeps the message in the composer. */
+  beforeTurn?: () => Promise<boolean>;
 }
 
-export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseManagedChatParams) {
+export function useManagedChat({
+  teamId,
+  agentInstanceId,
+  spaceId = "",
+  agent,
+  createSession,
+  beforeTurn,
+}: UseManagedChatParams) {
   const [searchParams, setSearchParams] = useSearchParams();
   const { showError, showWarn } = useToast();
   const { notifyApiError } = useApiErrorToast();
@@ -277,9 +298,11 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   });
   const [resumingAgentQuestionSessionId, setResumingAgentQuestionSessionId] = useState<string | null>(null);
   const hitlResumeOwnerRef = useRef<RuntimeAwaitingHumanEvent | null>(null);
-  const hitlResumePreparingRef = useRef<RuntimeAwaitingHumanEvent | null>(null);
   const waitResponseRef = useRef(false);
-  const submittedBatchKeysRef = useRef<Set<string>>(new Set());
+  // Keys of the prompts answered in this visit. An answer stays here until the
+  // loaded history records it, or until its resume fails without reaching the
+  // backend, so no older snapshot or replayed event can bring its card back.
+  const answeredHitlKeysRef = useRef<Set<string>>(new Set());
   const autoApprovalAttemptedRef = useRef(new Set<string>());
   const [hitlFreeText, setHitlFreeText] = useState("");
   // Identifies the HITL prompt that owns `hitlFreeText`. A resume can settle
@@ -357,16 +380,17 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const { currentData: agentInstances } = useListAgentInstancesQuery(
     { spaceId },
-    { skip: !spaceId, refetchOnMountOrArgChange: true },
+    { skip: !spaceId || !!agent, refetchOnMountOrArgChange: true },
   );
   const ownInstance = agentInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
   // An agent of a parent space (a project's team) runs here too: look it up there
   // only when it is not one of this space's own agents.
   const { currentData: inheritedInstances } = useListInheritedAgentInstancesQuery(
     { spaceId },
-    { skip: !spaceId || !agentInstances || !!ownInstance, refetchOnMountOrArgChange: true },
+    { skip: !spaceId || !agentInstances || !!ownInstance || !!agent, refetchOnMountOrArgChange: true },
   );
-  const agentInstance = ownInstance ?? inheritedInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
+  const agentInstance =
+    agent ?? ownInstance ?? inheritedInstances?.items.find((i) => i.agent_instance_id === agentInstanceId);
   // Capabilities active in this session — drives the capability side-panel slot
   // (#1979, RFC §9 item 3). The host resolves each id against the plugin index.
   const capabilityIds = agentInstance?.selected_capability_ids ?? [];
@@ -632,7 +656,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   // ConversationThread's React.memo (#2221).
   const handleAwaitingHuman = useCallback(
     (event: RuntimeAwaitingHumanEvent) => {
-      if (submittedBatchKeysRef.current.has(hitlKey(event))) return;
+      if (answeredHitlKeysRef.current.has(hitlKey(event))) return;
       const current = pendingHitlsRef.current;
       const sameGroup = event.payload.stage === "agent_question" && lastHitlExchangeRef.current === event.exchange_id;
       if (sameGroup && current.some((candidate) => hitlKey(candidate) === hitlKey(event))) return;
@@ -641,7 +665,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
           ? [...current, event]
           : [event];
       if (!sameGroup) {
-        submittedBatchKeysRef.current = new Set();
         hitlDraftsRef.current.clear();
         replaceStagedHitlAnswers(new Map());
       }
@@ -760,7 +783,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
   // Live-turn indicator handed to useSessionHistory — its async closures need
   // the CURRENT streaming state at response-arrival time, not the render-time
   // value a plain boolean capture would freeze.
-  const isTurnActive = useCallback(() => waitResponseRef.current, []);
+  // A HITL resume counts from the answer on: `waitResponse` only turns true
+  // after its preflight and preparation, and a snapshot read meanwhile predates
+  // the answer.
+  const isTurnActive = useCallback(() => waitResponseRef.current || hitlResumeOwnerRef.current !== null, []);
   const getCurrentMessages = useCallback(() => latestMessagesRef.current, []);
 
   const handleModelChoiceDropped = useCallback(
@@ -793,10 +819,9 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     waitResponseRef.current = false;
     replacePendingHitls([]);
     hitlResumeOwnerRef.current = null;
-    hitlResumePreparingRef.current = null;
     setResumingAgentQuestionSessionId(null);
     lastHitlExchangeRef.current = null;
-    submittedBatchKeysRef.current = new Set();
+    answeredHitlKeysRef.current.clear();
     hitlDraftsRef.current.clear();
     replaceStagedHitlAnswers(new Map());
     setSelectedHitlKey(null);
@@ -865,12 +890,15 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     (msgs: ChatMessage[]) => {
       replaceAllMessages(msgs);
       hitlDraftOwnerRef.current += 1;
-      submittedBatchKeysRef.current = new Set();
       hitlDraftsRef.current.clear();
       replaceStagedHitlAnswers(new Map());
       setHitlFreeText("");
       setSelectedHitlKey(null);
-      const pending = reconstructPendingHitls(msgs);
+      const answered = answeredHitlKeysRef.current;
+      const stillOpen = reconstructPendingHitls(msgs);
+      const stillOpenKeys = new Set(stillOpen.map(hitlKey));
+      for (const key of answered) if (!stillOpenKeys.has(key)) answered.delete(key);
+      const pending = stillOpen.filter((event) => !answered.has(hitlKey(event)));
       const sid = msgs[0]?.session_id;
       if (sid && activeSessionIdRef.current === sid) setSessionAwaitingInput(sid, pending.length > 0);
       lastHitlExchangeRef.current = pending[0]?.exchange_id ?? null;
@@ -1039,15 +1067,17 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       void enqueueSessionWrite(
         sid,
         () =>
-          registerSession({
-            spaceId,
-            createSessionRequest: {
-              session_id: sid,
-              agent_instance_id: agentInstanceId,
-              agent_configuration_revision: revision,
-              title,
-            },
-          }).unwrap(),
+          createSession
+            ? createSession(sid)
+            : registerSession({
+                spaceId,
+                createSessionRequest: {
+                  session_id: sid,
+                  agent_instance_id: agentInstanceId,
+                  agent_configuration_revision: revision,
+                  title,
+                },
+              }).unwrap(),
         (error) => {
           if (!confirmedSessionIdsRef.current.has(sid)) sessionCreateFailedIdRef.current.add(sid);
           if (isTurnCurrent(sid)) notifySessionSaveFailed(error);
@@ -1063,6 +1093,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     },
     [
       agentInstanceId,
+      createSession,
       enqueueSessionWrite,
       notifySessionSaveFailed,
       registerSession,
@@ -1264,6 +1295,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       const attempt = { sessionId: sessionId ?? uuidv4(), originSessionId: sessionId, cancelled: false };
       sendAttemptRef.current = attempt;
       try {
+        // The page settles what the turn depends on first (a process draft saved).
+        if (beforeTurn && (!(await beforeTurn()) || attempt.cancelled || !isScopeCurrent())) return false;
         // Composer input is left untouched until the session write barrier below
         // confirms success — clearing it eagerly would lose the user's message if
         // session creation fails, forcing a retype on retry.
@@ -1321,7 +1354,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         // wipe text the user still needs to retry with; see useChatSse.ts.
         replacePendingHitls([]);
         lastHitlExchangeRef.current = null;
-        submittedBatchKeysRef.current = new Set();
         hitlDraftsRef.current.clear();
         replaceStagedHitlAnswers(new Map());
         setSelectedHitlKey(null);
@@ -1399,6 +1431,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       notifySessionSaveFailed,
       showError,
       t,
+      beforeTurn,
     ],
   );
 
@@ -1539,7 +1572,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       sendAttemptRef.current ||
       pendingHitlsRef.current.length ||
       hitlResumeOwnerRef.current ||
-      hitlResumePreparingRef.current ||
       !sameSession ||
       !isHistorySettled ||
       isLoadingHistory ||
@@ -1623,7 +1655,10 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
 
   const handleHitlAnswer = useCallback(
     (answer: string | boolean | undefined, freeText?: string, skipped = false, rememberApproval = false) => {
-      if (executionDisabledRef.current || !pendingHitl || hitlResumeOwnerRef.current === pendingHitl) return;
+      if (executionDisabledRef.current || !pendingHitl || answeredHitlKeysRef.current.has(hitlKey(pendingHitl))) return;
+      // A card decided while its conversation was open can answer after the person left it:
+      // that answer must not touch the conversation now on screen.
+      if (activeSessionIdRef.current !== pendingHitl.session_id) return;
       if (pendingHitl.payload.stage === "execution_interrupted") {
         // Not a HITL resume: the answer is a new turn that continues or restarts.
         const prompt = pendingHitl;
@@ -1657,8 +1692,8 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         return;
       }
       const prompt = pendingHitl;
+      answeredHitlKeysRef.current.add(hitlKey(prompt));
       hitlResumeOwnerRef.current = prompt;
-      hitlResumePreparingRef.current = prompt;
       if (prompt.payload.stage === "agent_question") setResumingAgentQuestionSessionId(prompt.session_id);
       const draftOwner = hitlDraftOwnerRef.current;
       const promptsBeforeResume = pendingHitlsRef.current;
@@ -1692,6 +1727,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       // sends, a bail that skipped the rollback, one rollback slot with several
       // owners). Nothing here accumulates, so there is nothing to unwind.
       const restoreIfStillWanted = () => {
+        answeredHitlKeysRef.current.delete(hitlKey(prompt));
         if (activeSessionIdRef.current !== prompt.session_id) return;
         const thread = latestMessagesRef.current;
         const last = thread.length > 0 ? thread[thread.length - 1] : undefined;
@@ -1710,7 +1746,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       const rememberTools =
         rememberApproval && prompt.payload.stage === "tool_approval" && answer === "proceed" && toolNames.length > 0;
       const onAccepted = () => {
-        if (hitlResumePreparingRef.current === prompt) hitlResumePreparingRef.current = null;
         if (rememberTools) {
           const saved = rememberToolApprovalGrants(
             { userId: KeyCloakService.GetUserId(), agentInstanceId, sessionId: prompt.session_id },
@@ -1746,7 +1781,6 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
         .finally(() => {
           if (hitlResumeOwnerRef.current !== prompt) return;
           hitlResumeOwnerRef.current = null;
-          if (hitlResumePreparingRef.current === prompt) hitlResumePreparingRef.current = null;
           if (prompt.payload.stage === "agent_question") setResumingAgentQuestionSessionId(null);
         });
     },
@@ -1790,13 +1824,14 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       }
       const owner = prompts[0];
       hitlResumeOwnerRef.current = owner;
-      hitlResumePreparingRef.current = owner;
       setResumingAgentQuestionSessionId(owner.session_id);
       const submittedKeys = new Set(prompts.map(hitlKey));
-      submittedBatchKeysRef.current = submittedKeys;
+      for (const key of submittedKeys) answeredHitlKeysRef.current.add(key);
+      const withdrawAnswers = () => {
+        for (const key of submittedKeys) answeredHitlKeysRef.current.delete(key);
+      };
       let cleared = false;
       const clearAcceptedBatch = () => {
-        if (hitlResumePreparingRef.current === owner) hitlResumePreparingRef.current = null;
         if (cleared) return;
         cleared = true;
         if (activeSessionIdRef.current !== owner.session_id) return;
@@ -1817,19 +1852,18 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
       void sendHitlResume(owner, undefined, undefined, runtimeContext, turnOptions, false, clearAcceptedBatch, answers)
         .then((accepted) => {
           if (!accepted) {
-            if (submittedBatchKeysRef.current === submittedKeys) submittedBatchKeysRef.current = new Set();
+            withdrawAnswers();
             return;
           }
           clearAcceptedBatch();
         })
         .catch((error) => {
           console.error("[useManagedChat] HITL batch resume failed", error);
-          if (submittedBatchKeysRef.current === submittedKeys) submittedBatchKeysRef.current = new Set();
+          withdrawAnswers();
         })
         .finally(() => {
           if (hitlResumeOwnerRef.current !== owner) return;
           hitlResumeOwnerRef.current = null;
-          if (hitlResumePreparingRef.current === owner) hitlResumePreparingRef.current = null;
           setResumingAgentQuestionSessionId(null);
         });
     },
@@ -1878,7 +1912,7 @@ export function useManagedChat({ teamId, agentInstanceId, spaceId = "" }: UseMan
     if (!sessionId) void prepareChatControls(null).catch(() => {});
     replacePendingHitls([]);
     lastHitlExchangeRef.current = null;
-    submittedBatchKeysRef.current = new Set();
+    answeredHitlKeysRef.current.clear();
     hitlDraftsRef.current.clear();
     replaceStagedHitlAnswers(new Map());
     setSelectedHitlKey(null);

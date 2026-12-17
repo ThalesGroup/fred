@@ -11,6 +11,7 @@ export default function TeamDescriptionField({
   value,
   disabled,
   invalid,
+  rows = 7,
   onChange,
 }: {
   project: boolean;
@@ -18,6 +19,8 @@ export default function TeamDescriptionField({
   disabled: boolean;
   /** Shows the length rule as an error. */
   invalid: boolean;
+  /** Visible height; a creation dialog asks for fewer lines than the settings page. */
+  rows?: number;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
@@ -33,7 +36,7 @@ export default function TeamDescriptionField({
       placeholder={label("rework.teamSettings.parameters.description.placeholder", "description.placeholder")}
       explanation={length}
       value={value}
-      rows={7}
+      rows={rows}
       required
       disabled={disabled}
       error={invalid ? length : undefined}

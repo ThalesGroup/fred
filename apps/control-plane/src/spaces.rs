@@ -17,7 +17,7 @@
 //! commit, ordering content with revocation without serializing independent writers.
 //! Governance also protects cross-row placement and direct-role invariants.
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -109,14 +109,25 @@ pub struct Membership {
     pub space: Space,
     /// Roles held directly on this space.
     pub roles: Vec<Role>,
+    /// A project following a business process: its overview shows it and is its landing page.
+    pub has_process: bool,
 }
 
 /// Display active spaces with direct roles; access checks remain separate.
 pub async fn memberships(pool: &PgPool, user: &str) -> AppResult<Vec<Membership>> {
-    let mut out: Vec<Membership> = authorization::memberships(pool, user)
-        .await?
+    let listed = authorization::memberships(pool, user).await?;
+    let ids: Vec<Uuid> = listed.iter().map(|(row, _)| row.id).collect();
+    let with_process: HashSet<Uuid> =
+        sqlx::query_scalar("select space_id from process_instance where space_id = any($1)")
+            .bind(&ids)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect();
+    let mut out: Vec<Membership> = listed
         .into_iter()
         .map(|(row, roles)| Membership {
+            has_process: with_process.contains(&row.id),
             space: row.into(),
             roles,
         })
@@ -1044,18 +1055,73 @@ pub(crate) fn folder_name(name: &str) -> AppResult<String> {
         })
 }
 
-/// Folder placement lookup and insertion reuse the authorized transaction's connection.
+/// Work joined to a person's write in the write's own transaction (arc42 §3.7): an
+/// accepted agent action records its attempt there, once the write is made and before
+/// commit, so the card and the person's own request run the same entry point under the
+/// same lock. The person's own request joins nothing: `()`.
+#[expect(
+    async_fn_in_trait,
+    reason = "only this crate implements it, for entry points whose callers see the concrete futures"
+)]
+pub trait Join<T> {
+    /// What the work reports once the write is committed.
+    type Joined: Joined;
+    /// Runs once the transaction holds its lock and authorization, before the write; an
+    /// error writes nothing.
+    async fn begin(&mut self, tx: &mut PgConnection) -> AppResult<()>;
+    /// Runs after the write; an error rolls the write back.
+    async fn written(self, tx: &mut PgConnection, written: &T) -> AppResult<Self::Joined>;
+}
+
+/// Joined work once its write is committed, and only then: it logs its own audit, and
+/// names the agent whose proposal the write carried out, which the write's audit names.
+pub trait Joined {
+    fn committed(self) -> Option<Uuid>;
+}
+
+impl<T> Join<T> for () {
+    type Joined = ();
+    async fn begin(&mut self, _: &mut PgConnection) -> AppResult<()> {
+        Ok(())
+    }
+    async fn written(self, _: &mut PgConnection, _: &T) -> AppResult<()> {
+        Ok(())
+    }
+}
+
+impl Joined for () {
+    fn committed(self) -> Option<Uuid> {
+        None
+    }
+}
+
+/// Creates folder `name` under `parent_id` of `space_id`, or at its top level, for
+/// `caller`, who needs Write on the space, with `join`.
 pub async fn create_folder(
     pool: &PgPool,
     caller: &str,
     space_id: Uuid,
     parent_id: Option<Uuid>,
     name: String,
+    mut join: impl Join<Folder>,
 ) -> AppResult<Folder> {
     let (mut tx, _) = authorized_mutation(pool, caller, space_id, Permission::Write).await?;
+    join.begin(&mut tx).await?;
     let folder = create_folder_in_transaction(&mut tx, space_id, parent_id, name).await?;
+    let joined = join.written(&mut tx, &folder).await?;
     tx.commit().await?;
+    joined.committed();
     Ok(folder)
+}
+
+/// A folder `levels` deep can still hold a subfolder: at most 15 levels are allowed.
+pub(crate) fn require_subfolder_room(levels: usize) -> AppResult<()> {
+    if levels >= 15 {
+        return Err(AppError::Unprocessable(
+            "at most 15 folder levels are allowed".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Shared owner primitive; the caller holds the authorized space mutation transaction.
@@ -1078,12 +1144,16 @@ pub(crate) async fn create_folder_in_transaction(
     if let Some(id) = parent_id {
         crate::knowledge_bases::documents::require_manual_folder(&mut *conn, id).await?;
     }
-    if parent
-        .as_ref()
-        .is_some_and(|p| p.path.split('/').filter(|s| !s.is_empty()).count() >= 15)
+    if let Some(parent) = &parent {
+        require_subfolder_room(parent.path.split('/').filter(|s| !s.is_empty()).count())?;
+    }
+    if db::folder_named(&mut *conn, space_id, parent_id, &name)
+        .await?
+        .is_some()
     {
-        return Err(AppError::Unprocessable(
-            "at most 15 folder levels are allowed".into(),
+        return Err(crate::documents::conflict(
+            "name_conflict",
+            "A folder with this name already exists here",
         ));
     }
     let id = Uuid::new_v4();
@@ -1097,4 +1167,54 @@ pub(crate) async fn create_folder_in_transaction(
     };
     let folder = db::insert_folder(&mut *conn, &folder).await?;
     Ok(folder)
+}
+
+/// Renames a live folder for `caller`, who needs Write on its space, with `join`; a folder
+/// that already has the name is left as it is.
+pub async fn rename_folder(
+    pool: &PgPool,
+    caller: &str,
+    id: Uuid,
+    name: &str,
+    mut join: impl Join<()>,
+) -> AppResult<()> {
+    let space_id = db::folder(pool, id).await?.space_id;
+    let (mut tx, _) = governance_mutation(pool, caller, space_id, Permission::Write).await?;
+    join.begin(&mut tx).await?;
+    rename_folder_in(&mut tx, space_id, id, name).await?;
+    let joined = join.written(&mut tx, &()).await?;
+    tx.commit().await?;
+    joined.committed();
+    Ok(())
+}
+
+/// Renames live folder `id` of `space_id`, in the caller's authorized transaction under
+/// the exclusive organization lock; false when it already had the name. Refuses a folder a
+/// knowledge base manages and a name another folder of the same parent has.
+pub(crate) async fn rename_folder_in(
+    conn: &mut PgConnection,
+    space_id: Uuid,
+    id: Uuid,
+    name: &str,
+) -> AppResult<bool> {
+    let name = folder_name(name)?;
+    let folder = db::folder(&mut *conn, id).await?;
+    if folder.space_id != space_id {
+        return Err(AppError::NotFound);
+    }
+    crate::knowledge_bases::documents::require_manual_folder(&mut *conn, id).await?;
+    if folder.name == name {
+        return Ok(false);
+    }
+    if db::folder_named(&mut *conn, space_id, folder.parent_id, &name)
+        .await?
+        .is_some()
+    {
+        return Err(crate::documents::conflict(
+            "name_conflict",
+            "A folder with this name already exists here",
+        ));
+    }
+    db::rename_folder(&mut *conn, id, &name).await?;
+    Ok(true)
 }

@@ -23,7 +23,7 @@ import {
   type DocumentLibrarySelection,
   DOCUMENT_SELECTION_SUPPORTED,
 } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
-import { DragEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { DragEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useLocation } from "react-router-dom";
 import { useSelector } from "react-redux";
 import { useTranslation } from "react-i18next";
@@ -91,7 +91,7 @@ import { useComposerRecall } from "./useComposerRecall";
 import { useInitialPrompt } from "./useInitialPrompt";
 import { useUploadWarningAcknowledgement } from "../../../core/hooks/useUploadWarningAcknowledgement";
 import { usePastedFiles } from "./usePastedFiles";
-import type { AttachmentSource } from "@rework/types/attachments";
+import type { AttachmentSource, SessionAttachment } from "@rework/types/attachments";
 import {
   useMySpacesQuery,
   useLazyGetPromptQuery,
@@ -99,7 +99,12 @@ import {
   useGetSpaceContextChainQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
-import type { MySpace, PromptSummary, SpaceContextSection } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  ManagedAgentInstanceSummary,
+  MySpace,
+  PromptSummary,
+  SpaceContextSection,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { resolveAgentSpace } from "../TeamAgentsPage/weaverAgents";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { usePreviewSkillQuery } from "../../../../slices/controlPlane/controlPlaneOpenApi";
@@ -160,14 +165,36 @@ export default function ManagedChatPage() {
   );
 }
 
-function ManagedChatContent({
+/** The chat inside another page (the process editor's assistant): its page gives
+ * the agent, its header and what shows above the composer. It lives in the page's
+ * card: no launcher rail, no commands, no model or tool settings. */
+export interface EmbeddedChat {
+  /** An agent no list shows. */
+  agent: ManagedAgentInstanceSummary;
+  /** Shown instead of the welcome block of an empty conversation. */
+  welcome: ReactNode;
+  /** The composer's placeholder: there are no commands to announce. */
+  placeholder: string;
+  /** Registers the conversation the first message opens, linked to what the page edits. */
+  createSession: (sessionId: string) => Promise<unknown>;
+  /** Shown above the composer, from the conversation's attachments. */
+  aboveComposer?: (attachments: SessionAttachment[]) => ReactNode;
+  /** A turn starts (true) or ends (false). */
+  onBusyChange?: (busy: boolean) => void;
+  /** Runs before a new turn is sent; false keeps the message in the composer. */
+  beforeTurn?: () => Promise<boolean>;
+}
+
+export function ManagedChatContent({
   space,
   agentInstanceId,
   personalSpaceId,
+  embedded,
 }: {
   space: MySpace;
   agentInstanceId: string;
   personalSpaceId?: string;
+  embedded?: EmbeddedChat;
 }) {
   const { t, i18n } = useTranslation();
   const { agentsNicknameSingular, agentIconName } = useFrontendProperties();
@@ -217,7 +244,18 @@ function ManagedChatContent({
   const team = { id: space.id, name: space.name };
   const isAdmin =
     space.kind === "personal" || space.roles.some((role) => role === "owner" || role === "organization_admin");
-  const chat = useManagedChat({ teamId, spaceId: space.id, agentInstanceId });
+  const chat = useManagedChat({
+    teamId,
+    spaceId: space.id,
+    agentInstanceId,
+    agent: embedded?.agent,
+    createSession: embedded?.createSession,
+    beforeTurn: embedded?.beforeTurn,
+  });
+  const onBusyChange = embedded?.onBusyChange;
+  useEffect(() => {
+    onBusyChange?.(chat.waitResponse);
+  }, [chat.waitResponse, onBusyChange]);
   const panelCapabilityIds =
     !chat.capabilityIds.includes(DIAGRAM_CAPABILITY) &&
     chat.threadMessages.some((message) => message.uiParts?.some(diagramPart))
@@ -256,8 +294,9 @@ function ManagedChatContent({
             : { kind: "delegation", ...delegation },
         );
       },
+      folded: !!embedded,
     }),
-    [openSkill, traceEntries, chat.messages],
+    [openSkill, traceEntries, chat.messages, embedded],
   );
   // Kept after close, so the panel still shows its conversation while it slides out.
   const lastDelegation = useRef<OpenedDelegation | null>(null);
@@ -821,6 +860,7 @@ function ManagedChatContent({
     input: chat.input,
     setInput: chat.setInput,
     send: () => void chat.handleSend(),
+    focusEnd: () => setFocusEndRequestId((n) => n + 1),
     ready:
       !composerInputDisabled && !chat.waitResponse && !chat.attachmentsUploading && chat.agentInstance !== undefined,
   });
@@ -829,7 +869,7 @@ function ManagedChatContent({
   // Prompts and skills resolve on submit; conversation actions run on selection.
   const deleteConversation = useDeleteConversation(space.id);
   const commands = useComposerCommands({
-    enabled: !chat.executionDisabled,
+    enabled: !chat.executionDisabled && !embedded,
     onChatAction: (action) => {
       if (composerSendDisabled || tourBlocksSend) return;
       if (action === "fork") {
@@ -995,12 +1035,17 @@ function ManagedChatContent({
         placeholder={
           chat.isReadOnly
             ? t("chatbot.readOnlyComposerPlaceholder")
-            : (commands.selectedSkillArgumentHint ??
+            : (embedded?.placeholder ??
+              commands.selectedSkillArgumentHint ??
               t(commands.selectedSkills.length ? "chatbot.skills.requestPlaceholder" : "chatbot.composerPlaceholder"))
         }
-        accessibleDescription={t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
-          agentsNicknameSingular,
-        })}
+        accessibleDescription={
+          !chat.isReadOnly && embedded
+            ? embedded.placeholder
+            : t(chat.isReadOnly ? "chatbot.deletedAgentTooltip" : "chatbot.composerPlaceholder", {
+                agentsNicknameSingular,
+              })
+        }
         commandTrigger={{
           ...mentions.trigger,
           onDraftEdit: (edits) => {
@@ -1063,14 +1108,17 @@ function ManagedChatContent({
           </>
         }
         rightExtraSlot={
-          <ReasoningChip
-            chatControls={chat.chatControls}
-            composer={composerState}
-            disabled={composerControlsDisabled}
-            effectiveModel={chat.models}
-            chatProfileId={chat.chatProfileId}
-            onChatProfileChange={chat.setChatProfileId}
-          />
+          // The organization chooses an embedded assistant's model.
+          embedded ? undefined : (
+            <ReasoningChip
+              chatControls={chat.chatControls}
+              composer={composerState}
+              disabled={composerControlsDisabled}
+              effectiveModel={chat.models}
+              chatProfileId={chat.chatProfileId}
+              onChatProfileChange={chat.setChatProfileId}
+            />
+          )
         }
         leftSlot={
           <>
@@ -1091,7 +1139,7 @@ function ManagedChatContent({
                 disabled={composerControlsDisabled}
               />
             )}
-            {hasToolControls && (
+            {hasToolControls && !embedded && (
               <ComposerActionsMenu
                 disabled={composerControlsDisabled}
                 tourAnchor={TOUR_ANCHORS.chatTools}
@@ -1188,27 +1236,34 @@ function ManagedChatContent({
   ];
 
   // The conversation can no longer continue: the composer gives way to the way out.
-  const composerArea =
-    chat.agentConfigurationChanged && !chat.waitResponse ? (
-      <div className={styles.agentChangedBar}>
-        <div className={styles.agentChangedCard} role="status">
-          <p>{t("chatbot.agentConfigurationChanged")}</p>
-          <Button color="primary" variant="filled" size="medium" onClick={chat.startNewConversation}>
-            {t("chatbot.newConversation")}
-          </Button>
+  const composerArea = (
+    <>
+      {embedded?.aboveComposer?.(chat.persistedAttachments)}
+      {chat.agentConfigurationChanged && !chat.waitResponse ? (
+        <div className={styles.agentChangedBar}>
+          <div className={styles.agentChangedCard} role="status">
+            <p>{t("chatbot.agentConfigurationChanged")}</p>
+            <Button color="primary" variant="filled" size="medium" onClick={chat.startNewConversation}>
+              {t("chatbot.newConversation")}
+            </Button>
+          </div>
         </div>
-      </div>
-    ) : (
-      composer
-    );
+      ) : (
+        composer
+      )}
+    </>
+  );
 
   return (
     <DiagramHistoryUrlContext.Provider value={chat.diagramHistoryUrl}>
       <TraceDrawerProvider value={traceDrawerApi}>
         <div
-          className={styles.page}
-          data-shell-inset="none"
-          data-shell-card="none"
+          className={embedded ? `${styles.page} ${styles.embedded}` : styles.page}
+          // The full-page chat draws its own cards; an embedded one stays in its page's card.
+          data-shell-inset={embedded ? undefined : "none"}
+          data-shell-card={embedded ? undefined : "none"}
+          // A narrow side panel: the shared conversation pieces use the whole width.
+          data-chat-layout={embedded ? "panel" : undefined}
           onDragEnter={handleDragOver}
           onDragOver={handleDragOver}
           onDragLeave={(event) => {
@@ -1232,64 +1287,67 @@ function ManagedChatContent({
           <div className={styles.pageBody}>
             <div className={styles.leftStack} ref={chatColumnRef}>
               {/* Conversation header, inside the chat card. On a new conversation it only
-                holds the panel toggle: the welcome block names the agent. */}
-              <div className={styles.topBar}>
-                <div className={styles.topBarInner}>
-                  <ChatNavPanelToggle />
-                  {!(isInitialState && chat.sessionId == null) && (
-                    <>
-                      <div className={styles.topBarTitle}>
-                        {chat.isReadOnly ? (
-                          <Tooltip
-                            text={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
-                          >
-                            <span
-                              className={`${styles.topBarAgentName} ${styles.deletedAgent}`}
-                              data-agent-deleted="true"
-                              tabIndex={0}
-                              aria-label={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
+                holds the panel toggle: the welcome block names the agent. An embedded
+                chat sits under its page's own header. */}
+              {!embedded && (
+                <div className={styles.topBar}>
+                  <div className={styles.topBarInner}>
+                    <ChatNavPanelToggle />
+                    {!(isInitialState && chat.sessionId == null) && (
+                      <>
+                        <div className={styles.topBarTitle}>
+                          {chat.isReadOnly ? (
+                            <Tooltip
+                              text={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
                             >
-                              <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} title="" />
-                              <span className={styles.deletedAgentSuffix}>{t("chatbot.deletedAgentSuffix")}</span>
-                            </span>
-                          </Tooltip>
-                        ) : (
-                          <div className={styles.topBarAgentName}>
-                            <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} />
-                          </div>
-                        )}
-                        {chat.sessionId && chat.sessionTitle != null && (
-                          <SessionTitleEditor
-                            key={chat.sessionId}
-                            title={chat.sessionTitle}
-                            onCommit={chat.commitTitle}
-                          />
-                        )}
-                      </div>
-                      <div className={styles.topBarRight}>
-                        {conversationTokens.total_tokens > 0 && (
-                          <span className={styles.conversationTokens}>
-                            {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
-                          </span>
-                        )}
-                        {chat.sessionId && (!chat.executionDisabled || chat.agentConfigurationChanged) && (
-                          <Tooltip text={t("chatbot.newConversation")}>
-                            <IconButton
-                              variant="icon"
-                              size="medium"
-                              color="on-surface-retreat"
-                              icon={{ category: "outlined", type: "add_comment" }}
-                              aria-label={t("chatbot.newConversation")}
-                              onClick={chat.startNewConversation}
-                              data-tour={TOUR_ANCHORS.chatNewConversation}
+                              <span
+                                className={`${styles.topBarAgentName} ${styles.deletedAgent}`}
+                                data-agent-deleted="true"
+                                tabIndex={0}
+                                aria-label={`${chat.agentDisplayName} - ${t("chatbot.deletedAgentTooltip", { agentsNicknameSingular })}`}
+                              >
+                                <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} title="" />
+                                <span className={styles.deletedAgentSuffix}>{t("chatbot.deletedAgentSuffix")}</span>
+                              </span>
+                            </Tooltip>
+                          ) : (
+                            <div className={styles.topBarAgentName}>
+                              <Chip size="large" leading={agentChipIcon} label={chat.agentDisplayName} />
+                            </div>
+                          )}
+                          {chat.sessionId && chat.sessionTitle != null && (
+                            <SessionTitleEditor
+                              key={chat.sessionId}
+                              title={chat.sessionTitle}
+                              onCommit={chat.commitTitle}
                             />
-                          </Tooltip>
-                        )}
-                      </div>
-                    </>
-                  )}
+                          )}
+                        </div>
+                        <div className={styles.topBarRight}>
+                          {conversationTokens.total_tokens > 0 && (
+                            <span className={styles.conversationTokens}>
+                              {t("chatbot.conversationTokenUsage.total", { count: conversationTokens.total_tokens })}
+                            </span>
+                          )}
+                          {chat.sessionId && (!chat.executionDisabled || chat.agentConfigurationChanged) && (
+                            <Tooltip text={t("chatbot.newConversation")}>
+                              <IconButton
+                                variant="icon"
+                                size="medium"
+                                color="on-surface-retreat"
+                                icon={{ category: "outlined", type: "add_comment" }}
+                                aria-label={t("chatbot.newConversation")}
+                                onClick={chat.startNewConversation}
+                                data-tour={TOUR_ANCHORS.chatNewConversation}
+                              />
+                            </Tooltip>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
               {/* Conversation column — holds only the main column now. */}
               <div className={styles.contentRow}>
                 <div className={styles.mainColumn} data-chat-main>
@@ -1317,7 +1375,10 @@ function ManagedChatContent({
                       role="region"
                       aria-label={t("chatbot.conversationAriaLabel")}
                     >
-                      {isInitialState ? (
+                      {isInitialState && embedded ? (
+                        // A narrow panel keeps its composer at the bottom from the start.
+                        <div className={styles.initialStage}>{embedded.welcome}</div>
+                      ) : isInitialState ? (
                         <div className={styles.initialStage}>
                           <ManagedChatWelcome agent={chat.agentInstance} />
                           {conversationNotice}
@@ -1367,7 +1428,7 @@ function ManagedChatContent({
                         />
                       )}
                     </div>
-                    {!isInitialState && (
+                    {!isInitialState && !embedded && (
                       <ConversationOutlineRail
                         turnIds={outlineTurnIds}
                         activeId={activeTurnId}
@@ -1388,11 +1449,13 @@ function ManagedChatContent({
                     </div>
                   )}
 
-                  {!isInitialState && (
+                  {(!isInitialState || embedded) && (
                     <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
                       {conversationNotice}
                       {composerArea}
-                      <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
+                      <div className={styles.aiDisclaimer}>
+                        {t(embedded ? "chatbot.aiDisclaimerShort" : "chatbot.aiDisclaimer")}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1401,11 +1464,13 @@ function ManagedChatContent({
 
             {/* Capability side-panel slot — sibling of the left stack: its push
             drawer reflows the chat card, header included. */}
-            <CapabilitySidePanelHost
-              capabilityIds={panelCapabilityIds}
-              activeKey={activeCapabilityKey}
-              onActiveKeyChange={handleCapabilityPanelChange}
-            />
+            {!embedded && (
+              <CapabilitySidePanelHost
+                capabilityIds={panelCapabilityIds}
+                activeKey={activeCapabilityKey}
+                onActiveKeyChange={handleCapabilityPanelChange}
+              />
+            )}
 
             <SkillDetailPanel
               open={!!previewSkillId || activePushDrawer?.kind === "skill-file"}
@@ -1559,13 +1624,15 @@ function ManagedChatContent({
 
           {/* Launcher rail — page-root sibling of the body, outside the cards, at
             the far right. */}
-          <ChatLauncherRail
-            capabilityIds={panelCapabilityIds}
-            activeKey={activeCapabilityKey}
-            onActiveKeyChange={handleCapabilityPanelChange}
-            launchers={railLaunchers}
-            footerLaunchers={footerLaunchers}
-          />
+          {!embedded && (
+            <ChatLauncherRail
+              capabilityIds={panelCapabilityIds}
+              activeKey={activeCapabilityKey}
+              onActiveKeyChange={handleCapabilityPanelChange}
+              launchers={railLaunchers}
+              footerLaunchers={footerLaunchers}
+            />
+          )}
 
           <TraceDetailDrawer
             entry={selectedTraceEntry}

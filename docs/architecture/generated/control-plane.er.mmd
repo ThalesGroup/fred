@@ -32,7 +32,6 @@ erDiagram
 "control_plane.generation" }o--|| "control_plane.document_processing" : "processing_id, document_id"
 "control_plane.artifact" }o--|| "control_plane.generation" : "generation_id"
 "control_plane.storage_budget" }o--|| "control_plane.space" : "space_id"
-"control_plane.document_move" }o--|| "control_plane.document" : "document_id"
 "control_plane.agent_instance" }o--|| "control_plane.space" : "space_id"
 "control_plane.kb_service" }o--|| "control_plane.space" : "organization_id"
 "control_plane.capability_source" |o--o| "control_plane.runtime_catalog" : "runtime_id"
@@ -106,6 +105,7 @@ erDiagram
 "control_plane.skill" }o--|| "control_plane.space" : "space_id"
 "control_plane.organization_prompt_settings" |o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_prompt_settings" }o--o| "control_plane.model_offer" : "creation_model_source_id, creation_model_upstream_id"
+"control_plane.organization_prompt_settings" }o--o| "control_plane.model_offer" : "process_model_source_id, process_model_upstream_id"
 "control_plane.organization_home_settings" |o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_home_agent" }o--|| "control_plane.agent_instance" : "agent_instance_id"
 "control_plane.organization_home_agent" }o--|| "control_plane.organization_home_settings" : "organization_id"
@@ -168,6 +168,17 @@ erDiagram
 "control_plane.mcp_oauth_workforce_session" }o--|| "control_plane.space" : "organization_id"
 "control_plane.mcp_oauth_callback" }o--|| "control_plane.space" : "organization_id"
 "control_plane.mcp_oauth_callback" }o--|| "control_plane.mcp_connection" : "connection_id, organization_id, configuration_id"
+"control_plane.process_definition" }o--|| "control_plane.space" : "space_id"
+"control_plane.process_version" }o--|| "control_plane.process_definition" : "definition_id"
+"control_plane.process_instance" |o--|| "control_plane.space" : "space_id"
+"control_plane.process_instance" }o--o| "control_plane.process_version" : "source_definition_id, source_version"
+"control_plane.process_event" }o--|| "control_plane.process_instance" : "space_id"
+"control_plane.process_conversation" |o--|| "control_plane.session_metadata" : "session_id"
+"control_plane.process_conversation" }o--o| "control_plane.process_definition" : "definition_id"
+"control_plane.process_conversation" }o--o| "control_plane.process_instance" : "project_space_id"
+"control_plane.project_team_agent" }o--|| "control_plane.agent_instance" : "agent_instance_id, team_space_id"
+"control_plane.project_team_agent" }o--|| "control_plane.space" : "project_space_id, team_space_id"
+"control_plane.agent_action" }o--|| "control_plane.session_metadata" : "session_id, space_id"
 
 "control_plane.deletion" {
   uuid id
@@ -251,6 +262,7 @@ erDiagram
   timestamp_with_time_zone published_at
   timestamp_with_time_zone cleanup_after
   timestamp_with_time_zone cleaned_at
+  timestamp_with_time_zone replaced_at
 }
 "control_plane.document_current" {
   uuid id
@@ -392,6 +404,11 @@ erDiagram
   text source_key
   text source_version
   text request_fingerprint
+  uuid origin_session_id
+  uuid agent_instance_id
+  varchar_255_ agent_name
+  text kind
+  interval keep_replaced
 }
 "control_plane.document_processing" {
   uuid id
@@ -424,6 +441,7 @@ erDiagram
   uuid expected_content_id FK
   uuid expected_generation_id
   uuid kb_run_id FK
+  timestamp_with_time_zone cancel_due_at
 }
 "control_plane.generation" {
   uuid id
@@ -460,19 +478,6 @@ erDiagram
   bigint used_bytes
   bigint reserved_bytes
 }
-"control_plane.document_move" {
-  uuid id
-  uuid document_id FK
-  text actor
-  uuid source_space_id
-  uuid source_folder_id
-  uuid destination_space_id
-  uuid destination_folder_id
-  uuid generation_id
-  text phase
-  timestamp_with_time_zone created_at
-  timestamp_with_time_zone finished_at
-}
 "control_plane.agent_instance" {
   uuid agent_instance_id
   uuid space_id FK
@@ -490,6 +495,9 @@ erDiagram
   bigint configuration_revision
   text logical_name
   boolean discoverable
+  text platform_role
+  text usage_validated_by
+  timestamp_with_time_zone usage_validated_at
 }
 "control_plane.runtime_catalog" {
   text runtime_id
@@ -601,6 +609,7 @@ erDiagram
   uuid space_id FK
   text subject
   text role
+  timestamp_with_time_zone granted_at
 }
 "control_plane.agent_template_policy" {
   uuid organization_id FK
@@ -904,6 +913,14 @@ erDiagram
   timestamp_with_time_zone creation_text_updated_at
   text creation_updated_by
   timestamp_with_time_zone creation_updated_at
+  text process_text
+  text process_model_source_id FK
+  text process_model_upstream_id FK
+  boolean process_reasoning
+  text process_text_updated_by
+  timestamp_with_time_zone process_text_updated_at
+  text process_updated_by
+  timestamp_with_time_zone process_updated_at
 }
 "control_plane.organization_home_settings" {
   uuid organization_id FK
@@ -1324,4 +1341,107 @@ erDiagram
   text person
   bytea encrypted_payload
   timestamp_with_time_zone expires_at
+}
+"control_plane.process_definition" {
+  uuid id
+  uuid space_id FK
+  text draft_yaml
+  integer draft_revision
+  boolean draft_valid
+  text key
+  text name
+  text description
+  text published_key
+  text created_by
+  timestamp_with_time_zone created_at
+  text updated_by
+  timestamp_with_time_zone updated_at
+  timestamp_with_time_zone archived_at
+}
+"control_plane.process_version" {
+  uuid definition_id FK
+  integer version
+  text yaml
+  text key
+  text name
+  text published_by
+  timestamp_with_time_zone published_at
+}
+"control_plane.process_instance" {
+  uuid space_id FK
+  uuid source_definition_id FK
+  integer source_version FK
+  text applied_yaml
+  integer applied_revision
+  text draft_yaml
+  integer draft_revision
+  jsonb role_assignments
+  jsonb state
+  integer state_revision
+  text status
+  text created_by
+  timestamp_with_time_zone created_at
+  timestamp_with_time_zone updated_at
+  jsonb folders
+  jsonb wiki_pages
+  text language
+}
+"control_plane.process_event" {
+  uuid id
+  uuid space_id FK
+  uuid request_id
+  text kind
+  text target
+  text comment
+  text actor
+  timestamp_with_time_zone at
+  jsonb snapshot
+}
+"control_plane.process_conversation" {
+  uuid session_id FK
+  uuid definition_id FK
+  uuid project_space_id FK
+  timestamp_with_time_zone created_at
+}
+"control_plane.project_team_agent" {
+  uuid project_space_id FK
+  uuid team_space_id FK
+  uuid agent_instance_id FK
+  timestamp_with_time_zone created_at
+}
+"control_plane.agent_action" {
+  uuid id
+  uuid session_id FK
+  uuid space_id FK
+  text actor
+  uuid agent_instance_id
+  varchar_255_ agent_name
+  text invocation
+  text input_digest
+  text kind
+  jsonb request
+  jsonb preview
+  text status
+  smallint attempt
+  timestamp_with_time_zone created_at
+  timestamp_with_time_zone expires_at
+  timestamp_with_time_zone decided_at
+  jsonb result
+  text error_code
+  text error_message
+}
+"control_plane.document_version" {
+  uuid id
+  uuid document_id
+  text kind
+  uuid source_content_id
+  text object_key
+  text mime
+  bigint size
+  text sha256
+  timestamp_with_time_zone published_at
+  timestamp_with_time_zone cleanup_after
+  timestamp_with_time_zone cleaned_at
+  timestamp_with_time_zone replaced_at
+  boolean current
 }

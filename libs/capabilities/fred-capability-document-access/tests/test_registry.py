@@ -35,6 +35,8 @@ from fred_sdk.contracts.capability import AgentCapability
 from fred_sdk.contracts.models import TeamScopePolicy
 
 _CAPABILITY_ID = "document_access"
+# The package also ships the document folders tools.
+_DECLARED = {_CAPABILITY_ID, "document_organization"}
 _FOLDER_ID = "00000000-0000-0000-0000-000000000201"
 
 
@@ -49,8 +51,8 @@ def _declared_entry_points():
 def test_installed_distribution_declares_the_capability() -> None:
     entries = _declared_entry_points()
 
-    assert {entry.name for entry in entries} == {_CAPABILITY_ID}
-    assert issubclass(entries[0].load(), AgentCapability)
+    assert {entry.name for entry in entries} == _DECLARED
+    assert all(issubclass(entry.load(), AgentCapability) for entry in entries)
 
 
 def test_declared_entry_point_boots_into_a_registry() -> None:
@@ -58,7 +60,7 @@ def test_declared_entry_point_boots_into_a_registry() -> None:
 
     registered = registry.discover(entry_points=_declared_entry_points())
 
-    assert set(registered) == {_CAPABILITY_ID}
+    assert set(registered) == _DECLARED
     # An empty env must not trip `_validate_required_env`: this capability
     # declares no required env var, so a bare pod boot must not fail.
     registry.validate(env={})
@@ -67,7 +69,7 @@ def test_declared_entry_point_boots_into_a_registry() -> None:
 def test_capability_stays_default_on() -> None:
     # Unlike its siblings: baseline document access is deliberately not behind
     # a per-team admin gate, so installing this package makes it available.
-    (entry,) = _declared_entry_points()
+    (entry,) = [e for e in _declared_entry_points() if e.name == _CAPABILITY_ID]
 
     assert entry.load().manifest.team_scope == TeamScopePolicy.DEFAULT_ON
 
@@ -79,7 +81,7 @@ def _registry() -> CapabilityRegistry:
 
 
 def _envelope(config: dict[str, object]) -> dict[str, object]:
-    version = _declared_entry_points()[0].load().manifest.version
+    version = _registry().capability(_CAPABILITY_ID).manifest.version
     return {"schema_version": version, "config": config}
 
 

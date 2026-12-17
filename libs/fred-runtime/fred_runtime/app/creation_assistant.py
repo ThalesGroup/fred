@@ -16,8 +16,8 @@
 Agent creation assistant behind `POST /agents/creation-assistant/draft`.
 
 One structured call to a chat model turns a non-expert's description into a
-draft agent: short name, role and description, system prompt, recommended
-capabilities. Neither the description nor any drafted text is ever logged.
+draft agent: short name, role and description, Engagement (usage statement),
+system prompt, recommended capabilities. Neither the description nor any drafted text is ever logged.
 """
 
 from __future__ import annotations
@@ -40,6 +40,7 @@ from fred_sdk.contracts.agent_draft import (
     MAX_DRAFT_DESCRIPTION_CHARS,
     MAX_DRAFT_NAME_CHARS,
     MAX_DRAFT_ROLE_CHARS,
+    MAX_DRAFT_USAGE_STATEMENT_CHARS,
     AgentDraftAdmission,
     AgentDraftPodRequest,
     AgentDraftRequest,
@@ -76,14 +77,19 @@ USAGE_METRIC = "agent.creation_assistant_completed"
 
 # Bump on every edit of the text below (a test pins its hash): the admin page
 # warns when the default changed after an admin overrode it.
-CREATION_ASSISTANT_REVISED_AT = "2026-12-07"
+CREATION_ASSISTANT_REVISED_AT = "2026-12-11"
 
+# The "Usage statement" section drafts the agent form's Engagement text. That
+# text is what the organization's information security team reads to assess an
+# agent: its uses, its typical users, the data it handles and the risks its use
+# carries. Hence a conservative draft: never understate a risk, never invent a
+# fact, and name what the creator must confirm instead of guessing.
 CREATION_ASSISTANT_SYSTEM_PROMPT = """\
 You write system prompts for AI assistants ("agents") that people create for \
 themselves and their team at work. The person describing the agent is usually \
 not an AI specialist. Turn their plain description into a short name, role \
-and description for the agent, the best possible system prompt for it, and \
-the capabilities it needs.
+and description for the agent, the best possible system prompt for it, the \
+capabilities it needs, and its usage statement.
 
 # How the agent's final instructions are assembled
 
@@ -238,6 +244,36 @@ without a final period, for example "HR assistant" or "Meeting notes writer".
 - Description: one plain sentence of at most 140 characters telling a \
 colleague what the agent helps with.
 
+# Usage statement
+
+`usage_statement` fills the agent form's "Engagement" field. Its reader is the \
+organization's information security team: from it alone they assess the \
+agent, so it must be factual and specific, and must never understate a risk. \
+Write plain text without Markdown: short lines, each starting with a label \
+in {language} followed by a colon, covering in this order:
+- Purpose: what the agent does and for which work, in one or two sentences.
+- Users: the typical profiles who will use it (roles or jobs, never people's \
+names). Unless the description says otherwise, they are the members of the \
+space where the agent is created, as stated with the description.
+- Data used: what the agent works on and where it comes from: what users \
+send in the conversation, and what each recommended capability gives it \
+access to (for example the space's documents, or the web). State the \
+sensitivity of that data only when the description makes it clear (personal \
+data, client data, contracts, health, finance...).
+- Outputs: what it produces (answers, files, pages...) and whether they may \
+leave the team, when the description says so.
+- Risks and impact: the concrete consequences for the organization of a \
+wrong or incomplete output, of data exposure, and of users relying on it \
+without checking, sized to the job described.
+- Safeguards: the human checks that apply, for example a person reviews the \
+outputs before they are used or sent.
+- To confirm: what the description does not allow you to establish and the \
+creator must confirm (typically the data's sensitivity, who receives the \
+outputs, the impact of an error), rather than a guess.
+Never invent facts: no regulation, certification, classification level, \
+figure, system, team or person the description does not give. Aim for 80 to \
+200 words.
+
 # Choosing capabilities
 
 You receive the capabilities that can be turned on for this agent, each with \
@@ -275,6 +311,7 @@ vague, write a sensible prompt for the most likely intent.
 # Output
 
 - `name`, `role`, `description`: as described above, written in {language}.
+- `usage_statement`: as described above, written in {language}.
 - `system_prompt`: the agent's prompt, written in {language}.
 - `capability_ids`: the recommended capability ids.
 """
@@ -287,18 +324,33 @@ class _GeneratedDraft(BaseModel):
     capability_ids: list[str] = Field(
         description="Ids of the recommended capabilities, exactly as given."
     )
+    usage_statement: str = Field(
+        description="Plain-text Engagement statement for the security review: "
+        "purpose, users, data used, outputs, risks and impact, safeguards, to confirm."
+    )
     description: str = Field(description="One sentence, at most 140 characters.")
     role: str = Field(description="Short job label, at most 40 characters.")
     name: str = Field(description="Short memorable proper name, about 20 chars.")
 
 
+# Who uses an agent depends on where it is created: a fact the usage statement
+# states instead of guessing.
+_SPACE_USERS = {
+    "personal": "the creator's personal space: only the creator uses the agent",
+    "team": "a team space: the team's members use the agent",
+    "project": "a project space: the project's members use the agent",
+}
+
+
 def build_draft_messages(
     request: AgentDraftRequest,
     system_prompt_override: str | None = None,
+    space_kind: str | None = None,
 ) -> list[BaseMessage]:
     """The creation assistant's system message and the user's specification.
 
-    `system_prompt_override` is the admin-saved meta-prompt, if any."""
+    `system_prompt_override` is the admin-saved meta-prompt, if any;
+    `space_kind` is the admitted destination space's kind."""
     language = normalize_response_language(request.language)
     template = system_prompt_override or CREATION_ASSISTANT_SYSTEM_PROMPT
     system = template.replace("{language}", language)
@@ -324,9 +376,11 @@ def build_draft_messages(
         ]
     else:
         lines.append("(none: return an empty capability_ids list)")
+    if space_kind in _SPACE_USERS:
+        lines += ["", f"Where the agent is created: {_SPACE_USERS[space_kind]}."]
     lines += [
         "",
-        f"Write the name, role, description and prompt in {language}.",
+        f"Write the name, role, description, usage statement and prompt in {language}.",
     ]
     return [SystemMessage(content=system), HumanMessage(content="\n".join(lines))]
 
@@ -411,6 +465,21 @@ def _short_text(value: str, limit: int) -> str | None:
     return text or None
 
 
+def _usage_text(value: str, limit: int) -> str | None:
+    """Plain-text lines of at most `limit` characters in all, cut at a line or
+    word boundary; None when nothing is left."""
+    lines = (
+        " ".join(_MARKDOWN_MARKS.sub("", line).split()).lstrip("-• ")
+        for line in strip_reserved_prompt_tags(value).splitlines()
+    )
+    text = "\n".join(line for line in lines if line)
+    if len(text) > limit:
+        head = text[: limit + 1]
+        cut = max(head.rfind("\n"), head.rfind(" "))
+        text = (head[:cut] if cut > 0 else text[:limit]).rstrip(" ,;:-–—\n")
+    return text or None
+
+
 def _clean_result(
     generated: _GeneratedDraft, request: AgentDraftRequest
 ) -> AgentDraftResult:
@@ -422,6 +491,9 @@ def _clean_result(
         name=_short_text(generated.name, MAX_DRAFT_NAME_CHARS),
         role=_short_text(generated.role, MAX_DRAFT_ROLE_CHARS),
         description=_short_text(generated.description, MAX_DRAFT_DESCRIPTION_CHARS),
+        usage_statement=_usage_text(
+            generated.usage_statement, MAX_DRAFT_USAGE_STATEMENT_CHARS
+        ),
         system_prompt=prompt,
         capability_ids=ids,
     )
@@ -450,6 +522,7 @@ async def draft_agent(
     team_id: str | None = None,
     actor: KPIActor | None = None,
     deadline: float | None = None,
+    space_kind: str | None = None,
 ) -> AgentDraftResult:
     """Generate before `deadline` (loop time; default DRAFT_TIMEOUT_S from now)
     and map failures to HTTP errors.
@@ -463,7 +536,7 @@ async def draft_agent(
     outcome = "error"
     raws: list[object] = []
     run = _DraftRun(reasoning_configured=reasoning)
-    messages = build_draft_messages(request, system_prompt_override)
+    messages = build_draft_messages(request, system_prompt_override, space_kind)
     try:
         try:
             async with asyncio.timeout_at(deadline):
@@ -557,6 +630,7 @@ async def handle_draft_request(
             team_id=str(admission.space.id),
             actor=to_kpi_actor(caller),
             deadline=deadline,
+            space_kind=admission.space.kind,
         )
 
     return await run_admitted(

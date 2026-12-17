@@ -15,7 +15,7 @@ passages utilisés. Trois étapes, suivies d'une phase d'ajustement continue.
 
 ## 1. Rassembler les documents
 
-Sur la page [Ressources](/help/fr/features/resources), créez une
+Sur la page [Documents](/help/fr/features/resources), créez une
 **bibliothèque**, puis déposez-y vos documents. Attendez que l'étiquette
 **Traitement** disparaisse.
 

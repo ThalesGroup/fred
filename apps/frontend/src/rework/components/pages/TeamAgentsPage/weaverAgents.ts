@@ -17,9 +17,9 @@ export function resolveAgentSpace(spaces: MySpace[] | undefined, routeId: string
 }
 
 export function agentErrorText(error: unknown, t: TFunction): string {
-  if ((error as { data?: { code?: string } } | null)?.data?.code === "agent_capability_unavailable") {
-    return t("rework.weaverAgents.errors.capabilityUnavailable");
-  }
+  const code = (error as { data?: { code?: string } } | null)?.data?.code;
+  if (code === "agent_capability_unavailable") return t("rework.weaverAgents.errors.capabilityUnavailable");
+  if (code === "agent_engagement_not_validated") return t("rework.weaverAgents.errors.engagementNotValidated");
   const status = (error as { status?: number | string } | null)?.status;
   const key =
     typeof status === "number"
@@ -39,6 +39,7 @@ export function createAgentRequest(payload: AgentFormPayload): CreateAgentInstan
     role: payload.role || undefined,
     description: payload.description,
     usage_statement: payload.usageStatement,
+    usage_validated: payload.usageValidated,
     starter_prompts: payload.starterPrompts,
     starter_prompts_auto: payload.starterPromptsAuto,
     tuning_field_values: payload.tuningFieldValues as CreateAgentInstanceRequest["tuning_field_values"],
@@ -46,6 +47,11 @@ export function createAgentRequest(payload: AgentFormPayload): CreateAgentInstan
     capability_config_values: payload.capabilityConfigValues,
     recommended_model: payload.recommendedModel ?? undefined,
   };
+}
+
+/** Only an agent whose Engagement a person reviewed can be enabled. */
+export function engagementValidated(instance: Pick<ManagedAgentInstanceSummary, "usage_validated_at">) {
+  return !!instance.usage_validated_at;
 }
 
 export function hasTuningChanges(
@@ -74,6 +80,9 @@ export function updateAgentRequest(
   if (payload.discoverable !== undefined && payload.discoverable !== saved.discoverable)
     request.discoverable = payload.discoverable;
   if (payload.usageStatement !== saved.usage_statement) request.usage_statement = payload.usageStatement;
+  // A changed text needs a new review in the same save, or the server clears it.
+  if (request.usage_statement !== undefined || payload.usageValidated !== engagementValidated(saved))
+    request.usage_validated = payload.usageValidated;
   if (JSON.stringify(payload.starterPrompts) !== JSON.stringify(saved.starter_prompts))
     request.starter_prompts = payload.starterPrompts;
   if (payload.starterPromptsAuto !== saved.starter_prompts_auto)

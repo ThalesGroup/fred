@@ -340,36 +340,36 @@ class PgVectorStoreAdapter(BaseVectorStore):
             logger.exception("failed to update retrievable flag for document_uid=%s", document_uid)
             raise RuntimeError("Failed to update retrievable flag in PGVector.")
 
-    def set_chunks_retrievable(self, *, document_uid: str, chunk_ids: List[str], value: bool) -> None:
-        """Change inclusion of exactly these published chunks, in one transaction."""
+    def set_chunk_facts(self, *, document_uid: str, chunk_ids: List[str], facts: Mapping[str, Any]) -> None:
+        """Write the facts on exactly these published chunks, in one transaction."""
         with self._engine.begin() as conn:
             updated = conn.execute(
                 text(
                     """
                     UPDATE langchain_pg_embedding e
-                    SET cmetadata = jsonb_set(e.cmetadata, '{retrievable}', to_jsonb(CAST(:value AS boolean)))
+                    SET cmetadata = e.cmetadata || CAST(:facts AS jsonb)
                     FROM langchain_pg_collection c
                     WHERE e.collection_id = c.uuid AND c.name = :collection
                       AND e.cmetadata ->> 'document_uid' = :doc_uid AND e.cmetadata ->> 'chunk_uid' = ANY(:ids)
                     """
                 ),
-                {"collection": self.collection_name, "doc_uid": document_uid, "ids": list(chunk_ids), "value": bool(value)},
+                {"collection": self.collection_name, "doc_uid": document_uid, "ids": list(chunk_ids), "facts": json.dumps(dict(facts))},
             ).rowcount
             if updated != len(set(chunk_ids)):
                 raise RuntimeError("Published chunk inclusion was not fully applied.")
 
-    def verify_chunks_retrievable(self, *, document_uid: str, chunk_ids: List[str], value: bool) -> None:
-        """Verify exact published IDs without loading text."""
+    def verify_chunk_facts(self, *, document_uid: str, chunk_ids: List[str], facts: Mapping[str, Any]) -> None:
+        """Verify exact published IDs carry the facts, without loading text."""
         with self._engine.connect() as conn:
             matching = conn.scalar(
                 text(
                     """
                     SELECT count(*) FROM langchain_pg_embedding e JOIN langchain_pg_collection c ON c.uuid = e.collection_id
                     WHERE c.name = :collection AND e.cmetadata ->> 'document_uid' = :doc_uid
-                      AND e.cmetadata ->> 'chunk_uid' = ANY(:ids) AND e.cmetadata -> 'retrievable' = to_jsonb(CAST(:value AS boolean))
+                      AND e.cmetadata ->> 'chunk_uid' = ANY(:ids) AND e.cmetadata @> CAST(:facts AS jsonb)
                     """
                 ),
-                {"collection": self.collection_name, "doc_uid": document_uid, "ids": list(chunk_ids), "value": bool(value)},
+                {"collection": self.collection_name, "doc_uid": document_uid, "ids": list(chunk_ids), "facts": json.dumps(dict(facts))},
             )
         if matching != len(set(chunk_ids)):
             raise RuntimeError("Published chunk inclusion does not match.")

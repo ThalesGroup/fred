@@ -294,13 +294,27 @@ async fn prepare_execution(
     }
     let mut policy = enablement::Policy::load_for_space(&mut *tx, &space).await?;
     policy.observe_template(&template);
-    let selected = policy.effective_selection(
-        &space,
-        &current.source_runtime_id,
-        &current.source_agent_id,
-        &require_available_capabilities(&current.tuning.0, &template)?,
-    );
-    super::tuning::require_inventory(&template, &selected)?;
+    let platform = crate::process::is_platform_agent(&current);
+    // The platform agent's instructions, capabilities and model are the
+    // organization's settings of this turn; its capabilities are never offers.
+    let (selected, platform_model) = if platform {
+        let model =
+            crate::process::configure_turn(&mut tx, space.organization, &mut current.tuning.0)
+                .await?;
+        (
+            super::tuning::saved_selection(&current.tuning.0)?,
+            Some(model),
+        )
+    } else {
+        let selected = policy.effective_selection(
+            &space,
+            &current.source_runtime_id,
+            &current.source_agent_id,
+            &require_available_capabilities(&current.tuning.0, &template)?,
+        );
+        super::tuning::require_inventory(&template, &selected)?;
+        (selected, None)
+    };
     let mut readiness = crate::capability_preparation::effective_readiness(
         &mut tx,
         &policy,
@@ -312,8 +326,10 @@ async fn prepare_execution(
         .remove(&current.agent_instance_id)
         .unwrap_or_else(|| ("ready".into(), None));
     super::require_executable(&s, &space, &current)?;
-    enablement::require_usable(&policy, &space, &current.source_runtime_id, &selected)?;
-    let supports_skills = super::supports_skills(&template);
+    if !platform {
+        enablement::require_usable(&policy, &space, &current.source_runtime_id, &selected)?;
+    }
+    let supports_skills = !platform && super::supports_skills(&template);
     let skills = if supports_skills {
         Some(
             crate::skills::resolve(&mut tx, &user.uid, &space, false)
@@ -323,9 +339,16 @@ async fn prepare_execution(
     } else {
         None
     };
-    let model_choice = query.model_choice()?;
     let models = models::resolve_for_space(&mut tx, &space, &current.tuning.0).await?;
-    let decision = models::decide(&models, model_choice.as_ref(), query.reasoning, None);
+    // The organization chooses the process assistant's model, not the person.
+    let (model_choice, reasoning) = match platform_model {
+        Some((model, reasoning)) => (
+            model.or_else(|| models.policy.creation_assistant.clone()),
+            Some(reasoning),
+        ),
+        None => (query.model_choice()?, query.reasoning),
+    };
+    let decision = models::decide(&models, model_choice.as_ref(), reasoning, None);
     let (inference, model_error) = match decision {
         Ok(selection) => (Some(selection), None),
         Err(error) => (None, Some(error)),

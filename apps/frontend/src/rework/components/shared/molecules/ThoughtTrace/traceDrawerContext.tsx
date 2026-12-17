@@ -35,6 +35,9 @@ export interface TraceDrawerApi {
   /** Opens the conversation another agent held for a `delegate` call. Absent
    *  where no such panel exists (the row then offers no open action). */
   openDelegation?: (delegation: OpenedDelegation) => void;
+  /** Every trace opens folded on its summary line, and its toggle is not kept
+   *  as the person's preference (a narrow side panel). */
+  folded?: boolean;
 }
 
 /** A `delegate` call opened in the side panel. */

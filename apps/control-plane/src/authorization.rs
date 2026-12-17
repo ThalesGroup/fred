@@ -394,6 +394,41 @@ pub async fn set_agent_default_on(
         > 0)
 }
 
+/// A person acting with their own token: the extractor of every route that writes space
+/// content or takes a process decision. A workload acting for them may read and propose
+/// an agent action, never carry it out (arc42 §3.7).
+pub struct HumanActor(crate::auth::CurrentUser);
+impl HumanActor {
+    pub fn uid(&self) -> &str {
+        &self.0.uid
+    }
+    /// The person's token, which must stay current during a write.
+    pub fn token(&self) -> &crate::auth::CurrentUser {
+        &self.0
+    }
+}
+impl axum::extract::FromRequestParts<crate::api::AppState> for HumanActor {
+    type Rejection = axum::response::Response;
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &crate::api::AppState,
+    ) -> Result<Self, Self::Rejection> {
+        use axum::response::IntoResponse;
+        let crate::onboarding::AdmittedUser(user) =
+            crate::onboarding::AdmittedUser::from_request_parts(parts, state).await?;
+        // A workload token is refused, whoever it names.
+        if user.is_workload() {
+            return Err(AppError::problem(
+                axum::http::StatusCode::FORBIDDEN,
+                "delegated_write_refused",
+                "Only the person, with their own token, can do this; an agent proposes it to them.",
+            )
+            .into_response());
+        }
+        Ok(Self(user))
+    }
+}
+
 /// Decision endpoints admit a workload assertion; ordinary user APIs retain their extractor.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -32,7 +32,9 @@ confiez. Deux packs choisissent où il regarde ; activez-en un ou les deux :
 - **Documents de l'espace** - l'agent recherche dans les documents de l'espace
   où il est utilisé, et dans ceux de son espace d'origine (équipe ou
   organisation), puis cite les passages utiles. Vous pouvez le limiter à
-  certains dossiers de son espace d'origine.
+  certains dossiers de son espace d'origine. Ce pack active aussi
+  [Dossiers de documents](/help/fr/features/capabilities#dossiers-de-documents) : l'agent peut ranger les
+  documents de l'espace de la conversation, toujours avec votre accord.
 
 Un agent ne voit rien d'autre : un agent de projet ne lit que les documents du
 projet, jamais ceux de l'équipe ; un agent d'équipe utilisé dans l'équipe ne lit
@@ -41,7 +43,7 @@ projet, plus les dossiers de l'équipe qui lui sont attribués.
 
 Avec l'un ou l'autre pack, l'agent peut aussi lire le texte d'un document ou
 en relever les informations demandées. Les façons de lire sont détaillées
-sur [Les ressources](/help/fr/features/resources).
+sur [Les documents](/help/fr/features/resources).
 
 **Ses limites** - dans son espace d'origine, la recherche ne voit que les
 bibliothèques rattachées à l'agent. Une pièce jointe reste dans sa conversation
@@ -172,6 +174,102 @@ choisissez un modèle plus puissant.
 L'agent le retient, et l'applique dans les conversations suivantes, y compris
 celles de vos collègues.
 
+### Processus du projet
+
+**Ce qu'elle fait** — dans un projet qui suit un processus, l'agent sait où en
+est le travail : les phases et les activités, ce qui est fait ou en cours, les
+points de décision, qui les décide et leur décision, les documents attendus et les
+livrables déjà reliés. Il range un
+document dans le dossier des livrables d'une activité (**Livrables**, ou
+**Deliverables** dans un processus associé en anglais) : une pièce jointe, un
+fichier qu'il vient de produire ou un document du projet. Il peut aussi
+proposer de relier ce document à un livrable attendu.
+
+**Les activités ont un numéro** — l'agent les désigne par leur numéro, comme
+dans la vue du processus : « 1.2 » est la deuxième activité de la phase 1.
+Vous pouvez faire de même : « range le rapport dans l'activité 1.2 ».
+
+**Vous gardez la main** — ranger un document et le relier à un livrable sont
+deux étapes, chacune sur sa carte, comme dans la section **Dossiers de
+documents**. Pour le lien, la carte indique par exemple : « Relier
+« rapport.docx » au livrable « Synthèse du DCE » de l'activité 1.1 ».
+**Relier** fait le lien, comme depuis la page du processus ; **Refuser** ne
+change rien. Si un autre document est déjà relié, la carte nomme celui qu'elle
+remplace. Si le document a été supprimé entre-temps, la carte dit que le
+processus n'accepte plus ce lien.
+
+**Les entrants aussi** — sur la carte d'une activité, chaque entrant a son
+**Relier un document**. Reliez le document dont l'activité part, le DCE par
+exemple : l'agent lancé depuis cette carte sait alors de quel document vous
+parlez. Un entrant qui est le livrable d'une activité précédente partage son
+lien avec ce livrable. Sans entrants désignés par le processus, l'agent
+reçoit les livrables des activités terminées en amont et les documents
+attendus déjà reliés.
+
+**Avec vos droits** — l'agent agit en votre nom. Si vous pouvez seulement
+consulter le projet, il vous dit où en est le processus mais ne range ni ne
+relie rien.
+
+**Comment l'activer** — dans l'onglet **Capacités** de l'agent, activez
+**Processus du projet**, et aussi **Dossiers de documents** pour qu'il range
+des documents : avec **Processus du projet** seul, il lit le processus et vous
+demande d'enregistrer le fichier vous-même. Les agents créés en appliquant un
+processus à un projet ont déjà les deux. Un agent de l'équipe qui l'a
+fonctionne dans chacun de ses projets qui suit un processus ; ailleurs, il
+indique qu'il n'y a pas de processus.
+
+**Ses limites** — l'agent range une copie : l'original reste où il était. Il
+ne fait pas avancer les activités et ne prend aucune décision : terminer,
+ignorer, rouvrir et décider restent sur la page du processus.
+
+**Un exemple** — « Mets la synthèse que tu viens d'écrire dans les livrables
+de l'activité 1.1. » L'agent la range, puis vous demande s'il doit la relier
+au livrable « Synthèse du DCE ».
+
+### Dossiers de documents
+
+**Ce qu'elle fait** — l'agent parcourt les dossiers de l'espace de la
+conversation, crée un dossier et y enregistre un document : une pièce jointe,
+un fichier qu'il a produit, un document qu'il est en train de rédiger ou un
+document de l'espace. Il peut aussi ajouter une nouvelle version d'un document
+de l'espace à partir de l'un de ces fichiers : le document garde son nom, son
+dossier et ses liens, et la version précédente reste disponible. Il peut enfin
+renommer, déplacer dans un autre dossier de l'espace ou supprimer un document ou
+un dossier.
+
+**Toujours avec votre accord** — avant chaque création, enregistrement, nouvelle
+version, changement de nom, déplacement ou suppression, une carte vous montre l'action, le
+nom du document ou du dossier, le dossier où il se trouve et l'espace.
+**Enregistrer**, **Créer**, **Ajouter la version**, **Renommer**, **Déplacer** ou
+**Supprimer**
+le fait avec vos droits ; **Refuser** ne change
+rien. Une carte correspond à une seule action ; si elle échoue pour un moment,
+**Réessayer** la relance, sinon elle se ferme et l'agent apprend pourquoi.
+
+**Où sont les brouillons** — un document que l'agent rédige reste dans la
+conversation, visible dans le panneau **Fichiers**, tant que personne ne
+l'enregistre. Vous pouvez aussi l'enregistrer vous-même depuis ce panneau.
+
+**Comment l'activer** — dans l'onglet **Capacités** de l'agent, activez le
+pack **Documents de l'espace**, qui l'inclut. Pour l'activer seule, ou pour la
+retirer du pack, passez en vue **Avancé** et utilisez l'interrupteur
+**Dossiers de documents**.
+
+**Ses limites** — l'agent n'agit que dans l'espace de la conversation, et
+seulement si vous pouvez y ajouter des documents ; sinon, il vous dit pourquoi
+il n'a rien changé. Il enregistre une copie : si le nom est déjà pris, la copie
+reçoit un numéro, et l'agent peut alors proposer une nouvelle version du
+document existant, même s'il est encore en cours d'analyse. Si le document a
+changé entre sa proposition et votre accord, la nouvelle version n'est pas
+ajoutée : redemandez-la à l'agent. Il ne
+supprime qu'un dossier sans document, ses sous-dossiers vides partant avec lui ;
+pour un dossier qui contient des documents, il vous le dit et ne propose rien.
+Un document supprimé disparaît comme si vous l'aviez supprimé vous-même.
+
+**Un exemple** — « Range le compte rendu que tu viens d'écrire dans le
+dossier Réunions. » L'agent vous montre la carte ; vous acceptez, et le
+document apparaît dans le dossier.
+
 ## Production de documents
 
 ### Générer un document Word
@@ -192,7 +290,7 @@ nous venons de parcourir. »
 **Ce qu'elle fait** — l'agent remplit un modèle PowerPoint que vous avez
 déposé sur l'agent. Chaque emplacement à remplir est un repère placé dans une
 diapositive et décrit dans les commentaires de celle-ci ; un repère peut
-attendre du texte ou une image tirée d'un dossier de ressources.
+attendre du texte ou une image tirée d'un dossier de Documents.
 
 **Ses limites** — l'agent remplit un modèle, il ne conçoit pas de
 présentation : sans modèle déposé, la capacité ne fonctionne pas. Le modèle est
@@ -279,7 +377,7 @@ le texte de la slide 4, ajoutez une slide après la 2, déplacez la
 autre, demandez « la même mise en page que la slide 3 ». Les autres
 slides restent telles quelles.
 
-**Les images** — l'agent prend les images dans un dossier des ressources de
+**Les images** — l'agent prend les images dans un dossier des documents de
 votre équipe : nommez le dossier dans votre demande (« les images de
 Images/Sites »). Seules les slides du template qui ont une zone d'image
 en affichent une. Un fichier qui n'est pas une image utilisable est laissé de

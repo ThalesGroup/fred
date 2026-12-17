@@ -16,18 +16,19 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader.tsx";
-import CreationAssistantPane from "./CreationAssistantPane";
+import AssistantPromptPane from "./AssistantPromptPane";
 import PlatformSystemPromptPane from "./PlatformSystemPromptPane";
 import styles from "./PlatformPromptPage.module.css";
 
-const TABS = ["system", "creation-assistant"] as const;
+const TABS = ["system", "creation-assistant", "process-assistant"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Organization prompts; `?tab=` keeps the selected editor on reload. */
 export default function PlatformPromptPage({ organizationId }: { organizationId: string }) {
   const { t } = useTranslation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab: Tab = searchParams.get("tab") === "creation-assistant" ? "creation-assistant" : "system";
+  const requested = searchParams.get("tab");
+  const tab: Tab = TABS.find((candidate) => candidate === requested) ?? "system";
 
   const selectTab = (next: Tab) =>
     setSearchParams(
@@ -55,6 +56,7 @@ export default function PlatformPromptPage({ organizationId }: { organizationId:
             items={[
               { label: t("rework.platformPrompt.tabs.system") },
               { label: t("rework.platformPrompt.tabs.creationAssistant") },
+              { label: t("rework.platformPrompt.tabs.processAssistant") },
             ]}
           />
         }
@@ -62,7 +64,7 @@ export default function PlatformPromptPage({ organizationId }: { organizationId:
       {tab === "system" ? (
         <PlatformSystemPromptPane key={organizationId} organizationId={organizationId} />
       ) : (
-        <CreationAssistantPane key={organizationId} organizationId={organizationId} />
+        <AssistantPromptPane key={`${organizationId}:${tab}`} organizationId={organizationId} assistant={tab} />
       )}
     </div>
   );

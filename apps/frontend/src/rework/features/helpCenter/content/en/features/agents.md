@@ -26,10 +26,16 @@ form opens directly with it. With several templates, choose one first.
 
 ## Agents from parent spaces
 
-In a project, the **Agents** page also shows the agents of the team that
-contains it and of its organization. In a team, it also shows the
-organization's agents. You only see enabled agents of spaces you are a member
-of.
+In a team, the **Agents** page also shows the organization's agents. You only
+see enabled agents of spaces you are a member of.
+
+A project only shows the agents it uses: its own, including those created by
+its process, and the team agents added to it. To add some, open the arrow next to **Create agent**, choose **Add a team
+agent**, tick the agents you want, then **Add**. To remove one, open its card's
+menu and choose **Remove from project**: the agent stays in the team, it simply
+can no longer be used in the project's conversations. Adding or removing an
+agent takes the same right as creating an agent in the project. An agent the
+project's process uses cannot be removed.
 
 When the list mixes several origins, a label next to the information icon
 shows where each agent comes from: **Organization**, **Team** or **Project**.
@@ -51,9 +57,34 @@ by default) shows everything, with the count.
   library, you can copy text from a prompt in that agent's space. You save this
   copy with the agent: editing the source prompt does not update the
   instructions (see [Prompts](/help/en/features/prompts)).
-- **Resources** — the document libraries the agent may consult. With nothing
+- **Documents** — the document libraries the agent may consult. With nothing
   attached, it sees no document at all.
 - **Functions** — what it can do beyond answering.
+
+## The Commitments tab: review before enabling
+
+The **Commitments** tab describes the agent's **use case**: what it is for, who
+uses it, which data it handles, and what a mistake on its part can lead to.
+Your organization's security team relies on this text. The creation assistant
+can suggest one; an agent created by a process gets one written
+automatically.
+
+A **person must review** this text before the agent can be used. Below the
+text, tick **I have read and validated this content**, then save:
+
+- On creation, the agent is created **enabled** if the box is ticked, and
+  **disabled** otherwise. Creation is never blocked: you can review it later.
+- Once validated, the tab shows **Validated by** the person who ticked the box,
+  with the date and time. Anyone who can edit the agent can validate it.
+- **Editing the text** removes the validation: the box is unticked and, if you
+  save without ticking it again, the agent is disabled. Tick it before saving
+  to keep the agent enabled.
+- Until the text is validated, the agent cannot be enabled: its card shows
+  **Commitments to validate** and **Activate** stays greyed out in its **⋮**
+  menu.
+
+Agents that existed before this rule count as validated: the tab shows
+**Validated before validation was introduced**.
 
 ## The recommended language model
 
@@ -201,7 +232,7 @@ settings.
 
 **What is reset**: choices that belong to the origin team — a library, a
 folder or documents picked for the agent. The capability stays enabled, but it
-now works on the new team's resources. An agent that read its team's wiki will
+now works on the new team's documents. An agent that read its team's wiki will
 read the wiki of the team receiving the copy.
 
 **What is recreated**: configuration files, such as a PowerPoint template, are
@@ -302,6 +333,9 @@ team without access to the agent type cannot be picked.
 **Your copy is independent**: later updates made by the publishing team do
 not reach it, and your changes do not reach them. If the name is already
 taken, the copy is numbered, for example `Analyst (copy 1)`.
+
+The copy arrives **disabled**: review and validate its **Commitments** tab to
+enable it (see above).
 
 Once imported, the window lists, per team, what to set up again there:
 libraries, documents and folders the agent should use, and anything a

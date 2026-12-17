@@ -58,7 +58,7 @@ impl FromRequestParts<AppState> for Worker {
 #[utoipa::path(post,path="/documents/{id}/processing",params(("id"=Uuid,Path,description="Stored document"),("Idempotency-Key"=Uuid,Header,description="Caller-chosen request UUID; replaying it is safe")),request_body=Start,responses((status=200,body=Summary),(status=409,description="`processing_exists` (active or succeeded attempt), `retry_required` (set `retry_of`), `invalid_retry`, `retry_superseded` or `idempotency_conflict`",body=crate::error::ErrorBody),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),(status=503,description="`processing_unavailable`",body=crate::error::ErrorBody),(status=429,description="`processing_capacity`: too many pending attempts; honour `Retry-After`",body=crate::error::ErrorBody),(status=400,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody)))]
 async fn start(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     headers: HeaderMap,
     ApiJson(input): ApiJson<Start>,
@@ -66,7 +66,7 @@ async fn start(
     Ok(Json(
         service(&s)?
             .start(
-                &user.uid,
+                person.uid(),
                 idempotency_key(&headers).map_err(|_| invalid())?,
                 id,
                 input,
@@ -220,12 +220,14 @@ async fn cleaned(
 #[utoipa::path(put,path="/documents/{id}/retrievable",params(("id"=Uuid,Path)),request_body=super::retrievable::SetRetrievable,responses((status=200,body=crate::domain::Document),(status=400,body=crate::error::ErrorBody),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),(status=409,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
 async fn set_retrievable(
     State(s): State<AppState>,
-    AdmittedUser(user): AdmittedUser,
+    person: crate::authorization::HumanActor,
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(input): ApiJson<super::retrievable::SetRetrievable>,
 ) -> AppResult<Json<crate::domain::Document>> {
     Ok(Json(
-        service(&s)?.set_retrievable(&user.uid, id, input).await?,
+        service(&s)?
+            .set_retrievable(person.uid(), id, input)
+            .await?,
     ))
 }
 #[derive(serde::Deserialize, utoipa::IntoParams)]
@@ -251,11 +253,21 @@ async fn confirm_retrievable(
 ) -> AppResult<()> {
     service(&s)?.confirm_retrievable(id, input).await
 }
+#[utoipa::path(post,path="/document-processing/retrievable/{id}/abandon",params(("id"=Uuid,Path)),request_body=super::retrievable::RetrievalAbandon,responses((status=200),(status=400,body=crate::error::ErrorBody),(status=401,body=crate::error::ErrorBody),(status=403,body=crate::error::ErrorBody),(status=422,body=crate::error::ErrorBody),(status=503,body=crate::error::ErrorBody)))]
+async fn abandon_retrieval(
+    State(s): State<AppState>,
+    Worker: Worker,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(input): ApiJson<super::retrievable::RetrievalAbandon>,
+) -> AppResult<()> {
+    service(&s)?.abandon_retrieval(id, input).await
+}
 pub fn routes() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .merge(super::reindex::routes())
         .routes(routes!(set_retrievable))
         .routes(routes!(retrieval_work, confirm_retrievable))
+        .routes(routes!(abandon_retrieval))
         .routes(routes!(vectors))
         .routes(routes!(writes))
         .routes(routes!(cleanup, cleaned))

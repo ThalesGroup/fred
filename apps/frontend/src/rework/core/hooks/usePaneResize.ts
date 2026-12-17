@@ -26,6 +26,9 @@
  * Pointer capture keeps every move/up event on the handle element itself, so
  * no window listeners are needed and the drag stays 1:1 with the pointer even
  * when it leaves the handle.
+ *
+ * A focusable handle (`tabIndex={0}`) also resizes from the keyboard: the
+ * arrows move the boundary by a step, Home and End to the bounds.
  */
 
 import { useCallback, useRef, useState } from "react";
@@ -54,7 +57,11 @@ export interface PaneResizeHandleProps {
   onPointerMove: (e: React.PointerEvent) => void;
   onPointerUp: (e: React.PointerEvent) => void;
   onPointerCancel: (e: React.PointerEvent) => void;
+  onKeyDown: (e: React.KeyboardEvent) => void;
 }
+
+/** Pixels moved by one arrow key press. */
+const KEYBOARD_STEP = 16;
 
 export function usePaneResize({
   storageKey,
@@ -68,6 +75,9 @@ export function usePaneResize({
   width: number;
   setWidth: (width: number) => void;
   dragging: boolean;
+  /** The current bounds, for the separator's aria-valuemin / aria-valuemax. */
+  min: number;
+  max: number;
   handleProps: PaneResizeHandleProps;
 } {
   const [width, setWidth] = useLocalStorageState(storageKey, initialWidth);
@@ -117,12 +127,37 @@ export function usePaneResize({
 
   const endDrag = useCallback(() => setDragging(false), []);
 
+  const onKeyDown = useCallback(
+    (e: React.KeyboardEvent) => {
+      // The arrow pointing away from the fixed edge widens the pane.
+      const widen = anchor === "right" ? "ArrowLeft" : "ArrowRight";
+      const narrow = anchor === "right" ? "ArrowRight" : "ArrowLeft";
+      const current = clamp(width);
+      const next =
+        e.key === widen
+          ? current + KEYBOARD_STEP
+          : e.key === narrow
+            ? current - KEYBOARD_STEP
+            : e.key === "Home"
+              ? minWidth
+              : e.key === "End"
+                ? Number.POSITIVE_INFINITY
+                : null;
+      if (next === null) return;
+      e.preventDefault();
+      setWidth(clamp(next));
+    },
+    [anchor, clamp, minWidth, setWidth, width],
+  );
+
   return {
     // Clamp on read so a persisted value left over from different bounds (or a
     // narrower window) can never produce an out-of-range drawer.
     width: clamp(width),
     setWidth,
     dragging,
-    handleProps: { onPointerDown, onPointerMove, onPointerUp: endDrag, onPointerCancel: endDrag },
+    min: minWidth,
+    max: clamp(Number.POSITIVE_INFINITY),
+    handleProps: { onPointerDown, onPointerMove, onPointerUp: endDrag, onPointerCancel: endDrag, onKeyDown },
   };
 }

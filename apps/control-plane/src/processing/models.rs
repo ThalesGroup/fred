@@ -254,7 +254,8 @@ text_enum!(FailureCode {
     CapacityExceeded,
     WorkerFailed,
     DeadlineExceeded,
-    DeliveryUnknown
+    DeliveryUnknown,
+    Superseded
 });
 
 pub fn artifact_path(path: &str) -> bool {

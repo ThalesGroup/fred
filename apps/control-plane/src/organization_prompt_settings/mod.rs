@@ -28,6 +28,41 @@ pub struct StoredPromptSettings {
     pub creation_text_updated_at: Option<DateTime<Utc>>,
     pub creation_updated_by: Option<String>,
     pub creation_updated_at: Option<DateTime<Utc>>,
+    pub process_text: Option<String>,
+    pub process_model: Option<Json<ModelOfferKey>>,
+    pub process_reasoning: bool,
+    pub process_text_updated_by: Option<String>,
+    pub process_text_updated_at: Option<DateTime<Utc>>,
+    pub process_updated_by: Option<String>,
+    pub process_updated_at: Option<DateTime<Utc>>,
+}
+
+/// An organization assistant whose instructions and model the organization sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Assistant {
+    /// Drafts an agent from a description.
+    CreationAssistant,
+    /// Writes a business process with its author, in the process editor.
+    ProcessAssistant,
+}
+
+impl StoredPromptSettings {
+    /// Saved text, model and reasoning of `assistant`.
+    pub fn assistant(&self, assistant: Assistant) -> (Option<&str>, Option<&ModelOfferKey>, bool) {
+        match assistant {
+            Assistant::CreationAssistant => (
+                self.creation_text.as_deref(),
+                self.creation_model.as_ref().map(|m| &m.0),
+                self.creation_reasoning,
+            ),
+            Assistant::ProcessAssistant => (
+                self.process_text.as_deref(),
+                self.process_model.as_ref().map(|m| &m.0),
+                self.process_reasoning,
+            ),
+        }
+    }
 }
 
 /// Read within the caller's admission snapshot. Null preserves that runtime's own
@@ -36,7 +71,7 @@ pub async fn read<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     organization: Uuid,
 ) -> AppResult<StoredPromptSettings> {
-    Ok(sqlx::query_as("select *, case when creation_model_source_id is null then null else jsonb_build_object('source_id',creation_model_source_id,'upstream_model_id',creation_model_upstream_id) end as creation_model from organization_prompt_settings where organization_id=$1")
+    Ok(sqlx::query_as("select *, case when creation_model_source_id is null then null else jsonb_build_object('source_id',creation_model_source_id,'upstream_model_id',creation_model_upstream_id) end as creation_model, case when process_model_source_id is null then null else jsonb_build_object('source_id',process_model_source_id,'upstream_model_id',process_model_upstream_id) end as process_model from organization_prompt_settings where organization_id=$1")
         .bind(organization).fetch_optional(ex).await?.unwrap_or_default())
 }
 
@@ -49,7 +84,7 @@ pub struct SetCommonPrompt {
 
 #[derive(Default, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct PatchCreationAssistant {
+pub struct PatchAssistantSettings {
     /// Omitted: preserve; null: runtime default; string: save verbatim and date the text.
     #[serde(default, deserialize_with = "crate::extract::present")]
     #[schema(value_type=Option<String>, max_length=20000)]
@@ -91,11 +126,12 @@ pub async fn save_common(
 
 /// Atomic sparse update: explicit text saves acknowledge the current default revision
 /// even when the text is unchanged. Model/reasoning edits leave the text date intact.
-pub async fn save_creation(
+pub async fn save_assistant(
     conn: &mut PgConnection,
     organization: Uuid,
     actor: &str,
-    patch: &PatchCreationAssistant,
+    assistant: Assistant,
+    patch: &PatchAssistantSettings,
 ) -> AppResult<()> {
     if let Some(Some(text)) = &patch.text {
         validate_text(text, true)?;
@@ -105,17 +141,68 @@ pub async fn save_creation(
     }
     sqlx::query("insert into organization_prompt_settings(organization_id) values($1) on conflict do nothing")
         .bind(organization).execute(&mut *conn).await?;
-    sqlx::query("update organization_prompt_settings set
-        creation_text=case when $2 then $3 else creation_text end,
-        creation_text_updated_by=case when $2 then $4 else creation_text_updated_by end,
-        creation_text_updated_at=case when $2 then clock_timestamp() else creation_text_updated_at end,
-        creation_model_source_id=case when $5 then $6 else creation_model_source_id end,
-        creation_model_upstream_id=case when $5 then $8 else creation_model_upstream_id end,
-        creation_reasoning=coalesce($7,creation_reasoning), creation_updated_by=$4, creation_updated_at=clock_timestamp()
-        where organization_id=$1")
-        .bind(organization).bind(patch.text.is_some()).bind(patch.text.as_ref().and_then(|v| v.as_deref()))
-        .bind(actor).bind(patch.model.is_some()).bind(patch.model.as_ref().and_then(|v| v.as_ref()).map(|v| &v.source_id))
-        .bind(patch.reasoning).bind(patch.model.as_ref().and_then(|v| v.as_ref()).map(|v| &v.upstream_model_id)).execute(conn).await?;
+    macro_rules! update {
+        ($p:literal) => {
+            concat!(
+                "update organization_prompt_settings set ",
+                $p,
+                "_text=case when $2 then $3 else ",
+                $p,
+                "_text end, ",
+                $p,
+                "_text_updated_by=case when $2 then $4 else ",
+                $p,
+                "_text_updated_by end, ",
+                $p,
+                "_text_updated_at=case when $2 then clock_timestamp() else ",
+                $p,
+                "_text_updated_at end, ",
+                $p,
+                "_model_source_id=case when $5 then $6 else ",
+                $p,
+                "_model_source_id end, ",
+                $p,
+                "_model_upstream_id=case when $5 then $8 else ",
+                $p,
+                "_model_upstream_id end, ",
+                $p,
+                "_reasoning=coalesce($7,",
+                $p,
+                "_reasoning), ",
+                $p,
+                "_updated_by=$4, ",
+                $p,
+                "_updated_at=clock_timestamp() where organization_id=$1"
+            )
+        };
+    }
+    let sql = match assistant {
+        Assistant::CreationAssistant => update!("creation"),
+        Assistant::ProcessAssistant => update!("process"),
+    };
+    sqlx::query(sql)
+        .bind(organization)
+        .bind(patch.text.is_some())
+        .bind(patch.text.as_ref().and_then(|v| v.as_deref()))
+        .bind(actor)
+        .bind(patch.model.is_some())
+        .bind(
+            patch
+                .model
+                .as_ref()
+                .and_then(|v| v.as_ref())
+                .map(|v| &v.source_id),
+        )
+        .bind(patch.reasoning)
+        .bind(
+            patch
+                .model
+                .as_ref()
+                .and_then(|v| v.as_ref())
+                .map(|v| &v.upstream_model_id),
+        )
+        .execute(conn)
+        .await?;
     Ok(())
 }
 
@@ -129,7 +216,7 @@ pub struct CommonPromptSettings {
 }
 
 #[derive(Serialize, ToSchema)]
-pub struct CreationAssistantSettings {
+pub struct AssistantSettings {
     #[schema(required = true)]
     pub text: Option<String>,
     #[schema(required = true)]
@@ -140,6 +227,11 @@ pub struct CreationAssistantSettings {
     pub updated_by: Option<String>,
     pub updated_at: Option<DateTime<Utc>>,
     pub missing_language_placeholder: bool,
+    /// Instructions shipped by the platform itself, when the runtimes do not own them.
+    #[schema(required = true)]
+    pub builtin_text: Option<String>,
+    #[schema(required = true)]
+    pub builtin_revised_at: Option<chrono::NaiveDate>,
     pub defaults: Vec<defaults::RuntimePromptDefaults>,
     pub models: crate::model_catalog::instance::RuntimeModels,
 }
@@ -162,10 +254,14 @@ mod tests {
         }
         assert!(validate_text(" \n", true).is_err());
         assert!(validate_text("Write in {language}", true).is_ok());
-        let absent: PatchCreationAssistant = serde_json::from_str("{}").unwrap();
-        let reset: PatchCreationAssistant = serde_json::from_str(r#"{"text":null}"#).unwrap();
+        let absent: PatchAssistantSettings = serde_json::from_str("{}").unwrap();
+        let reset: PatchAssistantSettings = serde_json::from_str(r#"{"text":null}"#).unwrap();
         assert!(absent.text.is_none());
         assert_eq!(reset.text, Some(None));
-        assert!(serde_json::from_str::<PatchCreationAssistant>(r#"{"title_model":"x"}"#).is_err());
+        assert!(serde_json::from_str::<PatchAssistantSettings>(r#"{"title_model":"x"}"#).is_err());
+        assert_eq!(
+            serde_json::from_str::<Assistant>(r#""process-assistant""#).unwrap(),
+            Assistant::ProcessAssistant
+        );
     }
 }

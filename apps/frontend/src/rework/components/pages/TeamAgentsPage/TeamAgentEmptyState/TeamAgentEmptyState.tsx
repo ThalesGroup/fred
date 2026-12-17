@@ -23,6 +23,8 @@ interface TeamAgentEmptyStateProps {
   templatesUnavailable: boolean;
   disabledReason?: string;
   onCreateAgent: () => void;
+  /** In a project: the other way to fill the page, adding agents of its team. */
+  onAddTeamAgent?: () => void;
 }
 
 export default function TeamAgentEmptyState({
@@ -30,6 +32,7 @@ export default function TeamAgentEmptyState({
   templatesUnavailable,
   disabledReason,
   onCreateAgent,
+  onAddTeamAgent,
 }: TeamAgentEmptyStateProps) {
   const { agentIconName, agentsNicknameSingular } = useFrontendProperties();
   const { t } = useTranslation();
@@ -37,7 +40,11 @@ export default function TeamAgentEmptyState({
   return (
     <PageEmptyState
       icon={agentIconName as IconType}
-      message={t("rework.teams.agents.noAgent", { agentsNicknameSingular })}
+      message={
+        onAddTeamAgent
+          ? t("rework.teams.agents.noAgentProject")
+          : t("rework.teams.agents.noAgent", { agentsNicknameSingular })
+      }
       action={
         canManageAgents
           ? {
@@ -47,6 +54,11 @@ export default function TeamAgentEmptyState({
               disabledReason,
               tourAnchor: TOUR_ANCHORS.agentCreate,
             }
+          : undefined
+      }
+      secondaryAction={
+        canManageAgents && onAddTeamAgent
+          ? { label: t("rework.teams.agents.addTeamAgent"), onClick: onAddTeamAgent }
           : undefined
       }
     />

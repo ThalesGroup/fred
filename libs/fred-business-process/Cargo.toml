@@ -6,6 +6,7 @@ publish.workspace = true
 license.workspace = true
 
 [dependencies]
+oneyaml = { version = "1.2.0", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 utoipa.workspace = true

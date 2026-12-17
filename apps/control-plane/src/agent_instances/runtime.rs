@@ -241,6 +241,7 @@ const CALLABLE_LIMIT: i64 = 200;
 /// Enabled, ready agents an agent of `space` may call (#3799): those of its own
 /// space and of the ancestor spaces the person reads, never of a child or sibling
 /// space. The calling space comes first, then its ancestors from the nearest.
+/// A project calls only the team agents it added.
 /// Ancestors come from `Space.path`, so an organization level needs no change here.
 /// `connectors` loads the organization's connector catalog to fill `connector_names`.
 pub(crate) async fn callable_profiles(
@@ -261,8 +262,10 @@ pub(crate) async fn callable_profiles(
             on policy.template_id = a.template_id and policy.organization_id = $2
          where a.space_id = any($1) and s.deletion_id is null
             and ($3::uuid[] is null or a.agent_instance_id = any($3))
-            and a.enabled
+            and a.enabled and a.platform_role is null
             and (select preparation_state from agent_readiness(a.agent_instance_id, a.configuration_revision)) = 'ready'
+            and (a.space_id = $5 or not $6 or exists(select 1 from project_team_agent l
+                where l.project_space_id = $5 and l.agent_instance_id = a.agent_instance_id))
          order by array_position($1, s.id) desc, a.display_name, a.agent_instance_id
          limit $4",
     )
@@ -270,6 +273,8 @@ pub(crate) async fn callable_profiles(
     .bind(space.organization)
     .bind(ids)
     .bind(CALLABLE_LIMIT)
+    .bind(space.id)
+    .bind(space.kind == SpaceKind::Project)
     .fetch_all(&mut *conn)
     .await?;
     let policy = enablement::Policy::load_for_space(&mut *conn, space).await?;
@@ -614,11 +619,22 @@ async fn resolve_runtime_binding(
     let space = authorization::authorize(&mut *tx, subject, space_id, Permission::Read).await?;
     let (agent_space, mut record) =
         super::usable_instance(&mut tx, subject, &space, instance_id).await?;
+    // The organization's process assistant holds nothing in the organization: it
+    // works in the conversation's space only, and only in its own conversations.
+    let platform = crate::process::is_platform_agent(&record);
+    if platform && query.conversation.is_none() {
+        return Err(AppError::Forbidden);
+    }
     // An agent reaches the space it runs in and its own space, nothing in between
     // or above: a team agent run in a project reads the project and its team, never
     // the organization; a project agent reads its project only. Ancestor first.
+    let reached: &[Uuid] = if platform {
+        &[space.id]
+    } else {
+        &[agent_space.id, space.id]
+    };
     let authorized_space_ids =
-        authorization::readable_path(&mut *tx, subject, &[agent_space.id, space.id], None).await?;
+        authorization::readable_path(&mut *tx, subject, reached, None).await?;
     let attachments = if let Some(conversation) = &query.conversation {
         crate::sessions::require_association(&mut tx, subject, conversation, space_id, &record)
             .await?;
@@ -636,26 +652,41 @@ async fn resolve_runtime_binding(
     } else {
         Vec::new()
     };
+    // The platform agent's instructions, capabilities and model are the
+    // organization's settings of this turn; its capabilities are never offers.
+    let platform_model = if platform {
+        Some(
+            crate::process::configure_turn(&mut tx, space.organization, &mut record.tuning.0)
+                .await?,
+        )
+    } else {
+        None
+    };
     // Organization revocation is observed here, at the next turn, never during one.
     let mut policy = enablement::Policy::load_for_space(&mut *tx, &space).await?;
     if let Some(template) = &template {
         policy.observe_template(template);
     }
-    enablement::require_usable(
-        &policy,
-        &space,
-        &record.source_runtime_id,
-        &super::tuning::saved_selection(&record.tuning.0)?,
-    )?;
-    let selected = policy.effective_selection(
-        &space,
-        &record.source_runtime_id,
-        &record.source_agent_id,
-        &super::tuning::saved_selection(&record.tuning.0)?,
-    );
-    if let Some(template) = &template {
-        super::tuning::require_inventory(template, &selected)?;
-    }
+    let selected = if platform {
+        super::tuning::saved_selection(&record.tuning.0)?
+    } else {
+        enablement::require_usable(
+            &policy,
+            &space,
+            &record.source_runtime_id,
+            &super::tuning::saved_selection(&record.tuning.0)?,
+        )?;
+        let selected = policy.effective_selection(
+            &space,
+            &record.source_runtime_id,
+            &record.source_agent_id,
+            &super::tuning::saved_selection(&record.tuning.0)?,
+        );
+        if let Some(template) = &template {
+            super::tuning::require_inventory(template, &selected)?;
+        }
+        selected
+    };
     let mut readiness = crate::capability_preparation::effective_readiness(
         &mut tx,
         &policy,
@@ -698,12 +729,13 @@ async fn resolve_runtime_binding(
         private.then_some(subject),
     )
     .await?;
-    let (skills, skill_files) = if template.as_ref().is_some_and(super::supports_skills) {
-        let snapshot = crate::skills::resolve(&mut tx, subject, &space, private).await?;
-        (Some(snapshot.catalog), private.then_some(snapshot.files))
-    } else {
-        (None, None)
-    };
+    let (skills, skill_files) =
+        if !platform && template.as_ref().is_some_and(super::supports_skills) {
+            let snapshot = crate::skills::resolve(&mut tx, subject, &space, private).await?;
+            (Some(snapshot.catalog), private.then_some(snapshot.files))
+        } else {
+            (None, None)
+        };
     record
         .tuning
         .0
@@ -770,12 +802,20 @@ async fn resolve_runtime_binding(
         }
     };
     let inference = if private {
-        let selection = models::decide(
-            &models,
-            choice.as_ref(),
-            query.reasoning,
-            query.reasoning_effort,
-        )?;
+        let selection = match &platform_model {
+            Some((model, reasoning)) => models::decide(
+                &models,
+                model.as_ref().or(models.policy.creation_assistant.as_ref()),
+                *reasoning,
+                None,
+            )?,
+            None => models::decide(
+                &models,
+                choice.as_ref(),
+                query.reasoning,
+                query.reasoning_effort,
+            )?,
+        };
         Some(models::admit(&mut tx, space.organization, selection).await?)
     } else {
         None
@@ -817,8 +857,13 @@ async fn resolve_runtime_binding(
     };
     let space =
         authorization::authorize(&state.pool, subject, space_id, execution_permission).await?;
-    authorization::authorize(&state.pool, subject, agent_space.id, Permission::Read).await?;
-    if !authorization::can_use_agent(&state.pool, record.template_id, &agent_space).await? {
+    let policy_space = if platform {
+        &space
+    } else {
+        authorization::authorize(&state.pool, subject, agent_space.id, Permission::Read).await?;
+        &agent_space
+    };
+    if !authorization::can_use_agent(&state.pool, record.template_id, policy_space).await? {
         return Err(AppError::NotFound);
     }
     let title = if title_attempt.is_some() {

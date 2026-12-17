@@ -30,6 +30,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const seen = { input: "", state: undefined as unknown };
 const send = vi.fn();
+const focusEnd = vi.fn();
 
 // Like useManagedChat, the chat clears its composer when it mounts.
 function Chat({ ready, typed }: { ready: boolean; typed?: string }) {
@@ -41,7 +42,7 @@ function Chat({ ready, typed }: { ready: boolean; typed?: string }) {
   }, [typed]);
   seen.input = input;
   seen.state = location.state;
-  useInitialPrompt({ input, setInput, send: () => send(input), ready });
+  useInitialPrompt({ input, setInput, send: () => send(input), focusEnd, ready });
   return null;
 }
 
@@ -62,6 +63,7 @@ function render(state: unknown, ready: boolean, typed?: string) {
 
 beforeEach(() => {
   send.mockReset();
+  focusEnd.mockReset();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -88,6 +90,7 @@ describe("useInitialPrompt", () => {
     render(initialPromptState("Bonjour"), true);
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith("Bonjour");
+    expect(focusEnd).not.toHaveBeenCalled();
   });
 
   it("lets text typed by the person win over the home question", () => {
@@ -96,6 +99,15 @@ describe("useInitialPrompt", () => {
     render(undefined, true, "Autre chose");
     expect(send).not.toHaveBeenCalled();
     expect(seen.input).toBe("Autre chose");
+  });
+
+  it("only puts a draft in the composer, trailing space kept, caret after it, and never sends it", () => {
+    render(initialPromptState("Activité 1.1 « Lire » : ", { draft: true }), true);
+    render(undefined, true);
+    expect(seen.state).toBeNull();
+    expect(seen.input).toBe("Activité 1.1 « Lire » : ");
+    expect(send).not.toHaveBeenCalled();
+    expect(focusEnd).toHaveBeenCalledTimes(1);
   });
 
   it("sends nothing on a fresh mount without router state (reload, back)", () => {

@@ -35,6 +35,10 @@ mod business_process_workspace;
 mod content_bucket;
 #[path = "support/creation_assistant.rs"]
 mod creation_assistant;
+#[path = "support/document_moves.rs"]
+mod document_moves;
+#[path = "support/document_rename.rs"]
+mod document_rename;
 #[path = "support/document_storage.rs"]
 mod document_storage;
 #[path = "support/environment.rs"]
@@ -43,6 +47,10 @@ mod environment;
 mod knowledge_bases;
 #[path = "support/organization_prompt_settings.rs"]
 mod organization_prompt_settings;
+#[path = "support/process.rs"]
+mod process;
+#[path = "support/process_nested.rs"]
+mod process_nested;
 #[path = "support/sql_boundary.rs"]
 mod sql_boundary;
 use environment::{Env, env, named_space};
@@ -157,7 +165,7 @@ async fn content_writes_in_two_teams_do_not_wait_for_each_other() {
         .unwrap();
     let other = tokio::time::timeout(
         Duration::from_secs(1),
-        spaces::create_folder(&e.pool, "alice", second.id, None, "Second".into()),
+        spaces::create_folder(&e.pool, "alice", second.id, None, "Second".into(), ()),
     )
     .await
     .expect("another team must not wait for the first content transaction")
@@ -206,7 +214,7 @@ async fn queued_governance_fences_new_content_but_preserves_admitted_writes() {
     newcomer.rollback().await.unwrap();
     let pool = e.pool.clone();
     let waiting_content = tokio::spawn(async move {
-        spaces::create_folder(&pool, "bob", team.id, None, "Too late".into()).await
+        spaces::create_folder(&pool, "bob", team.id, None, "Too late".into(), ()).await
     });
     let folder = Uuid::new_v4();
     sqlx::query("insert into folder(id,space_id,name,path) values($1,$2,'Admitted',$3)")
@@ -229,6 +237,30 @@ async fn grant(e: &Env, space: Uuid, role: Role, user: &str) {
     spaces::grant(&e.pool, &e.subjects(), "alice", space, role, user)
         .await
         .unwrap();
+}
+
+/// An agent as a person leaves it after reviewing its Engagement: enabled and stamped, so
+/// later edits keep it enabled. Named after its id; `template` defaults to the id.
+async fn reviewed_agent(
+    pool: &PgPool,
+    space: Uuid,
+    template: Option<Uuid>,
+    runtime: &str,
+    author: &str,
+    tuning: serde_json::Value,
+) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,logical_name,tuning,created_by,usage_validated_by,usage_validated_at) values($1,$2,$3,$4,'assistant',$1::text,$1::text,$5,$6,$6,now())")
+        .bind(id)
+        .bind(space)
+        .bind(template.unwrap_or(id))
+        .bind(runtime)
+        .bind(tuning)
+        .bind(author)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
 }
 
 async fn reads(e: &Env, user: &str, space: Uuid) -> bool {
@@ -509,14 +541,6 @@ async fn placement_is_immutable_and_folders_stay_in_their_space() {
             "update space set personal_owner = 'alice' where id = '{}'",
             team.id
         ),
-        format!(
-            "update folder set space_id = '{}' where id = '{}'",
-            org.id, folder.id
-        ),
-        format!(
-            "update document set folder_id = null where id = '{}'",
-            doc.id
-        ),
     ];
     for statement in moves {
         let refused = sqlx::query(AssertSqlSafe(statement.clone()))
@@ -527,6 +551,36 @@ async fn placement_is_immutable_and_folders_stay_in_their_space() {
             error.contains("placement is immutable"),
             "{statement}: {error}"
         );
+    }
+    // Folders and documents move inside their space only, a document between folders.
+    for (statement, expected) in [
+        (
+            format!(
+                "update folder set space_id = '{}' where id = '{}'",
+                org.id, folder.id
+            ),
+            "folder space is immutable",
+        ),
+        (
+            format!(
+                "update document set space_id = '{}' where id = '{}'",
+                org.id, doc.id
+            ),
+            "document space is immutable",
+        ),
+        (
+            format!(
+                "update document set folder_id = null where id = '{}'",
+                doc.id
+            ),
+            "between folders",
+        ),
+    ] {
+        let refused = sqlx::query(AssertSqlSafe(statement.clone()))
+            .execute(&e.pool)
+            .await;
+        let error = refused.expect_err(&statement).to_string();
+        assert!(error.contains(expected), "{statement}: {error}");
     }
     let elsewhere = document(org.id, Some(folder.id), "wrong-space.pdf");
     assert!(
@@ -2560,7 +2614,7 @@ async fn folder_creation_keeps_one_connection_through_placement_and_write() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
-    let parent = spaces::create_folder(&e.pool, "alice", team.id, None, "parent".into())
+    let parent = spaces::create_folder(&e.pool, "alice", team.id, None, "parent".into(), ())
         .await
         .unwrap();
     let pool = sqlx::postgres::PgPoolOptions::new()
@@ -2570,7 +2624,7 @@ async fn folder_creation_keeps_one_connection_through_placement_and_write() {
         .unwrap();
     let child = tokio::time::timeout(
         Duration::from_secs(3),
-        spaces::create_folder(&pool, "alice", team.id, Some(parent.id), "child".into()),
+        spaces::create_folder(&pool, "alice", team.id, Some(parent.id), "child".into(), ()),
     )
     .await
     .expect("folder mutation never waits for a second connection")
@@ -2614,13 +2668,21 @@ async fn waiting_content_writers_release_the_shared_pool() {
     for index in 0..10 {
         let pool = pool.clone();
         writers.spawn(async move {
-            spaces::create_folder(&pool, "alice", team.id, None, format!("waiting-{index}")).await
+            spaces::create_folder(
+                &pool,
+                "alice",
+                team.id,
+                None,
+                format!("waiting-{index}"),
+                (),
+            )
+            .await
         });
     }
     wait_for_write_retry(&e.pool, since).await;
     let peer_folder = tokio::time::timeout(
         Duration::from_secs(2),
-        spaces::create_folder(&pool, "carol", peer.id, None, "unrelated".into()),
+        spaces::create_folder(&pool, "carol", peer.id, None, "unrelated".into(), ()),
     )
     .await
     .expect("contended organization must not retain the shared connection")
@@ -2643,7 +2705,7 @@ async fn content_lock_deadline_and_cancellation_leave_no_mutation() {
     let before = std::time::Instant::now();
     let result = tokio::time::timeout(
         Duration::from_secs(7),
-        spaces::create_folder(&e.pool, "alice", team.id, None, "deadline".into()),
+        spaces::create_folder(&e.pool, "alice", team.id, None, "deadline".into(), ()),
     )
     .await
     .expect("lock acquisition has a five-second deadline");
@@ -2655,7 +2717,7 @@ async fn content_lock_deadline_and_cancellation_leave_no_mutation() {
         .unwrap();
     let pool = e.pool.clone();
     let pending = tokio::spawn(async move {
-        spaces::create_folder(&pool, "alice", team.id, None, "cancelled".into()).await
+        spaces::create_folder(&pool, "alice", team.id, None, "cancelled".into(), ()).await
     });
     wait_for_write_retry(&e.pool, since).await;
     pending.abort();
@@ -2667,7 +2729,7 @@ async fn content_lock_deadline_and_cancellation_leave_no_mutation() {
             .await
             .unwrap();
     assert_eq!(count, 0);
-    spaces::create_folder(&e.pool, "alice", team.id, None, "after-cancel".into())
+    spaces::create_folder(&e.pool, "alice", team.id, None, "after-cancel".into(), ())
         .await
         .unwrap();
 }
@@ -3841,13 +3903,17 @@ async fn space_and_folder_names_are_unique_in_canonical_form() {
         team.id,
         None,
         " E\u{301}te\u{301}\t".into(),
+        (),
     )
     .await
     .unwrap();
     assert_eq!(folder.name, "\u{c9}t\u{e9}");
     assert!(matches!(
-        spaces::create_folder(&e.pool, "writer", team.id, None, "\u{c9}t\u{e9}".into()).await,
-        Err(AppError::Conflict(_))
+        spaces::create_folder(&e.pool, "writer", team.id, None, "\u{c9}t\u{e9}".into(), ()).await,
+        Err(AppError::Problem {
+            code: "name_conflict",
+            ..
+        })
     ));
 }
 
@@ -4041,7 +4107,7 @@ async fn business_routes_share_one_authorization_answer() {
     crate::support::member_organization(&e.pool, "Other", "carol")
         .await
         .unwrap();
-    let folder = spaces::create_folder(&e.pool, "writer", team.id, None, "kept".into())
+    let folder = spaces::create_folder(&e.pool, "writer", team.id, None, "kept".into(), ())
         .await
         .unwrap();
     let retired = spaces::create_space(
@@ -4055,9 +4121,10 @@ async fn business_routes_share_one_authorization_answer() {
     .await
     .unwrap();
     grant(&e, retired.id, Role::Editor, "writer").await;
-    let retired_folder = spaces::create_folder(&e.pool, "writer", retired.id, None, "old".into())
-        .await
-        .unwrap();
+    let retired_folder =
+        spaces::create_folder(&e.pool, "writer", retired.id, None, "old".into(), ())
+            .await
+            .unwrap();
     let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
     lifecycle.config.enabled = true;
     let retired_org =
@@ -4329,16 +4396,23 @@ async fn folder_and_space_deletion_reject_pending_upload_before_triggers() {
     grant(&e, team.id, Role::Editor, "alice").await;
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
-    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Parent".into())
+    let folder = spaces::create_folder(&e.pool, "alice", team.id, None, "Parent".into(), ())
         .await
         .unwrap();
-    let child = spaces::create_folder(&e.pool, "alice", team.id, Some(folder.id), "Child".into())
-        .await
-        .unwrap();
+    let child = spaces::create_folder(
+        &e.pool,
+        "alice",
+        team.id,
+        Some(folder.id),
+        "Child".into(),
+        (),
+    )
+    .await
+    .unwrap();
     sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0) on conflict do nothing")
         .bind(org.id).bind(team.id).execute(&e.pool).await.unwrap();
     let upload = Uuid::new_v4();
-    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes) values($1,$1,'alice',$2,$3,$4,$3,'Pending','text/plain',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1)")
+    sqlx::query("insert into document_upload(id,request_key,actor,organization_id,space_id,folder_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,reserved_bytes,kind) values($1,$1,'alice',$2,$3,$4,$3,'Pending','text/plain',1,repeat('a',64),$1::text,'pending',now()+interval '1 hour',1,'upload')")
         .bind(upload).bind(org.id).bind(team.id).bind(child.id).execute(&e.pool).await.unwrap();
     let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
     lifecycle.config.enabled = true;
@@ -4392,7 +4466,7 @@ async fn content_http_waiters_recheck_existence_after_deletion() {
     let identity = support::IdentityServer::start().await;
     let app = content_app(&e, &identity).await;
     for method in ["PATCH", "DELETE", "POST"] {
-        let folder = spaces::create_folder(&e.pool, "alice", org.id, None, "folder".into())
+        let folder = spaces::create_folder(&e.pool, "alice", org.id, None, "folder".into(), ())
             .await
             .unwrap();
         let mut deleting = hold_organization_lock(&e, org.id).await;
@@ -5186,7 +5260,7 @@ async fn api_starts_without_temporal_and_keeps_storage_optional() {
         (
             reqwest::Method::PATCH,
             format!("/documents/{}", doc.id),
-            405,
+            404,
         ),
         (
             reqwest::Method::POST,
@@ -5621,6 +5695,49 @@ async fn role_grants_require_a_valid_known_subject() {
 mod marketplace;
 #[path = "support/prompts.rs"]
 mod prompts;
+
+// A project's listing says whether it follows a process, so the navigation knows its
+// landing page without reading the process.
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn memberships_tell_which_projects_follow_a_process() {
+    let e = env().await;
+    let (_, team) = org_and_team(&e).await;
+    let mut projects = Vec::new();
+    for name in ["With", "Without"] {
+        projects.push(
+            spaces::create_space(
+                &e.pool,
+                "alice",
+                SpaceKind::Project,
+                team.id,
+                name.into(),
+                "alice",
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    sqlx::query(
+        "insert into process_instance(space_id, applied_yaml, draft_yaml, status, created_by, language)
+         values ($1, 'x', 'x', 'running', 'alice', 'en')",
+    )
+        .bind(projects[0].id)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let listed = spaces::memberships(&e.pool, "alice").await.unwrap();
+    let has_process = |id| {
+        listed
+            .iter()
+            .find(|m| m.space.id == id)
+            .unwrap()
+            .has_process
+    };
+    assert!(has_process(projects[0].id));
+    assert!(!has_process(projects[1].id));
+    assert!(!has_process(team.id));
+}
 
 // The Nova path: an owner is a member of their team and governs its roster.
 #[tokio::test]

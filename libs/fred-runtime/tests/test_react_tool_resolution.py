@@ -712,7 +712,18 @@ async def test_mcp_structured_results_survive_the_agent_tool_path(
             422,
         ),
         ({"status": 500, "message": "private provider details"}, 500),
+        ({"status": 503, "message": "database temporarily busy"}, 503),
         ({"status": 403}, 403),
+        # A read-only person's refusal, an unknown id and a busy document say why.
+        (
+            {
+                "status": 403,
+                "message": "The person you act for can only read the documents of this space: nothing changed.",
+            },
+            403,
+        ),
+        ({"status": 404, "message": "No such document or folder here."}, 404),
+        ({"status": 409, "message": "This document is being processed."}, 409),
         ({"status": 409}, 409),
         ({"status": 500}, 500),
     ],
@@ -722,7 +733,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
     payload: dict[str, object],
     failure_status: int | None,
 ) -> None:
-    from fred_runtime.common import business_process_mcp
+    from fred_runtime.common import native_service_mcp
     from fred_runtime.common.outbound_credentials import static_person_provider
     from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
     from fred_runtime.react.react_tool_binding import ReActToolBinder
@@ -737,7 +748,10 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             is_error=failure_status is not None,
         )
 
-    monkeypatch.setattr(business_process_mcp, "Client", lambda *a, **kw: Client(server))
+    native = native_service_mcp._NativeServiceClient
+    monkeypatch.setattr(
+        native_service_mcp, "_NativeServiceClient", lambda *a, **kw: native(server)
+    )
     binding = _binding().model_copy(
         update={
             "runtime_context": RuntimeContext(
@@ -783,7 +797,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             assert result.artifact.ui_parts == ()
             message = payload.get("message")
             if isinstance(message, str):
-                if failure_status == 422:
+                if failure_status in (403, 404, 409, 422):
                     assert message in str(result.content)
                 else:
                     assert message not in str(result.content)
@@ -1230,3 +1244,89 @@ async def test_mcp_receiver_403_is_local_after_discovery(
     assert "ok" in allowed
     assert successful_artifact is None or not successful_artifact.is_error
     assert len(bearers) == 2 and bearers[0] == bearers[1]
+
+
+@pytest.mark.asyncio
+async def test_native_proposals_ask_the_agents_capabilities_for_its_drafts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from fred_runtime.common import native_service_mcp
+    from fred_runtime.common.outbound_credentials import static_person_provider
+    from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
+    from fred_sdk.contracts.capability.drafts import ConversationDrafts
+
+    calls: list[dict[str, Any]] = []
+
+    async def load(**kwargs: Any) -> tuple[()]:
+        calls.append(kwargs)
+        return ()
+
+    monkeypatch.setattr(native_service_mcp, "load_native_service_tools", load)
+    binding = _binding().model_copy(
+        update={
+            "runtime_context": RuntimeContext(
+                space_id="team-1",
+                session_id="session-1",
+                user_id="person-1",
+                agent_instance_id="agent-1",
+            )
+        }
+    )
+    drafting = SimpleNamespace(
+        conversation_drafts=AsyncMock(
+            return_value=ConversationDrafts(kind="word_template")
+        )
+    )
+    provider = FredMcpToolProvider(
+        binding=binding,
+        settings=_AgentSettings(),
+        credentials=static_person_provider("test"),
+        document_organization=True,
+        control_plane_url="http://control-plane-backend:8222/control-plane/v1",
+        capabilities=[cast(Any, drafting)],
+    )
+    await provider.activate()
+    (call,) = calls
+    assert await call["drafts"]() == {"word_template": []}
+    drafting.conversation_drafts.assert_awaited_once_with(
+        "session-1", "person-1", "agent-1"
+    )
+
+
+@pytest.mark.asyncio
+async def test_project_process_tools_come_from_the_conversation_space(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fred_runtime.common import native_service_mcp
+    from fred_runtime.common.outbound_credentials import static_person_provider
+    from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
+
+    calls: list[dict[str, object]] = []
+
+    async def load(**kwargs: object) -> tuple[()]:
+        calls.append(kwargs)
+        return ()
+
+    monkeypatch.setattr(native_service_mcp, "load_native_service_tools", load)
+    binding = _binding().model_copy(
+        update={
+            "runtime_context": RuntimeContext(
+                space_id="project-1", session_id="session-1"
+            )
+        }
+    )
+    provider = FredMcpToolProvider(
+        binding=binding,
+        settings=_AgentSettings(),
+        credentials=static_person_provider("test"),
+        project_process=True,
+        control_plane_url="http://control-plane-backend:8222/control-plane/v1",
+    )
+    await provider.activate()
+    (call,) = calls
+    assert call["service"] == "project-process"
+    assert call["server_id"] == "project_process"
+    assert call["space_id"] == "project-1"
+    assert call["session_id"] == "session-1"

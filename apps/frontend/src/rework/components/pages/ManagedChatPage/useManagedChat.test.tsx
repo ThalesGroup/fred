@@ -219,6 +219,8 @@ let historyToLoad: { sessionId: string; messages: ChatMessage[] } | undefined;
 // Select before mounting: race cases exercise the actual authenticated fetch;
 // other composer tests keep their controlled history fixture.
 let useRealSessionHistory = false;
+type SessionHistoryArgs = Parameters<typeof import("./useSessionHistory").useSessionHistory>[0];
+let capturedHistoryArgs: SessionHistoryArgs | undefined;
 vi.mock("./useSessionHistory", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./useSessionHistory")>();
   function useMockSessionHistory({ sessionId, onLoaded }: Parameters<typeof actual.useSessionHistory>[0]) {
@@ -229,6 +231,7 @@ vi.mock("./useSessionHistory", async (importOriginal) => {
   }
   return {
     useSessionHistory: (args: Parameters<typeof actual.useSessionHistory>[0]) => {
+      capturedHistoryArgs = args;
       const useHistory = useRealSessionHistory ? actual.useSessionHistory : useMockSessionHistory;
       return useHistory(args);
     },
@@ -363,6 +366,18 @@ import { hasToolApprovalGrants, rememberToolApprovalGrants } from "@core/utils/t
 let chatScope = { teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1" };
 function TestHost({ onRender }: { onRender: (hook: ReturnType<typeof useManagedChat>) => void }) {
   const hook = useManagedChat(chatScope);
+  onRender(hook);
+  return null;
+}
+
+function BeforeTurnHost({
+  beforeTurn,
+  onRender,
+}: {
+  beforeTurn: () => Promise<boolean>;
+  onRender: (hook: ReturnType<typeof useManagedChat>) => void;
+}) {
+  const hook = useManagedChat({ teamId: "team-1", agentInstanceId: "agent-1", spaceId: "space-1", beforeTurn });
   onRender(hook);
   return null;
 }
@@ -957,6 +972,7 @@ describe("useManagedChat — session write reliability", () => {
     capturedIsTurnCurrent = undefined;
     capturedOnError = undefined;
     capturedOnAwaitingHuman = undefined;
+    capturedHistoryArgs = undefined;
   });
 
   afterEach(async () => {
@@ -1090,6 +1106,25 @@ describe("useManagedChat — session write reliability", () => {
     });
     expect(registerSessionCalls).toEqual([]);
     expect(chatAttachmentsValue.addFiles).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing and keeps the message when the page refuses the turn", async () => {
+    const beforeTurn = vi.fn(async () => false);
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => {
+      root.render(<BeforeTurnHost beforeTurn={beforeTurn} onRender={(h) => (latest = h)} />);
+    });
+    act(() => latest.setInput("Rename the second phase"));
+    await act(async () => {
+      await latest.handleSend();
+    });
+    expect(beforeTurn).toHaveBeenCalledTimes(1);
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(registerSessionCalls).toHaveLength(0);
+    expect(latest.sessionId).toBeNull();
+    expect(latest.input).toBe("Rename the second phase");
   });
 
   it("blocks message send during processing and permits it after readiness", async () => {
@@ -2231,6 +2266,17 @@ describe("useManagedChat — session write reliability", () => {
     rerender();
   };
 
+  it("drops an answer that lands after the person left its conversation", async () => {
+    mount();
+    bindSession("session-1");
+    act(() => capturedOnAwaitingHuman?.(awaitingHumanEvent));
+    // A card is decided, then the person opens another conversation before it answers.
+    const answerFromLeftConversation = latest.handleHitlAnswer;
+    bindSession("session-2");
+    act(() => answerFromLeftConversation(true));
+    expect(sendHitlResumeMock).not.toHaveBeenCalled();
+  });
+
   it("posts a new message immediately while the agent is working", async () => {
     chatSseWaitResponse = true;
     mount();
@@ -3368,6 +3414,127 @@ describe("useManagedChat — session write reliability", () => {
     );
     expect(latest.pendingHitl).toEqual(awaitingHumanEvent);
     expect(latest.hitlFreeText).toBe("  complete answer 🙂  ");
+  });
+
+  describe("an answered prompt and an older history snapshot", () => {
+    const hitlRequest = {
+      session_id: "session-1",
+      exchange_id: "exch-1",
+      rank: 1,
+      timestamp: "2026-12-17T10:00:00Z",
+      role: "assistant",
+      channel: "hitl_request",
+      parts: [
+        {
+          type: "hitl_request",
+          question: "Extract requirements?",
+          stage: "tool_approval",
+          choices: [
+            { id: "proceed", label: "Accept" },
+            { id: "cancel", label: "Refuse" },
+          ],
+          interrupt_id: "interrupt-a",
+          occurrence_id: "call-1",
+          resume_status: "pending",
+        },
+      ],
+    } as unknown as ChatMessage;
+    const hitlResponse = {
+      ...hitlRequest,
+      rank: 2,
+      role: "user",
+      channel: "hitl_response",
+      parts: [{ type: "hitl_response", choice_id: "cancel", occurrence_id: "call-1" }],
+    } as unknown as ChatMessage;
+    // What a focus refetch returns when it was read before the answer landed.
+    const beforeAnswer = [hitlRequest];
+    const loadSnapshot = (messages: ChatMessage[]) => {
+      act(() => capturedHistoryArgs?.onLoaded(messages));
+      rerender();
+    };
+
+    it("does not bring the card back while the resume prepares, nor send the answer twice", async () => {
+      let resolveResume: (reached: boolean) => void = () => {};
+      sendHitlResumeMock.mockImplementationOnce(() => new Promise<boolean>((resolve) => (resolveResume = resolve)));
+      mount();
+      bindSession("session-1");
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl?.payload.occurrence_id).toBe("call-1");
+
+      // Two clicks from the same render: the second must not abort the first resume.
+      const answer = latest.handleHitlAnswer;
+      act(() => {
+        answer("cancel");
+        answer("cancel");
+      });
+      rerender();
+      expect(latest.pendingHitl).toBeNull();
+      // `waitResponse` is still false here: the preflight and preparation have not finished.
+      expect(capturedHistoryArgs?.isTurnActive()).toBe(true);
+
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl).toBeNull();
+      act(() => latest.handleHitlAnswer("cancel"));
+      expect(sendHitlResumeMock).toHaveBeenCalledOnce();
+
+      await act(async () => {
+        resolveResume(true);
+        await Promise.resolve();
+      });
+      rerender();
+      expect(capturedHistoryArgs?.isTurnActive()).toBe(false);
+      // A snapshot read before the answer can still land after the stream ends.
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl).toBeNull();
+      loadSnapshot([hitlRequest, hitlResponse]);
+      expect(latest.pendingHitl).toBeNull();
+      expect(sendHitlResumeMock).toHaveBeenCalledOnce();
+    });
+
+    it("offers the card again when the resume never reached the backend", async () => {
+      sendHitlResumeMock.mockResolvedValueOnce(false);
+      mount();
+      bindSession("session-1");
+      loadSnapshot(beforeAnswer);
+
+      await act(async () => latest.handleHitlAnswer("cancel"));
+      loadSnapshot(beforeAnswer);
+      expect(latest.pendingHitl?.payload.occurrence_id).toBe("call-1");
+    });
+
+    it("shows a new pause that reuses the answered occurrence under a new interrupt", async () => {
+      let resolveResume: (reached: boolean) => void = () => {};
+      sendHitlResumeMock.mockImplementationOnce(() => new Promise<boolean>((resolve) => (resolveResume = resolve)));
+      mount();
+      bindSession("session-1");
+      loadSnapshot(beforeAnswer);
+      act(() => latest.handleHitlAnswer("cancel"));
+      rerender();
+      expect(latest.pendingHitl).toBeNull();
+
+      // A node looping in the same exchange pauses again on the resumed stream.
+      const loopPart = { ...(hitlRequest.parts[0] as object), interrupt_id: "interrupt-b" };
+      act(() =>
+        capturedOnAwaitingHuman?.({
+          type: "awaiting_human",
+          session_id: "session-1",
+          exchange_id: "exch-1",
+          payload: loopPart,
+        }),
+      );
+      rerender();
+      expect(latest.pendingHitl?.payload.interrupt_id).toBe("interrupt-b");
+
+      await act(async () => {
+        resolveResume(true);
+        await Promise.resolve();
+      });
+      rerender();
+      // History pairs the first pause with the answer and keeps the second open.
+      const loopRequest = { ...hitlRequest, rank: 3, parts: [loopPart] } as unknown as ChatMessage;
+      loadSnapshot([hitlRequest, hitlResponse, loopRequest]);
+      expect(latest.pendingHitl?.payload.interrupt_id).toBe("interrupt-b");
+    });
   });
 
   it("does not resurrect the prompt over a new turn started in the same session", async () => {

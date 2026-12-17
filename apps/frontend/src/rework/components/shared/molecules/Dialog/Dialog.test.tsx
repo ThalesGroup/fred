@@ -80,6 +80,22 @@ describe("Dialog focus and consumer-root portal", () => {
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
+  it("ignores scrim clicks but still closes on Escape when the scrim is not dismissible", () => {
+    const onCancel = vi.fn();
+    render(
+      <div className="fred-ui">
+        <Dialog open title="Edit" confirmLabel="Save" onConfirm={() => {}} onCancel={onCancel} scrimDismissible={false}>
+          <input aria-label="Field" />
+        </Dialog>
+      </div>,
+    );
+    const scrim = document.querySelector('[role="dialog"]')?.parentElement as HTMLElement;
+    act(() => scrim.click());
+    expect(onCancel).not.toHaveBeenCalled();
+    act(() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    expect(onCancel).toHaveBeenCalledTimes(1);
+  });
+
   it("disables Cancel and confirm and ignores Escape and scrim clicks while busy", () => {
     const onCancel = vi.fn();
     const onConfirm = vi.fn();

@@ -64,7 +64,8 @@ import {
   type UploadGroup,
 } from "./importConflicts";
 import { enhancedControlPlaneApi as managerApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { runManagerImport, type ManagerDispatch } from "../../../../features/imports/managerImportRun";
+import { UPLOAD_PROFILE, runManagerImport, type ManagerDispatch } from "../../../../features/imports/managerImportRun";
+import { readOnce } from "@rework/core/utils/readOnce";
 import styles from "./DocumentUploadDrawer.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { RAG_TOUR } from "@rework/features/onboarding/tours";
@@ -122,7 +123,7 @@ export function DocumentUploadDrawer({
   const [uploadMode, setUploadMode] = useState<"upload" | "process">("process");
   const processingAvailable = !managerDestination || managerDestination.processingEnabled === true;
   const effectiveMode = processingAvailable ? uploadMode : "upload";
-  const [profile, setProfile] = useState<IngestionProcessingProfile>("fast");
+  const [profile, setProfile] = useState<IngestionProcessingProfile>(UPLOAD_PROFILE);
 
   const uploadModeOptions = useMemo<OptionModel<"upload" | "process">[]>(
     () => [
@@ -311,6 +312,28 @@ export function DocumentUploadDrawer({
     onClose();
   };
 
+  /** The document of `folderId` named exactly `name`, read page by page from the listing
+   * the search narrows; a name only a pending import holds has no document to take a version yet. */
+  const documentNamed = async (folderId: string, name: string) => {
+    for (let offset = 0; ; ) {
+      const listing = await readOnce((options) =>
+        dispatch(
+          managerApi.endpoints.entries.initiate(
+            { id: managerDestination!.spaceId, parentId: folderId, search: name, offset, limit: 100 },
+            options,
+          ),
+        ),
+      );
+      const held = listing.items.find(
+        (entry) => entry.kind === "document" && entry.data.name.normalize("NFC") === name,
+      );
+      if (held) return held.data.id;
+      offset += listing.items.length;
+      if (!listing.items.length || offset >= listing.total)
+        throw new Error(t("rework.documentStorage.nameArriving", { name }));
+    }
+  };
+
   const saveOriginals = async () => {
     if (!managerDestination || !files.length || isLoading) return;
     setIsLoading(true);
@@ -327,7 +350,7 @@ export function DocumentUploadDrawer({
         group.files.push(file);
         destinations.set(key, group);
       }
-      const selected: { file: File; folderId: string }[] = [];
+      const selected: { file: File; folderId: string; documentId?: string }[] = [];
       const found: typeof managerConflicts = [];
       let budget: { used: number; limit: number } | undefined;
       for (const group of destinations.values()) {
@@ -355,14 +378,17 @@ export function DocumentUploadDrawer({
         for (const file of group.files) {
           const name = leafFileName(file).normalize("NFC");
           const key = JSON.stringify([folderId, name]);
-          if (taken.has(name)) {
+          if (!taken.has(name)) selected.push({ file, folderId });
+          else {
             found.push({ key, name, label: displayPath(file) });
-            if (decisions.get(key) !== "skip") continue;
-          } else selected.push({ file, folderId });
+            // Replacing adds the file as a new version of the document holding the name.
+            if (decisions.get(key) === "overwrite")
+              selected.push({ file, folderId, documentId: await documentNamed(folderId, name) });
+          }
         }
       }
       setManagerConflicts(found);
-      const awaitingSkip = found.some((conflict) => decisions.get(conflict.key) !== "skip");
+      const awaitingAnswer = found.some((conflict) => !decisions.has(conflict.key));
       if (budget && selected.reduce((sum, { file }) => sum + file.size, 0) > budget.limit - budget.used) {
         setQuotaDenial({ allowed: false, current: budget.used, limit: budget.limit });
         return;
@@ -375,7 +401,7 @@ export function DocumentUploadDrawer({
             effectiveMode === "process" ? profile : undefined,
           )
         : Promise.resolve();
-      if (awaitingSkip) {
+      if (awaitingAnswer) {
         if (selected.length) {
           handingOffManagerFiles.current = true;
           const launched = new Set(selected.map(({ file }) => file));
@@ -711,19 +737,13 @@ export function DocumentUploadDrawer({
                 </strong>
                 <p className={styles.conflictsMessage}>
                   {managerDestination
-                    ? t("rework.documentStorage.nameConflict", {
+                    ? t("rework.documentStorage.replaceAddsVersion", {
                         names: displayedConflicts.map((conflict) => conflict.label).join(", "),
                       })
                     : t("documentLibrary.conflictsMessage")}
                 </p>
                 <div className={styles.conflictsBulk}>
-                  <Button
-                    color="on-surface"
-                    variant="outlined"
-                    size="small"
-                    disabled={!!managerDestination}
-                    onClick={() => decideAll("overwrite")}
-                  >
+                  <Button color="on-surface" variant="outlined" size="small" onClick={() => decideAll("overwrite")}>
                     {t("documentLibrary.conflictReplaceAll")}
                   </Button>
                   <Button color="on-surface" variant="outlined" size="small" onClick={() => decideAll("skip")}>
@@ -754,7 +774,7 @@ export function DocumentUploadDrawer({
                           selectedIndex={decision === "overwrite" ? 0 : decision === "skip" ? 1 : -1}
                           onSelectedIndexChange={(index) => decideOne(conflict.key, index === 0 ? "overwrite" : "skip")}
                           items={[
-                            { label: t("documentLibrary.conflictReplace"), disabled: !!managerDestination },
+                            { label: t("documentLibrary.conflictReplace") },
                             { label: t("documentLibrary.conflictSkip") },
                           ]}
                         />

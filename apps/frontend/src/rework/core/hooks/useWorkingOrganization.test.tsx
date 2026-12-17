@@ -51,6 +51,7 @@ const space = (id: string, org = id, kind: MySpace["kind"] = "organization"): My
   description: null,
   personal_owner: null,
   path: [org, id],
+  has_process: false,
 });
 function Probe() {
   context = useWorkingOrganization();

@@ -201,3 +201,9 @@
     opacity: 1;
   }
 }
+
+/* In a narrow side panel the composer sits on the panel's own surface, closer to its edges. */
+:global([data-chat-layout="panel"]) .bar {
+  background: none;
+  padding-inline: var(--spacing-s);
+}

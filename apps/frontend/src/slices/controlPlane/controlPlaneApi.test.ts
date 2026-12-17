@@ -126,20 +126,29 @@ describe("generated control-plane client", () => {
           })
         : new Response(null, { status: 204 }),
     );
-    const a = store.dispatch(api.endpoints.getCreationAssistantSettings.initiate({ organizationId: "org-a" }));
-    const b = store.dispatch(api.endpoints.getCreationAssistantSettings.initiate({ organizationId: "org-b" }));
+    const a = store.dispatch(
+      api.endpoints.getAssistantSettings.initiate({ organizationId: "org-a", assistant: "creation-assistant" }),
+    );
+    const b = store.dispatch(
+      api.endpoints.getAssistantSettings.initiate({ organizationId: "org-b", assistant: "creation-assistant" }),
+    );
     await Promise.all([a.unwrap(), b.unwrap()]);
     if (method === "PATCH")
       await store
         .dispatch(
-          api.endpoints.patchCreationAssistantSettings.initiate({
+          api.endpoints.patchAssistantSettings.initiate({
             organizationId: "org-a",
-            patchCreationAssistant: { reasoning: true },
+            assistant: "creation-assistant",
+            patchAssistantSettings: { reasoning: true },
           }),
         )
         .unwrap();
     else
-      await store.dispatch(api.endpoints.resetCreationAssistantPrompt.initiate({ organizationId: "org-a" })).unwrap();
+      await store
+        .dispatch(
+          api.endpoints.resetAssistantPrompt.initiate({ organizationId: "org-a", assistant: "creation-assistant" }),
+        )
+        .unwrap();
     await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
     expect(fetch.mock.calls.filter(([r]) => r.method === "GET" && r.url.includes("org-a"))).toHaveLength(2);
     expect(fetch.mock.calls.filter(([r]) => r.method === "GET" && r.url.includes("org-b"))).toHaveLength(1);
@@ -237,7 +246,7 @@ describe("generated control-plane client", () => {
   });
 
   it("exposes no document metadata routes or provisional document mutations", () => {
-    for (const operation of ["createDocument", "renameDocument", "ingestDocument", "getDocument", "listDocuments"]) {
+    for (const operation of ["createDocument", "ingestDocument", "getDocument", "listDocuments"]) {
       expect(api.endpoints).not.toHaveProperty(operation);
     }
     expect(managerApi).not.toHaveProperty("useIngestDocumentMutation");
@@ -272,6 +281,7 @@ describe("generated control-plane client", () => {
         personal_owner: null,
         path: ["org-id"],
         roles: ["owner", "analyst"],
+        has_process: false,
       },
     ];
     fetch.mockImplementationOnce(
@@ -1010,5 +1020,24 @@ it("routes personal MCP OAuth through Control Plane and refreshes the account st
   const disconnect = new URL(fetch.mock.calls.find(([request]) => request.method === "DELETE")![0].url);
   expect(disconnect.pathname).toBe("/control-plane/v1/spaces/org-a/mcp-oauth/connections/connection-a");
   expect(disconnect.search).toBe("");
+  store.dispatch(api.util.resetApiState());
+});
+
+it.each([
+  ["document.copy", "/control-plane/v1/spaces/team/document-uploads"],
+  ["folder.delete", "/control-plane/v1/spaces/team/knowledge-bases"],
+])("refreshes what the person's own %s refreshes once its card is accepted", async (kind, refetched) => {
+  const { store, fetch } = setup([]);
+  await store.dispatch(api.endpoints.receipts.initiate({ id: "team" })).unwrap();
+  await store.dispatch(api.endpoints.spaceKnowledgeBases.initiate({ spaceId: "team" })).unwrap();
+  fetch.mockClear();
+  fetch.mockImplementation(
+    async (request) =>
+      new Response(JSON.stringify(request.method === "POST" ? { id: "a", kind } : []), { status: 200 }),
+  );
+  await store.dispatch(api.endpoints.acceptAgentAction.initiate({ id: "a" })).unwrap();
+  await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+  const refetches = fetch.mock.calls.filter(([request]) => request.method === "GET");
+  expect(refetches.map(([request]) => new URL(request.url).pathname)).toEqual([refetched]);
   store.dispatch(api.util.resetApiState());
 });

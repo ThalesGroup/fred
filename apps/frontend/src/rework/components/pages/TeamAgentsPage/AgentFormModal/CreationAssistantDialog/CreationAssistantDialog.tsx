@@ -31,6 +31,7 @@ import {
   type DraftItem,
   type DraftTargets,
   DRAFT_DESCRIPTION_MAX_LENGTH,
+  draftValue,
   agentDraftErrorKey,
   offeredDraftItems,
   type OverwrittenItem,
@@ -101,7 +102,9 @@ export function CreationAssistantDialog({
     ? availableRecommendedIds(result.capability_ids ?? [], new Set(capabilityById.keys()))
     : [];
   const items = result ? offeredDraftItems(result, hasPromptField) : [];
-  const fieldItems = (["name", "role", "description"] as const).filter((item) => items.includes(item));
+  const fieldItems = (["name", "role", "description", "usageStatement"] as const).filter((item) =>
+    items.includes(item),
+  );
   const tickedIds = recommendedIds.filter((id) => selectedIds.has(id));
   const draft = result ? selectedDraft(result, ticked, tickedIds) : {};
   const nothingTicked = Object.keys(draft).length === 0;
@@ -230,7 +233,7 @@ export function CreationAssistantDialog({
                   {fieldItems.map((item) => (
                     <SelectableTile key={item} checked={ticked.has(item)} onToggle={() => toggleItem(item)}>
                       <span className={styles.fieldLabel}>{t(`${KEY}.fields.${item}`)}</span>
-                      <span className={styles.fieldValue}>{result[item]}</span>
+                      <span className={styles.fieldValue}>{draftValue(result, item)}</span>
                     </SelectableTile>
                   ))}
                 </SectionPanel>
