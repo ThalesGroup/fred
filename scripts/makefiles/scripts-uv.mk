@@ -2,9 +2,8 @@
 #
 # These scripts declare their dependencies via PEP 723 inline metadata (the
 # `# /// script` block), which only `uv run` parses — plain `python3` ignores
-# it. We can't assume contributors have a global uv (in this repo it's
-# normally pip-installed into each app's own .venv), so this bootstraps one
-# shared venv for all repo-root scripts and exposes it as $(SCRIPTS_UV).
+# it. This bootstraps a shared uv for repo-root scripts and exposes it as
+# $(SCRIPTS_UV), including on systems without uv on PATH.
 #
 # Usage: include this file, then invoke scripts as:
 #   my-target: $(SCRIPTS_UV_READY)
@@ -16,7 +15,7 @@ _SCRIPTS_REPO_ROOT  := $(abspath $(_SCRIPTS_UV_MK_DIR)/../..)
 SCRIPTS_TARGET   := $(_SCRIPTS_REPO_ROOT)/target/scripts-venv
 SCRIPTS_VENV     := $(SCRIPTS_TARGET)/venv
 SCRIPTS_PIP      := $(SCRIPTS_VENV)/bin/pip
-SCRIPTS_UV       := $(SCRIPTS_VENV)/bin/uv
+SCRIPTS_UV       = $(UV_TOOL)
 SCRIPTS_UV_READY := $(SCRIPTS_TARGET)/.uv-installed
 
 TARGET := $(SCRIPTS_TARGET)

@@ -7,7 +7,7 @@ TARGET?=$(CURDIR)/target
 VENV?=$(CURDIR)/.venv
 PYTHON?=$(VENV)/bin/python
 PIP?=$(VENV)/bin/pip
-UV?=$(VENV)/bin/uv
+UV?=$(or $(wildcard $(UV_TOOL)),uv)
 
 # Extra `uv sync` flags for `make prod`, e.g. a Dockerfile installing the
 # third-party dependencies before the local packages' sources are copied.

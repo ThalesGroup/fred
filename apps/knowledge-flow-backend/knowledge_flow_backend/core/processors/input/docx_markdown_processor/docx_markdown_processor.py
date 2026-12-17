@@ -18,8 +18,10 @@ import re
 import subprocess
 import zipfile
 from datetime import datetime
+from html import escape
 from pathlib import Path
-from shutil import which
+from tempfile import TemporaryDirectory
+from urllib.parse import quote
 
 from defusedxml import ElementTree as ET
 from docx import Document
@@ -33,6 +35,16 @@ from knowledge_flow_backend.core.processors.input.common.legacy_office import OL
 logger = logging.getLogger(__name__)
 
 _RASTER_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff"}
+
+
+def _rewrite_media_path(markdown: str, source: Path, target: Path) -> str:
+    paths = (str(source), str(target))
+    # Pandoc can emit raw links, percent-encoded URLs, or HTML image attributes.
+    html_paths = tuple(escape(path).replace("&#x27;", "&#39;") for path in paths)
+    url_paths = tuple(quote(path) for path in paths)
+    for old, new in (paths, html_paths, url_paths):
+        markdown = re.sub(re.escape(old) + r"""(?=[\s"')>]|$)""", lambda _: new, markdown)
+    return markdown
 
 
 def _replace_image_reference(md_content: str, img_path: str, description: str) -> str:
@@ -369,29 +381,32 @@ class DocxMarkdownProcessor(BaseMarkdownProcessor):
             detail = stderr or stdout or str(exc)
             raise InputConversionError(f"Pandoc DOCX conversion failed for '{file_path.name}': {detail}") from exc
 
-        # pypandoc.convert_file(str(file_path), to="markdown_strict+pipe_tables", outputfile=str(md_path), extra_args=extra_args)
-
-        # Convert EMF to SVG
+        md_content = md_path.read_text(encoding="utf-8")
         for img_path in (images_dir / "media").glob("*.emf"):
             svg_path = img_path.with_suffix(".svg")
-            if which("inkscape") is None:
-                logger.error("[DOCX] Inkscape not found; cannot convert %s to SVG. Leaving EMF in place.", img_path)
-                continue
-
+            if svg_path.exists():
+                svg_path = img_path.with_suffix(".emf.svg")
             try:
-                subprocess.run(["inkscape", str(img_path), "--export-filename=" + str(svg_path)], check=True)
-            except subprocess.CalledProcessError as e:
-                logger.error("[DOCX] Inkscape failed converting %s to SVG: %s", img_path, e)
+                with TemporaryDirectory(dir=images_dir) as temp_dir:
+                    converted = Path(temp_dir) / svg_path.name
+                    subprocess.run(
+                        ["emf2svg-conv", "--emfplus", "-i", str(img_path), "-o", str(converted)],
+                        check=True,
+                        timeout=30,
+                        capture_output=True,
+                    )
+                    if converted.stat().st_size == 0:
+                        logger.warning("[DOCX] Empty SVG from %s. Keeping the original EMF.", img_path.name)
+                        continue
+                    converted.replace(svg_path)
+            except (OSError, subprocess.SubprocessError) as exc:
+                logger.warning("[DOCX] Could not convert %s to SVG: %s", img_path.name, exc)
                 continue
 
-            # Remove the original EMF file
-            img_path.unlink()
-
-        # Update references in the markdown file
-        with open(md_path, "r", encoding="utf-8") as f:
-            md_content = f.read()
-
-        md_content = md_content.replace(".emf", ".svg")
+            updated_content = _rewrite_media_path(md_content, img_path, svg_path)
+            if updated_content != md_content:
+                img_path.unlink()
+                md_content = updated_content
 
         # Describe raster images with the vision model when enabled
         if image_describer is not None:
