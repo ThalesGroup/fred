@@ -53,11 +53,11 @@ rechargement.
   disponible, survolez-la ou utilisez Tab pour l'atteindre et voir les
   jetons utilisés, le budget du modèle et le pourcentage restant. L'estimation
   se met à jour après une réponse, un changement de modèle ou `/compact`.
-- Le compteur de **jetons cumulés**, en haut du fil, additionne les jetons
-  d'entrée et de sortie affichés sous les réponses, y compris celles des
-  échanges résumés. Survolez-le ou utilisez Tab pour voir le détail. Sous
-  **Entrée**, la part lue en cache est rapportée aux jetons d'entrée
-  enregistrés pour les appels au modèle.
+- Le compteur de **jetons cumulés**, en haut du fil, additionne les entrées
+  et les sorties enregistrées pour les appels au modèle. L'historique compte à
+  chaque envoi. Survolez le compteur ou utilisez Tab pour voir le détail.
+  La ligne **Entrée** indique combien de ses jetons ont été lus en cache
+  quand la mesure est disponible.
 
 Les jetons lus depuis le cache du fournisseur font partie des jetons d'entrée
 et occupent de la place dans la fenêtre de contexte.

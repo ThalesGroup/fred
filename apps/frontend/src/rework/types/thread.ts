@@ -52,8 +52,8 @@ export interface ThreadMessage {
   uiParts: RawUiPart[];
   /** Provider usage summed across the model calls in the turn. */
   tokenUsage?: TokenUsage | null;
-  /** Model input and cache reads from the recorded turn usage. */
-  promptCache?: { inputTokens: number; readTokens: number };
+  /** Recorded cache reads included in the turn's model input. */
+  cacheReadTokens?: number;
   /** Context size at the end of the turn (#2403) — the anchor the next turn
    *  subtracts from to work out what it genuinely added. */
   contextTokens?: number | null;

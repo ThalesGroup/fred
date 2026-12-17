@@ -93,14 +93,12 @@ vi.mock("react-i18next", () => ({
         budget?: string;
         remaining?: string;
         count?: number;
-        inputTokens?: number;
-        readTokens?: number;
+        cached?: number;
       },
     ) => {
       if (key === "chatbot.contextUsage.detail")
         return `${options?.used} k / ${options?.budget} k (${options?.remaining} remaining)`;
-      if (key === "chatbot.conversationTokenUsage.inputCache")
-        return `${key}:${options?.readTokens}/${options?.inputTokens}`;
+      if (key === "chatbot.conversationTokenUsage.inputWithCache") return `${key}:${options?.count}/${options?.cached}`;
       if (key.startsWith("chatbot.conversationTokenUsage.") && options?.count !== undefined)
         return `${key}:${options.count}`;
       return key.startsWith("chatbot.commandMenu.runError") && options
@@ -518,7 +516,7 @@ it("waits for history revalidation before targeting a search match from the cach
   expect(renderToStaticMarkup(page)).toContain('data-search-rank="0"');
 });
 
-it("shows the cumulative input and output and the reported model cache share on hover", () => {
+it("shows one input with its cached portion and reconciles the output with the header total", () => {
   const replies = [
     { context: 100, input: 300, output: 10 },
     { context: 150, input: 500, output: 20, cacheRead: 350 },
@@ -555,16 +553,16 @@ it("shows the cumulative input and output and the reported model cache share on 
   const tooltip = () => document.querySelector('[role="tooltip"]')?.textContent;
   try {
     showReplies(replies.slice(0, 1));
-    act(() => counter(110)?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
-    expect(tooltip()).toContain("chatbot.conversationTokenUsage.input:100");
+    act(() => counter(310)?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.input:300");
     expect(tooltip()).toContain("chatbot.conversationTokenUsage.output:10");
-    expect(tooltip()).not.toContain("chatbot.conversationTokenUsage.inputCache");
+    expect(tooltip()).not.toContain("chatbot.conversationTokenUsage.inputWithCache");
 
     showReplies(replies);
-    expect(counter(215)).toBeDefined();
-    expect(tooltip()).toContain("chatbot.conversationTokenUsage.input:165");
+    expect(counter(1650)).toBeDefined();
+    expect(tooltip()).toContain("chatbot.conversationTokenUsage.inputWithCache:1600/950");
     expect(tooltip()).toContain("chatbot.conversationTokenUsage.output:50");
-    expect(tooltip()).toContain("chatbot.conversationTokenUsage.inputCache:950/1300");
+    expect(tooltip()).not.toContain("chatbot.conversationTokenUsage.input:");
   } finally {
     act(() => root.unmount());
     container.remove();

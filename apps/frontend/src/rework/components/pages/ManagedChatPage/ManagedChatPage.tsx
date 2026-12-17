@@ -1161,12 +1161,14 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                           content={
                             <span className={styles.conversationTokenDetails}>
                               <span>
-                                {t("chatbot.conversationTokenUsage.input", { count: conversationTokens.input_tokens })}
-                                {conversationTokens.promptCache && (
-                                  <span className={styles.conversationTokenCache}>
-                                    {t("chatbot.conversationTokenUsage.inputCache", conversationTokens.promptCache)}
-                                  </span>
-                                )}
+                                {conversationTokens.cache_read_tokens === undefined
+                                  ? t("chatbot.conversationTokenUsage.input", {
+                                      count: conversationTokens.input_tokens,
+                                    })
+                                  : t("chatbot.conversationTokenUsage.inputWithCache", {
+                                      count: conversationTokens.input_tokens,
+                                      cached: conversationTokens.cache_read_tokens,
+                                    })}
                               </span>
                               <span>
                                 {t("chatbot.conversationTokenUsage.output", {

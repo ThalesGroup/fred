@@ -4553,14 +4553,9 @@ shows status, duration and recorded SQL/results without tool token badges or a
 model-usage explanation paragraph. No tokenizer or additional provider request
 is introduced.
 
-**The conversation header sums what the messages display, not the invoice.**
-Summing billed usage there put `72 595` above two messages badged `16 871` and
-`3 136` — the same parts-versus-whole mismatch as the tool rows, one level up.
-`conversationTokenTotals` (`toThreadMessages.ts`) now adds the per-message
-figures, so the thread reconciles with its header; because each turn
-contributes `contextTokens(T) − contextTokens(T−1)`, that sum telescopes to
-`contextTokens(last) + every output` — the tokens the conversation actually
-holds. The billed total is still computed and surfaced, in the header tooltip.
+The conversation header sums the input and output recorded across model calls.
+Its tooltip shows these subtotals and the cache reads included in the input.
+See the [chat UX](../ux/COMPONENT-UX.md) for the display behavior.
 
 The per-message figure is derived, not transported:
 `new_input(T) = context_tokens(T) − context_tokens(T−1)`.

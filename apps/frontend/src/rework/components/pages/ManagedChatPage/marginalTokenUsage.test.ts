@@ -153,41 +153,35 @@ describe("toThreadMessages — marginal usage across a conversation", () => {
   });
 });
 
-describe("conversationTokenTotals — the header reconciles with the thread", () => {
-  it("sums exactly what the message badges show", () => {
-    // Field case: two turns badged 16 871 and 3 136 sat under a header
-    // reading 72 595, because the header summed the BILLED usage instead.
+describe("conversationTokenTotals", () => {
+  it("sums recorded usage across calls when reply badges show marginal input", () => {
     const messages = [...turn("e1", 16696, 175, 16696), ...turn("e2", 19405, 427, 55297)];
     const assistants = toThreadMessages(messages, false).filter((m) => m.role === "assistant");
-
-    const total = conversationTokenTotals(assistants);
 
     expect(assistants[0].marginalTokenUsage?.total_tokens).toBe(16871);
     expect(assistants[1].marginalTokenUsage?.total_tokens).toBe(3136);
-    expect(total.total_tokens).toBe(16871 + 3136);
+    expect(conversationTokenTotals(assistants)).toEqual({
+      input_tokens: 71993,
+      output_tokens: 602,
+      total_tokens: 72595,
+    });
   });
 
-  it("telescopes to the final context plus every answer produced", () => {
-    // Each turn contributes contextTokens(T) - contextTokens(T-1), so the
-    // input side collapses to the last context size. That identity is what
-    // makes the header a meaningful quantity rather than an arbitrary sum.
-    const messages = [...turn("e1", 16696, 175, 16696), ...turn("e2", 19405, 427, 55297)];
-    const assistants = toThreadMessages(messages, false).filter((m) => m.role === "assistant");
+  it("derives the total from input and output even when history reports a different total", () => {
+    const [user, reply] = turn("e1", null, 20, 900);
+    const messages = [
+      user,
+      {
+        ...reply,
+        metadata: { token_usage: { input_tokens: 900, output_tokens: 20, total_tokens: 1000, cache_read_tokens: 100 } },
+      },
+    ];
 
-    const total = conversationTokenTotals(assistants);
-
-    expect(total.input_tokens).toBe(19405);
-    expect(total.output_tokens).toBe(175 + 427);
-  });
-
-  it("falls back to a turn's billed usage when it has no marginal figure", () => {
-    // Otherwise the header would silently omit a message the reader can see.
-    const messages = [...turn("e1", null, 20, 900)];
-    const assistants = toThreadMessages(messages, false).filter((m) => m.role === "assistant");
-
-    const total = conversationTokenTotals(assistants);
-
-    expect(assistants[0].marginalTokenUsage).toBeNull();
-    expect(total.total_tokens).toBe(920);
+    expect(conversationTokenTotals(toThreadMessages(messages, false))).toEqual({
+      input_tokens: 900,
+      output_tokens: 20,
+      total_tokens: 920,
+      cache_read_tokens: 100,
+    });
   });
 });

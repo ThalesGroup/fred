@@ -299,15 +299,9 @@
   max-inline-size: 34ch;
 }
 
-.conversationTokenCache,
 .conversationTokenHint {
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
-}
-
-.conversationTokenCache {
-  display: block;
-  padding-inline-start: var(--spacing-xs);
 }
 
 /* ── Conversation stage — positioning context for the outline rail ───────

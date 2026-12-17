@@ -48,10 +48,10 @@ reply when you run the command. These notices stay visible after reloading.
   retained history takes up for the next reply. When available, hover over it
   or use Tab to see the tokens used, the model's input budget and the percentage
   remaining. The estimate updates after a reply, a model change or `/compact`.
-- The **cumulative token count** at the top adds the input and output counts
-  shown under replies, including those from summarized exchanges. Hover over
-  the count or reach it with Tab to see the breakdown. Under **Input**, the
-  cache share uses the recorded input token counts from model calls.
+- The **cumulative token count** at the top adds recorded input and output
+  across model calls. History counts each time it is sent. Hover over the
+  count or reach it with Tab to see the breakdown. The **Input** row shows
+  how many of those tokens were read from cache when the count is available.
 
 Tokens read from the provider's cache are part of the input and take up space
 in the context window.

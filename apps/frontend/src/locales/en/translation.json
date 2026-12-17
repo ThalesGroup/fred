@@ -1062,9 +1062,9 @@
       "total_one": "{{count, number}} cumulative token",
       "total_other": "{{count, number}} cumulative tokens",
       "input": "Input {{count, number}}",
+      "inputWithCache": "Input {{count, number}} (including {{cached, number}} cached)",
       "output": "Output {{count, number}}",
-      "inputCache": "{{inputTokens, number}} input tokens across model calls, including {{readTokens, number}} read from cache",
-      "totalHint": "Adds the input and output token counts shown under replies, including those from summarized exchanges."
+      "totalHint": "Cumulative input and output across this conversation's model calls. History counts each time it is sent."
     },
     "attachFiles": "Attach files",
     "attachmentChip": {

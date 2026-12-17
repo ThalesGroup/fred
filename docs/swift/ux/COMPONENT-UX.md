@@ -6167,12 +6167,10 @@ compaction. Hover or keyboard focus shows the estimated tokens in the retained
 history, the routed model's input budget and the percentage remaining. Refresh
 at completed-turn boundaries, at a model change and after explicit compaction.
 Each result belongs to the conversation and model that requested it.
-The header adds the input and output counts shown under replies, including
-those from summarized exchanges. Its tooltip shows both subtotals and the
-cache share from recorded model-call usage. Use the corresponding model
-input for that share because the reply badges can show estimated input
-added by each turn. Cached prompt tokens still occupy input space in the
-context window.
+The header adds recorded input and output across the conversation's model
+calls. Its tooltip shows those two subtotals and includes cache reads in
+the input row. Reply badges can estimate the input added by each turn.
+Cached prompt tokens still occupy input space in the context window.
 
 `/compact` runs in place on an idle conversation. A successful command adds a
 notice after the latest reply. An automatic compaction adds a notice before

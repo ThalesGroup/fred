@@ -1062,9 +1062,9 @@
       "total_one": "{{count, number}} jeton cumulé",
       "total_other": "{{count, number}} jetons cumulés",
       "input": "Entrée {{count, number}}",
+      "inputWithCache": "Entrée {{count, number}} (dont {{cached, number}} en cache)",
       "output": "Sortie {{count, number}}",
-      "inputCache": "{{inputTokens, number}} jetons d'entrée des appels au modèle, dont {{readTokens, number}} lus en cache",
-      "totalHint": "Somme des jetons d'entrée et de sortie affichés sous les réponses. Les échanges déjà résumés sont aussi comptés."
+      "totalHint": "Cumul des entrées et sorties des appels au modèle dans ce fil. L'historique compte à chaque envoi."
     },
     "attachFiles": "Joindre des fichiers",
     "attachmentChip": {
