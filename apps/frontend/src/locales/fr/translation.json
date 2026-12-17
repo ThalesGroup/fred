@@ -9015,7 +9015,8 @@
           "question": "L'agent demande à relier un document à un livrable du processus du projet.",
           "accept": "Relier",
           "summary": "Relier « {{name}} » au livrable « {{deliverable}} » de l'activité {{activity}}",
-          "summaryCheckpoint": "Relier « {{name}} » au livrable « {{deliverable}} » du point de décision « {{checkpoint}} »"
+          "summaryCheckpoint": "Relier « {{name}} » au livrable « {{deliverable}} » du point de décision « {{checkpoint}} »",
+          "replaces": "Remplace « {{name}} »"
         }
       },
       "source": {

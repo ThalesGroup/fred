@@ -1174,6 +1174,14 @@ async fn propose(
         .get(&deliverable.key)
         .and_then(|d| d.document_id.as_deref())
         .and_then(|id| Uuid::parse_str(id).ok());
+    // A link replaces the document linked so far: the card names it, as a person
+    // would unlink it first. A document deleted since names nothing.
+    let replaces = match current {
+        Some(id) if id != input.document_id => document_names(state, opened.space.id, &[id])
+            .await?
+            .remove(&id),
+        _ => None,
+    };
     let link = match &producer {
         Designated::Work(target) => AgentActionLink {
             activity_number: Some(target.number()),
@@ -1181,6 +1189,7 @@ async fn propose(
             checkpoint_name: None,
             deliverable_key: deliverable.key.clone(),
             deliverable_name: name(&deliverable.name),
+            replaces,
         },
         Designated::Checkpoint(checkpoint) => AgentActionLink {
             activity_number: None,
@@ -1188,6 +1197,7 @@ async fn propose(
             checkpoint_name: Some(name(&checkpoint.name)),
             deliverable_key: deliverable.key.clone(),
             deliverable_name: name(&deliverable.name),
+            replaces,
         },
     };
     if current == Some(input.document_id) {

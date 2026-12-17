@@ -268,6 +268,9 @@ pub struct AgentActionLink {
     pub checkpoint_name: Option<String>,
     pub deliverable_key: String,
     pub deliverable_name: String,
+    /// The document linked to the deliverable when proposed, which the link replaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]

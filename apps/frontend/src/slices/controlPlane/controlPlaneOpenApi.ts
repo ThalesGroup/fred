@@ -5004,6 +5004,8 @@ export type AgentActionLink = {
   checkpoint_name?: string | null;
   deliverable_key: string;
   deliverable_name: string;
+  /** The document linked to the deliverable when proposed, which the link replaces. */
+  replaces?: string | null;
 };
 export type AgentActionSourceKind =
   | "document"

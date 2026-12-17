@@ -164,6 +164,11 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
           <span className={styles.summary}>{t("rework.agentActions.numbered", { name: preview.numbered_name })}</span>
         )}
         {preview.processed && <span className={styles.summary}>{t("rework.agentActions.processed")}</span>}
+        {preview.link?.replaces && (
+          <span className={styles.summary}>
+            {t("rework.agentActions.process.link_deliverable.replaces", { name: preview.link.replaces })}
+          </span>
+        )}
         {deletedDeliverables(preview.name, preview.deliverables, t).map((notice) => (
           <span key={notice} className={styles.summary}>
             {notice}

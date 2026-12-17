@@ -136,6 +136,32 @@ it("names the deliverable a link fills, and its activity by number", async () =>
   expect(container.textContent).toContain(
     "rework.agentActions.process.link_deliverable.summary(synthese.pdf|Livrables / 2027|Offre|1.1 Analyser le DCE|Synthèse du DCE)",
   );
+  expect(container.textContent).not.toContain("rework.agentActions.process.link_deliverable.replaces");
+});
+
+it("names the document a link replaces", async () => {
+  await render({
+    ...copy,
+    kind: "process.link_deliverable",
+    preview: {
+      ...copy.preview,
+      name: "synthese-v2.pdf",
+      numbered_name: null,
+      source: null,
+      processed: null,
+      link: {
+        activity_number: "1.1",
+        activity_name: "Analyser le DCE",
+        deliverable_key: "synthese_dce",
+        deliverable_name: "Synthèse du DCE",
+        replaces: "synthese.pdf",
+      },
+    },
+  });
+  expect(container.textContent).toContain("rework.agentActions.process.link_deliverable.replaces(synthese.pdf)");
+  for (const locale of [en, fr]) {
+    expect(locale.rework.agentActions.process.link_deliverable.replaces).toContain("{{name}}");
+  }
 });
 
 it("says which process deliverables a deletion leaves with no linked document", async () => {

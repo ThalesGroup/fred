@@ -9015,7 +9015,8 @@
           "question": "The agent asks to link a document to a deliverable of the project process.",
           "accept": "Link",
           "summary": "Link “{{name}}” to the deliverable “{{deliverable}}” of activity {{activity}}",
-          "summaryCheckpoint": "Link “{{name}}” to the deliverable “{{deliverable}}” of the decision point “{{checkpoint}}”"
+          "summaryCheckpoint": "Link “{{name}}” to the deliverable “{{deliverable}}” of the decision point “{{checkpoint}}”",
+          "replaces": "Replaces “{{name}}”"
         }
       },
       "source": {

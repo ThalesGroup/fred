@@ -1095,6 +1095,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     assert_eq!(card["preview"]["link"]["activity_number"], "1.1");
     assert_eq!(card["preview"]["link"]["deliverable_key"], "synthese_dce");
     assert_eq!(card["preview"]["folder"]["id"], livrables.to_string());
+    assert_eq!(card["preview"]["link"]["replaces"], Value::Null, "{card}");
 
     let (status, done) = a.card(&a.person("writer"), &id, Some("acceptance")).await;
     assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
@@ -1129,6 +1130,18 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         .await;
     assert_eq!(again["status"], "done", "{again}");
     assert_eq!(a.count(actions).await, before);
+    // Another document replaces the one linked: its card names what it replaces, as a
+    // person would unlink it first.
+    let replacing = awaiting(
+        &a.tool(&call("c9"), "propose_deliverable_link", link(second))
+            .await,
+    );
+    let (_, card) = a.card(&a.person("writer"), &replacing, None).await;
+    assert_eq!(card["preview"]["name"], "synthese-2.pdf");
+    assert_eq!(
+        card["preview"]["link"]["replaces"], "synthese.txt",
+        "{card}"
+    );
 
     // What a linked document fills is said wherever it can be deleted: in the person's
     // listing, in the agent's, on the deletion card and in what the model reads after.
