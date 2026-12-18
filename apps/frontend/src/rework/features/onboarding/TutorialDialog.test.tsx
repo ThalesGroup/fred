@@ -139,12 +139,16 @@ describe("TutorialDialog", () => {
   });
 
   it("shows all available Discover tours with their existing progress", () => {
-    completed = { "advanced-chat": 100 };
+    personal.features.add("conversation-traces");
+    personal.features.add("technical_diagram");
+    completed = { "advanced-chat": 100, "conversation-traces": 1, "technical-diagram": 1 };
     act(() => openTutorialDialog("discover"));
     render();
 
     expect(container.querySelectorAll("li").length).toBeGreaterThan(1);
     expect(row("rework.onboarding.advanced-chat.label").dataset.done).toBe("true");
+    expect(row("rework.onboarding.conversation-traces.label")).toBeUndefined();
+    expect(row("rework.onboarding.technical-diagram.label")).toBeUndefined();
     expect(row("rework.onboarding.team.label").dataset.done).toBeUndefined();
     expect(row("rework.onboarding.new-tour.label").dataset.done).toBeUndefined();
   });

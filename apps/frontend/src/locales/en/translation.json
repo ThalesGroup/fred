@@ -8005,8 +8005,7 @@
       },
       "close": "Close",
       "where": {
-        "chat": "Open a conversation with an agent: this part will start automatically.",
-        "conversationTraces": "Open conversation traces in the technical console."
+        "chat": "Open a conversation with an agent: this part will start automatically."
       },
       "dialog": {
         "title": "What would you like to explore?",
@@ -8299,14 +8298,6 @@
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
         }
       },
-      "conversation-traces": {
-        "label": "Conversation traces",
-        "summary": "Understand content block outcomes in the technical console.",
-        "outcomes": {
-          "title": "Identify the code for a content block",
-          "body": "Content blocked 400 and Content blocked 422 show the confirmed provider response status. When the evidence does not identify a code, the console shows Content blocked."
-        }
-      },
       "wiki": {
         "label": "The team wiki",
         "summary": "Your personal wiki: a page step by step, and your agents' rules.",
@@ -8504,28 +8495,6 @@
         "trace": {
           "title": "The agent's search",
           "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
-        }
-      },
-      "technical-diagram": {
-        "label": "Technical diagrams",
-        "summary": "Create, revise and export draw.io diagrams.",
-        "intro": {
-          "title": "Enable technical diagrams",
-          "body": "Select Technical diagrams in the agent's Advanced tools when your organization allows it. Required tools follow your administrator's settings."
-        },
-        "ask": {
-          "title": "Describe the graph",
-          "body": "Specify the nodes, connections and layout. The selected diagram is the default target for changes; an explicit reference takes priority.",
-          "suggest": {
-            "question": {
-              "label": "Example",
-              "value": "Create a technical diagram showing a browser, API and database, with labeled connections."
-            }
-          }
-        },
-        "files": {
-          "title": "Open Files",
-          "body": "Open a diagram from Files. Each diagram has a tab; zoom, fit and export as draw.io or PNG. A reference in an answer opens that exact revision. Return to Latest to see subsequent changes."
         }
       }
     },

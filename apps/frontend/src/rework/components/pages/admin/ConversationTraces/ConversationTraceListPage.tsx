@@ -29,7 +29,6 @@ import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import SearchableCheckboxPicker from "@shared/molecules/SearchableCheckboxPicker/SearchableCheckboxPicker";
 import Select from "@shared/molecules/Select/Select";
 import TimeRangeSelector from "@shared/molecules/TimeRangeSelector/TimeRangeSelector";
-import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
 import { useLocalStorageState } from "../../../../../hooks/useLocalStorageState";
@@ -442,7 +441,7 @@ function TraceCatalog() {
   ];
 
   return (
-    <div className={`${styles.page} ${styles.catalogPage}`} data-tour={TOUR_ANCHORS.conversationTraces}>
+    <div className={`${styles.page} ${styles.catalogPage}`}>
       <PageHeader
         title={t("title")}
         actions={
@@ -663,7 +662,7 @@ function TraceCatalog() {
           </div>
         </div>
       </div>
-      <div className={styles.tableSection} data-tour={TOUR_ANCHORS.conversationTraceResults}>
+      <div className={styles.tableSection}>
         {selectionChanged && <p role="status">{t("selectionChanged")}</p>}
         {selectionError && (
           <p role="alert" className={styles.error}>
