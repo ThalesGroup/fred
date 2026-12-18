@@ -23,6 +23,45 @@
   overflow: visible;
 }
 
+.headerLine {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.activityHeader > .header {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+
+.activityHeader > :not(.header) {
+  flex-shrink: 0;
+}
+
+.toolIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 1.125rem;
+}
+
+.liveTools,
+.liveTool {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.liveTools {
+  flex-wrap: wrap;
+  gap: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.liveTool {
+  gap: var(--spacing-2xs);
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -51,14 +90,6 @@
   inline-size: 1em;
   block-size: 1em;
   font-size: 1rem;
-}
-
-.livePreview > button {
-  padding-inline-start: calc(1rem + var(--spacing-2xs));
-}
-
-.livePreview > button::before {
-  content: none;
 }
 
 /* The trace header is the ONLY size step in this component: everything inside
@@ -125,6 +156,14 @@
 
 .body[hidden] {
   display: none;
+}
+
+.activityMetrics {
+  flex-shrink: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* The rail starts at the first marker and stops at the last, instead of

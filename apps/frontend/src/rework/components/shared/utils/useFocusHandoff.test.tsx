@@ -22,20 +22,26 @@ function Harness({
   open,
   autoFocus = false,
   triggerVisible = true,
+  stepsCollapsed = false,
 }: {
   open: boolean;
   autoFocus?: boolean;
   triggerVisible?: boolean;
+  stepsCollapsed?: boolean;
 }) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   useFocusHandoff(open, surfaceRef);
   return (
     <>
-      {triggerVisible && (
-        <button id="trigger" data-focus-return-id="elsewhere">
-          open
-        </button>
-      )}
+      <button id="steps">Work steps</button>
+      <div hidden={stepsCollapsed} data-focus-return-id="steps">
+        {triggerVisible && (
+          <button id="trigger" data-focus-return-id="elsewhere">
+            open
+          </button>
+        )}
+        <button id="elsewhere">elsewhere</button>
+      </div>
       {open && (
         <div ref={surfaceRef}>
           <button id="first" autoFocus={autoFocus}>
@@ -46,7 +52,6 @@ function Harness({
           </button>
         </div>
       )}
-      <button id="elsewhere">elsewhere</button>
       <textarea id="composer" />
     </>
   );
@@ -54,8 +59,12 @@ function Harness({
 
 let container: HTMLDivElement;
 let root: Root;
-const render = (open: boolean, autoFocus = false, triggerVisible = true) =>
-  act(() => root.render(<Harness open={open} autoFocus={autoFocus} triggerVisible={triggerVisible} />));
+const render = (open: boolean, autoFocus = false, triggerVisible = true, stepsCollapsed = false) =>
+  act(() =>
+    root.render(
+      <Harness open={open} autoFocus={autoFocus} triggerVisible={triggerVisible} stepsCollapsed={stepsCollapsed} />,
+    ),
+  );
 const byId = (id: string) => container.querySelector<HTMLElement>(`#${id}`)!;
 // A keyboard open: the key press precedes the surface opening.
 const pressKey = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
@@ -88,6 +97,26 @@ describe("useFocusHandoff", () => {
     pressKey();
     render(true);
     expect(document.activeElement).toBe(byId("current"));
+    render(true, false, false);
+    expect(document.activeElement).toBe(byId("current"));
+    render(false, false, false);
+    expect(document.activeElement).toBe(byId("elsewhere"));
+  });
+
+  it("returns to the enclosing work disclosure when the steps fold while the surface is open", () => {
+    byId("trigger").focus();
+    pressKey();
+    render(true);
+    expect(document.activeElement).toBe(byId("current"));
+    render(true, false, false, true);
+    const hiddenRects = vi.spyOn(byId("elsewhere"), "getClientRects").mockReturnValue([] as unknown as DOMRectList);
+    render(false, false, false, true);
+    expect(document.activeElement).toBe(byId("steps"));
+    hiddenRects.mockRestore();
+  });
+
+  it("hands off a pointer trigger that is replaced as its panel opens", () => {
+    byId("trigger").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     render(true, false, false);
     expect(document.activeElement).toBe(byId("current"));
     render(false, false, false);

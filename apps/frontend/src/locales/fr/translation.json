@@ -1061,6 +1061,7 @@
     },
     "fullReasoning": {
       "title": "Raisonnement complet",
+      "activityTitle": "Raisonnement de l'activité",
       "copy": "Copier le raisonnement complet",
       "copied": "Copié",
       "empty": "L'agent n'a pas encore raisonné dans cette conversation.",
@@ -3788,9 +3789,8 @@
       "ariaLabel": "Trace de raisonnement de l'agent",
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
-      "toolAttempts_one": "{{count}} tentative",
-      "toolAttempts_other": "{{count}} tentatives",
       "details": "Détails",
+      "workSteps": "Étapes de travail",
       "documentReadStep": {
         "start": "Commence la lecture",
         "passage": "Lit un passage",
@@ -3803,14 +3803,17 @@
       "turnErrorLabel": "Erreur d'exécution",
       "turnFailed": "Voir le détail technique",
       "hide": "Masquer le raisonnement et les appels d'outils",
+      "hideTools": "Masquer les appels d'outils",
       "matches_one": "{{count}} correspondance",
       "matches_other": "{{count}} correspondances",
       "openReasoning": "Ouvrir le raisonnement complet",
+      "openActivityReasoning": "Ouvrir le raisonnement de cette activité",
       "restatedReasoning": "Reprise du raisonnement précédent",
       "rows_one": "{{count}} ligne",
       "rows_other": "{{count}} lignes",
       "running": "en cours…",
       "show": "Afficher le raisonnement et les appels d'outils",
+      "showTools": "Afficher les appels d'outils",
       "showMore_one": "Afficher {{count}} élément supplémentaire",
       "showMore_other": "Afficher {{count}} éléments supplémentaires",
       "copyFullResponse": "Le bouton de copie de la réponse copie la réponse enregistrée complète.",
@@ -3823,6 +3826,47 @@
       "summaryReasoning": "Réflexion {{duration}}",
       "summaryTools_one": "{{count}} outil",
       "summaryTools_other": "{{count}} outils",
+      "activitySummary": {
+        "reasoning": "Réflexion",
+        "phrase": "{{actions}} {{subject}}",
+        "formattedFiles": "de fichiers {{formats}}",
+        "creatingDeliverables": "Création de livrables",
+        "editingContent": "Édition de contenu",
+        "tools": "Utilisation d'outils",
+        "actions": {
+          "search": "recherche",
+          "read": "lecture",
+          "extract": "extraction",
+          "create": "création",
+          "write": "écriture",
+          "edit": "édition",
+          "delete": "suppression",
+          "upload": "envoi",
+          "publish": "publication",
+          "execute": "exécution",
+          "message": "demande",
+          "image": "examen",
+          "load": "chargement"
+        },
+        "subjects": {
+          "sources": "de sources",
+          "web": "sur le web",
+          "documents": "de documents",
+          "information": "d'informations",
+          "passages": "de passages",
+          "files": "de fichiers",
+          "images": "d'images",
+          "data": "de données",
+          "diagrams": "de diagrammes",
+          "charts": "de graphiques",
+          "maps": "de cartes",
+          "tasks": "de tâches",
+          "skills": "de compétences",
+          "resources": "de ressources",
+          "commands": "de commandes",
+          "clarifications": "de précisions"
+        }
+      },
       "thinking": "Réflexion en cours...",
       "tabular": {
         "catalogForDocument": "Lecture du sommaire du document « {{name}} ».",
@@ -3878,6 +3922,8 @@
         "result": "Résultat",
         "preview": "Aperçu",
         "messages": {
+          "awaitingConfirmation": "Confirmez cet appel dans la conversation pour continuer.",
+          "interrupted": "Aucun résultat n'a été enregistré avant l'interruption de cet appel.",
           "cancelled": "Vous avez annulé cet appel avant son exécution.",
           "emptyDocument": "Le document ne contient aucun texte lisible.",
           "emptyExtraction": "L'outil n'a trouvé aucun élément correspondant à la demande dans le texte traité.",
@@ -6820,7 +6866,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Pendant la réponse, cette ligne affiche le dernier outil lancé, avec le début du dernier raisonnement en dessous. Sélectionnez le raisonnement pour le lire en entier, ou dépliez la ligne pour voir les outils et raisonnements dans l'ordre. Dépliez un groupe pour retrouver ses tentatives. À la fin de la réponse, la ligne repliée indique la durée."
+          "body": "Pendant une réponse, les outils en cours et les messages d'avancement permettent de suivre le travail. Lorsque la réponse finale est prête, dépliez Étapes de travail pour retrouver les activités. Dépliez une activité pour voir ses appels, leurs résultats, leur nombre et leur durée. Si elle est disponible, sélectionnez l'icône cerveau à droite pour ouvrir le raisonnement complet."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -7277,7 +7323,7 @@
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "La ligne d'activité affiche le dernier outil lancé pendant la réponse, puis la durée. Après le parcours, dépliez-la pour voir la recherche et les extraits retrouvés dans vos documents."
+          "body": "Après le parcours, dépliez Étapes de travail pour retrouver les activités et les messages d'avancement. Dépliez l'activité concernée pour voir la recherche et les extraits retrouvés dans vos documents."
         }
       }
     }

@@ -8,7 +8,9 @@ no_action_reason: "Saved conversations and live responses display the groups aft
 ---
 ## Applicability
 
-Deployments with the managed conversation interface.
+Deployments upgrading to the grouped-tool presentation. For a target version
+that includes [chat progress messages](3982-chat-progress-messages.md), use its
+validation procedure for the flat activity trace and reasoning panel.
 
 ## Prerequisites
 

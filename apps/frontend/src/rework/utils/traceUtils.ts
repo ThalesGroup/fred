@@ -284,10 +284,13 @@ const TOOL_LABEL_KEY_BY_NAME = new Map(
   ),
 );
 
+export function toolLabelSlug(rawName: string): string {
+  return toolSlug(rawName).replace(/^(geo|chart|knowledge|traces)\./, "$1_");
+}
+
 function knownToolLabelKey(rawName: string): string | null {
   if (rawName.startsWith("mcp__") && !rawName.startsWith("mcp__knowledge_flow__")) return null;
-  const slug = toolSlug(rawName).replace(/^(geo|chart|knowledge|traces)\./, "$1_");
-  return TOOL_LABEL_KEY_BY_NAME.get(slug) ?? null;
+  return TOOL_LABEL_KEY_BY_NAME.get(toolLabelSlug(rawName)) ?? null;
 }
 
 // Action verb stems → gerund display form.
@@ -814,6 +817,66 @@ export function isCancelledByUser(entry: TraceEntry): boolean {
   return extras?.cancelled_by_user === true;
 }
 
+export function toolStatusKey(
+  entry: ToolEntry,
+  turnOpen: boolean,
+  pendingToolCallIds?: readonly string[] | null,
+):
+  | "success"
+  | "failure"
+  | "running"
+  | "awaitingConfirmation"
+  | "cancelled"
+  | "interrupted"
+  | "unavailable"
+  | "unknown" {
+  if (isCancelledByUser(entry)) return "cancelled";
+  const status = statusForEntry(entry, pendingToolCallIds);
+  if (status === "unavailable") return inactiveHitlStatus(entry) ?? "unavailable";
+  if (status === "awaiting_confirmation") return "awaitingConfirmation";
+  if (status === "ok") return "success";
+  if (status === "error") return "failure";
+  return turnOpen ? "running" : "interrupted";
+}
+
+// Keep the start of each running tool sequence, even when its calls overlap another sequence.
+export function toolActivityRuns(
+  messages: readonly ChatMessage[],
+  pendingToolCallIds?: readonly string[] | null,
+): { latest: ChatMessage; running: ChatMessage[]; runningCallStarts: ReadonlyMap<string, string> } | undefined {
+  const seenCallIds = new Set<string>();
+  const results = new Map<string, ChatMessage>();
+  let firstCall: ChatMessage | undefined;
+  const calls: { call: ChatMessage; firstCall: ChatMessage }[] = [];
+  for (const message of messages) {
+    if (isToolResult(message)) {
+      results.set(toolResultId(message), message);
+      continue;
+    }
+    if (!isToolCall(message)) continue;
+    const id = toolCallId(message);
+    if (!id || seenCallIds.has(id)) continue;
+    seenCallIds.add(id);
+    const name = toolName(message);
+    if (!firstCall || !name || name !== toolName(firstCall)) {
+      firstCall = message;
+    }
+    calls.push({ call: message, firstCall });
+  }
+  if (!firstCall) return undefined;
+  const runningRuns = new Map<string, ChatMessage>();
+  const runningCallStarts = new Map<string, string>();
+  for (const run of calls) {
+    const callId = toolCallId(run.call);
+    const entry: ToolEntry = { kind: "combo", call: run.call, result: results.get(callId) };
+    if (toolStatusKey(entry, true, pendingToolCallIds) === "running") {
+      runningRuns.set(toolCallId(run.firstCall), run.firstCall);
+      runningCallStarts.set(callId, run.firstCall.timestamp);
+    }
+  }
+  return { latest: firstCall, running: [...runningRuns.values()], runningCallStarts };
+}
+
 // A "tool_use" thought is a synthetic bookkeeping block the runtime opens/closes
 // around every tool call purely to bracket it in time (see react_runtime.py).
 // Its conclusion is always the hardcoded literal "Done"/"Error" and its title is
@@ -1323,7 +1386,9 @@ function isStepEntry(entry: TraceEntry): boolean {
   return entry.kind === "combo" || entry.message.channel === "tool_result" || skillLoadOf(entry.message) !== null;
 }
 
-function isReasoningEntry(entry: TraceEntry): boolean {
+type ReasoningEntry = { kind: "solo"; message: ChatMessage & { channel: "thought" | "plan" | "observation" } };
+
+export function isReasoningEntry(entry: TraceEntry): entry is ReasoningEntry {
   if (entry.kind !== "solo") return false;
   const channel = entry.message.channel;
   return channel === "thought" || channel === "plan" || channel === "observation";

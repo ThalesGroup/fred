@@ -487,8 +487,8 @@ export type DocumentReadTraceStep = "start" | "passage" | "otherPassage" | "read
 export function documentReadTraceSteps(
   entries: readonly TraceEntry[],
   partialHistory = false,
-): Map<TraceEntry, DocumentReadTraceStep> {
-  const steps = new Map<TraceEntry, DocumentReadTraceStep>();
+): Map<string, DocumentReadTraceStep> {
+  const steps = new Map<string, DocumentReadTraceStep>();
   const firstResultRanks = new Map<string, number>();
   const resultRanksByPassage = new Map<string, Map<string, number>>();
 
@@ -518,7 +518,7 @@ export function documentReadTraceSteps(
         if (firstResultRank === undefined && start === 0) step = "start";
         else if ((firstResultRank ?? Infinity) < entry.call.rank) step = "otherPassage";
       }
-      steps.set(entry, step);
+      steps.set(toolCallId(entry.call), step);
     }
 
     resultRanks.set(body, Math.min(previousRank ?? entry.result.rank, entry.result.rank));

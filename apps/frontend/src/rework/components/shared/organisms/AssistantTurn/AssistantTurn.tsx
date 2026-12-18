@@ -12,7 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessage, VectorSearchHit } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RawUiPart } from "@rework/types/parts";
@@ -33,10 +43,23 @@ import type { TokenUsage } from "@rework/types/conversation";
 import styles from "./AssistantTurn.module.css";
 import { forkResources } from "./forkResources";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { groupTraceEntries, textOf, toolCallId } from "@rework/utils/traceUtils";
+import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
+import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activitySections";
+
+export interface AssistantWorkDisclosure {
+  hasWork: boolean;
+  foldable: boolean;
+  collapsed: boolean;
+  toggleId: string;
+  contentId: string;
+}
 
 interface AssistantTurnProps {
   text: string;
   searchMatch?: boolean;
+  searchMatchProgressRank?: number;
+  activityCards?: readonly { rank: number; id: string; content: ReactNode }[];
   searchMatchCall?: { callId: string; key: string };
   traceMessages: ChatMessage[];
   hitlAnswerSummariesByCallId?: Record<string, HitlAnswerSummary>;
@@ -51,6 +74,8 @@ interface AssistantTurnProps {
    *  it per message told the reader nothing they could act on. */
   marginalTokenUsage?: TokenUsage | null;
   isStreaming: boolean;
+  workDisclosure?: AssistantWorkDisclosure;
+  isIntermediateReply?: boolean;
   forkExchangeId?: string;
   inheritedLocalDocuments?: ReadonlySet<string>;
   forkBusy?: boolean;
@@ -65,6 +90,8 @@ interface AssistantTurnProps {
 export const AssistantTurn = memo(function AssistantTurn({
   text,
   searchMatch,
+  searchMatchProgressRank,
+  activityCards,
   searchMatchCall,
   traceMessages,
   hitlAnswerSummariesByCallId,
@@ -73,6 +100,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   tokenUsage,
   marginalTokenUsage,
   isStreaming,
+  workDisclosure,
+  isIntermediateReply = false,
   forkExchangeId,
   inheritedLocalDocuments,
   forkBusy,
@@ -84,8 +113,20 @@ export const AssistantTurn = memo(function AssistantTurn({
   const [selected, setSelected] = useState<{ source: VectorSearchHit; index: number } | null>(null);
   const { copied, confirmCopied } = useCopyConfirmation();
   const contentRef = useRef<HTMLDivElement>(null);
+  const workContentRef = useRef<HTMLDivElement>(null);
+  const workHadFocus = useRef(false);
 
   // All hooks before any conditional returns.
+  const activitySections = useMemo(() => splitAssistantActivity(traceMessages), [traceMessages]);
+  const turnOpen = useMemo(
+    () => isTraceTurnOpen(traceMessages, isStreaming, pendingToolCallIds),
+    [isStreaming, pendingToolCallIds, traceMessages],
+  );
+  const getDocumentReadSteps = useMemo(() => {
+    if (activitySections.length < 2) return undefined;
+    let steps: ReturnType<typeof documentReadTraceSteps> | undefined;
+    return () => (steps ??= documentReadTraceSteps(groupTraceEntries(traceMessages)));
+  }, [activitySections.length, traceMessages]);
   const inheritedResources = useMemo(
     () => (inheritedLocalDocuments ? forkResources(sources, inheritedLocalDocuments) : undefined),
     [inheritedLocalDocuments, sources],
@@ -109,6 +150,22 @@ export const AssistantTurn = memo(function AssistantTurn({
         : uiParts,
     [inheritedResources, uiParts],
   );
+
+  const hasReply = text.length > 0 || sources.length > 0 || uiParts.length > 0;
+  const hasWork =
+    (workDisclosure?.hasWork ?? true) &&
+    (traceMessages.length > 0 || Boolean(activityCards?.length) || (isIntermediateReply && hasReply));
+  const workCollapsed = workDisclosure?.collapsed ?? false;
+  const workToggleId = workDisclosure?.toggleId;
+
+  useLayoutEffect(() => {
+    if (!workCollapsed || !workToggleId) return;
+    const active = document.activeElement;
+    if (workContentRef.current?.contains(active) || (workHadFocus.current && active === document.body)) {
+      document.getElementById(workToggleId)?.focus();
+    }
+    workHadFocus.current = false;
+  }, [workCollapsed, workToggleId]);
 
   useEffect(() => {
     if (activeSourceIndex == null) return;
@@ -156,33 +213,11 @@ export const AssistantTurn = memo(function AssistantTurn({
     [text, copied, copyAction, t, onFork, forkExchangeId, forkBusy],
   );
 
-  const hasContent =
-    traceMessages.length > 0 || text.length > 0 || sources.length > 0 || uiParts.length > 0 || isStreaming;
+  const hasContent = hasWork || hasReply || isStreaming;
   if (!hasContent) return null;
 
-  return (
-    // Anchored once complete: a tour waits for the whole answer before pointing at it.
-    <div className={styles.turn} data-tour={!isStreaming && text ? TOUR_ANCHORS.chatAnswer : undefined}>
-      {/* ThoughtTrace owns its own expand/collapse — no wrapper needed */}
-      {/* pendingToolCallIds is forwarded regardless of isStreaming: the SSE
-          stream itself ends the instant the backend pauses for HITL approval
-          (the interrupt closes the response), so isStreaming/waitResponse is
-          already false by the time the confirmation prompt is showing — the
-          exact moment this status needs to apply. Safe unconditionally: it
-          can only ever match a combo entry that both shares one of these
-          globally-unique call_ids AND still has no result, which a genuinely
-          completed historical turn never does. */}
-      {(traceMessages.length > 0 || isStreaming) && (
-        <ThoughtTrace
-          messages={traceMessages}
-          done={!isStreaming}
-          groupToolAttempts
-          pendingToolCallIds={pendingToolCallIds}
-          hitlAnswerSummariesByCallId={hitlAnswerSummariesByCallId}
-          searchMatchCall={searchMatchCall}
-        />
-      )}
-
+  const replyContent = (
+    <>
       <AssistantMessage
         ref={contentRef}
         text={text}
@@ -192,7 +227,6 @@ export const AssistantTurn = memo(function AssistantTurn({
         hiddenCitations={inheritedResources?.hiddenCitations}
         omitResource={inheritedResources?.omitResource}
       />
-
       {!isStreaming && uiSources.length > 0 && (
         <div data-tour={TOUR_ANCHORS.chatSources}>
           <HorizontalScrollRow className={styles.sources}>
@@ -210,9 +244,7 @@ export const AssistantTurn = memo(function AssistantTurn({
           </HorizontalScrollRow>
         </div>
       )}
-
       {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} />}
-
       {!isStreaming && actions.length > 0 && (
         <div className={styles.footer} data-tour={forkExchangeId ? TOUR_ANCHORS.chatFork : undefined}>
           <ActionBar actions={actions} alwaysVisible />
@@ -225,6 +257,93 @@ export const AssistantTurn = memo(function AssistantTurn({
           )}
         </div>
       )}
+    </>
+  );
+
+  let nextCardIndex = 0;
+  return (
+    // Anchored once complete: a tour waits for the whole answer before pointing at it.
+    <div
+      className={styles.turn}
+      hidden={workCollapsed && (isIntermediateReply || !hasReply)}
+      data-tour={!isStreaming && text && !isIntermediateReply ? TOUR_ANCHORS.chatAnswer : undefined}
+    >
+      {(hasWork || isStreaming) && (
+        <div
+          ref={workContentRef}
+          id={workDisclosure?.contentId}
+          className={styles.workStepsContent}
+          hidden={workCollapsed}
+          data-focus-return-id={workToggleId}
+          data-work-foldable={workDisclosure?.foldable || undefined}
+          data-tour={
+            hasWork
+              ? workDisclosure?.foldable
+                ? TOUR_ANCHORS.chatWorkContent
+                : TOUR_ANCHORS.chatTraceActivity
+              : undefined
+          }
+          onFocusCapture={() => {
+            workHadFocus.current = true;
+          }}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.hidden && !event.currentTarget.contains(event.relatedTarget))
+              workHadFocus.current = false;
+          }}
+        >
+          {activitySections.map((section, index) => {
+            const running = isStreaming && index === activitySections.length - 1;
+            const firstCardIndex = nextCardIndex;
+            while (
+              activityCards &&
+              nextCardIndex < activityCards.length &&
+              (!section.progressAfter || activityCards[nextCardIndex].rank < section.progressAfter.rank)
+            ) {
+              nextCardIndex += 1;
+            }
+            return (
+              <Fragment key={section.key}>
+                {activityCards
+                  ?.slice(firstCardIndex, nextCardIndex)
+                  .map((card) => <Fragment key={card.id}>{card.content}</Fragment>)}
+                {section.progressAfter && (
+                  <AssistantMessage
+                    text={textOf(section.progressAfter)}
+                    isStreaming={false}
+                    searchMatch={section.progressAfter.rank === searchMatchProgressRank}
+                    onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
+                    hiddenCitations={inheritedResources?.hiddenCitations}
+                    omitResource={inheritedResources?.omitResource}
+                  />
+                )}
+                {(section.messages.length > 0 || running) && (
+                  <ThoughtTrace
+                    messages={section.messages}
+                    done={!running}
+                    activityMode
+                    turnOpen={turnOpen}
+                    replyTextVisible={running && text.trim().length > 0}
+                    showCollapsedReasoningPreview={activitySections.length === 1}
+                    showInitialSkillPins={index === 0}
+                    showActivityTourAnchor={false}
+                    getDocumentReadSteps={getDocumentReadSteps}
+                    pendingToolCallIds={pendingToolCallIds}
+                    hitlAnswerSummariesByCallId={hitlAnswerSummariesByCallId}
+                    searchMatchCall={
+                      searchMatchCall &&
+                      section.messages.some((message) => toolCallId(message) === searchMatchCall.callId)
+                        ? searchMatchCall
+                        : undefined
+                    }
+                  />
+                )}
+              </Fragment>
+            );
+          })}
+          {isIntermediateReply && replyContent}
+        </div>
+      )}
+      {!isIntermediateReply && replyContent}
 
       {selected && (
         <SourceDetailModal

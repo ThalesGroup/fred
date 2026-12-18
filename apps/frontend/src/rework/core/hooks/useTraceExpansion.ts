@@ -24,8 +24,11 @@ export function resolveTraceExpansion(choice: TraceExpansionChoice | undefined, 
   return (revealKey !== undefined && revealKey !== choice?.revealKey) || (choice?.expanded ?? false);
 }
 
-export function useTraceExpansion(revealKey?: string): { expanded: boolean; toggle: () => void } {
-  const [choice, setChoice] = useState<TraceExpansionChoice>();
-  const expanded = resolveTraceExpansion(choice, revealKey);
-  return { expanded, toggle: () => setChoice({ expanded: !expanded, revealKey }) };
+export function useTraceExpansion(
+  revealKey?: string,
+  scopeKey?: number | null,
+): { expanded: boolean; toggle: () => void } {
+  const [choice, setChoice] = useState<TraceExpansionChoice & { scopeKey?: number | null }>();
+  const expanded = resolveTraceExpansion(choice?.scopeKey === scopeKey ? choice : undefined, revealKey);
+  return { expanded, toggle: () => setChoice({ expanded: !expanded, revealKey, scopeKey }) };
 }

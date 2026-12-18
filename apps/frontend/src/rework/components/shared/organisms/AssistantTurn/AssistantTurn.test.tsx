@@ -102,6 +102,20 @@ const A_TRACE_MESSAGE: ChatMessage = {
 const PROBE_CARD: RawUiPart = { type: "probe_card", title: "Probe card", body: "HELLO" };
 const UNKNOWN: RawUiPart = { type: "part_kind_from_the_future", payload: "??" };
 
+it("omits a work region when its raw trace was replaced by a separate policy notice", () => {
+  const html = renderToStaticMarkup(
+    <AssistantTurn
+      text=""
+      traceMessages={[]}
+      sources={[]}
+      uiParts={[]}
+      isStreaming={false}
+      workDisclosure={{ hasWork: true, foldable: false, collapsed: false, toggleId: "work", contentId: "content" }}
+    />,
+  );
+  expect(html).toBe("");
+});
+
 it("labels each corpus passage with its filename and first folder and identifies chat attachments", () => {
   const stem = "Annual survey of regional water quality and seasonal changes across monitoring stations.revision-2";
   const corpus = {

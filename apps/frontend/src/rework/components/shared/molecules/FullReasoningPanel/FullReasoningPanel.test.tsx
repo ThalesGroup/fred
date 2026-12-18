@@ -18,6 +18,8 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
+import { toThreadMessages } from "@rework/components/pages/ManagedChatPage/toThreadMessages";
+import { TraceDrawerProvider } from "../ThoughtTrace/traceDrawerContext";
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -78,7 +80,9 @@ const MESSAGES: ChatMessage[] = [
 ];
 
 const render = (open: boolean, messages = MESSAGES) =>
-  renderToStaticMarkup(<FullReasoningPanel open={open} onClose={() => undefined} messages={messages} />);
+  renderToStaticMarkup(
+    <FullReasoningPanel open={open} onClose={() => undefined} thread={toThreadMessages(messages, false)} />,
+  );
 
 describe("FullReasoningPanel", () => {
   it("shows each turn's question above its reasoning, with the block's duration", () => {
@@ -101,7 +105,11 @@ describe("FullReasoningPanel", () => {
     const container = document.createElement("div");
     document.body.appendChild(container);
     const root = createRoot(container);
-    act(() => root.render(<FullReasoningPanel open onClose={() => undefined} messages={[...MESSAGES, repeated]} />));
+    act(() =>
+      root.render(
+        <FullReasoningPanel open onClose={() => undefined} thread={toThreadMessages([...MESSAGES, repeated], false)} />,
+      ),
+    );
     const toggle = container.querySelector<HTMLInputElement>(
       'input[aria-label="chatbot.fullReasoning.hideRestatements"]',
     );
@@ -111,6 +119,76 @@ describe("FullReasoningPanel", () => {
 
     expect(toggle?.checked).toBe(true);
     expect(container.textContent).toContain("rework.chatTrace.restatedReasoning");
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  it("opens the compact tool detail from the scoped reasoning panel", () => {
+    const call: ChatMessage = {
+      ...base,
+      rank: 2,
+      channel: "tool_call",
+      parts: [{ type: "tool_call", call_id: "c1", name: "read_document", args: {} }],
+    };
+    const result: ChatMessage = {
+      ...base,
+      rank: 3,
+      role: "tool",
+      channel: "tool_result",
+      parts: [{ type: "tool_result", call_id: "c1", ok: false, content: "failed" }],
+    };
+    const thread = toThreadMessages([...MESSAGES, call, result], false);
+    const container = document.createElement("div");
+    const root = createRoot(container);
+    const openTrace = vi.fn();
+    act(() =>
+      root.render(
+        <TraceDrawerProvider value={{ openTrace }}>
+          <FullReasoningPanel open onClose={() => undefined} thread={thread} scopeEntryKey="thought:t1" />
+        </TraceDrawerProvider>,
+      ),
+    );
+    expect(container.textContent).toContain("I will call the document tree tool.");
+    expect(container.textContent).not.toContain("List the files");
+    const tool = container.querySelector<HTMLElement>('[data-trace-entry-key="tool:c1"]')!;
+    expect(tool.textContent).toContain("rework.chatTrace.toolStatus.failure");
+    expect(tool.querySelector(".material-symbols-outlined")?.textContent).toBe("menu_book");
+    expect(tool.querySelector('[class*="dot_"]')).toBeNull();
+    act(() => tool.click());
+    expect(openTrace).toHaveBeenCalledWith({ kind: "combo", call, result });
+    act(() => root.unmount());
+  });
+
+  it("keeps focus in the reasoning panel if a pending tool is replaced by a recorded skill load", () => {
+    const call: ChatMessage = {
+      ...base,
+      rank: 2,
+      channel: "tool_call",
+      parts: [{ type: "tool_call", call_id: "skill", name: "load_skill", args: {} }],
+    };
+    const loaded: ChatMessage = {
+      ...base,
+      rank: 3,
+      role: "system",
+      channel: "system_note",
+      parts: [],
+      metadata: { extras: { skill_load: { name: "glossary", origin: "agent", load_id: "skill" } } },
+    };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    const render = (messages: ChatMessage[]) =>
+      act(() =>
+        root.render(<FullReasoningPanel open onClose={() => undefined} thread={toThreadMessages(messages, true)} />),
+      );
+    render([...MESSAGES, call]);
+    const row = container.querySelector<HTMLElement>('[data-trace-entry-key="tool:skill"]')!;
+    row.focus();
+    render([...MESSAGES, call, loaded]);
+    expect(container.querySelector('[data-trace-entry-key="tool:skill"]')).toBeNull();
+    expect(document.activeElement).toBe(
+      container.querySelector('input[aria-label="chatbot.fullReasoning.hideRestatements"]'),
+    );
     act(() => root.unmount());
     container.remove();
   });
@@ -128,7 +206,11 @@ describe("FullReasoningPanel", () => {
     const container = document.createElement("div");
     const root = createRoot(container);
     const mount = (open: boolean, messages: ChatMessage[]) =>
-      act(() => root.render(<FullReasoningPanel open={open} onClose={() => undefined} messages={messages} />));
+      act(() =>
+        root.render(
+          <FullReasoningPanel open={open} onClose={() => undefined} thread={toThreadMessages(messages, false)} />,
+        ),
+      );
 
     mount(true, MESSAGES);
     computed.calls = 0;

@@ -144,6 +144,9 @@ from .react_langchain_adapter import (
     extract_model_name_from_object as _extract_model_name_from_object,
 )
 from .react_langchain_adapter import (
+    is_internal_summary_stream as _is_internal_summary_stream,
+)
+from .react_langchain_adapter import (
     final_assistant_message as _final_assistant_message_adapter,
 )
 from .react_langchain_adapter import (
@@ -322,6 +325,50 @@ def _graph_input(
 #: the trace would duplicate, and persist, a whole document beside the editor
 #: already showing it. Over the cap the text is dropped, as it is today.
 MAX_PREAMBLE_CHARS = 1000
+# Keep this title stable for history, older SDKs and the frontend.
+ASSISTANT_PROGRESS_THOUGHT_TITLE = "Assistant progress"
+
+
+def _completed_progress_text(content: object) -> str:
+    # Completed provider messages can include tool payloads alongside genuine text.
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "".join(
+        item if isinstance(item, str) else item["text"]
+        for item in content
+        if isinstance(item, str)
+        or (
+            isinstance(item, dict)
+            and item.get("type") in ("text", "output_text")
+            and isinstance(item.get("text"), str)
+        )
+    )
+
+
+def _confirmed_progress_preamble(
+    message: AIMessage, streamed_preamble: list[str], streamed_chars: int
+) -> str:
+    if message.response_metadata.get(RECOVERED_TOOL_CALL_TEXT_METADATA_KEY):
+        # The normalized response retains only the safe prose before the recovered call.
+        preamble = content_to_text(message.content)
+        return preamble if len(preamble) <= MAX_PREAMBLE_CHARS else ""
+    if streamed_chars > MAX_PREAMBLE_CHARS:
+        return ""
+    preamble = "".join(streamed_preamble)
+    if isinstance(message.content, list) and any(
+        is_tool_call_recovery_reference_block(block) for block in message.content
+    ):
+        return preamble
+
+    # Some models deliver ordinary prose only with the completed tool call.
+    completed_preamble = _completed_progress_text(message.content)
+    if completed_preamble.startswith(preamble):
+        return (
+            completed_preamble if len(completed_preamble) <= MAX_PREAMBLE_CHARS else ""
+        )
+    return preamble
 
 
 def _tool_thought_title(tool_name: str) -> str:
@@ -595,10 +642,8 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         # next boundary — see _close_model_native_thought below.
         model_native_thought_id: str | None = None
         model_native_thought_started_at: float | None = None
-        # Answer text emitted so far in this round, kept in case the round turns
-        # out to end in tool calls — see MAX_PREAMBLE_CHARS. Only text the user
-        # actually saw is collected, so what is relocated is exactly what the
-        # frontend is about to purge from the answer bubble.
+        # Keep the text streamed in this round until its outcome confirms whether
+        # it is a final answer or an intermediate progress update.
         round_preamble: list[str] = []
         round_preamble_chars = 0
         round_preamble_started_at: float | None = None
@@ -809,6 +854,8 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                     continue
 
                 if mode == "messages":
+                    if _is_internal_summary_stream(update):
+                        continue
                     # Token usage is deliberately not read here: "updates" mode
                     # (below) delivers the same completed AIMessage exactly
                     # once per model call and is the sole accumulation point —
@@ -1066,36 +1113,19 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                         closed = _close_model_native_thought()
                         if closed is not None:
                             yield closed
-                        # This round streamed text and then called tools, so that
-                        # text was never an answer — the frontend purges it from
-                        # the bubble the moment the tool call below lands. Keep it
-                        # as reasoning, where it belongs and where it survives a
-                        # reload, unless it is too big to be a preamble at all.
-                        recovered_text_call = bool(
-                            message.response_metadata.get(
-                                RECOVERED_TOOL_CALL_TEXT_METADATA_KEY
-                            )
+                        # The completed tool round confirms that the streamed prose
+                        # is an intermediate update. Reuse the thought protocol and
+                        # reserved title so existing clients still retain the text.
+                        preamble = _confirmed_progress_preamble(
+                            message, round_preamble, round_preamble_chars
                         )
-                        # Recovery happens only after the completed response. Its
-                        # streamed syntax was transient answer text, so persist
-                        # only the safe preamble retained on the normalized message.
-                        preamble = (
-                            content_to_text(message.content)
-                            if recovered_text_call
-                            else "".join(round_preamble)
-                        )
-                        preamble_chars = (
-                            len(preamble)
-                            if recovered_text_call
-                            else round_preamble_chars
-                        )
-                        if preamble and preamble_chars <= MAX_PREAMBLE_CHARS:
+                        if preamble:
                             preamble_id = uuid.uuid4().hex
                             yield ThoughtStartEvent(
                                 sequence=sequence,
                                 thought_id=preamble_id,
                                 phase="planning",
-                                title="Model reasoning",
+                                title=ASSISTANT_PROGRESS_THOUGHT_TITLE,
                                 source="model_native",
                             )
                             sequence += 1

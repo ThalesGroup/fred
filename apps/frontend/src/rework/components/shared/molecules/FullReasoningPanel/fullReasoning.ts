@@ -12,86 +12,124 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { ThreadMessage } from "@rework/types/thread";
+import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activitySections";
+import { isAssistantProgressThought } from "@rework/utils/assistantProgress";
 import {
+  detailTextForEntry,
   entryLabel,
   groupTraceEntries,
+  isReasoningEntry,
+  sourceForEntry,
   statusForEntry,
-  textOf,
   thoughtExtras,
+  toolStatusKey,
   traceEntryKey,
   traceRows,
-} from "../../../../utils/traceUtils";
+  type ToolEntry,
+} from "@rework/utils/traceUtils";
 
 export type ReasoningStep =
   | {
       kind: "reasoning";
       key: string;
       text: string;
+      title?: string | null;
+      conclusion?: string | null;
       durationMs: number | null;
       streaming: boolean;
-      /** Nothing new: every sentence was said earlier in the turn. */
       restated: boolean;
     }
-  | { kind: "tools"; key: string; labels: string[] };
+  | { kind: "tool"; key: string; entry: ToolEntry };
 
-export type ReasoningTurn = { exchangeId: string; question: string; steps: ReasoningStep[] };
+export type ReasoningTurn = { id: string; question: string; turnOpen: boolean; steps: ReasoningStep[] };
 
-/**
- * The conversation's reasoning, turn by turn, in full: every reasoning block
- * untrimmed, with the tool calls that ran BETWEEN two blocks collapsed into one
- * marker — they are why the reasoning resumed. Turns without reasoning are left out.
- * `hideRestatements` trims each block the way the chain of thought does, markdown kept.
- */
+/** Use the rendered turns so reconstructed HITL outcomes and steering boundaries match the chat. */
 export function fullReasoning(
-  messages: ChatMessage[],
+  thread: readonly ThreadMessage[],
   hideRestatements = false,
-  translate?: (key: string) => string,
+  scopeEntryKey?: string,
+  pendingToolCallIds?: readonly string[] | null,
 ): ReasoningTurn[] {
-  const exchanges = new Map<string, ChatMessage[]>();
-  for (const message of messages) {
-    const group = exchanges.get(message.exchange_id);
-    if (group) group.push(message);
-    else exchanges.set(message.exchange_id, [message]);
-  }
-
   const turns: ReasoningTurn[] = [];
-  for (const [exchangeId, group] of exchanges) {
-    const userMessage = group.find((m) => m.role === "user" && (m.channel as string) !== "hitl_response");
-    const question = userMessage ? textOf(userMessage) : "";
+  let question = "";
+  for (const turn of thread) {
+    if (turn.role === "user") {
+      question = turn.text.trim();
+      continue;
+    }
+    if (turn.role !== "assistant") continue;
+    let messages = turn.traceMessages;
+    if (scopeEntryKey) {
+      const containsSelection = (message: (typeof messages)[number]) =>
+        traceEntryKey({ kind: "solo", message }) === scopeEntryKey;
+      if (!messages.some(containsSelection)) continue;
+      const section = splitAssistantActivity(messages).find((activity) => activity.messages.some(containsSelection));
+      if (!section) continue;
+      messages = section.messages;
+    }
+    const entries = groupTraceEntries(messages).filter(
+      (entry) => entry.kind === "combo" || !isAssistantProgressThought(entry.message),
+    );
+    // Full reasoning needs no semantic text reduction unless the user opts in.
+    const rows = hideRestatements ? traceRows(entries) : undefined;
     const steps: ReasoningStep[] = [];
-    let pendingTools: { key: string; labels: string[] } | null = null;
-
-    for (const row of traceRows(groupTraceEntries(group))) {
-      const { entry } = row;
+    for (const [index, entry] of entries.entries()) {
+      const key = traceEntryKey(entry);
       if (entry.kind === "combo") {
-        pendingTools ??= { key: traceEntryKey(entry), labels: [] };
-        pendingTools.labels.push(entryLabel(entry, translate));
+        steps.push({ kind: "tool", key, entry });
         continue;
       }
-      if (row.lane !== "reasoning") continue;
+      if (!isReasoningEntry(entry)) continue;
+      const extras = thoughtExtras(entry.message);
       const streaming = statusForEntry(entry) === "streaming";
-      const restated = hideRestatements && row.restated;
-      const text = hideRestatements ? (row.reasoningMarkdown ?? "") : textOf(entry.message);
-      if (!text && !streaming && !restated) continue;
-      if (pendingTools && steps.length > 0) steps.push({ kind: "tools", ...pendingTools });
-      pendingTools = null;
-      const durationMs = thoughtExtras(entry.message).duration_ms ?? null;
-      steps.push({ kind: "reasoning", key: traceEntryKey(entry), text, durationMs, streaming, restated });
+      const restated = rows?.[index].restated ?? false;
+      const text = rows ? (rows[index].reasoningMarkdown ?? "") : detailTextForEntry(entry);
+      const title = sourceForEntry(entry) === "model_native" ? null : extras.title;
+      if (!text && !title && !extras.conclusion && !streaming && !restated) continue;
+      steps.push({
+        kind: "reasoning",
+        key,
+        text,
+        title,
+        conclusion: extras.conclusion,
+        durationMs: extras.duration_ms ?? null,
+        streaming,
+        restated,
+      });
     }
-
-    if (steps.length > 0) turns.push({ exchangeId, question: question.trim(), steps });
+    if (steps.some((step) => step.kind === "reasoning")) {
+      turns.push({
+        id: turn.id,
+        question: scopeEntryKey ? "" : question,
+        turnOpen: isTraceTurnOpen(turn.traceMessages, turn.isStreaming, pendingToolCallIds),
+        steps,
+      });
+    }
+    question = "";
   }
   return turns;
 }
 
-/** The same reasoning as one markdown document, for the clipboard. */
-export function fullReasoningMarkdown(turns: ReasoningTurn[], restatedLabel: string): string {
+/** The copied markdown follows the same chronology and status as the panel. */
+export function fullReasoningMarkdown(
+  turns: ReasoningTurn[],
+  restatedLabel: string,
+  translate: (key: string) => string,
+  pendingToolCallIds?: readonly string[] | null,
+): string {
   return turns
     .map((turn) => {
       const steps = turn.steps.map((step) => {
-        if (step.kind === "tools") return `_→ ${step.labels.join(", ")}_`;
-        return step.restated ? `_${restatedLabel}_` : step.text.trim();
+        if (step.kind === "tool") {
+          const status = translate(
+            `rework.chatTrace.toolStatus.${toolStatusKey(step.entry, turn.turnOpen, pendingToolCallIds)}`,
+          );
+          return `_${entryLabel(step.entry, translate)} · ${status}_`;
+        }
+        return [step.title, step.restated ? `_${restatedLabel}_` : step.text.trim(), step.conclusion]
+          .filter(Boolean)
+          .join("\n\n");
       });
       const heading = turn.question ? [`## ${turn.question.replace(/\s+/g, " ")}`] : [];
       return [...heading, ...steps].join("\n\n");

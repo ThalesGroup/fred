@@ -32,10 +32,21 @@ vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({
   ),
 }));
 vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({
-  AssistantTurn: ({ traceMessages, pendingToolCallIds }: ComponentProps<typeof AssistantTurn>) => (
+  AssistantTurn: ({
+    traceMessages,
+    pendingToolCallIds,
+    searchMatch,
+    searchMatchProgressRank,
+    workDisclosure,
+    activityCards,
+  }: ComponentProps<typeof AssistantTurn>) => (
     <span
       data-trace-ranks={traceMessages.map((message) => message.rank).join(",")}
       data-pending-tools={pendingToolCallIds?.join(",")}
+      data-final-search-match={searchMatch ? "true" : undefined}
+      data-progress-search-rank={searchMatchProgressRank}
+      data-work-collapsed={workDisclosure?.collapsed}
+      data-activity-card-ranks={activityCards?.map((card) => card.rank).join(",")}
     />
   ),
 }));
@@ -61,6 +72,7 @@ vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
 
 import { ConversationThread } from "./ConversationThread";
 import { toThreadMessages } from "../toThreadMessages";
+import { ASSISTANT_PROGRESS_THOUGHT_TITLE } from "@rework/utils/assistantProgress";
 import type { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import type { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 
@@ -271,4 +283,87 @@ describe("ConversationThread HITL input policy wiring", () => {
     );
     expect(html).toContain('data-pending-tools="first,second"');
   });
+});
+
+it("routes a progress search hit to its prose instead of the final answer", () => {
+  const messages = toThreadMessages(
+    [
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 1,
+        timestamp: "2026-12-18T10:00:00Z",
+        role: "assistant",
+        channel: "thought",
+        parts: [{ type: "text", text: "I found the document." }],
+        metadata: {
+          extras: {
+            title: ASSISTANT_PROGRESS_THOUGHT_TITLE,
+            source: "model_native",
+            phase: "planning",
+            thought_id: "progress",
+          },
+        },
+      },
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 2,
+        timestamp: "2026-12-18T10:00:00Z",
+        role: "system",
+        channel: "hitl_request",
+        parts: [
+          {
+            type: "hitl_request",
+            stage: "tool_approval",
+            question: "Proceed?",
+            choices: [{ id: "proceed", label: "Proceed" }],
+            interrupt_id: "approval",
+          },
+        ],
+      },
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 3,
+        timestamp: "2026-12-18T10:00:00Z",
+        role: "user",
+        channel: "hitl_response",
+        parts: [{ type: "hitl_response", choice_id: "proceed" }],
+      },
+      {
+        session_id: "session",
+        exchange_id: "exchange",
+        rank: 4,
+        timestamp: "2026-12-18T10:00:00Z",
+        role: "assistant",
+        channel: "final",
+        parts: [{ type: "text", text: "Final reply." }],
+      },
+    ],
+    false,
+  );
+  const render = (rank: number) =>
+    renderToStaticMarkup(
+      <ConversationThread
+        messages={messages}
+        searchMatch={{ rank, key: "search" }}
+        pendingHitl={null}
+        isLoading={false}
+        isStreaming={false}
+        scrollContainerRef={createRef<HTMLDivElement>()}
+        onHitlAnswer={() => {}}
+        hitlFreeText=""
+        onHitlFreeTextChange={() => {}}
+      />,
+    );
+  expect(render(1)).toContain('data-progress-search-rank="1"');
+  expect(render(1)).toContain('data-work-collapsed="false"');
+  expect(render(1)).not.toContain('data-final-search-match="true"');
+  expect(render(4)).toContain('data-final-search-match="true"');
+  expect(render(4)).not.toContain("data-progress-search-rank");
+  expect(render(3)).toContain('data-work-collapsed="false"');
+  expect(render(4)).toContain('data-work-collapsed="true"');
+  expect(render(4)).toContain('data-activity-card-ranks="2,3"');
+  expect(render(4)).not.toContain('data-question="Proceed?"');
 });

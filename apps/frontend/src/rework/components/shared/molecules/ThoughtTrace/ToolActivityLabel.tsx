@@ -31,7 +31,7 @@ const WAVE_LEVEL_DELAY_MS = 155;
 export interface ToolActivityTiming {
   runStartedAt: string;
   attemptStartedAt?: string;
-  depth: 0 | 1 | 2;
+  depth: 0 | 1;
 }
 
 interface ToolActivityLabelProps extends ToolActivityTiming {

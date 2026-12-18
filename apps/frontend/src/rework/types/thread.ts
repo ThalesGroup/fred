@@ -30,10 +30,18 @@ import type { HitlAnswerSummary } from "../utils/hitlAnswerSummary";
 
 export interface ThreadMessage {
   id: string;
+  /** Shared identity of rows from one execution, including delivered user clarifications. */
+  workGroupId?: string;
   historyRanks?: readonly number[];
+  /** Positions saved confirmation cards between a turn's progress messages. */
+  activityAnchor?: { assistantId: string; rank: number };
   role: "user" | "assistant" | "hitl_request" | "hitl_response";
   text: string;
   isStreaming: boolean;
+  /** Confirmed final reply rank shared by all display segments of the completed exchange. */
+  completedReplyRank?: number | null;
+  /** A saved assistant update responding to steering before the exchange ends. */
+  isIntermediateReply?: boolean;
   forkExchangeId?: string;
   inheritedLocalDocuments?: ReadonlySet<string>;
   steeringState?: "pending";

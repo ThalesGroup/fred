@@ -5880,6 +5880,42 @@ would cost every real answer its time-to-first-token. A client that wants the
 frontend's behaviour drops content deltas preceding a `tool_calls` chunk in the
 same round; the `<think>` copy is the one carrying `fred.thought` metadata.
 
+**2026-12-18 follow-up: user-facing progress messages.** The completed tool
+round retains its genuine assistant preamble within the existing
+`MAX_PREAMBLE_CHARS` bound, including ordinary prose delivered with a native
+call in a single frame or only in the completed model message. The completed
+text can extend the streamed prefix, while marked Mistral call syntax remains
+excluded and recovered calls use their normalized safe preamble. Provider
+annotation-only text deltas and native compaction summary streams do not
+become assistant prose. Its model-native planning `THOUGHT_START`
+now uses the reserved title `Assistant progress`. Provider-native reasoning
+continues to use `Model reasoning`. The combination of source, phase and title
+is the discriminator for live and persisted progress. The frozen event fields
+and their types stay compatible with older SDK readers. History stores the same
+rank, `thought_id`, text and metadata as before, and keeps one assistant final
+per exchange. Earlier saved preambles remain in the reasoning trace because
+their records do not distinguish them from native reasoning.
+
+The shipped platform instructions encourage a natural, concise synthesis of
+user-relevant findings, their implications and the rationale for significant
+decisions. They also guide the model to acknowledge corrections or clarifications
+during ongoing work and explain how they affect its approach. Updates are
+typically one or two sentences in the user's language, without a recurring
+status formula. The main model produces them as ordinary assistant text before
+meaningful tool rounds and continues the task. No additional model invocation
+is needed. A pod with custom instructions can continue to produce progress
+whenever it emits a genuine preamble.
+
+Managed chat commits a marked preamble when its thought block closes and
+removes the provisional assistant text from the same exchange in that update.
+It renders the completed prose between compact activity sections. Replaying a
+completed progress frame preserves the next round's provisional text, and a
+retired provisional rank is allocated anew for the next text stream. Reasoning
+and tool results remain in their corresponding activity sections, and the final
+answer, approval and model-context semantics are unchanged. Conversation search
+includes the explicitly marked assistant text. Technical replay and OpenAI
+compatibility retain the existing thought projection.
+
 ### 8.74 ✅ ReAct tool-result classification and user-facing error text converge at one shared trust boundary (2026-09-07)
 
 **What.** `react_runtime.py`'s `is_error` derivation is a true OR of both

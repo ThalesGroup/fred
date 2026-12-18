@@ -17,6 +17,7 @@
 
 import { Fragment, memo, useMemo, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { useAssistantCopyInterception } from "@hooks/useAssistantCopyInterception";
 import type { CommandDescriptor } from "../../../../../slices/runtime/runtimeOpenApi";
@@ -27,12 +28,13 @@ import { chatFailureMessages, isInlineHttpFailure } from "@rework/utils/traceUti
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
-import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
+import { AssistantTurn, type AssistantWorkDisclosure } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { hitlResponseKey } from "../toThreadMessages";
+import { hitlResponseKey, pendingHitlToolCallIds } from "../toThreadMessages";
 import { TraceIncidentShare } from "../TraceIncidentShare";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
+import { groupWorkSteps, WorkStepsGroup } from "./WorkStepsGroup";
 
 interface ConversationThreadProps {
   readOnly?: boolean;
@@ -130,134 +132,173 @@ export const ConversationThread = memo(function ConversationThread({
     }
     return { imagePreviews: previews, sessionAttachmentIds: ids };
   }, [sessionId, sessionAttachments, hasAttachmentInventory]);
-  const pendingToolCallIds = useMemo(() => {
-    const prompts = pendingHitlTabs.length ? pendingHitlTabs : pendingHitl ? [pendingHitl] : [];
-    return prompts.flatMap(({ payload }) =>
-      payload.stage === "agent_question" && payload.occurrence_id
-        ? [payload.occurrence_id]
-        : (payload.pending_calls ?? []).flatMap(({ tool_call_id }) => (tool_call_id ? [tool_call_id] : [])),
+  const pendingToolCallIds = useMemo(
+    () => pendingHitlToolCallIds(pendingHitl, pendingHitlTabs),
+    [pendingHitl, pendingHitlTabs],
+  );
+
+  const activityMessagesByTurn = useMemo(() => {
+    const turns = new Set(messages.filter((message) => message.role === "assistant").map((message) => message.id));
+    const byTurn = new Map<string, { rank: number; message: ThreadMessage }[]>();
+    for (const message of messages) {
+      const anchor = message.activityAnchor;
+      if (!anchor || !turns.has(anchor.assistantId)) continue;
+      const cards = byTurn.get(anchor.assistantId) ?? [];
+      cards.push({ rank: anchor.rank, message });
+      byTurn.set(anchor.assistantId, cards);
+    }
+    for (const cards of byTurn.values()) cards.sort((a, b) => a.rank - b.rank);
+    return byTurn;
+  }, [messages]);
+  const workGroups = useMemo(() => groupWorkSteps(messages), [messages]);
+
+  const renderMessage = (msg: ThreadMessage, workDisclosure?: AssistantWorkDisclosure): ReactNode => {
+    const matched = searchMatch != null && msg.historyRanks?.includes(searchMatch.rank);
+    if (msg.role === "hitl_response" && msg.hitlAnswerSummary) {
+      return <HitlAnswerSummary key={msg.id} summary={msg.hitlAnswerSummary} searchMatch={matched} />;
+    }
+    if (msg.role === "user" || msg.role === "hitl_response") {
+      // hitl_response's `text` is the raw persisted choice_id ("proceed" /
+      // "cancel") — the backend never localizes it (see hitlResponseKey's
+      // docstring) — so translate it here; an unrecognized id falls back
+      // to showing the raw text rather than nothing.
+      const key = msg.hitlSkipped
+        ? "rework.hitlPrompt.skipped"
+        : msg.role === "hitl_response"
+          ? hitlResponseKey(msg.text)
+          : null;
+      const retryId = msg.pendingMessageId;
+      // Only a real user turn anchors the outline rail — a hitl_response
+      // renders through UserTurn but is a reply to the agent, not a turn
+      // anyone navigates back to.
+      return (
+        <UserTurn
+          key={`${sessionId ?? ""}/${msg.id}`}
+          turnId={msg.role === "user" ? msg.id : undefined}
+          searchMatch={matched}
+          text={key ? t(key) : msg.text}
+          steeringState={msg.steeringState}
+          onRetryPending={
+            !readOnly && !isStreaming && !pendingHitl && retryId && onRetryPendingMessage
+              ? () => onRetryPendingMessage(retryId)
+              : undefined
+          }
+          command={msg.command}
+          skillNames={msg.skillNames}
+          builtinSkillNames={msg.builtinSkillNames}
+          skillSummaries={skillSummaries}
+          skillName={msg.skillName}
+          skillDescription={msg.skillName ? skillSummaries?.get(msg.skillName)?.description : undefined}
+          onOpenSkill={onOpenSkill}
+          onOpenCommand={onOpenCommandPrompt}
+          attachments={msg.attachments}
+          imagePreviews={msg.attachments?.length ? imagePreviews : undefined}
+          sessionAttachmentIds={msg.attachments?.length ? sessionAttachmentIds : undefined}
+        />
+      );
+    }
+    if (msg.role === "hitl_request") {
+      const frozenEvent: RuntimeAwaitingHumanEvent = {
+        session_id: "",
+        exchange_id: msg.id,
+        payload: { question: msg.text, choices: msg.hitlChoices, title: msg.hitlTitle },
+      };
+      return (
+        <HitlPrompt
+          key={msg.id}
+          event={frozenEvent}
+          onAnswer={() => {}}
+          readonly
+          resumeStatus={msg.hitlResumeStatus}
+          onRetryAvailability={onRetryHitlAvailability}
+        />
+      );
+    }
+    const { policyError, terminalError } = chatFailureMessages(msg.traceMessages);
+    const errorRef = terminalError?.metadata?.support_error_ref;
+    const contentNotice = policyError?.metadata?.content_notice;
+    const matchedCall =
+      searchMatch &&
+      Object.entries(msg.hitlAnswerSummariesByCallId ?? {}).find(
+        ([, answer]) => answer.historyRank === searchMatch.rank,
+      );
+    const matchedProgressRank =
+      searchMatch &&
+      msg.traceMessages.some((message) => message.rank === searchMatch.rank && isCompletedAssistantProgress(message))
+        ? searchMatch.rank
+        : undefined;
+    const activityCards = activityMessagesByTurn.get(msg.id);
+    return (
+      <Fragment key={msg.id}>
+        <AssistantTurn
+          searchMatch={matched}
+          searchMatchProgressRank={matchedProgressRank}
+          searchMatchCall={searchMatch && matchedCall && { callId: matchedCall[0], key: searchMatch.key }}
+          workDisclosure={workDisclosure}
+          inheritedLocalDocuments={msg.inheritedLocalDocuments}
+          forkExchangeId={
+            !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined
+          }
+          forkBusy={forkBusy}
+          onFork={onFork}
+          text={msg.text}
+          traceMessages={
+            policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages
+          }
+          hitlAnswerSummariesByCallId={msg.hitlAnswerSummariesByCallId}
+          sources={msg.sources}
+          uiParts={msg.uiParts}
+          tokenUsage={msg.tokenUsage}
+          marginalTokenUsage={msg.marginalTokenUsage}
+          isStreaming={msg.isStreaming}
+          isIntermediateReply={msg.isIntermediateReply}
+          pendingToolCallIds={pendingToolCallIds}
+          activityCards={activityCards?.map(({ rank, message }) => ({
+            rank,
+            id: message.id,
+            content: renderMessage(message),
+          }))}
+        />
+        {contentNotice && policyError && (
+          <ContentPolicyNotice
+            notice={contentNotice}
+            context={policyError.metadata?.content_context}
+            reason={policyError.metadata?.content_policy_reason}
+            explanation={policyError.metadata?.content_policy_explanation}
+            sessionAttachments={sessionAttachments}
+          />
+        )}
+        {!contentNotice && terminalError && isInlineHttpFailure(terminalError.metadata?.trace_failure_category) && (
+          <TechnicalFailureNotice category={terminalError.metadata?.trace_failure_category} />
+        )}
+        {traceConsentTeamId && terminalError?.session_id && errorRef && (
+          <TraceIncidentShare
+            key={errorRef}
+            teamId={traceConsentTeamId}
+            sessionId={terminalError.session_id}
+            errorRef={errorRef}
+            turnPending={msg.isStreaming}
+          />
+        )}
+      </Fragment>
     );
-  }, [pendingHitl, pendingHitlTabs]);
+  };
 
   return (
     <ChatMessagesArea isEmpty={messages.length === 0 && !isStreaming} isLoading={isLoading} emptyState={emptyState}>
-      {messages.map((msg) => {
-        const matched = searchMatch != null && msg.historyRanks?.includes(searchMatch.rank);
-        if (msg.role === "hitl_response" && msg.hitlAnswerSummary) {
-          return <HitlAnswerSummary key={msg.id} summary={msg.hitlAnswerSummary} searchMatch={matched} />;
-        }
-        if (msg.role === "user" || msg.role === "hitl_response") {
-          // hitl_response's `text` is the raw persisted choice_id ("proceed" /
-          // "cancel") — the backend never localizes it (see hitlResponseKey's
-          // docstring) — so translate it here; an unrecognized id falls back
-          // to showing the raw text rather than nothing.
-          const key = msg.hitlSkipped
-            ? "rework.hitlPrompt.skipped"
-            : msg.role === "hitl_response"
-              ? hitlResponseKey(msg.text)
-              : null;
-          const retryId = msg.pendingMessageId;
-          // Only a real user turn anchors the outline rail — a hitl_response
-          // renders through UserTurn but is a reply to the agent, not a turn
-          // anyone navigates back to.
-          return (
-            <UserTurn
-              key={`${sessionId ?? ""}/${msg.id}`}
-              turnId={msg.role === "user" ? msg.id : undefined}
-              searchMatch={matched}
-              text={key ? t(key) : msg.text}
-              steeringState={msg.steeringState}
-              onRetryPending={
-                !readOnly && !isStreaming && !pendingHitl && retryId && onRetryPendingMessage
-                  ? () => onRetryPendingMessage(retryId)
-                  : undefined
-              }
-              command={msg.command}
-              skillNames={msg.skillNames}
-              builtinSkillNames={msg.builtinSkillNames}
-              skillSummaries={skillSummaries}
-              skillName={msg.skillName}
-              skillDescription={msg.skillName ? skillSummaries?.get(msg.skillName)?.description : undefined}
-              onOpenSkill={onOpenSkill}
-              onOpenCommand={onOpenCommandPrompt}
-              attachments={msg.attachments}
-              imagePreviews={msg.attachments?.length ? imagePreviews : undefined}
-              sessionAttachmentIds={msg.attachments?.length ? sessionAttachmentIds : undefined}
-            />
-          );
-        }
-        if (msg.role === "hitl_request") {
-          const frozenEvent: RuntimeAwaitingHumanEvent = {
-            session_id: "",
-            exchange_id: msg.id,
-            payload: { question: msg.text, choices: msg.hitlChoices, title: msg.hitlTitle },
-          };
-          return (
-            <HitlPrompt
-              key={msg.id}
-              event={frozenEvent}
-              onAnswer={() => {}}
-              readonly
-              resumeStatus={msg.hitlResumeStatus}
-              onRetryAvailability={onRetryHitlAvailability}
-            />
-          );
-        }
-        const { policyError, terminalError } = chatFailureMessages(msg.traceMessages);
-        const errorRef = terminalError?.metadata?.support_error_ref;
-        const contentNotice = policyError?.metadata?.content_notice;
-        const matchedCall =
-          searchMatch &&
-          Object.entries(msg.hitlAnswerSummariesByCallId ?? {}).find(
-            ([, answer]) => answer.historyRank === searchMatch.rank,
-          );
-        return (
-          <Fragment key={msg.id}>
-            <AssistantTurn
-              searchMatch={matched}
-              searchMatchCall={searchMatch && matchedCall && { callId: matchedCall[0], key: searchMatch.key }}
-              inheritedLocalDocuments={msg.inheritedLocalDocuments}
-              forkExchangeId={
-                !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined
-              }
-              forkBusy={forkBusy}
-              onFork={onFork}
-              text={msg.text}
-              traceMessages={
-                policyError ? msg.traceMessages.filter((message) => message !== policyError) : msg.traceMessages
-              }
-              hitlAnswerSummariesByCallId={msg.hitlAnswerSummariesByCallId}
-              sources={msg.sources}
-              uiParts={msg.uiParts}
-              tokenUsage={msg.tokenUsage}
-              marginalTokenUsage={msg.marginalTokenUsage}
-              isStreaming={msg.isStreaming}
-              pendingToolCallIds={pendingToolCallIds}
-            />
-            {contentNotice && policyError && (
-              <ContentPolicyNotice
-                notice={contentNotice}
-                context={policyError.metadata?.content_context}
-                reason={policyError.metadata?.content_policy_reason}
-                explanation={policyError.metadata?.content_policy_explanation}
-                sessionAttachments={sessionAttachments}
-              />
-            )}
-            {!contentNotice && terminalError && isInlineHttpFailure(terminalError.metadata?.trace_failure_category) && (
-              <TechnicalFailureNotice category={terminalError.metadata?.trace_failure_category} />
-            )}
-            {traceConsentTeamId && terminalError?.session_id && errorRef && (
-              <TraceIncidentShare
-                key={errorRef}
-                teamId={traceConsentTeamId}
-                sessionId={terminalError.session_id}
-                errorRef={errorRef}
-                turnPending={msg.isStreaming}
-              />
-            )}
-          </Fragment>
-        );
-      })}
+      {workGroups.map((group) => (
+        <WorkStepsGroup
+          key={group.id}
+          rows={group.rows}
+          pendingToolCallIds={pendingToolCallIds}
+          searchMatch={searchMatch}
+          renderMessage={(msg, work) =>
+            msg.activityAnchor && activityMessagesByTurn.has(msg.activityAnchor.assistantId)
+              ? null
+              : renderMessage(msg, work)
+          }
+        />
+      ))}
       {pendingHitl &&
         readOnly &&
         (pendingHitlTabs.length ? pendingHitlTabs : [pendingHitl]).map((event) => (

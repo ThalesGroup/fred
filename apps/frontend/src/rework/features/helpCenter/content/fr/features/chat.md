@@ -21,7 +21,7 @@ agent** bascule l'affichage (désactivé par défaut). Vous pouvez en **reprendr
 une, en **démarrer** une nouvelle, ou en **supprimer** une.
 
 Cliquez sur la loupe dans **Conversations** pour retrouver un passage de vos
-messages ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
+messages, des messages d'avancement de l'agent ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
 Chaque résultat affiche l'agent, le titre de la conversation et la date du
 message. Le mot ou l'expression recherchée apparaît en gras dans l'extrait.
 Cliquez sur un résultat pour ouvrir le message, brièvement surligné. Utilisez
@@ -81,36 +81,50 @@ Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
 
 ## Suivre l'activité d'une réponse
 
-La ligne d'activité affiche **Réflexion en cours...**, puis le dernier outil
-lancé. Le nom reste affiché pendant les relances du même outil. La ligne
-indique **En attente de confirmation** lors d'une demande de validation, puis
-résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la trace
-d'exécution de cette réponse.
+La ligne d'activité affiche **Réflexion en cours...**, puis les outils
+encore en cours. Leur nom reste affiché pendant les relances au sein d'une même activité.
+La ligne indique **En attente de confirmation** lors d'une demande de validation.
+Sélectionnez-la pour déplier le détail de cette activité.
 
-Pendant la réponse ou une attente de confirmation, la ligne repliée affiche
-juste en dessous le début du dernier raisonnement disponible, dès avant le
-premier outil. Les trois premières lignes restent lisibles au fil de l'arrivée
-du texte. Sélectionnez l'aperçu pour lire le raisonnement complet ou dépliez la
-ligne d'activité pour le retrouver dans la chronologie. À la fin, la ligne
-repliée résume la durée.
+Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,
+ses décisions et la prise en compte d'une précision, tout en poursuivant le
+travail. Chaque message d'avancement confirmé s'affiche au-dessus de l'activité
+qu'il vient de clôturer. Lorsque ses
+appels se terminent, un libellé court présente ses actions principales, par
+exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
+une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
+réponse finale est prête, un seul volet **Étapes de travail** juste au-dessus
+de la réponse replie les activités et leurs messages d'avancement, y compris le travail effectué avant une
+clarification. Vos précisions restent visibles. Dépliez **Étapes de travail**
+pour retrouver l'historique des activités.
+
+Jusqu'au premier message d'avancement, l'activité repliée affiche le début du
+dernier raisonnement disponible. Les trois premières lignes restent lisibles
+au fil de l'arrivée du texte. Sélectionnez l'aperçu pour ouvrir le raisonnement
+complet dans le panneau latéral. L'aperçu revient à la fermeture du panneau si
+l'activité reste en cours et repliée. Ensuite, les messages d'avancement prennent
+le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de l'outil, jusqu'aux tentatives en cours dans
-le détail déplié. Le résumé final est statique.
+nom de chaque outil en cours. Les lettres se fondent brièvement dans le fond du chat
+avant de réapparaître. La vague se poursuit jusqu'aux appels actifs dans le détail déplié. Elle continue
+entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
+devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
 
-Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
-verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
-termine son tour, la pastille passe au rouge si toutes les tentatives ont
-échoué.
+Le nombre d'appels et la durée enregistrée figurent en petit à côté du libellé
+de l'activité terminée. Dépliez une activité pour voir tous ses appels d'outils
+dans l'ordre. Chaque appel a une icône liée à son action (un globe pour le web,
+un livre ouvert pour la lecture, un extrait de texte pour l'extraction ciblée,
+une image pour l'examen d'images et un crayon pour la création et l'édition de
+fichiers) et un état à côté de son nom (succès,
+échec, en cours ou en attente de confirmation, par exemple). Sélectionnez un
+appel pour ouvrir sa requête et son résultat.
 
-Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, le
-début de son dernier raisonnement apparaît juste en dessous.
-Dépliez le groupe pour retrouver les raisonnements reçus entre ses tentatives,
-numérotées dans l'ordre. Des appels lancés ensemble peuvent partager un même bloc.
-Quand l'agent change d'outil, le raisonnement qui
-précède le changement apparaît entre les lignes d'outils. Sélectionnez une
-tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
-ouvre directement sa requête et son résultat.
+Si un raisonnement a été enregistré, l'icône cerveau à droite de la ligne
+d'activité permet de l'ouvrir dans le panneau de droite. Les appels associés y apparaissent en petit, dans
+l'ordre du raisonnement, avec leur état. Le panneau peut également s'ouvrir
+depuis l'icône de raisonnement complet dans la barre latérale pour consulter
+l'ensemble de la conversation.
 
 ## Choisir les sources de la réponse
 
