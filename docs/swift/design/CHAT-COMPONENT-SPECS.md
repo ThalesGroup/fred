@@ -214,14 +214,15 @@ When reasoning durations are unavailable, it may show the observed tool time.
 The chat uses the localized label for the latest tool start, including calls
 running in parallel and calls shown elsewhere in the chat. The label stays the
 same across consecutive starts of the same tool. At a tool change, the new
-label appears letter by letter within half a second. A wave using the current
-theme's primary color then moves across the text. In the timeline, the same
-wave passes through the tool group and visible running attempts with a delay
-at each level. The first call of each tool run sets the phase, including when
-details open mid-call. Completed attempts and approval pauses use static
-labels. Reduced motion presents each label immediately. Assistive technology
-receives the full activity label as a single update even when the visible text
-is truncated.
+label appears letter by letter within half a second. The brand spectrum then
+moves across the text in successive cyan, indigo, peach and rose passes.
+Each color passes through the tool group and visible running attempts with a
+delay at each level, and the sequence repeats. The light theme uses text-safe
+tints of the shared gradient stops. The first call of each tool run sets the
+phase, including when details open mid-call or a retry joins a later color.
+Completed attempts and approval pauses use static labels. Reduced motion
+presents each label immediately. Assistive technology receives the full
+activity label as a single update even when the visible text is truncated.
 
 ### 1.5 Timeline (Expanded View)
 
@@ -230,9 +231,12 @@ guideline.
 
 ```
 │  ● Tool call   get_relevant_documents(…)          1.2s   [<>]
-│  ● Thought     Analysing the retrieved content…
+│    Thought     Analysing the retrieved content...
 │  ● Tool call   summarise_document(…)     waiting…        [<>]
 ```
+
+In managed chat, reasoning rows use inset text with their duration and open
+the reasoning detail on selection.
 
 **Guideline:**
 

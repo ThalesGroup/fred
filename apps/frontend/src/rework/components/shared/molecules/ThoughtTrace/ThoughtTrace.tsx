@@ -206,6 +206,7 @@ export function ThoughtTrace({
       restated={restated && !previewFor}
       previewFor={previewFor}
       selected={traceEntryKey(entry) === selectedEntryKey}
+      showMarker={!groupToolAttempts}
     />
   );
 

@@ -81,8 +81,8 @@ started. Retries of that tool keep the same label. The line shows **Awaiting
 confirmation** during an approval pause and summarizes the duration after the
 reply. Select the line to open the execution trace for that reply.
 
-A color wave moves across the activity label and continues through any open
-tool details to the attempts still running.
+A wave cycles through the colors of the chat gradient and continues through
+any open tool details to the attempts still running.
 
 Consecutive calls to the same tool share a row. Its indicator stays green
 while the group is in progress. When the agent moves to another tool or

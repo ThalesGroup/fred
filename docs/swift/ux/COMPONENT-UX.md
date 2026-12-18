@@ -733,9 +733,11 @@ The chat shows a single activity line before the answer. It starts with
 Thinking, shows the latest tool started while the turn runs, and switches to
 Awaiting confirmation for an approval pause. The duration summary appears at
 completion. A different tool's name appears letter by letter, then a soft color
-wave travels across it. Retries keep the current label. Opening the timeline
-shows the wave on the tool group and any visible running attempts, staggered
-from one level to the next. Reduced motion displays the full label immediately.
+wave travels across it, cycling through the four chromatic stops of the chat
+gradient (cyan, indigo, peach, rose). Each pass takes 2.2 seconds. Opening the
+timeline shows the same color on the tool group and running attempts,
+staggered from one level to the next. Retries keep the current label and join
+the same color sequence. Reduced motion displays the full label immediately.
 
 The timeline starts collapsed for each turn. The disclosure keeps its state
 while that turn streams, pauses or finishes. Explicit skill pins at the start
@@ -928,10 +930,10 @@ search expands the group containing the selected result.
 **Location:** `src/rework/components/shared/molecules/ThoughtTrace/ReasoningRow/ReasoningRow.tsx`
 **Status:** `Functional`
 
-One reasoning entry, sequenced in the trace where it happened (#2172, reordered #2565): a
-`settings` marker on the timeline rail, a 3-line clamp of the block's text, and the duration
-trailing right.
-Clicking opens `TraceDetailDrawer` for the rendered markdown.
+One reasoning entry, sequenced in the trace where it happened, with a 3-line
+clamp of the block's text and the duration trailing right. The managed chat
+uses an inset, text-only row. The replay shows a reasoning marker on the
+timeline rail. Clicking opens `TraceDetailDrawer` for the rendered markdown.
 
 The text is supplied by `traceRows()`, not derived here: it is trimmed of the sentences the
 previous reasoning row already showed, which only the caller walking the sequence can know.
@@ -954,15 +956,14 @@ and no status dot. Successive rounds of weight-trimming, each from developer rev
 The row is named by its own text (title, preview, conclusion) rather than a fixed "Open the
 full reasoning" label — a turn holds one row per ReAct round, so a static label would announce
 them all identically and the reasoning would never reach assistive tech. The generic label
-remains only for a block that has streamed nothing yet. The name is capped near the three
+remains only for a block that has streamed nothing yet. In managed chat an
+empty streaming row displays Thinking. The name is capped near the three
 clamped lines the row actually shows: the thread is an `aria-live` region, so an unbounded name
 would have a screen reader read a whole reasoning block aloud, re-announced on every delta.
 
-The marker rides the first line of text rather than the row's centre, so a two-line preview
-does not drag it off the rail. Two variables carry that geometry, both set by `ThoughtTrace`
-on `.body`: `--trace-rail-x` (where the rail runs) and `--trace-line-h` (one line of row
-text). The row publishes its resulting marker position back as `--trace-marker-y`, which is
-how `ThoughtTrace` trims the rail when a reasoning row opens or closes the sequence.
+The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
+`--trace-rail-x` and `--trace-line-h` on `.body`. Each row publishes
+`--trace-marker-y` to trim the rail at the ends of the sequence.
 
 ---
 
@@ -2718,7 +2719,13 @@ Displays one managed agent instance. Current layout (#2096, superseding the #207
 #### Open UX issues
 
 - Not yet design-reviewed against a live stack. First functional pass only.
-- **Gradient animation colours** — the spectrum stops (`#37c9e4`, `#6f78fc`, `#e4ae66`, `#db47ae` — saturated and moderately darkened 2026-08-21 from the original pastels, same hues: the pastels washed out on the light theme, a fully darkened pass sank into the dark one, so these sit halfway between; one gradient serves both themes) are intentional branding colours outside the semantic token system — confirm with designer whether they should be folded into it or kept as-is. Since 2026-08-27 they live once in `styles/gradients.css` as `--gradient-spectrum-stops` (full, for borders) and `--gradient-spectrum-stops-core` (saturated run only, for gradients clipped to text), with the rotating-border recipe in the `spectrum-border` SCSS mixin. Three consumers: this Chat button, the Home page's recently-used agent tiles (same "start a conversation with this agent" affordance), and the composer's `Boost` text.
+- **Gradient animation colours**. Confirm with design whether the shared branding
+  palette belongs in the semantic token system. Its individual color stops live
+  in `styles/gradients.css`. The Chat card button, recently used agent tiles
+  and New conversation button share the continuous spectrum through the
+  `spectrum-border` mixin. Chat activity labels use successive passes of
+  the same color stops, with text-safe intensity for light surfaces, hover
+  and keyboard focus.
 
 #### Resolved
 

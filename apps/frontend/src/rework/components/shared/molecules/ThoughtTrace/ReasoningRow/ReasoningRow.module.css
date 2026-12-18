@@ -37,6 +37,10 @@
   text-align: left;
 }
 
+.textOnly {
+  padding-inline-start: calc(var(--trace-rail-x) + 0.4375rem + var(--spacing-xs));
+}
+
 /* Timeline rail — drawn per row and full height, exactly like TraceEntryRow, so
    consecutive rows of either kind join into one continuous line. Trimming the
    two ends is ThoughtTrace's job: only it knows which row is first and last. */

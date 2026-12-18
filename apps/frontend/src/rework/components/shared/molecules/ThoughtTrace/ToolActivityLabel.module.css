@@ -15,7 +15,29 @@
  */
 
 .activity {
+  --wave-strength: 1;
+  --ink-cyan: light-dark(
+    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-cyan) 55%),
+    var(--gradient-spectrum-cyan)
+  );
+  --ink-iris: light-dark(
+    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-iris) 82%),
+    var(--gradient-spectrum-iris)
+  );
+  --ink-peach: light-dark(
+    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-peach) 55%),
+    var(--gradient-spectrum-peach)
+  );
+  --ink-rose: light-dark(
+    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-rose) 84%),
+    var(--gradient-spectrum-rose)
+  );
   color: var(--on-surface);
+}
+
+/* Hover and keyboard focus use a tinted row background. */
+:where(button, [role="button"]):is(:hover, :focus-visible) .activity {
+  --wave-strength: 0.65;
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -34,17 +56,50 @@
 
 @keyframes inkWave {
   0%,
-  17%,
+  4.25%,
+  25%,
+  29.25%,
+  50%,
+  54.25%,
+  75%,
+  79.25%,
   100% {
     color: var(--on-surface);
   }
-  4% {
-    color: color-mix(in srgb, var(--on-surface), var(--primary) 62%);
+  1% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-1) calc(62% * var(--wave-strength)));
   }
-  8% {
-    color: var(--primary);
+  2% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-1) calc(100% * var(--wave-strength)));
   }
-  12% {
-    color: color-mix(in srgb, var(--on-surface), var(--primary) 75%);
+  3% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-1) calc(75% * var(--wave-strength)));
+  }
+  26% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-2) calc(62% * var(--wave-strength)));
+  }
+  27% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-2) calc(100% * var(--wave-strength)));
+  }
+  28% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-2) calc(75% * var(--wave-strength)));
+  }
+  51% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-3) calc(62% * var(--wave-strength)));
+  }
+  52% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-3) calc(100% * var(--wave-strength)));
+  }
+  53% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-3) calc(75% * var(--wave-strength)));
+  }
+  76% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-4) calc(62% * var(--wave-strength)));
+  }
+  77% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-4) calc(100% * var(--wave-strength)));
+  }
+  78% {
+    color: color-mix(in srgb, var(--on-surface), var(--wave-color-4) calc(75% * var(--wave-strength)));
   }
 }

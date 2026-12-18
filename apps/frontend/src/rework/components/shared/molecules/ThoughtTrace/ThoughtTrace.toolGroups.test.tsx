@@ -152,12 +152,17 @@ describe("chat tool groups", () => {
     const glyphs = '[class*="activityLetter"]';
     const delays = (row: ParentNode) =>
       row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",").map(Number.parseFloat);
+    const palette = (row: ParentNode) => {
+      const style = row.querySelector<HTMLSpanElement>(glyphs)!.parentElement!.style;
+      return [1, 2, 3, 4].map((index) => style.getPropertyValue(`--wave-color-${index}`));
+    };
 
     show([first]);
     const header = host.querySelector<HTMLElement>('[class*="header"]')!;
     const standalone = host.querySelector<HTMLElement>('[role="button"]')!;
     const [, headerWave] = delays(header);
     expect(delays(standalone)[1] - headerWave).toBe(155);
+    expect(palette(header)).toEqual(["var(--ink-cyan)", "var(--ink-iris)", "var(--ink-peach)", "var(--ink-rose)"]);
 
     const retry = { ...call("retry"), timestamp: new Date(start + 1200).toISOString() };
     const messages = [first, result("first", false), retry];
@@ -165,6 +170,7 @@ describe("chat tool groups", () => {
     show(messages);
     const group = groupButton();
     expect(delays(group)[1] + 1200 - headerWave).toBe(155);
+    expect(palette(group)).toEqual(palette(header));
 
     now.mockReturnValue(start + 1600);
     act(() => group.click());
@@ -174,6 +180,7 @@ describe("chat tool groups", () => {
     const [reveal, wave] = delays(running);
     expect(reveal).toBeLessThan(0);
     expect(wave + 1600 - headerWave - 2200).toBe(310);
+    expect(palette(running)).toEqual(["var(--ink-iris)", "var(--ink-peach)", "var(--ink-rose)", "var(--ink-cyan)"]);
 
     show([...messages, result("retry", true)]);
     expect(group.querySelector(glyphs)).toBeNull();
@@ -300,7 +307,7 @@ describe("chat tool groups", () => {
     show([...messages, streaming("Check archived rows")]);
     const preview = toggle.parentElement!.nextElementSibling!;
     expect(preview.textContent).toContain("Check archived rows");
-    expect(preview.querySelector('[class*="markerLive"]')).not.toBeNull();
+    expect(preview.querySelector('[class*="marker"]')).toBeNull();
     expect(document.activeElement).toBe(preview);
 
     show([...messages, streaming("Check archived rows as well.")]);
@@ -310,12 +317,12 @@ describe("chat tool groups", () => {
     act(() => toggle.click());
     const details = document.getElementById(toggle.getAttribute("aria-controls") ?? "")!;
     const streamedReasoning = details.querySelector('button[aria-label="Check archived rows as well."]');
-    expect(streamedReasoning?.querySelector('[class*="markerLive"]')).toBeTruthy();
+    expect(streamedReasoning?.querySelector('[class*="marker"]')).toBeNull();
+    expect(streamedReasoning?.textContent).toContain("Check archived rows as well.");
     expect(host.querySelectorAll('[data-trace-entry-key="thought:stream"]')).toHaveLength(1);
 
     show([...messages, reasoning("stream", "Check archived rows as well for the missing records.")], { done: true });
     expect(streamedReasoning?.textContent).toContain("missing records");
-    expect(streamedReasoning?.querySelector('[class*="markerLive"]')).toBeNull();
     expect(host.querySelector("[data-trace-preview-for]")).toBeNull();
     expect(details.textContent).toContain("Inspect the headers first.");
   });
@@ -349,7 +356,7 @@ describe("chat tool groups", () => {
     show([...messages, latest]);
     const preview = toggle.parentElement!.nextElementSibling as HTMLElement;
     expect(preview.textContent).toContain(text);
-    expect(preview.querySelector('[class*="markerLive"]')).not.toBeNull();
+    expect(preview.querySelector('[class*="marker"]')).toBeNull();
     expect(document.activeElement).toBe(preview);
     act(() => preview.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
