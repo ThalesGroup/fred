@@ -7918,7 +7918,8 @@ export type InheritedAgentInstances = {
   items: ManagedAgentInstanceSummary[];
 };
 export type AgentProfilesRequest = {
-  /** A configuration's callable agents (at most 20) and the calling agent itself. */
+  /** A configuration's callable agents (at most 20) and the calling agent itself;
+    empty for every agent callable from the space. */
   agent_instance_ids: string[];
 };
 export type UpdateAgentInstanceRequest = {
