@@ -302,11 +302,9 @@ describe("chat activity trace", () => {
     act(() => header().click());
     const rows = [...host.querySelectorAll<HTMLElement>('[data-trace-entry-key^="tool:"]')];
     expect(rows.map((row) => row.getAttribute("data-trace-entry-key"))).toEqual(["tool:a1", "tool:a2", "tool:b"]);
-    expect(rows.map((row) => row.querySelector('[class*="toolStatus"]')?.textContent)).toEqual([
-      "Failed",
-      "Success",
-      "Success",
-    ]);
+    const statuses = rows.map((row) => row.querySelector('[class*="toolStatus"]')!);
+    expect(statuses.map((status) => status.textContent)).toEqual(["Failed", "Success", "Success"]);
+    expect(statuses.every((status) => !status.className.includes("discriminator"))).toBe(true);
     expect(rows[0].querySelector("svg path")?.getAttribute("d")).toBe(
       rows[1].querySelector("svg path")?.getAttribute("d"),
     );

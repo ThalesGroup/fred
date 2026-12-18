@@ -230,7 +230,8 @@
 
 /* Curated result-volume discriminator ("12 rows", "5 sources") — plain dimmed
    text after a middot, not a pill: it is a disambiguator, not a badge. */
-.discriminator {
+.discriminator,
+.toolStatus {
   flex-shrink: 0;
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);

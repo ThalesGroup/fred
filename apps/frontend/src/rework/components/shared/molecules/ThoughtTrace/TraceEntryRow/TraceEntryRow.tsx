@@ -175,9 +175,7 @@ export const TraceEntryRow = memo(function TraceEntryRow({
   ) : (
     <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
   );
-  const inlineStatus = inlineStatusText && (
-    <span className={`${styles.discriminator} ${styles.toolStatus}`}>{inlineStatusText}</span>
-  );
+  const inlineStatus = inlineStatusText && <span className={styles.toolStatus}>{inlineStatusText}</span>;
   const toolDetail = discriminatorText && (
     <span
       className={`${styles.discriminator}${documentReadStep ? ` ${styles.documentDetail} ${styles.documentReadCue}` : ""}`}
