@@ -136,6 +136,13 @@
   background: var(--state-on-surface-focused);
 }
 
+@media (forced-colors: active) {
+  .row:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+}
+
 /* Status dot + step number cluster — its own gap, wider than the gap before
    the label, so the two read as one marker distinct from the row's content. */
 .marker {
