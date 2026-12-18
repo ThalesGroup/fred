@@ -732,8 +732,8 @@ _(none)_
 The chat shows a single activity line before the answer. It starts with
 Thinking, shows the latest tool started while the turn runs, and switches to
 Awaiting confirmation for an approval pause. The duration summary appears at
-completion. A different tool's name appears letter by letter, then a soft
-apricot reflection travels across it with the pastel cyan, indigo, peach and
+completion. Thinking and each newly started tool's name appear letter by letter,
+then a soft apricot reflection travels across the text with the pastel cyan, indigo, peach and
 rose stops of the chat gradient. Each complete spectrum pass takes 2.2 seconds.
 Opening the timeline shows the same wave on the tool group and running
 attempts, staggered from one level to the next. Retries keep the current label

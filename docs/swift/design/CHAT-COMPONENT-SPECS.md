@@ -213,8 +213,8 @@ When reasoning durations are unavailable, it may show the observed tool time.
 
 The chat uses the localized label for the latest tool start, including calls
 running in parallel and calls shown elsewhere in the chat. The label stays the
-same across consecutive starts of the same tool. At a tool change, the new
-label appears letter by letter within half a second. A pastel wave starts
+same across consecutive starts of the same tool. Thinking and each newly
+started tool's label appear letter by letter within half a second. A pastel wave starts
 with a warm apricot reflection and moves through the cyan, indigo, peach and
 rose gradient stops in one 2.2-second pass. The same wave travels through the
 tool group and visible running attempts with a delay at each level, then

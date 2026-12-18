@@ -30,10 +30,11 @@ label changes when the new tool starts. Open the timeline and check that it
 stays open when the turn ends. Start another turn and check that it starts
 collapsed. In a turn with an approval pause, verify the confirmation label.
 
-With animations enabled, verify that a new tool name appears letter by letter,
-followed by a repeating pastel gradient with an apricot reflection through
-its visible group and running attempt. With reduced motion enabled, verify
-that the name appears immediately.
+With animations enabled, verify that Thinking and each new tool name appear
+letter by letter, followed by a repeating pastel gradient with an apricot
+reflection through the visible group and running attempt. The completed
+summary displays immediately. With reduced motion enabled, verify that every
+label appears immediately.
 
 Check that the latest reasoning appears below the collapsed activity line
 before the first tool and follows the tail of the text while the turn runs or

@@ -110,8 +110,13 @@ export function ThoughtTrace({
     () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
     [entries, initialSkillCount, showLiveReasoning],
   );
-  const showLiveTool = groupToolAttempts && running && !summary.awaitingConfirmation;
-  const activeTool = useMemo(() => (showLiveTool ? latestToolRunCall(messages) : undefined), [messages, showLiveTool]);
+  const showLiveActivity = groupToolAttempts && running && !summary.awaitingConfirmation;
+  const activeTool = useMemo(
+    () => (showLiveActivity ? latestToolRunCall(messages) : undefined),
+    [messages, showLiveActivity],
+  );
+  // The header can become a disclosure button when the first reasoning arrives.
+  const [thinkingStartedAt] = useState(() => new Date(Date.now()).toISOString());
   const label = useSummaryLabel(summary, running, activeTool);
   const traceId = useId();
   const labelId = `${traceId}-label`;
@@ -232,12 +237,12 @@ export function ThoughtTrace({
     );
   };
 
-  const summaryText = activeTool ? (
+  const summaryText = showLiveActivity ? (
     <ToolActivityLabel
-      key={toolCallId(activeTool)}
+      key={activeTool ? `tool:${toolCallId(activeTool)}` : "thinking"}
       label={label}
       className={styles.summary}
-      runStartedAt={activeTool.timestamp}
+      runStartedAt={activeTool?.timestamp ?? thinkingStartedAt}
       depth={0}
     />
   ) : (
@@ -325,7 +330,7 @@ export function ThoughtTrace({
                 group={toolGroup}
                 index={index}
                 turnOpen={!done || summary.awaitingConfirmation}
-                animateTools={showLiveTool}
+                animateTools={showLiveActivity}
                 pendingToolCallIds={pendingToolCallIds}
                 expanded={expanded}
                 onToggle={() =>

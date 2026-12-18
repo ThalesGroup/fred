@@ -87,8 +87,9 @@ text as it arrives, starting before the first tool. Opening the line moves
 that reasoning into the timeline. A completed, collapsed reply shows its
 duration summary.
 
-A pastel wave with an apricot reflection moves across the activity label and
-continues through any open tool details to the attempts still running.
+A pastel wave with an apricot reflection moves across Thinking and the current
+tool's label, continuing through any open tool details to the attempts still
+running. The completed summary is static.
 
 Consecutive calls to the same tool share a row. Its indicator stays green
 while the group is in progress. When the agent moves to another tool or

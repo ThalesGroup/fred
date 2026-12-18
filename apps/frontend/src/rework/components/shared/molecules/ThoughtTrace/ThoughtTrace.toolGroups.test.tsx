@@ -29,6 +29,7 @@ vi.mock("react-i18next", () => ({
       const { toolAttempts_other: attempts, toolStatus: statuses, toolLabels } = en.rework.chatTrace;
       const documents = toolLabels.capabilities.documents;
       if (key === "rework.chatTrace.toolAttempts") return attempts.replace("{{count}}", String(values?.count));
+      if (key === "rework.chatTrace.thinking") return en.rework.chatTrace.thinking;
       const documentPrefix = "rework.chatTrace.toolLabels.capabilities.documents.";
       if (key.startsWith(documentPrefix)) {
         return documents[key.slice(documentPrefix.length) as keyof typeof documents] ?? key;
@@ -103,6 +104,47 @@ describe("chat tool groups", () => {
     if (!button) throw new Error("Missing tool group");
     return button;
   }
+
+  it("animates Thinking before the first tool and leaves the completed summary static", () => {
+    const active = { alwaysExpanded: false };
+    const start = Date.parse("2026-01-01T00:00:00.000Z");
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const letters = () => [...host.querySelectorAll<HTMLSpanElement>('[class*="activityLetter"]')];
+    const delays = () => letters()[0].style.animationDelay.split(",").map(Number.parseFloat);
+
+    show([], active);
+    expect(
+      letters()
+        .map((letter) => letter.textContent)
+        .join(""),
+    ).toBe(en.rework.chatTrace.thinking);
+    expect(delays()).toEqual([0, 500]);
+
+    now.mockReturnValue(start + 1100);
+    const thought = reasoning("intro", "Inspect the document.");
+    show([thought], active);
+    expect(host.querySelector('button[data-tour="chat-trace"]')).not.toBeNull();
+    expect(
+      letters()
+        .map((letter) => letter.textContent)
+        .join(""),
+    ).toBe(en.rework.chatTrace.thinking);
+    expect(delays()).toEqual([-1100, -600]);
+
+    now.mockReturnValue(start + 1400);
+    const tool = { ...call("read", "read_document"), timestamp: new Date(start + 1400).toISOString() };
+    show([thought, tool], active);
+    expect(
+      letters()
+        .map((letter) => letter.textContent)
+        .join(""),
+    ).toBe("Reading a document");
+    expect(delays()).toEqual([0, 500]);
+
+    show([thought, tool, result("read", true)], { ...active, done: true });
+    expect(letters()).toHaveLength(0);
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("rework.chatTrace.summaryTools");
+  });
 
   it("reveals the last tool started and keeps the same letters through retries and late results", () => {
     const first = call("read-1", "read_document");

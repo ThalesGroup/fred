@@ -93,8 +93,9 @@ au fil de son arrivée, dès avant le premier outil. Dépliez la ligne pour
 retrouver ce raisonnement dans la chronologie. À la fin, la ligne repliée
 résume la durée.
 
-Une vague de couleurs pastel avec un reflet abricot parcourt le nom de
-l'outil, jusqu'aux tentatives en cours dans le détail déplié.
+Une vague de couleurs pastel avec un reflet abricot parcourt le libellé
+Réflexion en cours et le nom de l'outil, jusqu'aux tentatives en cours dans
+le détail déplié. Le résumé final est statique.
 
 Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
 verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
