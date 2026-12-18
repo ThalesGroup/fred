@@ -26,6 +26,7 @@ import {
 import { validateReleaseRecord } from "../scripts/release-record.mjs";
 import { assertSelectedRegistryInputs } from "../scripts/registry-verifier.mjs";
 import {
+  increasedWorkspaces,
   orderReleaseMembers,
   selectInventoryMembers,
   selectReleaseMembers,
@@ -33,6 +34,45 @@ import {
 } from "../scripts/release-selection.mjs";
 
 const contract = await loadReleaseContract();
+
+test("stable release selection follows independent npm version increases", () => {
+  const baseline = structuredClone(contract);
+  for (const pkg of Object.values(baseline.packages))
+    pkg.version = "5.0.0-alpha.9";
+  const previous = (workspace) =>
+    Object.values(baseline.packages).find((pkg) => pkg.workspace === workspace);
+  const candidate = structuredClone(baseline);
+  assert.deepEqual(increasedWorkspaces(candidate, null), [
+    "design-tokens",
+    "ui",
+    "iframe-sdk",
+  ]);
+  candidate.packages.iframeSdk.version = "4.9.9";
+  assert.throws(() => increasedWorkspaces(candidate, null), /5\.x package/);
+  candidate.packages.iframeSdk.version = "5.0.0-alpha.9";
+  assert.deepEqual(increasedWorkspaces(candidate, previous), []);
+  candidate.packages.iframeSdk.version = "5.0.0-alpha.10";
+  assert.deepEqual(increasedWorkspaces(candidate, previous), ["iframe-sdk"]);
+  candidate.packages.ui.version = "5.0.0";
+  candidate.packages.designTokens.version = "5.0.0";
+  assert.deepEqual(increasedWorkspaces(candidate, previous), [
+    "design-tokens",
+    "ui",
+    "iframe-sdk",
+  ]);
+  assert.throws(
+    () =>
+      increasedWorkspaces(candidate, (workspace) => ({
+        ...previous(workspace),
+        version: "5.1.0",
+      })),
+    /version decreased/,
+  );
+  assert.throws(
+    () => increasedWorkspaces(candidate, () => ({ name: "other" })),
+    /name changed/,
+  );
+});
 
 test("selection is deterministic and leaves omitted all-member commands working", () => {
   assert.deepEqual(selectReleaseMembers(contract), [

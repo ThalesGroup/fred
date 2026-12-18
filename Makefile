@@ -244,10 +244,11 @@ PYPI_RELEASE_CHECK ?= python3 scripts/validate_python_release.py $(if $(BASE_TAG
 PYPI_PACKAGES := \
 	libs/fred-pod \
 	libs/fred-core \
-	libs/fred-knowledge \
 	libs/fred-sdk \
+	libs/fred-knowledge \
 	libs/fred-runtime \
 	libs/capabilities/fred-capability-agent-delegation \
+	libs/capabilities/fred-capability-business-process \
 	libs/capabilities/fred-capability-document-access \
 	libs/capabilities/fred-capability-documents \
 	libs/capabilities/fred-capability-html-artifact \
@@ -287,8 +288,12 @@ libs-version-tests: ## Test independent Python release preparation offline
 publish-libs-tests: ## Test bulk publishing offline with fake packages
 	python3 -m unittest discover -s scripts/tests -p 'test_publish_libs.py'
 
+.PHONY: plan-capability-tags
+plan-capability-tags: ## List missing Git tags for the capability distributions
+	@python3 scripts/capability_tags.py --base "$(BASE_TAG)" $(filter libs/capabilities/%,$(PYPI_PACKAGES))
+
 # PyPI is the reference, not a tag: releases may skip a publication. A package
-# whose version is above PyPI's latest is uploaded; one at PyPI's latest must
+# whose version is above its major's latest is uploaded; a matching one must
 # build the published wheel, or its version was not raised and nothing is
 # uploaded. The check needs every package built, so each target builds them all.
 .PHONY: _build-libs
@@ -297,7 +302,7 @@ _build-libs:
 	@set -e; \
 	for dir in $(PYPI_PACKAGES); do \
 		echo "************ Building $$dir ************"; \
-		env -u VIRTUAL_ENV $(MAKE) -C $$dir UV="$(PYPI_UV)" publish-dry-run; \
+		env -u VIRTUAL_ENV $(MAKE) -C $$dir PYTHON=python3 UV="$(PYPI_UV)" publish-dry-run; \
 		done
 
 .PHONY: publish-libs-dry-run
@@ -313,11 +318,17 @@ validate-python-release: ## Check the built PyPI packages against PyPI: what is 
 publish-libs: ## Build, check against PyPI, then upload in order the packages with a new version (requires PYPI_TOKEN)
 	@test -n "$$PYPI_TOKEN" || { echo "PYPI_TOKEN is not set: nothing was built or uploaded."; exit 1; }
 	@$(MAKE) --no-print-directory _build-libs
+	@$(MAKE) --no-print-directory publish-built-libs
+
+.PHONY: publish-built-libs
+publish-built-libs: ## Recheck and publish the exact archives from publish-libs-dry-run
+	@test -n "$(PYPI_UV)" || { echo "uv is required to publish the PyPI packages."; exit 1; }
 	@set -e; \
 	pending=$$($(PYPI_RELEASE_CHECK) --pypi $(PYPI_PACKAGES)); \
+	if test -n "$$pending" && test -z "$$PYPI_TOKEN"; then echo "Missing PYPI_TOKEN for pending packages."; exit 1; fi; \
 	for dir in $$pending; do \
 		echo "************ Publishing $$dir ************"; \
-		env -u VIRTUAL_ENV $(MAKE) -C $$dir UV="$(PYPI_UV)" publish; \
+		env -u VIRTUAL_ENV $(MAKE) -C $$dir PYTHON=python3 UV="$(PYPI_UV)" publish; \
 	done; \
 	echo "Every PyPI package is published."
 
