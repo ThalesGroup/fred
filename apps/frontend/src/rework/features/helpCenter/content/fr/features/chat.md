@@ -107,9 +107,9 @@ champ de saisie, même s'il contient déjà du texte : voir
 
 ## Mentionner un agent
 
-Quand l'agent peut solliciter d'autres agents (de l'espace ou des espaces qui
-le contiennent ; dans un projet, seulement les agents de l'équipe qui y ont été
-ajoutés), tapez `@` dans le champ de saisie pour les lister, puis
+Quand l'agent peut solliciter d'autres agents (par défaut, tous ceux de
+l'espace de la conversation ; dans un projet, les agents du projet et ceux de
+l'équipe qui y ont été ajoutés), tapez `@` dans le champ de saisie pour les lister, puis
 choisissez-en un : son nom apparaît en badge dans votre message. La mention
 indique à l'agent que vous voulez l'aide de cet agent ; c'est lui qui décide de
 le solliciter. Supprimez le badge pour annuler la mention. Survolez le badge

@@ -79,6 +79,31 @@ describe("mentionableAgents", () => {
     ]);
   });
 
+  it("lists every agent of the space by default, never the agent itself", () => {
+    const byDefault = instance({
+      agent_instance_id: "caller",
+      selected_capability_ids: ["agent_delegation"],
+      capability_config: { agent_delegation: { schema_version: "0.1.0", config: {} } },
+    });
+    const extra = profile("finance", "Finance");
+    const ids = mentionableAgents(byDefault, [...ALL, profile("caller", "Caller"), extra]).map((agent) => agent.id);
+    expect(ids).toEqual(["legal-ops", "finance", "legal"]);
+  });
+
+  it("lists only the picks with specific agents", () => {
+    const specific = instance({
+      agent_instance_id: "caller",
+      selected_capability_ids: ["agent_delegation"],
+      capability_config: {
+        agent_delegation: {
+          schema_version: "0.1.0",
+          config: { scope: "selected", callable_agents: [{ agent_instance_id: "legal" }] },
+        },
+      },
+    });
+    expect(mentionableAgents(specific, ALL).map((agent) => agent.id)).toEqual(["legal"]);
+  });
+
   it("offers nothing when delegation is not enabled on the agent", () => {
     expect(mentionableAgents({ ...CALLER, selected_capability_ids: [] }, ALL)).toEqual([]);
     expect(mentionableAgents(undefined, ALL)).toEqual([]);

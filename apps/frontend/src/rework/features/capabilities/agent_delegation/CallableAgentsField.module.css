@@ -22,6 +22,15 @@
   min-width: 0;
 }
 
+/* The label, with the scope choice on its right. */
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
 .label {
   color: var(--on-surface);
   font: var(--font-label-large);

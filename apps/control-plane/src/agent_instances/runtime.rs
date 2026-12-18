@@ -197,12 +197,12 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentProfilesRequest {
-    /// A configuration's callable agents (at most 20) and the calling agent itself.
-    #[schema(max_items = 21)]
+    /// The agents to describe, at most 200; empty for every agent callable from the space.
+    #[schema(max_items = 200)]
     pub agent_instance_ids: Vec<Uuid>,
 }
 
-const PROFILES_LIMIT: usize = 21;
+const PROFILES_LIMIT: usize = CALLABLE_LIMIT as usize;
 
 #[derive(Serialize, ToSchema)]
 pub struct AgentProfile {
@@ -354,14 +354,9 @@ async fn agent_profiles(
     let space = authorization::authorize(&state.pool, &subject, space_id, Permission::Read).await?;
     super::require_instance_space(space.kind)?;
     let mut conn = state.pool.acquire().await?;
-    let profiles = callable_profiles(
-        &mut conn,
-        &subject,
-        &space,
-        Some(&body.agent_instance_ids),
-        false,
-    )
-    .await?;
+    // No ids: every agent callable from this space, as the delegation default.
+    let ids = (!body.agent_instance_ids.is_empty()).then_some(body.agent_instance_ids.as_slice());
+    let profiles = callable_profiles(&mut conn, &subject, &space, ids, false).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
 }
 

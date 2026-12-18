@@ -912,10 +912,10 @@
     },
     "agent_delegation": {
       "name": "Ask other agents",
-      "description": "Lets the agent ask other agents for help: those of its space and, for a project agent, those of its team. Each one answers with its own instructions, documents and connectors.",
+      "description": "Lets the agent ask the other agents of the space where it is used for help. Each one answers with its own instructions, documents and connectors.",
       "fields": {
         "callable_agents": {
-          "title": "Agents it can ask"
+          "title": "Callable agents"
         }
       },
       "connectors": "Connectors: {{names}}",
@@ -933,7 +933,6 @@
       },
       "unavailableAgent": "Agent no longer available",
       "unavailableHint": "These agents can no longer be asked. Uncheck them to remove them.",
-      "limitReached": "{{max}} agents maximum: uncheck one to choose another.",
       "summary": {
         "none": "No agent chosen",
         "count_one": "{{count}} agent it can ask",
@@ -950,6 +949,10 @@
         "project": "Project · {{name}}",
         "personal": "Personal space",
         "unavailable": "No longer available"
+      },
+      "scope": {
+        "all": "All agents in this space",
+        "selected": "Specific agents…"
       }
     },
     "memory": {

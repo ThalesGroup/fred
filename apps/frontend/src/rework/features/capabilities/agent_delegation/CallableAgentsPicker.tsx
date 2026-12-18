@@ -27,7 +27,6 @@ import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import type { AgentProfile } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
-  MAX_CALLABLE_AGENTS,
   connectorNames,
   setInvocationMode,
   toggleCallableAgent,
@@ -69,7 +68,6 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
   const idPrefix = useId();
   const { agentIconName } = useFrontendProperties();
   const selectedIds = new Set(selected.map((agent) => agent.agent_instance_id));
-  const full = selected.length >= MAX_CALLABLE_AGENTS;
   const sections: { key: string; title: string; hint?: string; rows: Row[] }[] = groups.map((group) => ({
     key: group.spaceId,
     title: groupTitle(t, group),
@@ -97,7 +95,7 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
         <Checkbox
           id={inputId}
           checked={checked}
-          disabled={disabled || (!checked && full)}
+          disabled={disabled}
           onChange={() => onChange(toggleCallableAgent(selected, id))}
         />
         {/* The icon its card shows, so the agent reads the same everywhere. */}
@@ -141,12 +139,6 @@ export function CallableAgentsPicker({ groups, stale, selected, onChange, disabl
 
   return (
     <div className={styles.picker}>
-      {/* Unchecked boxes are disabled at the limit: say why, only then. */}
-      {full && (
-        <span className={styles.hint} role="status">
-          {t("capability.agent_delegation.limitReached", { max: MAX_CALLABLE_AGENTS })}
-        </span>
-      )}
       {/* Always headed, even alone: the user sees which level each agent belongs to. */}
       {sections.map((section) => (
         <section key={section.key} className={styles.group} aria-labelledby={`${idPrefix}-${section.key}`}>

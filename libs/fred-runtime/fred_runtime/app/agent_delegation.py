@@ -350,6 +350,7 @@ class TurnDelegation(AgentDelegationPort):
         self._in_flight = asyncio.Semaphore(MAX_IN_FLIGHT_PER_TURN)
         self._caller_name_lock = asyncio.Lock()
         self._profiles_read = False
+        self._available: list[CallableAgentProfile] | None = None
         self._caller_name_value: str | None = None
 
     @property
@@ -397,21 +398,41 @@ class TurnDelegation(AgentDelegationPort):
             follow_redirects=False,
         )
 
+    async def available(self) -> list[CallableAgentProfile]:
+        if self._available is None:
+            own = self._binding.runtime_context.agent_instance_id
+            profiles = await self._read_profiles([])
+            self._available = [p for p in profiles if p.agent_instance_id != own]
+        return list(self._available)
+
     async def profiles(
         self, agent_instance_ids: Sequence[str]
     ) -> list[CallableAgentProfile]:
-        caller = self._caller()
         own = self._binding.runtime_context.agent_instance_id
         # The caller rides along: the turn-start read also names it in the briefs.
-        wanted = list(dict.fromkeys([*agent_instance_ids, *([own] if own else [])]))
-        if caller is None or not wanted:
+        named: list[str] = [*agent_instance_ids, *([own] if own else [])]
+        wanted = list(dict.fromkeys(named))
+        if not wanted:
+            return []
+        requested = set(agent_instance_ids)
+        return [
+            p
+            for p in await self._read_profiles(wanted)
+            if p.agent_instance_id in requested
+        ]
+
+    async def _read_profiles(self, wanted: Sequence[str]) -> list[CallableAgentProfile]:
+        """The named agents' profiles, or every callable one when `wanted` is empty."""
+        caller = self._caller()
+        own = self._binding.runtime_context.agent_instance_id
+        if caller is None:
             return []
         credentials, _, space_id, _, _ = caller
         self._profiles_read = True
         try:
             response = await self._post(
                 f"/spaces/{UUID(space_id)}/agent-instances/profiles",
-                {"agent_instance_ids": wanted},
+                {"agent_instance_ids": list(wanted)},
                 credentials,
             )
         except (httpx.HTTPError, ValueError, RunStopError):
@@ -437,8 +458,7 @@ class TurnDelegation(AgentDelegationPort):
             (p.name for p in profiles if p.agent_instance_id == own),
             self._caller_name_value,
         )
-        requested = set(agent_instance_ids)
-        return [p for p in profiles if p.agent_instance_id in requested]
+        return profiles
 
     async def _caller_name(self) -> str | None:
         """The calling agent's current name, from this turn's profiles read; None

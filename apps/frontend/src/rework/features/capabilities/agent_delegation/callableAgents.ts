@@ -18,8 +18,6 @@
 
 import type { AgentProfile, SpaceKind } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
-export const MAX_CALLABLE_AGENTS = 20;
-
 export type InvocationMode = "autonomous" | "on_request";
 
 export type CallableAgent = { agent_instance_id: string; invocation_mode: InvocationMode };

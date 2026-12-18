@@ -256,7 +256,11 @@ without refreshing admission rights; see
 The [assistant configuration journey](02.3-agent-administration.md#let-an-assistant-consult-another-agent)
 introduces the beta's use and boundaries. The capability's
 [`AgentDelegationConfig`](../../libs/capabilities/fred-capability-agent-delegation/fred_capability_agent_delegation/capability.py)
-owns the editor's selection and invocation modes;
+owns the scope (`all`, the default: every agent usable in the conversation's
+space, the caller excluded; or `selected`) and, for `selected`, the editor's
+picks and their invocation modes. The runtime reads the profiles once per turn
+from Control Plane's `profiles` route with the conversation's space, where an
+empty id list means every callable agent;
 [`_run_delegated_callee`](../../libs/fred-runtime/fred_runtime/app/agent_app.py)
 reuses the pod's admission and execution path. The
 [`agent_delegation`](../../libs/fred-runtime/fred_runtime/app/agent_delegation.py)

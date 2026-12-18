@@ -321,8 +321,18 @@ async fn a_runtime_reads_profiles_of_usable_agents_for_the_person() {
     assert_eq!(body[0]["display_name"], "legal");
     let (status, _) = f.post(&path, "bob", f.caller, &ids).await;
     assert!(matches!(status, 403 | 404), "{status}");
-    // 20 callable agents and the caller itself, read in one request.
-    let mut many: Vec<Uuid> = (0..20).map(|_| Uuid::new_v4()).collect();
+    // No ids: every agent callable from the space, the delegation default.
+    let (status, body) = f
+        .post(&path, "alice", f.caller, &json!({"agent_instance_ids": []}))
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let mut every = ids_of(&body);
+    every.sort();
+    let mut expected = vec![f.callee.to_string(), f.caller.to_string()];
+    expected.sort();
+    assert_eq!(every, expected);
+    // Up to 200 agents, the caller among them, read in one request.
+    let mut many: Vec<Uuid> = (0..199).map(|_| Uuid::new_v4()).collect();
     many.push(f.caller);
     let (status, body) = f
         .post(
@@ -856,4 +866,11 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         refused.to_string().contains("association is inconsistent"),
         "{refused}"
     );
+}
+
+fn ids_of(body: &Value) -> Vec<String> {
+    ids(body)
+        .into_iter()
+        .filter_map(|id| id.as_str().map(str::to_owned))
+        .collect()
 }
