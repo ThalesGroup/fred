@@ -88,7 +88,7 @@ arrives. Select the preview to read the complete reasoning, or open the
 activity line to see it in the timeline. A completed, collapsed reply shows
 its duration summary.
 
-A pastel wave with an apricot reflection moves across Thinking and the current
+A wave in the theme's primary colour moves across Thinking and the current
 tool's label, continuing through any open tool details to the attempts still
 running. The completed summary is static.
 

@@ -36,8 +36,6 @@
   --gradient-spectrum-iris: #6f78fc;
   --gradient-spectrum-peach: #e4ae66;
   --gradient-spectrum-rose: #db47ae;
-  --gradient-spectrum-pastel-wash: light-dark(#a0a4ad, #b4bac7);
-  --gradient-spectrum-apricot-wash: light-dark(#d8d1bd, #ddd5bc);
 
   /* White closes the conic sweep seamlessly at 360deg. */
   --gradient-spectrum-stops:

@@ -16,11 +16,6 @@
 
 .activity {
   --wave-strength: 1;
-  --ink-cyan: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-cyan) 36%);
-  --ink-iris: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-iris) 36%);
-  --ink-peach: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-peach) 36%);
-  --ink-rose: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-rose) 36%);
-  --ink-reflection: color-mix(in srgb, var(--gradient-spectrum-apricot-wash), var(--gradient-spectrum-peach) 40%);
   color: var(--on-surface);
 }
 
@@ -55,22 +50,7 @@
   100% {
     color: var(--on-surface);
   }
-  2.2% {
-    color: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(38% * var(--wave-strength)));
-  }
-  4.2% {
-    color: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(100% * var(--wave-strength)));
-  }
-  6.3% {
-    color: color-mix(in srgb, var(--on-surface), var(--ink-cyan) calc(100% * var(--wave-strength)));
-  }
-  9.2% {
-    color: color-mix(in srgb, var(--on-surface), var(--ink-iris) calc(100% * var(--wave-strength)));
-  }
-  12.1% {
-    color: color-mix(in srgb, var(--on-surface), var(--ink-peach) calc(100% * var(--wave-strength)));
-  }
-  15% {
-    color: color-mix(in srgb, var(--on-surface), var(--ink-rose) calc(100% * var(--wave-strength)));
+  10.5% {
+    color: color-mix(in srgb, var(--on-surface), var(--primary) calc(100% * var(--wave-strength)));
   }
 }
