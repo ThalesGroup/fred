@@ -334,6 +334,23 @@ def test_decode_transition_frame_has_both() -> None:
     assert decoded.text == "Hello"
 
 
+def test_decode_excludes_encrypted_thinking_and_native_function_payloads() -> None:
+    chunk = AIMessageChunk(
+        content=[
+            {
+                "type": "redacted_thinking",
+                "data": "encrypted-fragment",
+                "text": "hidden",
+            },
+            {"type": "function_call", "arguments": '{"query":"internal"}'},
+            {"type": "text", "text": "I will read the document."},
+        ]
+    )
+    decoded = decode_stream_chunk(_messages_frame(chunk))
+    assert decoded.thought_fragments == ()
+    assert decoded.text == "I will read the document."
+
+
 def test_decode_text_only_frames() -> None:
     list_chunk = AIMessageChunk(content=[{"type": "text", "text": "answer"}])
     str_chunk = AIMessageChunk(content="answer")
@@ -748,6 +765,63 @@ async def test_stream_preserves_completed_native_tool_preamble(
         for index, event in enumerate(collected)
         if isinstance(event, ToolCallRuntimeEvent)
     )
+
+
+@pytest.mark.parametrize("prose", ["", "I will read the table."])
+@pytest.mark.asyncio
+async def test_progress_excludes_responses_api_function_call_payloads(
+    prose: str,
+) -> None:
+    native_call = {"id": "call-1", "name": "read_query", "args": {"sql": "SELECT 1"}}
+    content = ([{"type": "text", "text": prose}] if prose else []) + [
+        {
+            "type": "function_call",
+            "name": "read_query",
+            "arguments": '{"sql":"SELECT 1"}',
+            "call_id": "call-1",
+            "id": "fc-1",
+        },
+    ]
+    collected = await _run_stream(
+        [
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [
+                            AIMessage(content=content, tool_calls=[native_call])
+                        ]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content="ok", tool_call_id="call-1", name="read_query"
+                            )
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ]
+    )
+    starts = [
+        e
+        for e in collected
+        if isinstance(e, ThoughtStartEvent)
+        and e.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == int(bool(prose))
+    assert [
+        e.delta
+        for e in collected
+        if isinstance(e, ThoughtDeltaEvent)
+        and any(e.thought_id == start.thought_id for start in starts)
+    ] == ([prose] if prose else [])
 
 
 @pytest.mark.asyncio

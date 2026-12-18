@@ -326,6 +326,24 @@ MAX_PREAMBLE_CHARS = 1000
 ASSISTANT_PROGRESS_THOUGHT_TITLE = "Assistant progress"
 
 
+def _completed_progress_text(content: object) -> str:
+    # Completed provider messages can include tool payloads alongside genuine text.
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "".join(
+        item if isinstance(item, str) else item["text"]
+        for item in content
+        if isinstance(item, str)
+        or (
+            isinstance(item, dict)
+            and item.get("type") in ("text", "output_text")
+            and isinstance(item.get("text"), str)
+        )
+    )
+
+
 def _tool_thought_title(tool_name: str) -> str:
     """Return a human-readable thought title for a tool call."""
     readable = tool_name.replace("_", " ").replace("-", " ")
@@ -1090,7 +1108,9 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             )
                         ):
                             # Some models deliver ordinary prose only with the completed tool call.
-                            completed_preamble = content_to_text(message.content)
+                            completed_preamble = _completed_progress_text(
+                                message.content
+                            )
                             if completed_preamble.startswith(preamble):
                                 preamble = completed_preamble
                                 preamble_chars = len(preamble)

@@ -60,10 +60,16 @@ from langchain_core.messages import AIMessage, BaseMessage
 # `reasoning` covers OpenAI-compatible reasoning blocks.
 THINKING_BLOCK_TYPES = frozenset({"thinking", "reasoning"})
 FLAT_REASONING_METADATA_KEY = "fred_flat_reasoning"
-# Provider blocks that carry no answer text (Mistral's call `reference`, tool-call
-# blocks); rendering them would put their Python repr in the answer and history.
+# Provider blocks with no displayable text must stay out of prose and history.
 _NON_TEXT_BLOCK_TYPES = frozenset(
-    {"reference", "tool_use", "tool_call", "input_json_delta"}
+    {
+        "reference",
+        "tool_use",
+        "tool_call",
+        "input_json_delta",
+        "function_call",
+        "redacted_thinking",
+    }
 )
 _PAYLOADLESS_KEYS = frozenset({"type", "index", "id"})
 
@@ -192,13 +198,13 @@ def content_to_text(content: object, *, out_fragments: list[str] | None = None) 
             continue
         if not isinstance(item, dict):
             rendered_parts.append(str(item))
+        elif item.get("type") in _NON_TEXT_BLOCK_TYPES:
+            continue
         elif "text" in item:
             rendered_parts.append(str(item["text"]))
         elif item.get("type") == "refusal" and isinstance(item.get("refusal"), str):
             rendered_parts.append(item["refusal"])
-        elif item.get("type") not in _NON_TEXT_BLOCK_TYPES and not is_payloadless_block(
-            item
-        ):
+        elif not is_payloadless_block(item):
             # Unknown blocks with payloads stay visible.
             rendered_parts.append(str(item))
     # Text blocks may split a token or Markdown fence; preserve their exact bytes.
