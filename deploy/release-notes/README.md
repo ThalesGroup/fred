@@ -72,3 +72,61 @@ progression, report freshness and paired code/chart tags on the same commit rema
 publication requirements. The attached filename stays `migration.md` for the
 existing workflows. These changes are scoped to the Weaver checkout; Swift keeps
 its own release policy and history.
+
+## Weaver package publication
+
+Only a newly created stable `code/v5.X.Y` on Weaver history can publish packages.
+[Publish release packages](../../.github/workflows/Publish-packages.yml) verifies
+the paired code and chart tags, operator report, Alembic heads and commit on
+`origin/weaver`. It runs independently of the image and chart workflows.
+Branches, pull requests, tag updates, alphas and release candidates never upload.
+
+The report uses the preceding Weaver release, including prereleases. The package
+baseline is the previous **stable** 5.x tag on the first-parent history. Before
+the first stable release it is `initial`, even if an alpha or the activation
+commit already contains the same versions. Preview from a clean checkout with
+the full history and tags.
+
+```bash
+BASE=$(uv run --project libs/fred-pod --locked --no-dev python scripts/migration_guides.py baseline)
+make publish-libs-dry-run BASE_TAG="$BASE"
+make plan-capability-tags BASE_TAG="$BASE"
+make -C libs/frontend node_modules
+node libs/frontend/scripts/release-selection.mjs "$BASE"
+```
+
+The first stable release includes all 19 Python distributions in
+`PYPI_PACKAGES` and all three public npm packages. Later releases compare Python
+artifacts with PyPI within their major, including missed uploads, and select
+only increased npm versions for `next`. Keep internal Python requirements within
+5.x, with the reviewed lower bound and `<6`. Use the independent package versions.
+The [npm release procedure](../../libs/frontend/RELEASE.md#stable-weaver-releases)
+covers the initial UI preview, registry checks, retries and manual promotion.
+
+Before creating any tags, the release skill requests developer approval of
+the merged commit, exact tag names and package versions. The stable code tag
+then authorizes the uploads without an additional environment review. Manual
+dispatch runs a simulation without publishing credentials or tag writes.
+
+### GitHub environment setup
+
+The public contact for PyPI and npm is `maintainers@fredlab.dev`. Restrict
+creation and changes of `code/v*` tags to release maintainers. Use selected
+tags matching `code/v*` on both environments and scope keys to upload steps.
+
+| Environment | Secret | Access |
+| --- | --- | --- |
+| `pypi` | `PYPI_TOKEN` | Upload all 19 distributions and create missing projects. |
+| `npm-release` | `NPM_TOKEN` | [Granular CI token](https://docs.npmjs.com/using-private-packages-in-a-ci-cd-workflow/) with write access to the three public `@fred-oss` packages and Bypass 2FA. |
+
+After PyPI succeeds, a separate job with Git write permission atomically pushes
+missing annotated `fred-capability-<name>/v5.X.Y` tags for the 14 capability
+distributions. Each uses its own `pyproject.toml` version. Individual
+`CapabilityManifest.version` values describe saved configuration contracts.
+Unchanged versions retain their original tag. Inspect conflicting or lightweight
+tags before retrying. Never replace them automatically.
+
+On failure, check which files reached each registry. Reconcile an incomplete
+PyPI version from the retained archives before rerunning a failed job. A
+matching wheel and existing source archive allow a retry to skip that version.
+If the tag job alone failed, retry it on the original release commit.
