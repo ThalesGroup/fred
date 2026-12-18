@@ -27,7 +27,6 @@ export function usePersonalSpaceFeatures(skip = false): PersonalSpaceFeatures {
     );
     if (wiki.currentData?.enabled === true) features.add(CAP_TEAM_WIKI);
     else features.delete(CAP_TEAM_WIKI);
-    // Conversation capture and inspection are intentionally disabled in Weaver.
     return { features, loaded: !memberships.isLoading && (!spaceId || (!templates.isLoading && !wiki.isLoading)) };
   }, [memberships.isLoading, spaceId, templates.currentData, templates.isLoading, wiki.currentData, wiki.isLoading]);
 }

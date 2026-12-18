@@ -684,19 +684,6 @@ export const TUTORIAL_MENU_HINT: TourDefinition = {
 /** Played in order at first sign-in: a tour only starts once every tour before it is done. */
 export const STARTER_TOURS: readonly TourDefinition[] = [WELCOME_TOUR, CHAT_TOUR];
 
-export const CONVERSATION_TRACES_FEATURE = "conversation-traces";
-
-const CONVERSATION_TRACES_TOUR: TourDefinition = {
-  id: "conversation-traces",
-  version: 1,
-  group: "discover",
-  icon: "find_in_page",
-  page: TOUR_ANCHORS.conversationTraces,
-  requiresFeature: CONVERSATION_TRACES_FEATURE,
-  whereKey: "rework.onboarding.where.conversationTraces",
-  steps: [{ key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true }],
-};
-
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
   TEAM_TOUR,
@@ -708,20 +695,7 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-const TECHNICAL_DIAGRAM_TOUR: TourDefinition = {
-  id: "technical-diagram",
-  version: 1,
-  group: "discover",
-  icon: "schema",
-  requiresFeature: "technical_diagram",
-  page: TOUR_ANCHORS.chatComposer,
-  steps: [
-    { key: "intro", helpPage: "features/capabilities" },
-    { key: "ask", anchor: TOUR_ANCHORS.chatComposer, side: "top", suggestions: ["question"] },
-    { key: "files", anchor: TOUR_ANCHORS.chatPanels, side: "left" },
-  ],
-};
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR, TECHNICAL_DIAGRAM_TOUR];
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

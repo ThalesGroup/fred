@@ -8005,8 +8005,7 @@
       },
       "close": "Fermer",
       "where": {
-        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
-        "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
+        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement."
       },
       "dialog": {
         "title": "Que voulez-vous explorer ?",
@@ -8299,14 +8298,6 @@
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
         }
       },
-      "conversation-traces": {
-        "label": "Traces de conversation",
-        "summary": "Comprendre les statuts de blocage dans la console technique.",
-        "outcomes": {
-          "title": "Reconnaître le code d'un blocage",
-          "body": "Contenu bloqué 400 et Contenu bloqué 422 indiquent le statut confirmé de la réponse du fournisseur. Quand les traces ne permettent pas d'identifier le code, la console affiche Contenu bloqué."
-        }
-      },
       "wiki": {
         "label": "Le wiki d'équipe",
         "summary": "Votre wiki personnel : une page pas à pas, et les règles de vos agents.",
@@ -8504,28 +8495,6 @@
         "trace": {
           "title": "La recherche de l'agent",
           "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
-        }
-      },
-      "technical-diagram": {
-        "label": "Diagrammes techniques",
-        "summary": "Créer, réviser et exporter des diagrammes draw.io.",
-        "intro": {
-          "title": "Activer les diagrammes techniques",
-          "body": "Sélectionnez Diagrammes techniques dans les outils avancés de l'agent lorsque votre organisation le permet. Les outils imposés suivent les réglages administrateur."
-        },
-        "ask": {
-          "title": "Décrire le graphe",
-          "body": "Précisez les éléments, les connexions et la disposition. Le diagramme sélectionné est la cible par défaut des modifications ; une référence explicite est prioritaire.",
-          "suggest": {
-            "question": {
-              "label": "Exemple",
-              "value": "Crée un diagramme technique montrant un navigateur, une API et une base de données avec des connexions nommées."
-            }
-          }
-        },
-        "files": {
-          "title": "Ouvrir Fichiers",
-          "body": "Ouvrez un diagramme depuis Fichiers. Chaque diagramme a un onglet ; zoomez, ajustez et exportez en draw.io ou PNG. Une référence dans une réponse ouvre cette révision exacte. Revenez à la dernière version pour voir les modifications suivantes."
         }
       }
     },
