@@ -28,6 +28,7 @@ def _write_configuration_yaml(
     *,
     limit_concurrency: int | None | object = None,
     max_chat_input_chars: int | object = _MISSING,
+    compaction_threshold: int | object = _MISSING,
     runtime_id: str | object = "test-pod",
 ) -> None:
     """
@@ -57,6 +58,9 @@ def _write_configuration_yaml(
         max_chat_input_chars_block = (
             f"\n              max_chat_input_chars: {max_chat_input_chars}"
         )
+    compaction_block = ""
+    if compaction_threshold is not _MISSING:
+        compaction_block = f"\n              context_compaction_threshold_percent: {compaction_threshold}"
     runtime_id_block = ""
     if runtime_id is not _MISSING:
         runtime_id_block = f'\n              runtime_id: "{runtime_id}"'
@@ -82,7 +86,7 @@ def _write_configuration_yaml(
               authorized_origins: []
 
             ai:
-              knowledge_flow_url: "http://localhost:8111/knowledge-flow/v1"
+              knowledge_flow_url: "http://localhost:8111/knowledge-flow/v1"{compaction_block}
               timeout:
                 connect: 5
                 read: 30
@@ -450,6 +454,25 @@ def _write_pod_bootstrap(config_dir: Path, **kwargs) -> None:
     _write_models_catalog(config_dir / "models_catalog.yaml")
     _write_mcp_catalog(config_dir / "mcp_catalog.yaml", server_id="mcp-default")
     (config_dir / ".env").write_text("", encoding="utf-8")
+
+
+@pytest.mark.parametrize("threshold", [_MISSING, 42, 0, 100, True])
+def test_load_context_compaction_threshold(tmp_path, monkeypatch, threshold) -> None:
+    config_dir = tmp_path / "config"
+    config_dir.mkdir()
+    _write_pod_bootstrap(config_dir, compaction_threshold=threshold)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CONFIG_FILE", str(config_dir / "configuration.yaml"))
+    monkeypatch.setenv("ENV_FILE", str(config_dir / ".env"))
+
+    if threshold in (0, 100) or threshold is True:
+        with pytest.raises(SystemExit):
+            load_agent_pod_config()
+    else:
+        config = load_agent_pod_config()
+        assert config.ai.context_compaction_threshold_percent == (
+            85 if threshold is _MISSING else threshold
+        )
 
 
 def test_load_agent_pod_config_loads_runtime_id(tmp_path, monkeypatch) -> None:

@@ -8052,8 +8052,9 @@ for the run lifetime.
 The routed chat model's effective input limit drives ReAct's model request.
 See the [catalog configuration](../platform/MODEL_CONFIGURATION.md#chat-context-capacity).
 ReAct counts estimated tokens after prompt, attachment and tool middleware.
-It prepares a reduced request near 85 percent of the input limit and retries
-a recognized provider overflow once when it can reduce history or remove pixels.
+It prepares a reduced request near the configured percentage of the input limit
+(85 by default) and retries a recognized provider overflow once when it can
+reduce history or remove pixels.
 When the active request exceeds the available budget, the error carries sizes
 in tokens. An oversized active tool result can be previewed and read in pages
 from the current turn's checkpointed tool messages.
@@ -8082,7 +8083,9 @@ Managed ReAct, Deep and opted-in Graph conversations expose `POST /agents/contex
 for context measurement and explicit compaction. The route uses the managed execution authorization and
 model routing. Its estimate covers retained conversation messages and uses the
 routed model's input budget. `/compact` can summarize a bounded prefix below the
-automatic threshold while keeping the latest completed exchange.
+automatic threshold while keeping the latest completed exchange. Each pod can
+configure that threshold using `ai.context_compaction_threshold_percent` (85 by
+default, 1 to 99).
 
 The command writes a private checkpoint update and leaves the original
 messages and reply anchors available. It checks the completed head at commit
@@ -8120,7 +8123,8 @@ compaction disabled. For opted-in graphs, the current checkpoint carries
 `conversation_summary` and the retained `conversation_history`. Only that
 memory is summarized, and the most recent completed exchange is preserved.
 
-Graph checks the 85% threshold inside its entry node after the turn's input
+Graph checks the pod's `ai.context_compaction_threshold_percent` (85% by default)
+inside its entry node after the turn's input
 checkpoint is written, and before calls to the SDK model helpers that request
 `include_conversation_history=True`. The latter include the current messages
 and structured-output schema in their estimate. One summary attempt is allowed

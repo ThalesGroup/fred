@@ -13,7 +13,10 @@ from deepagents.middleware.summarization import SUMMARIZATION_EVENT_KEY
 from fred_core.history.history_schema import make_assistant_final, make_user_text
 from fred_core.history.postgres_history_store import PostgresHistoryStore
 from fred_runtime.conversation_filesystem import ConversationFilesystemService
-from fred_runtime.deep.context_compaction import load_deep_messages
+from fred_runtime.deep.context_compaction import (
+    build_child_summarization,
+    load_deep_messages,
+)
 from fred_runtime.deep.deep_runtime import (
     _create_compiled_deep_agent,
     build_conversation_filesystem,
@@ -35,6 +38,9 @@ from fred_runtime.runtime_support.context_summary_prompt import (
 )
 from fred_runtime.runtime_support.conversation_fork import copy_managed_runtime_fork
 from fred_runtime.runtime_support.llm_diagnostics import REACT_INPUT_LIMIT_METADATA
+from fred_runtime.runtime_support.model_metadata import (
+    CONTEXT_COMPACTION_THRESHOLD_METADATA,
+)
 from fred_runtime.runtime_support.sql_checkpointer import (
     CheckpointHeadChanged,
     FredSqlCheckpointer,
@@ -47,6 +53,7 @@ from fred_sdk.contracts.runtime import (
     RuntimeServices,
     StatusRuntimeEvent,
 )
+from langchain.agents.middleware.types import ModelRequest
 from langchain_core.language_models.model_profile import ModelProfile
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
 from langchain_core.tools import BaseTool, tool
@@ -66,6 +73,21 @@ def _backend(directory: Path) -> CompositeBackend:
         {},
         artifacts_root="/.deep",
     )
+
+
+def test_native_child_uses_routed_threshold_and_input_guard(tmp_path: Path) -> None:
+    model = Model(
+        profile={"max_input_tokens": 60_000},
+        metadata={
+            REACT_INPUT_LIMIT_METADATA: 30_000,
+            CONTEXT_COMPACTION_THRESHOLD_METADATA: 40,
+        },
+    )
+    middleware = build_child_summarization(model, _backend(tmp_path / "child"))
+    assert middleware.name == "SummarizationMiddleware"
+    assert middleware._input_budget(ModelRequest(model=model, messages=[])) == 28_500
+    assert not middleware._should_summarize([], 11_999)
+    assert middleware._should_summarize([], 12_001)
 
 
 def _graph(
@@ -305,8 +327,12 @@ async def test_manual_deep_compaction_preserves_the_latest_exchange_and_fork_anc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("input_budget,threshold", [(12000, 85), (35000, 30)])
 async def test_native_auto_compaction_after_a_tool_reports_progress_and_committed_usage(
-    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer], tmp_path: Path
+    savers: tuple[FredSqlCheckpointer, FredSqlCheckpointer],
+    tmp_path: Path,
+    input_budget: int,
+    threshold: int,
 ) -> None:
     @tool
     async def read_export() -> str:
@@ -330,7 +356,10 @@ async def test_native_auto_compaction_after_a_tool_reports_progress_and_committe
     )
     model = Model(
         profile={"max_input_tokens": 60_000},
-        metadata={REACT_INPUT_LIMIT_METADATA: 12_000},
+        metadata={
+            REACT_INPUT_LIMIT_METADATA: input_budget,
+            CONTEXT_COMPACTION_THRESHOLD_METADATA: threshold,
+        },
         script=[
             call("read_export", {}, "export"),
             AIMessage(

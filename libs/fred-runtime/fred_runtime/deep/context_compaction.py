@@ -21,6 +21,7 @@ from deepagents.backends.protocol import (
 from deepagents.middleware.summarization import (
     SUMMARIZATION_EVENT_KEY,
     SUMMARIZATION_SESSION_ID_KEY,
+    SummarizationDefaults,
     SummarizationEvent,
     SummarizationMiddleware,
     SummarizationToolMiddleware,
@@ -49,12 +50,18 @@ from fred_runtime.app.conversation_trace_storage import storage_deadline
 from fred_runtime.deep.conversation_backend import ConversationNamespaceBackend
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.runtime_support.checkpoints import CONTEXT_COMPACTION_PROGRESS
-from fred_runtime.runtime_support.context_compaction import ContextSummaryUsage
+from fred_runtime.runtime_support.context_compaction import (
+    ContextSummaryUsage,
+    compaction_threshold_percent,
+)
 from fred_runtime.runtime_support.context_summary_prompt import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
 )
 from fred_runtime.runtime_support.llm_diagnostics import REACT_INPUT_LIMIT_METADATA
-from fred_runtime.runtime_support.model_metadata import runtime_metadata_from_message
+from fred_runtime.runtime_support.model_metadata import (
+    DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+    runtime_metadata_from_message,
+)
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 
 logger = logging.getLogger(__name__)
@@ -75,7 +82,58 @@ class _SummaryResponse(BaseCallbackHandler):
                     self.message = generation.message
 
 
-class DeepContextSummarizationMiddleware(SummarizationMiddleware):
+def _configured_native_summarization(
+    model: BaseChatModel,
+) -> tuple[BaseChatModel, SummarizationDefaults]:
+    limit = (model.metadata or {}).get(REACT_INPUT_LIMIT_METADATA)
+    if limit and limit != (model.profile or {}).get("max_input_tokens"):
+        model = model.model_copy(
+            update={"profile": {**(model.profile or {}), "max_input_tokens": limit}}
+        )
+    defaults = compute_summarization_defaults(model)
+    percent = compaction_threshold_percent(model)
+    if defaults["trigger"][0] == "fraction":
+        fraction = percent / 100
+        defaults["trigger"] = ("fraction", fraction)
+        if fraction <= 0.10:
+            defaults["keep"] = ("fraction", fraction / 2)
+        defaults["truncate_args_settings"].update(
+            trigger=defaults["trigger"], keep=defaults["keep"]
+        )
+    elif defaults["trigger"][0] == "tokens":
+        # Preserve Deep's native fallback scale without a known model capacity.
+        defaults["trigger"] = (
+            "tokens",
+            int(
+                defaults["trigger"][1]
+                * percent
+                / DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT
+            ),
+        )
+    return model, defaults
+
+
+class _RoutedSummarizationMiddleware(SummarizationMiddleware):
+    @property
+    def name(self) -> str:
+        return "SummarizationMiddleware"
+
+    def _input_budget(self, request: ModelRequest) -> int | None:
+        # Fred's routed input limit already reserves room for output.
+        limit = (request.model.metadata or {}).get(REACT_INPUT_LIMIT_METADATA)
+        return int(limit * 0.95) if limit else super()._input_budget(request)
+
+
+def build_child_summarization(
+    model: BaseChatModel, backend: BackendProtocol
+) -> SummarizationMiddleware:
+    model, defaults = _configured_native_summarization(model)
+    return _RoutedSummarizationMiddleware(
+        model=model, backend=backend, trim_tokens_to_summarize=None, **defaults
+    )
+
+
+class DeepContextSummarizationMiddleware(_RoutedSummarizationMiddleware):
     def __init__(
         self,
         model: BaseChatModel,
@@ -86,22 +144,15 @@ class DeepContextSummarizationMiddleware(SummarizationMiddleware):
     ) -> None:
         self._automatic = keep_messages is None
         self._tracing = tracing
-        limit = (model.metadata or {}).get(REACT_INPUT_LIMIT_METADATA)
-        if (
-            self._automatic
-            and limit
-            and limit != (model.profile or {}).get("max_input_tokens")
-        ):
-            model = model.model_copy(
-                update={"profile": {**(model.profile or {}), "max_input_tokens": limit}}
-            )
-        defaults = compute_summarization_defaults(model)
-        if keep_messages is not None:
-            defaults.update(
-                trigger=("messages", 1),
-                keep=("messages", keep_messages),
-                truncate_args_settings={"trigger": None},
-            )
+        defaults: SummarizationDefaults
+        if keep_messages is None:
+            model, defaults = _configured_native_summarization(model)
+        else:
+            defaults = {
+                "trigger": ("messages", 1),
+                "keep": ("messages", keep_messages),
+                "truncate_args_settings": {"trigger": None},
+            }
         super().__init__(
             model=model,
             backend=backend,
@@ -109,15 +160,6 @@ class DeepContextSummarizationMiddleware(SummarizationMiddleware):
             trim_tokens_to_summarize=None,
             **defaults,
         )
-
-    @property
-    def name(self) -> str:
-        return "SummarizationMiddleware"
-
-    def _input_budget(self, request: ModelRequest) -> int | None:
-        # Fred's routed input limit already reserves room for output.
-        limit = (request.model.metadata or {}).get(REACT_INPUT_LIMIT_METADATA)
-        return int(limit * 0.95) if limit else super()._input_budget(request)
 
     async def _acreate_summary(self, messages_to_summarize: list[AnyMessage]) -> str:
         write = get_stream_writer() if self._automatic else None

@@ -35,7 +35,11 @@ from langgraph.errors import GraphBubbleUp
 from .authority import RunStopError
 from .context_summary_prompt import CONTEXT_SUMMARY_INSTRUCTIONS
 from .llm_diagnostics import REACT_INPUT_LIMIT_METADATA
-from .model_metadata import runtime_metadata_from_message
+from .model_metadata import (
+    CONTEXT_COMPACTION_THRESHOLD_METADATA,
+    DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+    runtime_metadata_from_message,
+)
 from .turn_steering import INLINE_STEERING_PREAMBLE
 
 logger = logging.getLogger(__name__)
@@ -250,8 +254,19 @@ async def summarize_history(
     return text
 
 
-def should_compact(used_tokens: int, input_budget: int) -> bool:
-    return used_tokens > input_budget * 85 // 100
+def compaction_threshold_percent(model: BaseChatModel) -> int:
+    return (model.metadata or {}).get(
+        CONTEXT_COMPACTION_THRESHOLD_METADATA,
+        DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+    )
+
+
+def should_compact(
+    used_tokens: int,
+    input_budget: int,
+    threshold_percent: int = DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+) -> bool:
+    return used_tokens > input_budget * threshold_percent // 100
 
 
 async def summarize_model_history(

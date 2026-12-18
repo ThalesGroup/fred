@@ -59,6 +59,7 @@ from fred_runtime.model_routing.provider import (
     _react_input_limit,
 )
 from fred_runtime.model_routing.resolver import ModelRoutingResolver
+from fred_runtime.runtime_support.context_compaction import compaction_threshold_percent
 from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
@@ -192,6 +193,19 @@ def _factory(
     *, resolver: object, provider: ModelProvider | None = None
 ) -> RoutedChatModelFactory:
     return RoutedChatModelFactory(resolver=resolver, provider=provider)  # type: ignore[arg-type]
+
+
+def test_routed_model_carries_the_pod_compaction_threshold() -> None:
+    factory = RoutedChatModelFactory(
+        resolver=ModelRoutingResolver(_policy()),
+        provider=_RecordingProvider(),
+        context_compaction_threshold_percent=42,
+    )
+    for model_factory in (factory, factory.with_provider(_RecordingProvider())):
+        result, _ = model_factory.build_for_chat(
+            definition=_agent_definition(), binding=_binding()
+        )
+        assert compaction_threshold_percent(result) == 42
 
 
 def test_routed_model_uses_the_smaller_served_context(

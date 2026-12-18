@@ -665,6 +665,7 @@ def _build_chat_model_factory(config: AgentPodConfig) -> ChatModelFactoryPort:
         resolver=ModelRoutingResolver(policy),
         catalog=catalog,
         catalog_verified=catalog_verified,
+        context_compaction_threshold_percent=config.ai.context_compaction_threshold_percent,
     )
 
 

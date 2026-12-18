@@ -21,6 +21,8 @@ Profiles can declare `context_window_tokens`, `max_input_tokens` and
 `max_output_tokens`. Confirm that custom gateway profiles use the limits
 actually served. For existing custom profiles that omit capacity and have
 no trusted model metadata, ReAct can use a 16,000-token input budget.
+Set the optional `ai.context_compaction_threshold_percent` in the agent pod's
+configuration to customize automatic compaction (default 85, range 1 to 99).
 See the [model catalog guide](../../platform/MODEL_CONFIGURATION.md#chat-context-capacity).
 
 ## Upgrade

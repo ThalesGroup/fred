@@ -31,6 +31,9 @@ from fred_runtime.runtime_support.context_compaction import (
     should_compact,
     summarize_model_history,
 )
+from fred_runtime.runtime_support.model_metadata import (
+    DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+)
 
 
 @dataclass(slots=True)
@@ -142,6 +145,7 @@ def inspect_graph_memory(
     *,
     force: bool = False,
     extra_tokens: int = 0,
+    threshold_percent: int = DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
 ) -> tuple[int, GraphSummaryInput | None]:
     prior = (
         _summary_message(memory.conversation_summary.text)
@@ -150,7 +154,9 @@ def inspect_graph_memory(
     )
     history = _history_messages(memory)
     used = _message_tokens([*([prior] if prior else []), *history])
-    if not force and not should_compact(used + extra_tokens, input_budget):
+    if not force and not should_compact(
+        used + extra_tokens, input_budget, threshold_percent
+    ):
         return used, None
     # Keep the latest full exchange, even when the summary has a smaller budget.
     older = [(start, start + 2) for start in range(0, len(history) - 2, 2)]

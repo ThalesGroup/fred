@@ -1148,6 +1148,14 @@
           "title": "Knowledge Flow Url",
           "type": "string"
         },
+        "context_compaction_threshold_percent": {
+          "default": 85,
+          "description": "Automatic context compaction threshold as a percentage of the model input budget.",
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Context Compaction Threshold Percent",
+          "type": "integer"
+        },
         "timeout": {
           "$ref": "#/$defs/RuntimeTimeouts",
           "description": "Timeout settings for pod outbound HTTP calls to Knowledge Flow and other runtime adapters."

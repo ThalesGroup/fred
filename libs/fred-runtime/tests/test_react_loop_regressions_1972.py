@@ -62,6 +62,9 @@ from fred_runtime.runtime_support.context_compaction import (
 from fred_runtime.runtime_support.context_summary_prompt import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
 )
+from fred_runtime.runtime_support.model_metadata import (
+    CONTEXT_COMPACTION_THRESHOLD_METADATA,
+)
 from fred_runtime.runtime_support.trace_payloads import serialize_model_output
 from fred_runtime.runtime_support.turn_steering import steered_human_message
 from fred_runtime.support.thinking import content_to_text
@@ -1019,7 +1022,10 @@ async def test_oversized_reasoning_trace_is_budgeted_after_rehoming() -> None:
 
 
 @pytest.mark.asyncio
-async def test_tool_result_crosses_budget_before_automatic_compaction() -> None:
+@pytest.mark.parametrize("input_limit,threshold", [(6000, 85), (30000, 50)])
+async def test_tool_result_crosses_budget_before_automatic_compaction(
+    input_limit, threshold
+) -> None:
     executions = 0
     result = "Audit evidence " + "x" * 24_000
 
@@ -1031,7 +1037,8 @@ async def test_tool_result_crosses_budget_before_automatic_compaction() -> None:
         return result
 
     model = RecordingModel(
-        profile={"max_input_tokens": 6_000},
+        profile={"max_input_tokens": input_limit},
+        metadata={CONTEXT_COMPACTION_THRESHOLD_METADATA: threshold},
         script=[
             AIMessage(
                 content="", tool_calls=[_tool_call("search_corpus", {}, "large-result")]
@@ -1065,8 +1072,11 @@ async def test_tool_result_crosses_budget_before_automatic_compaction() -> None:
     assert CONTEXT_SUMMARY_INSTRUCTIONS in model.calls[1][0].text
     preview = next(m for m in model.calls[-1] if isinstance(m, ToolMessage))
     assert preview.tool_call_id == "large-result"
-    assert "read_context_tool_result" in preview.text
-    assert len(preview.text) < len(result)
+    if input_limit == 6000:
+        assert "read_context_tool_result" in preview.text
+        assert len(preview.text) < len(result)
+    else:
+        assert preview.text == result
     snapshot = await agent.aget_state(config)
     assert snapshot.values["context_summary"]["through_message_id"] == "reply-1"
     saved = next(m for m in snapshot.values["messages"] if isinstance(m, ToolMessage))

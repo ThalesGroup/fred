@@ -32,6 +32,9 @@ from fred_runtime.runtime_support.context_summary_prompt import (
 )
 from fred_runtime.runtime_support.conversation_fork import copy_managed_runtime_fork
 from fred_runtime.runtime_support.llm_diagnostics import REACT_INPUT_LIMIT_METADATA
+from fred_runtime.runtime_support.model_metadata import (
+    CONTEXT_COMPACTION_THRESHOLD_METADATA,
+)
 from fred_runtime.runtime_support.sql_checkpointer import (
     CheckpointHeadChanged,
     FredSqlCheckpointer,
@@ -227,22 +230,28 @@ async def test_graph_compaction_is_opt_in(savers):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("at_entry", [False, True])
+@pytest.mark.parametrize(
+    "at_entry,threshold,evidence_repeats",
+    [(False, 85, 400), (True, 85, 850), (False, 40, 180), (True, 40, 400)],
+)
 async def test_automatic_graph_compaction_uses_the_model_budget_and_persists_memory(
-    savers, at_entry
+    savers, at_entry, threshold, evidence_repeats
 ):
     writer, reader = savers
     session = f"session-{uuid4().hex}"
     old = ConversationTurn(
         user_message="remember evidence",
-        agent_response="evidence " * (850 if at_entry else 400),
+        agent_response="evidence " * evidence_repeats,
     )
     latest = ConversationTurn(
         user_message="latest question", agent_response="latest exact answer"
     )
     message = "work item" if at_entry else ' {"cell": 42}' * 220
     model = Model(
-        metadata={REACT_INPUT_LIMIT_METADATA: 6000},
+        metadata={
+            REACT_INPUT_LIMIT_METADATA: 6000,
+            CONTEXT_COMPACTION_THRESHOLD_METADATA: threshold,
+        },
         script=[_reply("Evidence was validated."), _reply("done")],
     )
     tracer = _RecordingTracer()

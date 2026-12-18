@@ -901,6 +901,7 @@ applications:
 
       ai:
         knowledge_flow_url: &kf-url "http://knowledge-flow-backend:8000/knowledge-flow/v1"
+        context_compaction_threshold_percent: 85
         timeout:
           connect: 5
           read: 15

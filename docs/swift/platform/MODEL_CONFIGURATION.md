@@ -94,6 +94,19 @@ its native compaction policy and falls back to its native model profile when
 the router has no resolved limit.
 These fields belong beside `capability`, outside `model.settings`.
 
+The pod's Fred Runtime configuration controls automatic compaction for ReAct,
+Deep (including its native subagent), and opted-in Graph agents:
+
+```yaml
+ai:
+  context_compaction_threshold_percent: 85
+```
+
+The threshold accepts integer percentages from 1 to 99 and defaults to 85.
+Manual `/compact` works independently of this threshold. Input limits and Deep's
+native overflow protection still apply. Without known capacity, Deep scales
+its native fixed-token threshold by the configured percentage.
+
 A configured discovery source can report `context_length`, `max_model_len` or
 `max_context_length`, as well as separate input and output limits. A smaller
 reported limit applies to profiles for the same provider, endpoint and wire

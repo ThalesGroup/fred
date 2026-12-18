@@ -52,6 +52,10 @@ from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ROUTE_METADATA,
     REACT_INPUT_LIMIT_METADATA,
 )
+from fred_runtime.runtime_support.model_metadata import (
+    CONTEXT_COMPACTION_THRESHOLD_METADATA,
+    DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+)
 from fred_runtime.support.reasoning_replay import (
     with_mistral_reasoning_replay,
     with_mistral_tool_history,
@@ -219,11 +223,15 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
         provider: ModelProvider | None = None,
         catalog: ModelCatalog | None = None,
         catalog_verified: bool = True,
+        context_compaction_threshold_percent: int = DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
     ) -> None:
         self._snapshot = (resolver, catalog)
         self._provider = provider or FredCoreModelProvider()
         self._refresh_lock = asyncio.Lock()
         self._catalog_verified = catalog_verified
+        self._context_compaction_threshold_percent = (
+            context_compaction_threshold_percent
+        )
         self._active_revisions: dict[str, int] = {}
         self._failed_urls: dict[tuple[str, str | None], float] = {}
         self._pending_refreshes: dict[
@@ -479,6 +487,7 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
             provider=provider,
             catalog=self.catalog,
             catalog_verified=self._catalog_verified,
+            context_compaction_threshold_percent=self._context_compaction_threshold_percent,
         )
 
     def _chat_profile(
@@ -696,6 +705,7 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                     **(model.metadata or {}),
                     MODEL_ID_METADATA: selection.capability_id,
                     MODEL_ROUTE_METADATA: route,
+                    CONTEXT_COMPACTION_THRESHOLD_METADATA: self._context_compaction_threshold_percent,
                     REACT_INPUT_LIMIT_METADATA: self._selected_react_input_limit(
                         model, model_config, selection
                     ),

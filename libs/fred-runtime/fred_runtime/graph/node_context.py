@@ -128,6 +128,7 @@ from fred_runtime.runtime_support.content_policy import (
 from fred_runtime.runtime_support.context_compaction import (
     ContextSummaryUnavailable,
     _message_tokens,
+    compaction_threshold_percent,
     input_token_budget,
 )
 from fred_runtime.runtime_support.current_date import current_date_instruction
@@ -490,7 +491,11 @@ class NodeContext:
             if self.compaction_attempt.attempted:
                 return True, None, False
             used, plan = await asyncio.to_thread(
-                inspect_graph_memory, memory, limit, extra_tokens=extra_tokens
+                inspect_graph_memory,
+                memory,
+                limit,
+                extra_tokens=extra_tokens,
+                threshold_percent=compaction_threshold_percent(model),
             )
             if plan is None:
                 return False, None, used > limit

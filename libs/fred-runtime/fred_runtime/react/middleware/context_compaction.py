@@ -50,6 +50,7 @@ from fred_runtime.runtime_support.context_compaction import (
     _summary_input,
     _summary_message,
     _turn_starts,
+    compaction_threshold_percent,
     input_token_budget,
     should_compact,
     summarize_history,
@@ -208,7 +209,9 @@ def _project(
     prefix: list[AnyMessage] = [*leading, *([prior] if prior else [])]
     fixed = _fixed_tokens(request, tools) + system_reserve
     before = fixed + _message_tokens([*prefix, *tail])
-    if not force and not should_compact(before, input_budget):
+    if not force and not should_compact(
+        before, input_budget, compaction_threshold_percent(request.model)
+    ):
         return Projection([*prefix, *tail], before, before)
 
     starts = _turn_starts(tail)

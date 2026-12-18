@@ -89,6 +89,9 @@ from fred_sdk.resources.mcp import McpCatalogConfig
 from pydantic import BaseModel, Field, PrivateAttr, model_validator
 
 from ..runtime_context import RuntimeTimeouts
+from ..runtime_support.model_metadata import (
+    DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+)
 
 # ---------------------------------------------------------------------------
 # App section
@@ -195,6 +198,13 @@ class PodAIConfig(BaseModel):
     """
 
     knowledge_flow_url: str = "http://localhost:8111/knowledge-flow/v1"
+    context_compaction_threshold_percent: int = Field(
+        default=DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT,
+        strict=True,
+        ge=1,
+        le=99,
+        description="Automatic context compaction threshold as a percentage of the model input budget.",
+    )
     timeout: RuntimeTimeouts = Field(
         default_factory=RuntimeTimeouts,
         description=(
