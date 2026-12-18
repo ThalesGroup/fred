@@ -912,7 +912,7 @@
     },
     "agent_delegation": {
       "name": "Solliciter d'autres agents",
-      "description": "Permet à l'agent de demander de l'aide à d'autres agents : ceux de son espace et, pour un agent de projet, ceux de son équipe. Chacun répond avec ses propres instructions, documents et connecteurs.",
+      "description": "Permet à l'agent de demander de l'aide aux autres agents de l'espace où il est utilisé. Chacun répond avec ses propres instructions, documents et connecteurs.",
       "fields": {
         "callable_agents": {
           "title": "Agents appelables"

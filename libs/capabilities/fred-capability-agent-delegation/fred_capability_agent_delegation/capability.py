@@ -548,7 +548,7 @@ class AgentDelegationCapability(
                 title="capability.agent_delegation.fields.callable_agents.title",
                 default=[],
                 ui=UIHints(widget="callable_agents"),
-            )
+            ),
         ],
         # The callable agents are described through the model-call hook.
         execution_models=("react",),

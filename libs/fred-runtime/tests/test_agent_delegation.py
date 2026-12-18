@@ -122,7 +122,8 @@ class Pod:
     def _cp(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         if request.url.path.endswith("/profiles"):
-            # Like Control Plane, only the requested agents come back.
+            # Like Control Plane, only the requested agents come back; all of
+            # them when none is named.
             wanted = json.loads(request.content)["agent_instance_ids"]
             return httpx.Response(
                 200,
@@ -130,7 +131,7 @@ class Pod:
                     item
                     for item in self.profiles
                     # A malformed item without an id still comes back.
-                    if item.get("agent_instance_id") in {*wanted, None}
+                    if not wanted or item.get("agent_instance_id") in {*wanted, None}
                 ],
             )
         if self.cp_text is not None:
@@ -626,6 +627,24 @@ async def test_profiles_offer_only_callees_this_runtime_can_run(
         ("described", None),
     ]
     assert pod.requests[0].url.params["agent"] == CALLER
+
+
+@pytest.mark.asyncio
+async def test_available_agents_are_every_runnable_one_but_the_caller_read_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    pod = Pod(monkeypatch)
+
+    async def runner(_request: CalleeRequest) -> list[dict[str, Any]]:
+        return []
+
+    port = pod.port(runner)
+    for _ in range(2):
+        available = await port.available()
+        assert [p.agent_instance_id for p in available] == [CALLEE]
+    reads = [r for r in pod.requests if r.url.path.endswith("/profiles")]
+    assert len(reads) == 1
+    assert json.loads(reads[0].content) == {"agent_instance_ids": []}
 
 
 @pytest.mark.asyncio

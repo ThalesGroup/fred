@@ -449,15 +449,18 @@ ranking.
 ### Asking other agents
 
 **What it does** — the agent can hand a task to other agents, which answer
-with their own instructions and connectors. It can ask the agents of its space
-and of every space containing it: a project agent asks the agents of the
-project, of its team and of the organization; a team agent never asks a
-project's agents. The other agent works in the conversation's space: it reads
-all of that space's documents, plus those of its own space, limited to the
-folders chosen in its settings. In the agent's form, open the list of agents it can ask, pick them and,
-for each one, choose how:
-**Autonomous** (the agent decides when to ask it) or **On request** (the agent
-can only ask it when the user mentions it with `@` in a message, see
+with their own instructions and connectors. By default, it can ask **every
+agent of the space** where the conversation takes place: in a project, the
+project's agents and the team agents added to the project, even when the agent
+itself comes from the team. An agent added to the space later can be asked at
+once, with nothing to set. The other agent works in the conversation's space:
+it reads all of that space's documents, plus those of its own space, limited
+to the folders chosen in its settings.
+
+To narrow the list, choose **Specific agents…** on the capability card, check
+the agents you want and, for each one, choose how: **Autonomous** (the agent
+decides when to ask it) or **On request** (the agent can only ask it when the
+user mentions it with `@` in a message, see
 [Conversations](/help/en/features/chat#mentioning-an-agent)).
 
 A chosen agent that is no longer available (disabled, deleted or no longer

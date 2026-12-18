@@ -357,8 +357,7 @@ async fn agent_profiles(
     let mut conn = state.pool.acquire().await?;
     // No ids: every agent callable from this space, as the delegation default.
     let ids = (!body.agent_instance_ids.is_empty()).then_some(body.agent_instance_ids.as_slice());
-    let profiles = callable_profiles(&mut conn, &subject, &space, ids, false)
-    .await?;
+    let profiles = callable_profiles(&mut conn, &subject, &space, ids, false).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
 }
 

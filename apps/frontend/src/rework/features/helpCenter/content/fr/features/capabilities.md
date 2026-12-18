@@ -495,18 +495,20 @@ un classement.
 ### Solliciter d'autres agents
 
 **Ce qu'elle fait** — l'agent peut confier une tâche à d'autres agents, qui
-répondent avec leurs propres instructions et connecteurs. Il peut solliciter
-les agents de son espace et de chaque espace qui le contient : un agent de
-projet sollicite ceux du projet, de son équipe et de l'organisation ; un agent
-d'équipe ne sollicite jamais ceux d'un projet. L'autre agent travaille dans
-l'espace de la conversation : il lit tous les documents de cet espace, plus
-ceux de son propre espace, limités aux dossiers choisis dans ses réglages. Dans
-le formulaire de
-l'agent, ouvrez la liste des agents qu'il peut solliciter, choisissez-les et,
-pour chacun, indiquez comment : **Autonome** (l'agent décide quand le
-solliciter) ou **Sur demande** (il ne peut le solliciter que si l'utilisateur
-le mentionne avec `@` dans un message, voir
-[Les conversations](/help/fr/features/chat#mentionner-un-agent)).
+répondent avec leurs propres instructions et connecteurs. Par défaut, il peut
+solliciter **tous les agents de l'espace** où se tient la conversation : dans
+un projet, ce sont les agents du projet et ceux de l'équipe ajoutés au projet,
+y compris quand l'agent lui-même vient de l'équipe. Un agent ajouté plus tard à
+l'espace peut être sollicité tout de suite, sans rien régler. L'autre agent
+travaille dans l'espace de la conversation : il lit tous les documents de cet
+espace, plus ceux de son propre espace, limités aux dossiers choisis dans ses
+réglages.
+
+Pour limiter la liste, choisissez **Agents spécifiques…** sur la carte de la
+capacité, cochez les agents voulus et, pour chacun, indiquez comment :
+**Autonome** (l'agent décide quand le solliciter) ou **Sur demande** (il ne
+peut le solliciter que si l'utilisateur le mentionne avec `@` dans un message,
+voir [Les conversations](/help/fr/features/chat#mentionner-un-agent)).
 
 Un agent choisi qui n'est plus disponible (désactivé, supprimé ou plus
 accessible) n'est plus sollicité : la liste le signale comme plus disponible,

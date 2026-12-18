@@ -13,8 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The card summarizes the picks; the grouped picker opens in a dialog whose
-// choice applies on confirm only.
+// The card offers every agent of the space by default; "specific agents"
+// summarizes the picks, and the grouped picker opens in a dialog whose choice
+// applies on confirm only.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -82,7 +83,7 @@ afterEach(() => {
 
 const LEGAL = { agent_instance_id: "legal", invocation_mode: "autonomous" };
 
-function renderField(onConfigChange = vi.fn(), picks: unknown[] = [LEGAL]) {
+function renderField(onConfigChange = vi.fn(), picks: unknown[] = [LEGAL], scope: string | null = "selected") {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -94,7 +95,7 @@ function renderField(onConfigChange = vi.fn(), picks: unknown[] = [LEGAL]) {
         teamId="project"
         agentInstanceId="self"
         disabled={false}
-        configValues={{ callable_agents: picks }}
+        configValues={{ ...(scope === null ? {} : { scope }), callable_agents: picks }}
         onConfigChange={onConfigChange}
         assetFiles={{}}
         onAssetFileChange={vi.fn()}
@@ -118,7 +119,40 @@ function openPicker() {
   return trigger;
 }
 
+const scopeOptions = () =>
+  Array.from(host!.querySelectorAll('[role="radiogroup"] button')).filter((option) => !dialog()?.contains(option));
+
 describe("CallableAgentsField", () => {
+  it("offers every agent of the space by default, with no picks to summarize", () => {
+    renderField(vi.fn(), [], null);
+    expect(scopeOptions().map((option) => option.textContent)).toEqual([
+      "capability.agent_delegation.scope.all",
+      "capability.agent_delegation.scope.selected",
+    ]);
+    expect(scopeOptions()[0].getAttribute("aria-checked")).toBe("true");
+    expect(host!.textContent).not.toContain("capability.agent_delegation.summary");
+    expect(button("capability.agent_delegation.edit")).toBeUndefined();
+  });
+
+  it("switches to specific agents only once the picks are confirmed", () => {
+    const onConfigChange = renderField(vi.fn(), [LEGAL], "all");
+    act(() => (scopeOptions()[1] as HTMLButtonElement).click());
+    expect(dialog()).not.toBeNull();
+    act(() => button("common.cancel").click());
+    expect(onConfigChange).not.toHaveBeenCalled();
+    act(() => (scopeOptions()[1] as HTMLButtonElement).click());
+    act(() => button("capability.agent_delegation.apply").click());
+    expect(onConfigChange).toHaveBeenCalledWith("callable_agents", [LEGAL]);
+    expect(onConfigChange).toHaveBeenCalledWith("scope", "selected");
+  });
+
+  it("goes back to every agent of the space and keeps the picks", () => {
+    const onConfigChange = renderField();
+    act(() => (scopeOptions()[0] as HTMLButtonElement).click());
+    expect(onConfigChange).toHaveBeenCalledWith("scope", "all");
+    expect(onConfigChange).not.toHaveBeenCalledWith("callable_agents", expect.anything());
+  });
+
   it("summarizes the picks on the card and opens the picker in a dialog", () => {
     renderField();
     expect(host!.textContent).toContain("capability.agent_delegation.summary.count");

@@ -99,8 +99,9 @@ even when it already contains text: see
 
 ## Mentioning an agent
 
-When the agent can ask other agents (of the space or of the spaces containing
-it; in a project, only the team agents added to it), type `@` in the input field to list them, then pick one: its name
+When the agent can ask other agents (by default, every agent of the
+conversation's space; in a project, the project's agents and the team agents
+added to it), type `@` in the input field to list them, then pick one: its name
 appears as a badge in your message. The mention tells the agent you want that
 agent's help; the agent decides whether to ask it. Remove the badge to cancel
 the mention. Hover the badge to see which space the agent comes from, useful

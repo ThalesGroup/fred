@@ -62,6 +62,10 @@ class Port(AgentDelegationPort):
         self.described.append(agent_instance_ids)
         return [PROFILES[i] for i in agent_instance_ids if i in PROFILES]
 
+    async def available(self):
+        # Every agent of the space: the same read, so a subclass changes both.
+        return await self.profiles(tuple(PROFILES))
+
     async def delegate(self, *, agent_instance_id, brief, call_id):
         self.calls.append((agent_instance_id, brief, call_id))
         return DelegationResult(
@@ -76,16 +80,22 @@ class Port(AgentDelegationPort):
 def config() -> AgentDelegationConfig:
     return AgentDelegationConfig.model_validate(
         {
+            "scope": "selected",
             "callable_agents": [
                 {"agent_instance_id": LEGAL},
                 {"agent_instance_id": LATER, "invocation_mode": "on_request"},
-            ]
+            ],
         }
     )
 
 
 ON_REQUEST_ONLY = AgentDelegationConfig.model_validate(
-    {"callable_agents": [{"agent_instance_id": LATER, "invocation_mode": "on_request"}]}
+    {
+        "scope": "selected",
+        "callable_agents": [
+            {"agent_instance_id": LATER, "invocation_mode": "on_request"}
+        ],
+    }
 )
 
 
@@ -220,7 +230,7 @@ async def test_only_autonomous_allowlisted_agents_can_be_called(caplog):
 async def test_callable_agents_are_described_once_per_turn_in_the_schema():
     port = Port()
     tool = AgentDelegationCapability().tools(context(port))[0]
-    middleware = CallableAgentsMiddleware(port, [LEGAL])
+    middleware = CallableAgentsMiddleware(port, config())
     seen: list[ModelRequest] = []
 
     async def handler(request):
@@ -230,7 +240,7 @@ async def test_callable_agents_are_described_once_per_turn_in_the_schema():
     request = ModelRequest(model=cast(Any, None), messages=[], tools=[tool])
     await middleware.awrap_model_call(request, handler)
     await middleware.awrap_model_call(request, handler)
-    assert port.described == [(LEGAL,)]
+    assert port.described == [(LEGAL, LATER)]
     described = cast(BaseTool, seen[0].tools[0])
     assert "Legal. Checks clauses." in described.description
     schema = cast(type[BaseModel], described.tool_call_schema).model_json_schema()
@@ -242,7 +252,7 @@ async def test_callable_agents_are_described_once_per_turn_in_the_schema():
 
 @pytest.mark.asyncio
 async def test_the_model_reads_a_mentioned_agent_without_its_at_sign():
-    port = Port()
+    port = Port(mentioned=[LEGAL])
     tool = AgentDelegationCapability().tools(context(port))[0]
     seen: list[ModelRequest] = []
 
@@ -255,7 +265,7 @@ async def test_the_model_reads_a_mentioned_agent_without_its_at_sign():
         HumanMessage(content=[{"type": "text", "text": "@Legal, and @Legality?"}]),
         AIMessage(content="@Legal stays as the model wrote it."),
     ]
-    await CallableAgentsMiddleware(port, [LEGAL], [LEGAL]).awrap_model_call(
+    await CallableAgentsMiddleware(port, config()).awrap_model_call(
         ModelRequest(model=cast(Any, None), messages=messages, tools=[tool]), handler
     )
     sent = seen[0].messages
@@ -280,7 +290,7 @@ async def test_no_usable_callable_agent_hides_the_tool():
         seen.append(request)
         return cast(Any, None)
 
-    await CallableAgentsMiddleware(port, [LEGAL]).awrap_model_call(
+    await CallableAgentsMiddleware(port, config()).awrap_model_call(
         ModelRequest(model=cast(Any, None), messages=[], tools=[tool]), handler
     )
     assert seen[0].tools == []
@@ -451,19 +461,9 @@ async def test_a_mentioned_autonomous_agent_is_marked_as_requested():
 
 @pytest.mark.asyncio
 async def test_only_on_request_agents_and_no_mention_hide_the_tool_not_the_agents():
-    capability = AgentDelegationCapability()
-    assert capability.tools(context(Port(), ON_REQUEST_ONLY)) == ()
-    (middleware,) = capability.middleware(context(Port(), ON_REQUEST_ONLY))
-    seen: list[ModelRequest] = []
-
-    async def handler(request):
-        seen.append(request)
-        return cast(Any, None)
-
-    await middleware.awrap_model_call(
-        ModelRequest(model=cast(Any, None), messages=[], tools=[]), handler
-    )
-    prompt = seen[0].system_prompt or ""
+    request = await described_request(Port(), ON_REQUEST_ONLY)
+    assert request.tools == []
+    prompt = request.system_prompt or ""
     assert "only when the user mentions them with @: Later." in prompt
     assert "delegate tool" not in prompt
 
@@ -573,3 +573,32 @@ async def test_the_caller_cites_what_the_callee_read():
         "Report",
         None,
     ]
+
+
+@pytest.mark.asyncio
+async def test_by_default_every_agent_of_the_space_is_callable():
+    # An agent added to the space is callable at once: no list to update.
+    request = await described_request(Port(), AgentDelegationConfig())
+    assert enum_of(request) == [LEGAL, LATER]
+    assert "only when the user mentions" not in (request.system_prompt or "")
+
+
+@pytest.mark.asyncio
+async def test_all_agents_ignore_a_kept_selection():
+    # A selection kept from the specific mode neither limits nor sets modes.
+    kept = config().model_copy(update={"scope": "all"})
+    request = await described_request(Port(), kept)
+    assert enum_of(request) == [LEGAL, LATER]
+
+
+@pytest.mark.asyncio
+async def test_specific_agents_limit_the_calls_to_the_picks():
+    picked = AgentDelegationConfig.model_validate(
+        {"scope": "selected", "callable_agents": [{"agent_instance_id": LEGAL}]}
+    )
+    port = Port()
+    request = await described_request(port, picked)
+    assert enum_of(request) == [LEGAL]
+    tool = AgentDelegationCapability().tools(context(port, picked))[0]
+    message = await tool.ainvoke(call(LATER))
+    assert json.loads(message.content)["reason"] == "agent_not_callable"

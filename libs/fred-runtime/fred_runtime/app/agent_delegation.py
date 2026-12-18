@@ -410,15 +410,18 @@ class TurnDelegation(AgentDelegationPort):
     ) -> list[CallableAgentProfile]:
         own = self._binding.runtime_context.agent_instance_id
         # The caller rides along: the turn-start read also names it in the briefs.
-        wanted = list(dict.fromkeys([*agent_instance_ids, *([own] if own else [])]))
+        named: list[str] = [*agent_instance_ids, *([own] if own else [])]
+        wanted = list(dict.fromkeys(named))
         if not wanted:
             return []
         requested = set(agent_instance_ids)
         return [
-            p for p in await self._read_profiles(wanted) if p.agent_instance_id in requested
+            p
+            for p in await self._read_profiles(wanted)
+            if p.agent_instance_id in requested
         ]
 
-    async def _read_profiles(self, wanted: list[str]) -> list[CallableAgentProfile]:
+    async def _read_profiles(self, wanted: Sequence[str]) -> list[CallableAgentProfile]:
         """The named agents' profiles, or every callable one when `wanted` is empty."""
         caller = self._caller()
         own = self._binding.runtime_context.agent_instance_id
@@ -429,7 +432,7 @@ class TurnDelegation(AgentDelegationPort):
         try:
             response = await self._post(
                 f"/spaces/{UUID(space_id)}/agent-instances/profiles",
-                {"agent_instance_ids": wanted},
+                {"agent_instance_ids": list(wanted)},
                 credentials,
             )
         except (httpx.HTTPError, ValueError, RunStopError):
