@@ -87,8 +87,8 @@ indique **En attente de confirmation** lors d'une demande de validation, puis
 résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la trace
 d'exécution de cette réponse.
 
-Une vague parcourt le nom de l'outil en alternant les couleurs du gradient du
-chat, jusqu'aux tentatives en cours dans le détail déplié.
+Une vague de couleurs pastel avec un reflet abricot parcourt le nom de
+l'outil, jusqu'aux tentatives en cours dans le détail déplié.
 
 Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
 verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou

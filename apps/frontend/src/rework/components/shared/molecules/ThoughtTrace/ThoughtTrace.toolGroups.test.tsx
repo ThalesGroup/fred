@@ -152,17 +152,15 @@ describe("chat tool groups", () => {
     const glyphs = '[class*="activityLetter"]';
     const delays = (row: ParentNode) =>
       row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",").map(Number.parseFloat);
-    const palette = (row: ParentNode) => {
-      const style = row.querySelector<HTMLSpanElement>(glyphs)!.parentElement!.style;
-      return [1, 2, 3, 4].map((index) => style.getPropertyValue(`--wave-color-${index}`));
-    };
+    const period = (row: ParentNode) =>
+      row.querySelector<HTMLSpanElement>(glyphs)!.parentElement!.style.getPropertyValue("--wave-period");
 
     show([first]);
     const header = host.querySelector<HTMLElement>('[class*="header"]')!;
     const standalone = host.querySelector<HTMLElement>('[role="button"]')!;
     const [, headerWave] = delays(header);
     expect(delays(standalone)[1] - headerWave).toBe(155);
-    expect(palette(header)).toEqual(["var(--ink-cyan)", "var(--ink-iris)", "var(--ink-peach)", "var(--ink-rose)"]);
+    expect(period(header)).toBe("2200ms");
 
     const retry = { ...call("retry"), timestamp: new Date(start + 1200).toISOString() };
     const messages = [first, result("first", false), retry];
@@ -170,7 +168,7 @@ describe("chat tool groups", () => {
     show(messages);
     const group = groupButton();
     expect(delays(group)[1] + 1200 - headerWave).toBe(155);
-    expect(palette(group)).toEqual(palette(header));
+    expect(period(group)).toBe(period(header));
 
     now.mockReturnValue(start + 1600);
     act(() => group.click());
@@ -180,7 +178,7 @@ describe("chat tool groups", () => {
     const [reveal, wave] = delays(running);
     expect(reveal).toBeLessThan(0);
     expect(wave + 1600 - headerWave - 2200).toBe(310);
-    expect(palette(running)).toEqual(["var(--ink-iris)", "var(--ink-peach)", "var(--ink-rose)", "var(--ink-cyan)"]);
+    expect(period(running)).toBe(period(header));
 
     show([...messages, result("retry", true)]);
     expect(group.querySelector(glyphs)).toBeNull();

@@ -31,9 +31,9 @@ stays open when the turn ends. Start another turn and check that it starts
 collapsed. In a turn with an approval pause, verify the confirmation label.
 
 With animations enabled, verify that a new tool name appears letter by letter,
-followed by a repeating cyan, indigo, peach and rose wave through its visible
-group and running attempt. With reduced motion enabled, verify that the name
-appears immediately.
+followed by a repeating pastel gradient with an apricot reflection through
+its visible group and running attempt. With reduced motion enabled, verify
+that the name appears immediately.
 
 Check that the latest reasoning updates as a text-only row on the timeline
 while the attempt group is collapsed. Expand it to check that each reasoning

@@ -214,12 +214,13 @@ When reasoning durations are unavailable, it may show the observed tool time.
 The chat uses the localized label for the latest tool start, including calls
 running in parallel and calls shown elsewhere in the chat. The label stays the
 same across consecutive starts of the same tool. At a tool change, the new
-label appears letter by letter within half a second. The brand spectrum then
-moves across the text in successive cyan, indigo, peach and rose passes.
-Each color passes through the tool group and visible running attempts with a
-delay at each level, and the sequence repeats. The light theme uses text-safe
-tints of the shared gradient stops. The first call of each tool run sets the
-phase, including when details open mid-call or a retry joins a later color.
+label appears letter by letter within half a second. A pastel wave starts
+with a warm apricot reflection and moves through the cyan, indigo, peach and
+rose gradient stops in one 2.2-second pass. The same wave travels through the
+tool group and visible running attempts with a delay at each level, then
+repeats. Focus, hover and increased contrast preferences use a stronger ink
+blend. The first call of each tool run sets the phase, including when details
+open mid-call or a retry joins a later pass.
 Completed attempts and approval pauses use static labels. Reduced motion
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.

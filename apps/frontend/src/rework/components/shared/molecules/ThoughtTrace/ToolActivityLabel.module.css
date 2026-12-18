@@ -16,28 +16,23 @@
 
 .activity {
   --wave-strength: 1;
-  --ink-cyan: light-dark(
-    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-cyan) 55%),
-    var(--gradient-spectrum-cyan)
-  );
-  --ink-iris: light-dark(
-    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-iris) 82%),
-    var(--gradient-spectrum-iris)
-  );
-  --ink-peach: light-dark(
-    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-peach) 55%),
-    var(--gradient-spectrum-peach)
-  );
-  --ink-rose: light-dark(
-    color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-rose) 84%),
-    var(--gradient-spectrum-rose)
-  );
+  --ink-cyan: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-cyan) 36%);
+  --ink-iris: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-iris) 36%);
+  --ink-peach: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-peach) 36%);
+  --ink-rose: color-mix(in srgb, var(--gradient-spectrum-pastel-wash), var(--gradient-spectrum-rose) 36%);
+  --ink-reflection: color-mix(in srgb, var(--gradient-spectrum-apricot-wash), var(--gradient-spectrum-peach) 40%);
   color: var(--on-surface);
 }
 
 /* Hover and keyboard focus use a tinted row background. */
 :where(button, [role="button"]):is(:hover, :focus-visible) .activity {
-  --wave-strength: 0.65;
+  --wave-strength: 0.36;
+}
+
+@media (prefers-contrast: more) {
+  .activity {
+    --wave-strength: 0.36;
+  }
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
@@ -56,50 +51,26 @@
 
 @keyframes inkWave {
   0%,
-  4.25%,
-  25%,
-  29.25%,
-  50%,
-  54.25%,
-  75%,
-  79.25%,
+  21%,
   100% {
     color: var(--on-surface);
   }
-  1% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-1) calc(62% * var(--wave-strength)));
+  2.2% {
+    color: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(38% * var(--wave-strength)));
   }
-  2% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-1) calc(100% * var(--wave-strength)));
+  4.2% {
+    color: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(100% * var(--wave-strength)));
   }
-  3% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-1) calc(75% * var(--wave-strength)));
+  6.3% {
+    color: color-mix(in srgb, var(--on-surface), var(--ink-cyan) calc(100% * var(--wave-strength)));
   }
-  26% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-2) calc(62% * var(--wave-strength)));
+  9.2% {
+    color: color-mix(in srgb, var(--on-surface), var(--ink-iris) calc(100% * var(--wave-strength)));
   }
-  27% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-2) calc(100% * var(--wave-strength)));
+  12.1% {
+    color: color-mix(in srgb, var(--on-surface), var(--ink-peach) calc(100% * var(--wave-strength)));
   }
-  28% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-2) calc(75% * var(--wave-strength)));
-  }
-  51% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-3) calc(62% * var(--wave-strength)));
-  }
-  52% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-3) calc(100% * var(--wave-strength)));
-  }
-  53% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-3) calc(75% * var(--wave-strength)));
-  }
-  76% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-4) calc(62% * var(--wave-strength)));
-  }
-  77% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-4) calc(100% * var(--wave-strength)));
-  }
-  78% {
-    color: color-mix(in srgb, var(--on-surface), var(--wave-color-4) calc(75% * var(--wave-strength)));
+  15% {
+    color: color-mix(in srgb, var(--on-surface), var(--ink-rose) calc(100% * var(--wave-strength)));
   }
 }

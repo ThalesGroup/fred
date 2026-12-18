@@ -732,12 +732,12 @@ _(none)_
 The chat shows a single activity line before the answer. It starts with
 Thinking, shows the latest tool started while the turn runs, and switches to
 Awaiting confirmation for an approval pause. The duration summary appears at
-completion. A different tool's name appears letter by letter, then a soft color
-wave travels across it, cycling through the four chromatic stops of the chat
-gradient (cyan, indigo, peach, rose). Each pass takes 2.2 seconds. Opening the
-timeline shows the same color on the tool group and running attempts,
-staggered from one level to the next. Retries keep the current label and join
-the same color sequence. Reduced motion displays the full label immediately.
+completion. A different tool's name appears letter by letter, then a soft
+apricot reflection travels across it with the pastel cyan, indigo, peach and
+rose stops of the chat gradient. Each complete spectrum pass takes 2.2 seconds.
+Opening the timeline shows the same wave on the tool group and running
+attempts, staggered from one level to the next. Retries keep the current label
+and join the same sequence. Reduced motion displays the full label immediately.
 
 The timeline starts collapsed for each turn. The disclosure keeps its state
 while that turn streams, pauses or finishes. Explicit skill pins at the start
@@ -2723,9 +2723,9 @@ Displays one managed agent instance. Current layout (#2096, superseding the #207
   palette belongs in the semantic token system. Its individual color stops live
   in `styles/gradients.css`. The Chat card button, recently used agent tiles
   and New conversation button share the continuous spectrum through the
-  `spectrum-border` mixin. Chat activity labels use successive passes of
-  the same color stops, with text-safe intensity for light surfaces, hover
-  and keyboard focus.
+  `spectrum-border` mixin. Chat activity labels use a pastel version of the
+  same stops with an apricot reflection and an ink blend adapted to hover,
+  keyboard focus and increased contrast preferences.
 
 #### Resolved
 

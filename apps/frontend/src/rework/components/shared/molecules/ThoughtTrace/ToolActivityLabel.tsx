@@ -24,7 +24,6 @@ const MAX_REVEAL_STAGGER_MS = 432;
 const MAX_WAVE_STAGGER_MS = 720;
 const REVEAL_DURATION_MS = 60;
 const WAVE_PASS_MS = 2200;
-const WAVE_COLORS = ["var(--ink-cyan)", "var(--ink-iris)", "var(--ink-peach)", "var(--ink-rose)"];
 const FIRST_WAVE_DELAY_MS = 500;
 const REVEAL_LEVEL_DELAY_MS = 55;
 const WAVE_LEVEL_DELAY_MS = 155;
@@ -68,13 +67,6 @@ export const ToolActivityLabel = memo(function ToolActivityLabel({
   const revealEnd = revealAt + (displayed.length - 1) * revealStagger + REVEAL_DURATION_MS;
   const skippedWaves = Math.max(0, Math.ceil((revealEnd - firstWaveAt) / WAVE_PASS_MS));
   const waveAt = firstWaveAt + skippedWaves * WAVE_PASS_MS;
-  // A retry can join on any color in the run's repeating sequence.
-  const colorOffset = skippedWaves % WAVE_COLORS.length;
-  const [firstColor, secondColor, thirdColor, fourthColor] = [
-    ...WAVE_COLORS.slice(colorOffset),
-    ...WAVE_COLORS.slice(0, colorOffset),
-  ];
-
   return (
     <span
       className={`${className} ${styles.activity}`}
@@ -83,11 +75,7 @@ export const ToolActivityLabel = memo(function ToolActivityLabel({
       style={
         {
           "--reveal-duration": `${REVEAL_DURATION_MS}ms`,
-          "--wave-period": `${WAVE_PASS_MS * WAVE_COLORS.length}ms`,
-          "--wave-color-1": firstColor,
-          "--wave-color-2": secondColor,
-          "--wave-color-3": thirdColor,
-          "--wave-color-4": fourthColor,
+          "--wave-period": `${WAVE_PASS_MS}ms`,
         } as CSSProperties
       }
     >
