@@ -74,15 +74,18 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
       ? searchMatch.key
       : undefined;
   const { expanded, toggle } = useTraceExpansion(revealKey, completionRank);
-  const firstWork = completionRank == null ? undefined : workRows[0];
+  const finalReply =
+    completionRank == null || workRows.length === 0
+      ? undefined
+      : rows.find((row) => row.role === "assistant" && row.historyRanks?.includes(completionRank));
   return (
     <>
       {rows.map((row) => (
         <Fragment key={row.id}>
-          {firstWork?.id === row.id && (
+          {finalReply?.id === row.id && (
             <div
               className={styles.header}
-              data-expanded={expanded || undefined}
+              data-expanded={(expanded && workIds.has(row.id)) || undefined}
               data-tour={TOUR_ANCHORS.chatTraceActivity}
             >
               <button
@@ -106,8 +109,8 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
             row.role === "assistant"
               ? {
                   hasWork: workIds.has(row.id),
-                  foldable: firstWork !== undefined && workIds.has(row.id),
-                  collapsed: firstWork !== undefined && workIds.has(row.id) && !expanded,
+                  foldable: finalReply !== undefined && workIds.has(row.id),
+                  collapsed: finalReply !== undefined && workIds.has(row.id) && !expanded,
                   toggleId,
                   contentId: contentId(row),
                 }

@@ -151,7 +151,7 @@ const toolRow = (id: string) => host.querySelector<HTMLElement>(`[role="button"]
 const progressRows = () => [...host.querySelectorAll("p")];
 
 describe("assistant progress messages", () => {
-  it("commits prose between independently collapsible activity sections and keeps the original turn", async () => {
+  it("places confirmed progress before its independently collapsible activity", async () => {
     const first = call(2, "first");
     const initial = [user, thought(1, "intro", "Plan the first read."), first];
     await render(initial, true);
@@ -169,6 +169,7 @@ describe("assistant progress messages", () => {
     await render([...initial, provisional, partial], true);
     expect(progressRows().map((row) => row.textContent)).toEqual([text]);
     expect(headers()).toHaveLength(1);
+    expect(firstHeader.compareDocumentPosition(progressRows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const progress = thought(4, "progress-1", text, true);
     const second = call(5, "second");
@@ -188,7 +189,7 @@ describe("assistant progress messages", () => {
     expect(toolRow("first")?.textContent).toContain("rework.chatTrace.toolStatus.success");
     expect(toolRow("second")).toBeNull();
     expect(progressRows().map((row) => row.textContent)).toEqual([text]);
-    expect(firstHeader.compareDocumentPosition(progressRows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progressRows()[0].compareDocumentPosition(firstHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(progressRows()[0].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(host.textContent).not.toContain("Check the data before the next step.");
     expect(firstHeader.querySelector('[class*="activityLetter"]')).toBeNull();
@@ -211,6 +212,8 @@ describe("assistant progress messages", () => {
     messages = [...messages, result(8, "second"), progress2, third, result(11, "third")];
     await render(messages, true);
     expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText]);
+    expect(firstHeader.compareDocumentPosition(progressRows()[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progressRows()[1].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(headers()[2].querySelector('[class*="activityLetter"]')).not.toBeNull();
     messages = [...messages, message(12, { parts: [{ type: "text", text: "Final reply." }] })];
     await render(messages, true);
@@ -226,6 +229,8 @@ describe("assistant progress messages", () => {
     expect(document.activeElement).toBe(work);
     await act(async () => work.click());
     expect(visibleProse()).toEqual([text, secondText, "Final reply."]);
+    expect(progressRows()[0].compareDocumentPosition(firstHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progressRows()[1].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstHeader.getAttribute("aria-expanded")).toBe("true");
     expect(runningHeader.getAttribute("aria-expanded")).toBe("true");
     await act(async () => work.click());
@@ -272,9 +277,11 @@ describe("assistant progress messages", () => {
       "Read the file and summarize it.",
       "Focus on October",
     ]);
+    const [, clarificationRow] = host.querySelectorAll("[data-user-message]");
+    expect(clarificationRow.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(work.compareDocumentPosition(progressRows().slice(-1)[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => work.click());
     expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October.", "Here are the October notes."]);
-    const [, clarificationRow] = host.querySelectorAll("[data-user-message]");
     expect(progressRows()[0].compareDocumentPosition(clarificationRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(clarificationRow.compareDocumentPosition(progressRows()[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => work.click());
@@ -306,6 +313,29 @@ describe("assistant progress messages", () => {
     expect(previous.getAttribute("aria-expanded")).toBe("true");
     expect(current.getAttribute("aria-expanded")).toBe("false");
     expect(visibleProse()).toEqual(["I checked the notes.", "First answer.", "November answer."]);
+  });
+
+  it("places the work disclosure before a final reply even when all activity precedes the clarification", async () => {
+    const clarification = message(3, { role: "user", parts: [{ type: "text", text: "Focus on October" }] });
+    await render(
+      [
+        user,
+        call(1, "first"),
+        result(2, "first"),
+        clarification,
+        message(4, { parts: [{ type: "text", text: "October notes." }] }),
+      ],
+      false,
+    );
+    const [work] = workToggles();
+    const [, clarificationRow] = host.querySelectorAll("[data-user-message]");
+    expect(workToggles()).toHaveLength(1);
+    expect(work.getAttribute("aria-expanded")).toBe("false");
+    expect(clarificationRow.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(work.compareDocumentPosition(progressRows().slice(-1)[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => work.click());
+    expect(headers()[0].compareDocumentPosition(clarificationRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(visibleProse()).toEqual(["October notes."]);
   });
 
   it("leaves work visible when a provisional reply is interrupted", async () => {
@@ -384,25 +414,22 @@ describe("assistant progress messages", () => {
       channel: "hitl_response",
       parts: [{ type: "hitl_response", choice_id: "proceed" }],
     });
+    const initial = [user, before, call(2, "gated"), request, response, result(5, "gated")];
+    await render(initial, true);
+    const [requestRow, responseRow] = host.querySelectorAll<HTMLElement>("[data-historical-hitl]");
+    expect(requestRow?.textContent).toBe("Proceed?");
+    expect(responseRow).toBeDefined();
+    responseRow.tabIndex = -1;
+    responseRow.focus();
+    const continued = [...initial, after, call(7, "next")];
+    await render(continued, true);
+    expect(host.querySelectorAll("[data-historical-hitl]")[1]).toBe(responseRow);
+    expect(document.activeElement).toBe(responseRow);
     await render(
-      [
-        user,
-        before,
-        call(2, "gated"),
-        request,
-        response,
-        result(5, "gated"),
-        after,
-        call(7, "next"),
-        result(8, "next"),
-        message(9, { parts: [{ type: "text", text: "Final reply." }] }),
-      ],
+      [...continued, result(8, "next"), message(9, { parts: [{ type: "text", text: "Final reply." }] })],
       false,
     );
     await act(async () => workToggles()[0].click());
-    const [requestRow, responseRow] = host.querySelectorAll("[data-historical-hitl]");
-    expect(requestRow?.textContent).toBe("Proceed?");
-    expect(responseRow).toBeDefined();
     const [beforeRow, afterRow, finalRow] = progressRows();
     expect(beforeRow.compareDocumentPosition(requestRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(requestRow.compareDocumentPosition(responseRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

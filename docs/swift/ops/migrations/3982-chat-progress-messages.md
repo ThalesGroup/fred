@@ -29,8 +29,8 @@ and history channel stay compatible with older clients.
 ## Validation
 
 Start a multi-step agent task. When an assistant progress message arrives before
-a tool round, verify that it appears between the previous and next compact activity
-sections. Confirm the completed activity title is short, with the tool count
+a tool round, verify that the confirmed message appears above the compact activity
+it closes. Confirm the completed activity title is short, with the tool count
 and recorded duration beside it. Expand a section to inspect its individual
 calls, action icons and outcomes. Verify that each overlapping tool sequence
 and its running rows have a wave, that the wave continues between calls
@@ -42,8 +42,9 @@ steps** folds the preceding activities and progress messages. Expand the steps
 after reopening the conversation, and verify that conversation search reveals
 the matching progress message. Clarify a requirement during a longer task and
 verify that the agent acknowledges the change and explains its approach as it
-continues working. After the final reply, a single Work steps disclosure should
-fold all work segments of the exchange, including those preceding the clarification.
+continues working. Once the final reply is complete, a single Work steps disclosure
+immediately above it should fold all work segments of the exchange, including
+those preceding the clarification.
 The clarification stays visible in the conversation.
 
 ## Rollback

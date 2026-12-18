@@ -83,12 +83,12 @@ the activity's execution trace.
 
 During longer tasks, the agent can briefly explain its findings, decisions and
 how it takes a clarification into account while continuing to work. Each
-progress message closes the preceding activity. Once its calls finish, a short
+confirmed progress message appears above the activity it closes. Once its calls finish, a short
 title describes the main actions, such as **Searching and reading** or
 **Creating deliverables**. The next tool starts a new activity line, even when
 it uses the same tool. Once the final reply is ready, a single **Work steps**
-disclosure folds the activities and their progress messages, including work before
-a clarification. Your clarifications stay visible. Select **Work steps** to
+disclosure immediately above the reply folds the activities and their progress
+messages, including work before a clarification. Your clarifications stay visible. Select **Work steps** to
 revisit the activity history.
 
 Until the first progress message, the collapsed activity shows the beginning

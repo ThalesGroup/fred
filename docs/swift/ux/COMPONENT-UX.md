@@ -732,7 +732,8 @@ _(none)_
 The chat shows compact activity lines between assistant progress messages and
 before the final answer. The current line starts with Thinking, shows the
 still-running tool sequences, and switches to Awaiting confirmation for an approval pause. A
-progress message or the end of the turn closes the activity. Once its calls
+progress message or the end of the turn closes the activity. A confirmed progress
+message appears above the activity it closes. Once its calls
 settle, it displays a concise action title with the tool count and recorded
 duration in smaller text beside it. Thinking and each newly started tool's name appear letter by letter,
 then each pass briefly blends the text into the chat surface before an apricot
@@ -2183,11 +2184,13 @@ _(none)_
 **Status:** `Functional`
 
 One assistant turn interleaves independently collapsible activities with
-confirmed user-facing progress prose. The progress messages persist with the
+confirmed user-facing progress prose, displayed above the activity it closes.
+The progress messages persist with the
 original trace and history ranks. On confirmed completion, a single **Work steps**
-disclosure folds the activity lines and progress messages across all display
-segments of the same exchange, including those before a clarification. Expanded
-work is slightly inset and appears in its chronological position. Earlier user
+disclosure immediately before the final answer folds the activity lines and
+progress messages across all display segments of the same exchange, including
+those before a clarification. Expanded
+work is slightly inset and retains its position relative to user messages. Earlier user
 messages, the final answer, sources, artifacts and the usage footer stay visible.
 Expanding the steps restores the activity disclosure choices. Interrupted
 and paused exchanges keep their work visible, and search navigation opens the

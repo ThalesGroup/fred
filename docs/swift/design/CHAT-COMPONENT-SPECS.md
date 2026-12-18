@@ -168,12 +168,14 @@ and tool usage. Each activity in an `AssistantTurn` has a compact disclosure
 for calls and, when reasoning was recorded, a brain action for the reasoning panel.
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
-clarifications during ongoing work. Each section starts collapsed, retains its own disclosure choice and shows its
+clarifications during ongoing work. Each confirmed message appears above the
+activity it closes. Each section starts collapsed, retains its own disclosure choice and shows its
 short action summary once the section closes and its calls settle. When the
 exchange has a confirmed final reply and is no longer running, one **Work
-steps** disclosure folds the activities and progress prose across all its display
-segments, including those preceding user clarifications. Its contents retain
-their chronological position and their individual disclosure choices.
+steps** disclosure immediately before the final reply folds the activities and
+progress prose across all its display segments, including those preceding user
+clarifications. The display segments retain their position relative to user
+messages and their individual disclosure choices.
 The clarifications, final answer and its outputs remain visible. Incomplete and paused exchanges keep
 their work accessible, and a search hit opens the fold containing the match.
 The active section
@@ -364,9 +366,9 @@ Container organism that groups all output for one assistant exchange.
 
 ### 4.2 Vertical stack
 
-The assistant turn fills the centered conversation lane. Its chronological
-contents may include an activity disclosure, a progress message and more
-activities before the final answer and source cards. The conversation lane
+The assistant turn fills the centered conversation lane. Confirmed progress
+prose precedes the activity it closes, followed by any subsequent activities
+before the final answer and source cards. The conversation lane
 owns its maximum width and reflows when a push panel opens.
 
 ### 4.3 Activity partition
@@ -374,8 +376,9 @@ owns its maximum width and reflows when a push panel opens.
 `AssistantTurn` partitions its raw trace messages at completed progress
 blocks. Each `ThoughtTrace` receives the ordered activity for its section, with
 late results attached to their original calls and document-reading context
-shared across the turn. Progress text uses `AssistantMessage` between the
-sections. The final `AssistantMessage` receives the answer text and streaming
+shared across the turn. Confirmed progress text uses `AssistantMessage` above
+the corresponding activity. Saved confirmation cards retain their order
+relative to the progress messages. The final `AssistantMessage` receives the answer text and streaming
 state, and owns the existing answer actions. Search selects progress by its
 original history rank.
 `SourcesPanel` receives `sources` — renders null when the array is empty.

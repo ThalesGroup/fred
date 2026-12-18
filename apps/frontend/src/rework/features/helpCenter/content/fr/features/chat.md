@@ -88,12 +88,13 @@ Sélectionnez-la pour déplier le détail de cette activité.
 
 Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,
 ses décisions et la prise en compte d'une précision, tout en poursuivant le
-travail. Chaque message d'avancement clôt l'activité précédente. Lorsque ses
+travail. Chaque message d'avancement confirmé s'affiche au-dessus de l'activité
+qu'il vient de clôturer. Lorsque ses
 appels se terminent, un libellé court présente ses actions principales, par
 exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
-réponse finale est prête, un seul volet **Étapes de travail** replie les activités
-et leurs messages d'avancement, y compris le travail effectué avant une
+réponse finale est prête, un seul volet **Étapes de travail** juste au-dessus
+de la réponse replie les activités et leurs messages d'avancement, y compris le travail effectué avant une
 clarification. Vos précisions restent visibles. Dépliez **Étapes de travail**
 pour retrouver l'historique des activités.
 
