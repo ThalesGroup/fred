@@ -37,7 +37,7 @@ import { skillPresentation } from "@rework/utils/skillPresentation";
 
 interface TraceEntryRowProps {
   entry: TraceEntry;
-  /** 1-based activity step number. Null for ordinary notes/errors. */
+  /** 1-based step number. Null reserves the slot in replay; omit for unnumbered chat rows. */
   index?: number | null;
   documentReadStep?: DocumentReadTraceStep;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
@@ -64,7 +64,7 @@ export function DotStatus({ status, label = status }: { status: TraceDotStatus; 
 
 export function TraceEntryRow({
   entry,
-  index = null,
+  index,
   documentReadStep,
   pendingToolCallIds,
   hitlAnswerSummary,
@@ -97,21 +97,24 @@ export function TraceEntryRow({
   const secondary = secondaryTextForEntry(entry);
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
   const skillDisplay = skill ? skillPresentation(t, skill) : null;
+  const numberPrefix = typeof index === "number" ? `${index}. ` : "";
   if (skill)
     return (
       <button
         type="button"
         className={`${styles.row} ${styles.rowButton}`}
         aria-current={selected || undefined}
-        aria-label={`${index !== null ? `${index}. ` : ""}${label}: ${skillDisplay.title}`}
+        aria-label={`${numberPrefix}${label}: ${skillDisplay.title}`}
         title={skillDisplay.description || skill.name}
         onClick={() => openTrace(entry)}
       >
         <span className={styles.marker}>
           <DotStatus status="ok" />
-          <span className={styles.index} aria-hidden="true">
-            {index ?? ""}
-          </span>
+          {index !== undefined && (
+            <span className={styles.index} aria-hidden="true">
+              {index ?? ""}
+            </span>
+          )}
         </span>
         <span className={styles.label}>{label}</span>
         <span className={styles.primary}>{skillDisplay.title}</span>
@@ -190,7 +193,7 @@ export function TraceEntryRow({
       role="button"
       tabIndex={0}
       aria-current={selected || undefined}
-      aria-label={`${index !== null ? `${index}. ` : ""}${label}${accessibleText ? `: ${accessibleText}` : ""}${toolStatus ? `. ${toolStatus.label}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
+      aria-label={`${numberPrefix}${label}${accessibleText ? `: ${accessibleText}` : ""}${toolStatus ? `. ${toolStatus.label}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
       onClick={() => openTrace(entry)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -204,11 +207,11 @@ export function TraceEntryRow({
       <div className={styles.marker}>
         {!isAttempt && <DotStatus status={toolStatus?.dot ?? status} label={toolStatus?.label} />}
 
-        {/* Always rendered, empty for unnumbered notes, so the label of every
-            row starts at the same x whether or not it carries a step number. */}
-        <span className={styles.index} aria-hidden="true">
-          {index ?? ""}
-        </span>
+        {index !== undefined && (
+          <span className={styles.index} aria-hidden="true">
+            {index ?? ""}
+          </span>
+        )}
       </div>
 
       {showDocumentNameBelow ? (

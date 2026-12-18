@@ -744,11 +744,12 @@ while that turn streams, pauses or finishes. Explicit skill pins at the start
 of a turn stay visible. A search result can open its matching turn and group.
 
 During a running or paused managed chat turn, the collapsed activity line
-shows the trailing three lines of the most recent readable reasoning block,
-starting before any tool call. It updates as the block streams and retains
-the preceding readable block while a new one has no content. Expanding the
-activity places the latest block in the visible timeline, where it continues
-to follow the incoming text. A completed collapsed turn presents its summary.
+shows the first three lines of the most recent readable reasoning block,
+starting before any tool call. The beginning stays readable as the block
+streams. The preview retains the preceding readable block while a new one has
+no content. Selecting the preview opens the full reasoning detail. Expanding
+the activity places the latest block in the visible timeline. A completed
+collapsed turn presents its summary.
 If the live preview disappears while its details are open, closing the detail
 returns keyboard focus to the activity disclosure.
 
@@ -778,7 +779,8 @@ results are outstanding and turns red only if every attempt failed. Completed
 groups and attempts show their outcome next to the tool name. Approval pauses
 keep the turn open, and user cancellations have a distinct status.
 
-Expand a group to see each attempt's status and open its original detail
+Groups and standalone calls appear without step numbers. Expand a group to
+see its numbered attempts and their statuses and open each original detail
 drawer. A call displayed on its own opens its details directly. Conversation
 search expands the group containing the selected result.
 
@@ -910,11 +912,9 @@ search expands the group containing the selected result.
 - **Chevron legibility (2026-07-30)** — the `›` character is replaced by the `Icon` atom
   (`expand_more` / `expand_less`).
 
-- **Timeline guideline alignment (2026-07-30)** — the guideline is positioned off the
-  step-number column width, and `TraceEntryRow` always renders the number slot (empty for
-  unnumbered notes) so every status dot sits on the same vertical line. It lived on the
-  `.entries` card until that card was dropped on 2026-09-04; it is now `.body`'s own
-  `--trace-rail-x`.
+- **Timeline guideline alignment (2026-07-30)** - all status dots sit on the same
+  vertical line at `.body`'s `--trace-rail-x`. The replay reserves the step-number
+  column. The managed chat uses that column inside expanded tool groups.
 
 - **i18n (2026-07-30)** — the trace surface was hardcoded English inside a translated app.
   Its static strings now live under `rework.chatTrace.*` (en + fr). The `phase.*` keys were
@@ -950,9 +950,9 @@ timeline rail. Clicking opens `TraceDetailDrawer` for the rendered markdown.
 Chronological rows receive their preview text from `traceRows()`, with
 repeated leading sentences trimmed. The active preview uses the latest
 readable block from the same trace entries.
-Regular previews are clamped to the first three lines. The latest readable
-block of an active turn follows the last three lines, including inside the
-expanded timeline.
+Previews are clamped to the first three lines, including the latest readable
+block of an active turn. A bounded text prefix avoids moving the displayed
+text as new tokens arrive. The complete block stays available in the drawer.
 
 Deliberately not a `TraceEntryRow`: reasoning is not a tool step, so it gets no step number
 and no status dot. Successive rounds of weight-trimming, each from developer review:
@@ -1024,8 +1024,8 @@ The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
 
 - **Step numbers + curated discriminator (2026-07-30, #2172)** — two calls to the same tool
   rendered as byte-identical rows ("READING QUERY" ×2), because the redaction rule from
-  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Rows now carry a permanent
-  1-based step number (replacing the hover-reveal index, which was too subtle) and, when the
+  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Numbered attempts and
+  replay steps carry a permanent 1-based step number. When the
   result matches a recognised curated shape, a volume discriminator chip: `12 rows`
   (`SqlQueryResult`) or `5 sources` (`RagSearchResult`), from `traceUtils.toolDiscriminator()`.
   Only volume metadata is exposed — raw arguments and raw result content stay redacted.

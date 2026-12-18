@@ -198,7 +198,8 @@ Rules (see `CHAT-UI-BACKLOG.md §1.6` for the full grouping algorithm):
 In chat, the timeline groups successive entries with the same tool name
 within a turn. A collapsed group streams its latest reasoning on its own
 timeline row. Expanding the group places that block in the chronological
-list of reasoning and attempts.
+list of reasoning and attempts. The main timeline omits step numbers for both
+groups and standalone tool calls. Numbering is kept for attempts within a group.
 Reasoning that introduces a different tool appears between the tool rows.
 A different tool or the end of the turn closes the group.
 The [component UX](../ux/COMPONENT-UX.md#thoughttrace) defines its status
@@ -227,8 +228,9 @@ activity label as a single update even when the visible text is truncated.
 
 While the turn is running or awaiting confirmation, a collapsed activity line
 shows the last readable reasoning block below its label, including before the
-first tool. The preview follows the latest three lines as they stream. Opening
-the activity moves the preview into the chronological trace. Reasoning blocks
+first tool. The preview shows its first three lines as they arrive, so the
+beginning stays readable. Selecting it opens the complete reasoning detail.
+Opening the activity moves the preview into the chronological trace. Reasoning blocks
 appear between the attempts or groups that actually bracket them. Calls
 emitted as one batch share the reasoning recorded for that round. A completed
 collapsed activity presents its duration summary.
@@ -354,7 +356,7 @@ Single-line row, `min-height: 28px`, `align-items: center`.
 | Column         | Width                          | Content                                                                                               |
 | -------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
 | Dot            | `20px` fixed                   | Entry dot (see §1.6)                                                                                  |
-| Index          | `auto`, hover-only             | `12px` monospace, `var(--on-surface-muted)`, `opacity: 0` → `1` on row hover                          |
+| Index          | `18px` when present            | Numbered attempts and replay steps                                                                      |
 | Label chip     | `auto`                         | `"TOOL"` / `"THOUGHT"` / `"PLAN"` / `"OBS"` / `"ERROR"` — 10 px all-caps, `var(--on-surface-retreat)` |
 | Primary text   | `flex: 1`, max 400px, ellipsis | Summary string (see `CHAT-UI-BACKLOG.md §1.6` derivation rules)                                       |
 | Secondary text | `auto`                         | Latency or `"waiting…"`, `var(--on-surface-retreat)`                                                  |
@@ -401,17 +403,12 @@ While a `combo` has no result yet (`combo.result === undefined`):
 }
 
 .index {
-  font-family: monospace;
-  font-size: 12px;
-  color: var(--on-surface-muted);
-  opacity: 0;
-  transition: opacity 0.1s;
-  min-width: 2ch;
-  text-align: right;
-}
-
-.row:hover .index {
-  opacity: 1;
+  flex-shrink: 0;
+  width: 18px;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-medium);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
 }
 
 .label {

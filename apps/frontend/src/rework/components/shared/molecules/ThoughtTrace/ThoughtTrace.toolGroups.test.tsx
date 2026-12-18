@@ -187,7 +187,7 @@ describe("chat tool groups", () => {
     expect(revealDelay(longLabel[longLabel.length - 1]) - revealDelay(longLabel[0])).toBeLessThanOrEqual(432);
   });
 
-  it("keeps one live reasoning tail under the collapsed turn and restores all reasoning among its calls", () => {
+  it("keeps a readable reasoning beginning under the collapsed turn and restores all reasoning among its calls", () => {
     const active = { alwaysExpanded: false };
     const intro = reasoning("intro", "Inspect the attached documents.");
     const row = (id: string) => host.querySelector<HTMLButtonElement>(`[data-trace-entry-key="thought:${id}"]`);
@@ -216,8 +216,12 @@ describe("chat tool groups", () => {
     expect(row("between-1")).toBe(document.activeElement);
 
     const betweenSecond = reasoning("between-2", "The next document contains the southern region.");
-    const latest = reasoning("last", `Opening details. ${"Earlier material. ".repeat(100)} Verify the totals now.`);
-    const messages = [
+    const opening = `Opening details. ${"Earlier material. ".repeat(100)}`;
+    const streaming = {
+      ...reasoning("last", opening),
+      metadata: { extras: { thought_id: "last", source: "model_native", streaming_delta: true } },
+    };
+    const previousMessages = [
       ...first,
       betweenFirst,
       call("a2"),
@@ -225,14 +229,24 @@ describe("chat tool groups", () => {
       betweenSecond,
       call("a3"),
       result("a3", true),
-      latest,
     ];
+    show([...previousMessages, streaming], active);
+    const initialPreview = row("last")?.textContent;
+    const initialLabel = row("last")?.getAttribute("aria-label");
+    expect(initialPreview).toContain("Opening details.");
+    expect(initialLabel).toContain("Opening details.");
+
+    const latest = {
+      ...streaming,
+      parts: [{ type: "text" as const, text: `${opening}Verify the totals now.` }],
+    };
+    const messages = [...previousMessages, latest];
     show(messages, active);
     expect(row("between-1")).toBeNull();
     expect(row("between-2")).toBeNull();
-    expect(row("last")?.textContent).toContain("Verify the totals now.");
-    expect(row("last")?.textContent).not.toContain("Opening details.");
-    expect(row("last")?.getAttribute("aria-label")).toContain("Verify the totals now.");
+    expect(row("last")?.textContent).toBe(initialPreview);
+    expect(row("last")?.textContent).not.toContain("Verify the totals now.");
+    expect(row("last")?.getAttribute("aria-label")).toBe(initialLabel);
     expect(row("last")).toBe(document.activeElement);
     act(() => row("last")!.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
@@ -249,7 +263,7 @@ describe("chat tool groups", () => {
       expect.stringContaining("Success"),
       expect.stringContaining("The next document contains the southern region."),
       expect.stringContaining("Success"),
-      expect.stringContaining("Verify the totals now."),
+      expect.stringContaining("Opening details."),
     ]);
     expect(host.querySelectorAll('[data-trace-entry-key="thought:last"]')).toHaveLength(1);
 
@@ -258,7 +272,7 @@ describe("chat tool groups", () => {
     expect(host.querySelectorAll('[data-trace-entry-key="thought:last"]')).toHaveLength(1);
     const approval = call("approval", "save_record");
     show([...messages, approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
-    expect(row("last")?.textContent).toContain("Verify the totals now.");
+    expect(row("last")?.textContent).toContain("Opening details.");
     expect(header().getAttribute("aria-expanded")).toBe("false");
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Awaiting confirmation");
     row("last")!.focus();
@@ -338,6 +352,7 @@ describe("chat tool groups", () => {
     const row = host.querySelector<HTMLElement>('[role="button"]')!;
     expect(row.getAttribute("aria-label")).toContain(status);
     expect(row.textContent).toContain(status);
+    expect(row.querySelector('[class*="index"]')).toBeNull();
     expect(row.querySelector('[class*="dot_active"]')).not.toBeNull();
     expect(row.querySelector('[class*="activityLetter"]')).toBeNull();
   });
@@ -632,6 +647,8 @@ describe("chat tool groups", () => {
     expect(attempts[1].textContent).toContain("Success");
     expect(attempts[0].querySelector('[class*="index"]')?.textContent).toBe("1");
     expect(attempts[1].querySelector('[class*="index"]')?.textContent).toBe("2");
+    expect(attempts[2].querySelector('[class*="index"]')).toBeNull();
+    expect(attempts[2].getAttribute("aria-label")).not.toMatch(/^\d+\./);
     expect(attempts[0].querySelector('[class*="toolStatus"]')?.previousElementSibling?.className).toContain("label");
     expect(host.querySelector('[class*="dot_error"]')).toBeNull();
     act(() => attempts[0].click());

@@ -145,9 +145,7 @@
   gap: var(--spacing-xs);
 }
 
-/* Step number — the only thing that tells two identical tool labels apart at
-   a glance; always visible (a hover-reveal index was too subtle). Fixed width
-   keeps the label column aligned whether or not the row carries a number. */
+/* Fixed slot for numbered attempts and replay's step column. */
 .index {
   flex-shrink: 0;
   width: 18px;

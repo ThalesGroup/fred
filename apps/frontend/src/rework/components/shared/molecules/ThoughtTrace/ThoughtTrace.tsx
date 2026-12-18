@@ -135,7 +135,7 @@ export function ThoughtTrace({
   const rows = useMemo<GroupedTraceRow[]>(() => {
     if (!expanded) return EMPTY_ROWS;
     const timeline = traceRows(entries).slice(initialSkillCount);
-    return groupToolAttempts ? groupToolCallRows(timeline, messages, initialSkillCount) : timeline;
+    return groupToolAttempts ? groupToolCallRows(timeline, messages) : timeline;
   }, [entries, expanded, groupToolAttempts, initialSkillCount, messages]);
   const groupDisclosures = useMemo(() => {
     const disclosures = new Map<string, TraceExpansionChoice>();
@@ -189,7 +189,7 @@ export function ThoughtTrace({
 
   const renderEntry = (
     entry: TraceEntry,
-    index: number | null,
+    index: number | null | undefined,
     toolStatus?: ToolStatusPresentation,
     toolActivity?: ToolActivityTiming,
   ) => {
@@ -234,7 +234,6 @@ export function ThoughtTrace({
         focusReturnId={groupToolAttempts && canExpand ? disclosureId : undefined}
         selected={traceEntryKey(entry) === selectedEntryKey}
         showMarker={!groupToolAttempts}
-        showTail={Boolean(liveReasoning)}
       />
     );
   };
@@ -279,7 +278,7 @@ export function ThoughtTrace({
             <TraceEntryRow
               key={traceEntryKey(entry)}
               entry={entry}
-              index={index}
+              index={groupToolAttempts ? undefined : index}
               selected={traceEntryKey(entry) === selectedEntryKey}
             />
           ))}
@@ -324,14 +323,13 @@ export function ThoughtTrace({
               // An open group already renders this reasoning among its attempts.
               return previewFor && groupDisclosures.get(previewFor)?.expanded ? null : renderReasoning(row);
             }
-            if (!toolGroup) return renderEntry(entry, index);
+            if (!toolGroup) return renderEntry(entry, groupToolAttempts ? undefined : index);
             const key = traceEntryKey(entry);
             const { expanded, revealKey } = groupDisclosures.get(key)!;
             return (
               <ToolCallGroupRow
                 key={key}
                 group={toolGroup}
-                index={index}
                 turnOpen={!done || summary.awaitingConfirmation}
                 animateTools={showLiveActivity}
                 pendingToolCallIds={pendingToolCallIds}

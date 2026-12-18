@@ -66,7 +66,7 @@ export function latestToolRunCall(messages: readonly ChatMessage[]): ChatMessage
   return latest;
 }
 
-export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], stepIndex: number): GroupedTraceRow[] {
+export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[]): GroupedTraceRow[] {
   // Raw call boundaries include hidden tools and leave transitions on the main timeline.
   const runAtMessage = new Map<ChatMessage, ChatMessage>();
   const seenCallIds = new Set<string>();
@@ -115,7 +115,7 @@ export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], ste
         // An empty streaming block should not clear a readable preview.
         if (!group.latestReasoning || hasContent) group.latestReasoning = row;
       } else {
-        grouped.push(row.index === null ? row : { ...row, index: ++stepIndex });
+        grouped.push(row);
       }
       continue;
     }
@@ -129,7 +129,7 @@ export function groupToolCallRows(rows: TraceRow[], messages: ChatMessage[], ste
       runStart: run ?? entry.call,
       last: run !== undefined && run === latestRun,
     };
-    grouped.push({ ...row, index: ++stepIndex, toolGroup: group });
+    grouped.push({ ...row, toolGroup: group });
   }
   return grouped.flatMap((row) => {
     const preview = row.toolGroup?.latestReasoning;

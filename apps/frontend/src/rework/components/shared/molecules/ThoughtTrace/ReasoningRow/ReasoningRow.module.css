@@ -129,26 +129,11 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
-}
-
-.preview,
-.tailPreview {
   overflow: hidden;
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
   line-height: var(--trace-line-h);
   overflow-wrap: anywhere;
-}
-
-.tailPreview {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  max-block-size: calc(3 * var(--trace-line-h));
-}
-
-.tailPreview > span {
-  flex-shrink: 0;
 }
 
 .conclusion {

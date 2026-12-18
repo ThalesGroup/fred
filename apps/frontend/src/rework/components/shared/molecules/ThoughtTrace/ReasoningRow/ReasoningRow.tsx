@@ -28,20 +28,13 @@ import styles from "./ReasoningRow.module.css";
 
 /** Roughly the three clamped lines the row actually shows. */
 const LABEL_MAX_CHARS = 240;
-const LIVE_PREVIEW_MAX_CHARS = 1024;
+const PREVIEW_MAX_CHARS = 1024;
 
-function truncateForLabel(text: string): string {
-  if (text.length <= LABEL_MAX_CHARS) return text;
-  const head = text.slice(0, LABEL_MAX_CHARS);
-  const lastSpace = head.lastIndexOf(" ");
-  return `${(lastSpace > 0 ? head.slice(0, lastSpace) : head).trimEnd()}…`;
-}
-
-function tailText(text: string, limit: number): string {
+function truncatePreview(text: string, limit: number): string {
   if (text.length <= limit) return text;
-  const tail = text.slice(-limit).replace(/^[\uDC00-\uDFFF]/u, "");
-  const firstSpace = tail.indexOf(" ");
-  return `...${(firstSpace >= 0 && firstSpace < 32 ? tail.slice(firstSpace + 1) : tail).trimStart()}`;
+  const head = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
+  const lastSpace = head.lastIndexOf(" ");
+  return `${(lastSpace > head.length - 32 ? head.slice(0, lastSpace) : head).trimEnd()}...`;
 }
 
 /** A reasoning entry with the preview prepared by the trace. */
@@ -53,7 +46,6 @@ export function ReasoningRow({
   previewFor,
   focusReturnId,
   showMarker = true,
-  showTail = false,
   ref,
 }: {
   entry: TraceEntry;
@@ -63,7 +55,6 @@ export function ReasoningRow({
   previewFor?: string;
   focusReturnId?: string;
   showMarker?: boolean;
-  showTail?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
@@ -78,10 +69,10 @@ export function ReasoningRow({
   // earn their place.
   const title = sourceForEntry(entry) === "model_native" ? null : extras.title;
 
-  // Bound the accessible name to the preview so streaming does not reannounce the whole block.
+  // Keep the readable beginning stable as more reasoning streams in.
   const previewText = restated ? t("rework.chatTrace.restatedReasoning") : text;
-  const displayedText = showTail ? tailText(previewText, LIVE_PREVIEW_MAX_CHARS) : previewText;
-  const labelText = showTail ? tailText(previewText, LABEL_MAX_CHARS) : truncateForLabel(previewText);
+  const displayedText = truncatePreview(previewText, PREVIEW_MAX_CHARS);
+  const labelText = truncatePreview(previewText, LABEL_MAX_CHARS);
   const spokenLabel = [title, labelText, extras.conclusion].filter(Boolean).join(". ");
   const fallbackLabel = t(!showMarker && isStreaming ? "rework.chatTrace.thinking" : "rework.chatTrace.openReasoning");
   const visiblePreview = displayedText || (!showMarker && !spokenLabel ? fallbackLabel : "");
@@ -110,14 +101,7 @@ export function ReasoningRow({
         {/* Clamped to three lines of the block's OWN content — the restated
             sentences are already gone. Markdown is flattened; the rendered version
             lives in the detail drawer. */}
-        {visiblePreview &&
-          (showTail ? (
-            <span className={styles.tailPreview}>
-              <span>{visiblePreview}</span>
-            </span>
-          ) : (
-            <span className={styles.preview}>{visiblePreview}</span>
-          ))}
+        {visiblePreview && <span className={styles.preview}>{visiblePreview}</span>}
 
         {extras.conclusion && <span className={styles.conclusion}>{extras.conclusion}</span>}
       </span>

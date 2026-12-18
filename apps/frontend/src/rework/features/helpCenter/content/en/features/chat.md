@@ -82,10 +82,11 @@ confirmation** during an approval pause and summarizes the duration after the
 reply. Select the line to open the execution trace for that reply.
 
 While a reply is in progress or awaiting confirmation, the collapsed line
-also shows the latest available reasoning underneath and follows the newest
-text as it arrives, starting before the first tool. Opening the line moves
-that reasoning into the timeline. A completed, collapsed reply shows its
-duration summary.
+also shows the beginning of the latest available reasoning, starting before
+the first tool. The first three lines remain readable as the rest of the text
+arrives. Select the preview to read the complete reasoning, or open the
+activity line to see it in the timeline. A completed, collapsed reply shows
+its duration summary.
 
 A pastel wave with an apricot reflection moves across Thinking and the current
 tool's label, continuing through any open tool details to the attempts still
@@ -96,9 +97,10 @@ while the group is in progress. When the agent moves to another tool or
 finishes the turn, the group can turn red once every attempt has reported a
 failure.
 
-A tool row shows its outcome next to its name. For a collapsed group, its
-latest reasoning appears on the timeline below it as the text arrives. Expand
-the group to read each recorded reasoning block in order among its attempts.
+A tool row shows its outcome next to its name. For a collapsed group, the
+beginning of its latest reasoning appears on the timeline below it. Expand
+the group to read each recorded reasoning block in order among its numbered
+attempts.
 Calls launched in the same batch can share one reasoning block. When the
 agent switches tools, the
 reasoning for the switch appears between the tool rows. Select an attempt or a

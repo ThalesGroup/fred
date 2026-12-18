@@ -39,7 +39,6 @@ const TOOL_STATUS = {
 
 interface ToolCallGroupRowProps {
   group: ToolCallGroup;
-  index: number | null;
   turnOpen: boolean;
   animateTools: boolean;
   pendingToolCallIds?: readonly string[] | null;
@@ -49,7 +48,7 @@ interface ToolCallGroupRowProps {
   renderReasoning: (row: TraceRow) => ReactNode;
   renderAttempt: (
     entry: ToolEntry,
-    index: number | null,
+    index: number | undefined,
     toolStatus: ToolStatusPresentation,
     toolActivity?: ToolActivityTiming,
   ) => ReactNode;
@@ -57,7 +56,6 @@ interface ToolCallGroupRowProps {
 
 export function ToolCallGroupRow({
   group,
-  index,
   turnOpen,
   animateTools,
   pendingToolCallIds,
@@ -117,7 +115,7 @@ export function ToolCallGroupRow({
       ) : (
         renderAttempt(
           first,
-          index,
+          undefined,
           {
             label: labelForStatus(firstStatus),
             dot,

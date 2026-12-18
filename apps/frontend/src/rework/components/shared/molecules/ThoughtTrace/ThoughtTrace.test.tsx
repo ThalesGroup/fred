@@ -268,7 +268,7 @@ describe("ThoughtTrace", () => {
     const labels = [...render([long], false).matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]);
     const label = labels.reduce((a, b) => (b.length > a.length ? b : a), "");
     expect(label.length).toBeLessThan(280);
-    expect(label.endsWith("…")).toBe(true);
+    expect(label.endsWith("...")).toBe(true);
   });
 
   it("keeps reasoning and tool steps in the order they happened", () => {

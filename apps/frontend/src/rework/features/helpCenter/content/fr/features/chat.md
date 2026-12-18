@@ -88,10 +88,11 @@ résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la tr
 d'exécution de cette réponse.
 
 Pendant la réponse ou une attente de confirmation, la ligne repliée affiche
-juste en dessous la fin du dernier raisonnement disponible et suit le texte
-au fil de son arrivée, dès avant le premier outil. Dépliez la ligne pour
-retrouver ce raisonnement dans la chronologie. À la fin, la ligne repliée
-résume la durée.
+juste en dessous le début du dernier raisonnement disponible, dès avant le
+premier outil. Les trois premières lignes restent lisibles au fil de l'arrivée
+du texte. Sélectionnez l'aperçu pour lire le raisonnement complet ou dépliez la
+ligne d'activité pour le retrouver dans la chronologie. À la fin, la ligne
+repliée résume la durée.
 
 Une vague de couleurs pastel avec un reflet abricot parcourt le libellé
 Réflexion en cours et le nom de l'outil, jusqu'aux tentatives en cours dans
@@ -102,10 +103,10 @@ verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
 termine son tour, la pastille passe au rouge si toutes les tentatives ont
 échoué.
 
-Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, son
-dernier raisonnement apparaît au fil de l'exécution juste en dessous.
+Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, le
+début de son dernier raisonnement apparaît juste en dessous.
 Dépliez le groupe pour retrouver les raisonnements reçus entre ses tentatives,
-dans l'ordre. Des appels lancés ensemble peuvent partager un même bloc.
+numérotées dans l'ordre. Des appels lancés ensemble peuvent partager un même bloc.
 Quand l'agent change d'outil, le raisonnement qui
 précède le changement apparaît entre les lignes d'outils. Sélectionnez une
 tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
