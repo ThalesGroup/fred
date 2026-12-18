@@ -30,8 +30,13 @@
 }
 
 .activityHeader > .header {
+  flex: 1;
   width: auto;
   min-width: 0;
+}
+
+.activityHeader > :not(.header) {
+  flex-shrink: 0;
 }
 
 .toolIcon {
@@ -134,6 +139,14 @@
 
 .body[hidden] {
   display: none;
+}
+
+.activityMetrics {
+  flex-shrink: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* The rail starts at the first marker and stops at the last, instead of

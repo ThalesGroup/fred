@@ -147,6 +147,7 @@ describe("assistant progress messages", () => {
     await render(messages, true);
     expect(toolRow("first")?.textContent).toContain("rework.chatTrace.toolStatus.running");
     expect(toolRow("first")?.textContent).not.toContain("rework.chatTrace.toolStatus.interrupted");
+    expect(firstHeader.querySelector('[class*="activityLetter"]')).not.toBeNull();
     messages = [...messages, result(6, "first")];
     await render(messages, true);
     const [closedHeader, runningHeader] = headers();

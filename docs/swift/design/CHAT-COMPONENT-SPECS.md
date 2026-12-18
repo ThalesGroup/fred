@@ -169,15 +169,16 @@ for calls and, when reasoning was recorded, a brain action for the reasoning pan
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
 clarifications during ongoing work. Each section starts collapsed, retains its own disclosure choice and shows its
-static summary once the next progress message closes it. The active section
+short action summary once the section closes and its calls settle. The active section
 shows its current status:
 
 | State | Label |
 | --- | --- |
 | Before a tool starts | Thinking... |
-| Tool started | Latest tool started |
+| Tool running | Latest still-running tool |
+| Calls settled, reply streaming | Latest tool name, static |
 | Approval pause | Awaiting confirmation |
-| Finished | Reasoning duration and tool count when available |
+| Finished | Compact action title with secondary tool count and recorded duration |
 
 ### 1.2 Entry Model
 
@@ -205,12 +206,15 @@ rows in the full reasoning panel.
 ### 1.3 Duration summary
 
 `traceSummary` adds recorded reasoning durations and counts tool executions.
-When reasoning durations are unavailable, it may show the observed tool time.
+When reasoning durations are unavailable, it may show the accumulated tool time.
+Managed chat shows these metrics alongside the completed title as secondary
+text, for example `3 tools (700ms)`. They remain visible when the activity is
+expanded. The timing tooltip identifies the recorded duration.
 
 ### 1.4 Activity line
 
-The chat uses the localized label for the latest tool start, including calls
-running in parallel and calls shown elsewhere in the chat. The label stays the
+The chat uses the localized label for the most recently started tool with an
+outstanding call, including calls shown elsewhere in the chat. The label stays the
 same across consecutive starts of the same tool. Thinking and each newly
 started tool's label appear letter by letter within half a second. A subtle wave
 blends an apricot reflection and the chat gradient's cyan, indigo, peach and
@@ -219,9 +223,11 @@ in a 2.2-second loop. The same wave travels from the activity header to
 visible running calls with a delay at each level. Focus, hover and
 increased contrast preferences use a stronger ink blend. The first call of each tool run sets the phase, including when details
 open mid-call or a retry joins a later pass.
-The activity label becomes static as soon as the latest tool run has no
-outstanding calls, including while the assistant writes its response. A new
-call resumes the wave. Completed calls and approval pauses use static labels. Reduced motion
+The wave continues while any tool call in the activity is running. When parallel
+calls finish out of order, the label follows the latest still-running tool. A
+section closed by a progress message retains its animation until its pending
+calls settle. After the last result, the tool label remains static while the
+assistant writes its response. A new call resumes the wave. Completed calls and approval pauses use static labels. Reduced motion
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.
 
@@ -233,13 +239,22 @@ removes its inline preview while the panel is open. Once
 the agent has published progress, its prose remains in the chat. The brain
 icon beside an activity with recorded reasoning opens the full flow in a resizable right-hand
 panel. The panel interleaves reasoning blocks with compact call rows in message
-order. The activity's summary remains visible when completed.
+order. The activity's completed title is computed from its recorded calls in
+`toolActivitySummary.ts`. The same action classification powers its icons.
+Repeated actions are combined into a concise label, favouring file creation
+or editing over incidental preparatory steps. Mixed retrieval activities can
+show "Searching and reading", and multiple output types can show "Creating
+deliverables". Known file formats can be named when the list is short. No
+additional model invocation is needed. The brain action is at the right edge
+of the activity line.
 
 ### 1.5 Expanded activity
 
 Each activity expands to a flat list of tool calls with action-specific
 outline icons, localized names, neutral outcome text and execution time.
-Image inspection uses Material Image and file creation and editing use a pencil.
+Material Symbols `language`, `menu_book`, `text_snippet` and `image` identify
+web access, document reading, targeted extraction and image inspection.
+File creation and editing use a pencil.
 Each call is directly selectable. Explicit user-selected skill pins remain
 visible above the activity. Administrative replay uses the numbered trace
 with a timeline rail and status dots.

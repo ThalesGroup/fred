@@ -731,16 +731,18 @@ _(none)_
 
 The chat shows compact activity lines between assistant progress messages and
 before the final answer. The current line starts with Thinking, shows the latest
-tool started, and switches to Awaiting confirmation for an approval pause. A
-progress message or the end of the turn closes the activity and displays its
-duration summary. Thinking and each newly started tool's name appear letter by letter,
+still-running tool, and switches to Awaiting confirmation for an approval pause. A
+progress message or the end of the turn closes the activity. Once its calls
+settle, it displays a concise action title with the tool count and recorded
+duration in smaller text beside it. Thinking and each newly started tool's name appear letter by letter,
 then an apricot reflection and the chat gradient's cyan, indigo, peach
 and rose stops travel across the text. Each accent mixes into the normal
 text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
 Opening the activity shows the same wave on its running tool calls, staggered
 from the header to the call. Retries keep the current activity label and join
-the same animation phase. Once the latest tool's outstanding calls have settled,
-the activity label stays static while the assistant follows up. Reduced motion
+the same animation phase. Parallel calls and late results keep their activity
+animated until every call has settled, even across a progress-message boundary.
+The label stays static while the assistant follows up after the last result. Reduced motion
 displays the full label immediately.
 
 Each activity section starts collapsed. Its disclosure keeps its state while
@@ -753,10 +755,12 @@ starting before any tool call. The beginning stays readable as the block streams
 The preview retains the preceding readable block while a new one has no content.
 Selecting it opens the full reasoning panel. The preview is absent while that activity's
 reasoning is displayed in the panel. Once progress is available, the
-agent's short messages stay in the conversation. When reasoning is recorded, the brain icon next to the
-activity title opens its chronological reasoning in `FullReasoningPanel`, a
-resizable right-hand chat panel. Expanded activities show only the tool steps.
-A completed collapsed activity presents its summary. The brain icon is the
+agent's short messages stay in the conversation. When reasoning is recorded, the brain icon at the right edge of the
+activity line opens its chronological reasoning in `FullReasoningPanel`, a
+resizable right-hand chat panel. Expanded activities show the tool steps below
+the title and metrics. The short completed title uses the existing call names
+and action classification, with compact combinations for retrieval and
+artifact creation. The brain icon is the
 focus fallback for a live preview that disappears.
 
 The document reading row shows the file name next to the localized action. The

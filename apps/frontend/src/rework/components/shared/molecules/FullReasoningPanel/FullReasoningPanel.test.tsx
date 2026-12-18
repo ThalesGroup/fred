@@ -152,7 +152,7 @@ describe("FullReasoningPanel", () => {
     expect(container.textContent).not.toContain("List the files");
     const tool = container.querySelector<HTMLElement>('[data-trace-entry-key="tool:c1"]')!;
     expect(tool.textContent).toContain("rework.chatTrace.toolStatus.failure");
-    expect(tool.querySelector("svg")).not.toBeNull();
+    expect(tool.querySelector(".material-symbols-outlined")?.textContent).toBe("menu_book");
     expect(tool.querySelector('[class*="dot_"]')).toBeNull();
     act(() => tool.click());
     expect(openTrace).toHaveBeenCalledWith({ kind: "combo", call, result });

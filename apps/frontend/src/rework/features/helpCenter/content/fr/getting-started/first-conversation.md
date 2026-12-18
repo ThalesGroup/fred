@@ -34,6 +34,7 @@ Une réponse peut contenir plusieurs choses :
   autre passage ou revient sur un passage déjà lu. L'agent peut publier des
   messages d'avancement entre les lignes d'activité. Dépliez une
   [ligne d'activité](/help/fr/features/chat) pour voir ses appels d'outils et leurs résultats.
+  Une activité terminée affiche un libellé court, accompagné du nombre d'appels et de la durée.
 - **Les documents produits** : certains agents génèrent un fichier, que vous
   téléchargez.
 

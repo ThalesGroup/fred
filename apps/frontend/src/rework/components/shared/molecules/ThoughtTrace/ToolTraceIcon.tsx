@@ -13,9 +13,8 @@
 // limitations under the License.
 
 import Icon from "@shared/atoms/Icon/Icon";
-import { tabularToolKind } from "@rework/utils/tabularTrace";
-import { toolName, toolLabelSlug, skillLoadOf, type TraceEntry } from "@rework/utils/traceUtils";
-import { webResearchToolKind } from "@rework/utils/webResearchTrace";
+import { toolActionIcon } from "@rework/utils/toolActivitySummary";
+import { toolName, skillLoadOf, type TraceEntry } from "@rework/utils/traceUtils";
 
 const paths = {
   read: "M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6",
@@ -27,66 +26,15 @@ const paths = {
   other: "M14 6l4 4 3-3a7 7 0 0 1-9 8l-6 6-3-3 6-6a7 7 0 0 1 8-9z",
 } as const;
 
-type ToolIcon = keyof typeof paths | "image";
-
-const specificIcons = new Map<string, ToolIcon>(
-  Object.entries<ToolIcon>({
-    create_technical_diagram: "edit",
-    fill_ppt_template: "edit",
-    render_html_artifact: "edit",
-    open_writable_document: "edit",
-    geo_render_points: "edit",
-    chart_render: "edit",
-    concat_files: "edit",
-    read_image: "image",
-    get_visual_evidence_artifact: "image",
-    list_images_in_folder: "image",
-    list_presentation_images: "image",
-    similarity_search: "search",
-    knowledge_similarity_search: "search",
-    knowledge_search: "search",
-    list_document_tree: "search",
-    read_query: "read",
-    postgres_list_tables: "read",
-    postgres_run_query: "read",
-    load_skill: "read",
-    ask_user: "message",
-    write_todos: "edit",
-    ls: "search",
-  }),
-);
-
-function iconForTool(name: string): ToolIcon {
-  const webKind = webResearchToolKind(name);
-  if (webKind) return webKind === "fetchUrl" ? "read" : "search";
-  const tabularKind = tabularToolKind(name);
-  if (tabularKind) return tabularKind === "search" || tabularKind === "documents" ? "search" : "read";
-  const normalized = toolLabelSlug(name);
-  const specific = specificIcons.get(normalized);
-  if (specific) return specific;
-  const slug = normalized.replace(/^(wiki|traces)_/, "");
-  if (/^(search|find|browse|rerank|list|glob|grep|resolve)(_|$)/.test(slug)) return "search";
-  if (/^(read|get|summarize|extract|open|inspect|download|prometheus|os)(_|$)/.test(slug)) return "read";
-  if (
-    /^(create|build|render|generate)_(file|document|spreadsheet|workbook|presentation|excel|powerpoint|word|pdf)(_|$)/.test(
-      slug,
-    )
-  )
-    return "edit";
-  if (/^(create|build|render|generate|upload)(_|$)/.test(slug)) return "create";
-  if (/^(write|edit|update|delete|remove|undo|publish|share|unshare)(_|$)/.test(slug)) return "edit";
-  if (/^(run|execute|task)(_|$)/.test(slug)) return "execute";
-  return "other";
-}
-
 /** Decorative outline for the action, independent of its execution status. */
 export function ToolTraceIcon({ entry }: { entry: TraceEntry }) {
   if (entry.kind === "solo" && entry.message.channel === "error") {
     return <Icon category="outlined" type="error_outline" />;
   }
   const type =
-    entry.kind === "combo" ? iconForTool(toolName(entry.call)) : skillLoadOf(entry.message) ? "read" : "other";
-  if (type === "image") return <Icon category="outlined" type="image" />;
+    entry.kind === "combo" ? toolActionIcon(toolName(entry.call)) : skillLoadOf(entry.message) ? "read" : "other";
+  if (type === "image" || type === "language" || type === "menu_book" || type === "text_snippet")
+    return <Icon category="outlined" type={type} />;
   return (
     <svg
       aria-hidden="true"

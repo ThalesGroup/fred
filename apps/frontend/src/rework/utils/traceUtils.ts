@@ -839,7 +839,7 @@ export function toolStatusKey(
   return turnOpen ? "running" : "interrupted";
 }
 
-// Use raw calls and results because some tools are represented elsewhere in the chat.
+// Prefer the latest running tool, including overlapping calls represented elsewhere in the chat.
 export function latestToolRun(
   messages: readonly ChatMessage[],
   pendingToolCallIds?: readonly string[] | null,
@@ -847,7 +847,7 @@ export function latestToolRun(
   const seenCallIds = new Set<string>();
   const results = new Map<string, ChatMessage>();
   let firstCall: ChatMessage | undefined;
-  let calls: ChatMessage[] = [];
+  const calls: { call: ChatMessage; firstCall: ChatMessage }[] = [];
   for (const message of messages) {
     if (isToolResult(message)) {
       results.set(toolResultId(message), message);
@@ -860,19 +860,18 @@ export function latestToolRun(
     const name = toolName(message);
     if (!firstCall || !name || name !== toolName(firstCall)) {
       firstCall = message;
-      calls = [];
     }
-    calls.push(message);
+    calls.push({ call: message, firstCall });
   }
   if (!firstCall) return undefined;
-  return {
-    firstCall,
-    running: calls.some(
-      (call) =>
-        toolStatusKey({ kind: "combo", call, result: results.get(toolCallId(call)) }, true, pendingToolCallIds) ===
-        "running",
-    ),
-  };
+  for (let index = calls.length - 1; index >= 0; index--) {
+    const run = calls[index];
+    const entry: ToolEntry = { kind: "combo", call: run.call, result: results.get(toolCallId(run.call)) };
+    if (toolStatusKey(entry, true, pendingToolCallIds) === "running") {
+      return { firstCall: run.firstCall, running: true };
+    }
+  }
+  return { firstCall, running: false };
 }
 
 // A "tool_use" thought is a synthetic bookkeeping block the runtime opens/closes

@@ -77,14 +77,15 @@ Servers listed under **Enterprise SSO** share one sign-in session.
 ## Following a reply's activity
 
 The activity line starts with **Thinking...**, then shows the latest tool
-started. Retries within the same activity keep its label. The line shows
+still running. Retries within the same activity keep its label. The line shows
 **Awaiting confirmation** during an approval pause. Select the line to open
 the activity's execution trace.
 
 During longer tasks, the agent can briefly explain its findings, decisions and
 how it takes a clarification into account while continuing to work. Each
-progress message closes the preceding activity
-with its duration summary. The next tool starts a new activity line, even when
+progress message closes the preceding activity. Once its calls finish, a short
+title describes the main actions, such as **Searching and reading** or
+**Creating deliverables**. The next tool starts a new activity line, even when
 it uses the same tool. The messages remain in the chat after the reply.
 
 Until the first progress message, the collapsed activity shows the beginning
@@ -94,17 +95,20 @@ panel. The preview returns when the panel closes, while the activity is still
 live and collapsed. Progress messages then take over.
 
 A subtle colour wave moves across Thinking and the current tool's label,
-continuing through the running calls in the expanded activity. The tool label
-becomes static once its calls finish, even while the reply is being written.
-The completed summary is static.
+continuing through the running calls in the expanded activity. It continues
+until all the activity's calls finish, including overlapping calls. The label
+becomes static while the reply is being written after the last result.
 
-Expand an activity to see all its tool calls in order. Each call has an action
-icon (a picture for image inspection, a pencil for file creation and editing)
+The completed title shows the number of calls and the recorded duration in
+smaller text beside it. Expand an activity to see all its tool calls in order.
+Each call has an action icon (a globe for web access, an open book for reading,
+a text snippet for targeted extraction, a picture for image inspection, and a
+pencil for file creation and editing)
 and a status next to its name (such as success, failure, running or
 awaiting confirmation). Select a call to open its request and result.
 
-When recorded reasoning is available, the brain icon next to the activity's
-title opens it in the right-hand panel. Compact tool rows show the corresponding calls and their
+When recorded reasoning is available, the brain icon at the right of the
+activity line opens it in the right-hand panel. Compact tool rows show the corresponding calls and their
 outcomes in chronological order. The full reasoning icon in the sidebar opens
 the same panel for the whole conversation.
 

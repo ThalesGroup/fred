@@ -14,12 +14,14 @@
 
 import { useCallback, useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
 import { documentReadTraceSteps, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
+import { activitySummaryLabel } from "@rework/utils/toolActivitySummary";
 import type { TraceEntry, TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
   entryLabel,
@@ -65,13 +67,7 @@ interface ThoughtTraceProps {
   getDocumentReadSteps?: () => ReadonlyMap<string, DocumentReadTraceStep>;
 }
 
-function useSummaryLabel(summary: TraceSummary, running: boolean, activeTool?: ChatMessage): string {
-  const { t } = useTranslation();
-
-  if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
-  if (activeTool) return entryLabel({ kind: "combo", call: activeTool }, (key) => t(key));
-  if (running) return t("rework.chatTrace.thinking");
-
+function formatTraceMetrics(summary: TraceSummary, t: TFunction): string {
   const parts: string[] = [];
   if (summary.reasoningMs !== null) {
     parts.push(t("rework.chatTrace.summaryReasoning", { duration: formatLatencyMs(summary.reasoningMs) }));
@@ -81,7 +77,13 @@ function useSummaryLabel(summary: TraceSummary, running: boolean, activeTool?: C
     if (summary.reasoningMs === null && summary.toolMs > 0) parts.push(formatLatencyMs(summary.toolMs));
   }
 
-  return parts.length > 0 ? parts.join(" · ") : t("rework.chatTrace.details");
+  return parts.join(" · ");
+}
+
+function formatActivityMetrics(summary: TraceSummary, t: TFunction): string {
+  const count = summary.toolCount > 0 ? t("rework.chatTrace.summaryTools", { count: summary.toolCount }) : "";
+  const duration = summary.reasoningMs ?? (summary.toolMs > 0 ? summary.toolMs : null);
+  return [count, duration === null ? "" : `(${formatLatencyMs(duration)})`].filter(Boolean).join(" ");
 }
 
 /** Stable empty identity, so the collapsed memo never yields a new array. */
@@ -102,7 +104,7 @@ export function ThoughtTrace({
   showInitialSkillPins = true,
   getDocumentReadSteps,
 }: ThoughtTraceProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { openTrace, reasoningScope } = useTraceDrawer();
   const entries = useMemo(() => groupTraceEntries(messages), [messages]);
   const initialSkillCount = useMemo(() => {
@@ -120,24 +122,40 @@ export function ThoughtTrace({
   );
   const firstReasoning = activityMode ? entries.find(isReasoningEntry) : undefined;
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
-  const running = activityMode ? !done : summary.running;
   const activeTurn = turnOpen ?? (!done || summary.awaitingConfirmation);
-  const showLiveActivity = activityMode && running && !summary.awaitingConfirmation;
   const activeToolRun = useMemo(
-    () => (showLiveActivity ? latestToolRun(messages, pendingToolCallIds) : undefined),
-    [messages, pendingToolCallIds, showLiveActivity],
+    () => (activityMode && activeTurn ? latestToolRun(messages, pendingToolCallIds) : undefined),
+    [messages, pendingToolCallIds, activityMode, activeTurn],
   );
-  const activeTool = activeToolRun?.firstCall;
-  const animateActivity = showLiveActivity && (activeToolRun?.running ?? true);
+  const running = activityMode ? !done || activeToolRun?.running === true : summary.running;
+  const showLiveActivity = activityMode && activeTurn && running && !summary.awaitingConfirmation;
+  const activeTool = showLiveActivity ? activeToolRun?.firstCall : undefined;
+  const animateActivity = showLiveActivity && !pendingToolCallIds?.length && (activeToolRun?.running ?? true);
   const [thinkingStartedAt] = useState(() => new Date(Date.now()).toISOString());
-  const label = useSummaryLabel(summary, running, activeTool);
+  const metrics = formatTraceMetrics(summary, t);
+  const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
+  const label = useMemo(() => {
+    if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
+    if (activeTool) return entryLabel({ kind: "combo", call: activeTool }, (key) => t(key));
+    if (running) return t("rework.chatTrace.thinking");
+    if (activityMode) return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
+    return metrics || t("rework.chatTrace.details");
+  }, [summary.awaitingConfirmation, activeTool, running, activityMode, entries, initialSkillCount, locale, metrics, t]);
   const traceId = useId();
   const labelId = `${traceId}-label`;
+  const metricsId = `${traceId}-metrics`;
   const detailsId = `${traceId}-details`;
   const disclosureId = `${traceId}-disclosure`;
   const reasoningId = `${traceId}-reasoning`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
+  const activityMetrics = activityMode && (!running || expanded) ? formatActivityMetrics(summary, t) : "";
+  const timingLabel =
+    summary.reasoningMs !== null
+      ? t("rework.chatTrace.summaryReasoning", { duration: formatLatencyMs(summary.reasoningMs) })
+      : summary.toolMs > 0
+        ? t("rework.chatTrace.executionTime", { duration: formatLatencyMs(summary.toolMs) })
+        : undefined;
   const reasoningInPanel =
     reasoningScope &&
     (!reasoningScope.entryKey || entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
@@ -237,6 +255,11 @@ export function ThoughtTrace({
         </span>
       )}
       {summaryText}
+      {activityMetrics && (
+        <span id={metricsId} className={styles.activityMetrics} title={timingLabel}>
+          {activityMetrics}
+        </span>
+      )}
     </>
   );
   const reasoningLabel = t("rework.chatTrace.openActivityReasoning");
@@ -263,6 +286,7 @@ export function ThoughtTrace({
               aria-expanded={expanded}
               aria-controls={detailsId}
               aria-labelledby={activityMode ? labelId : undefined}
+              aria-describedby={activityMetrics ? metricsId : undefined}
               data-tour={TOUR_ANCHORS.chatTrace}
               title={t(
                 activityMode

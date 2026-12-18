@@ -82,14 +82,15 @@ Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
 ## Suivre l'activité d'une réponse
 
 La ligne d'activité affiche **Réflexion en cours...**, puis le dernier outil
-lancé. Le nom reste affiché pendant les relances au sein d'une même activité.
+encore en cours. Le nom reste affiché pendant les relances au sein d'une même activité.
 La ligne indique **En attente de confirmation** lors d'une demande de validation.
 Sélectionnez-la pour déplier le détail de cette activité.
 
 Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,
 ses décisions et la prise en compte d'une précision, tout en poursuivant le
-travail. Chaque message d'avancement clôt
-l'activité précédente avec son récapitulatif de durée. Le prochain outil démarre
+travail. Chaque message d'avancement clôt l'activité précédente. Lorsque ses
+appels se terminent, un libellé court présente ses actions principales, par
+exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Les messages
 restent dans le chat après la réponse.
 
@@ -101,18 +102,21 @@ l'activité reste en cours et repliée. Ensuite, les messages d'avancement prenn
 le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Le nom de
-l'outil devient statique dès que ses appels sont terminés, même pendant la
-rédaction de la réponse. Le résumé final est statique.
+nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Elle continue
+tant qu'un appel de l'activité est en cours, y compris en parallèle. Le libellé
+devient statique pendant la rédaction de la réponse après le dernier résultat.
 
-Dépliez une activité pour voir tous ses appels d'outils dans l'ordre. Chaque
-appel a une icône liée à son action (une image pour l'examen d'images, un
-crayon pour la création et l'édition de fichiers) et un état à côté de son nom (succès,
+Le nombre d'appels et la durée enregistrée figurent en petit à côté du libellé
+de l'activité terminée. Dépliez une activité pour voir tous ses appels d'outils
+dans l'ordre. Chaque appel a une icône liée à son action (un globe pour le web,
+un livre ouvert pour la lecture, un extrait de texte pour l'extraction ciblée,
+une image pour l'examen d'images et un crayon pour la création et l'édition de
+fichiers) et un état à côté de son nom (succès,
 échec, en cours ou en attente de confirmation, par exemple). Sélectionnez un
 appel pour ouvrir sa requête et son résultat.
 
-Si un raisonnement a été enregistré, l'icône cerveau à côté du titre de
-l'activité permet de l'ouvrir dans le panneau de droite. Les appels associés y apparaissent en petit, dans
+Si un raisonnement a été enregistré, l'icône cerveau à droite de la ligne
+d'activité permet de l'ouvrir dans le panneau de droite. Les appels associés y apparaissent en petit, dans
 l'ordre du raisonnement, avec leur état. Le panneau peut également s'ouvrir
 depuis l'icône de raisonnement complet dans la barre latérale pour consulter
 l'ensemble de la conversation.

@@ -17,25 +17,27 @@
 import { act } from "react";
 import type { ComponentProps } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createInstance } from "i18next";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../../locales/en/translation.json";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import { ThoughtTrace } from "./ThoughtTrace";
 import { TraceDrawerProvider } from "./traceDrawerContext";
 
+const labels = createInstance();
+beforeAll(async () => {
+  await labels.init({ lng: "en", resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
+});
+
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string) => {
-      const { toolStatus: statuses, toolLabels } = en.rework.chatTrace;
-      const documents = toolLabels.capabilities.documents;
-      if (key === "rework.chatTrace.thinking") return en.rework.chatTrace.thinking;
-      const documentPrefix = "rework.chatTrace.toolLabels.capabilities.documents.";
-      if (key.startsWith(documentPrefix)) {
-        return documents[key.slice(documentPrefix.length) as keyof typeof documents] ?? key;
-      }
-      const status = key.slice("rework.chatTrace.toolStatus.".length) as keyof typeof statuses;
-      return key.startsWith("rework.chatTrace.toolStatus.") ? (statuses[status] ?? key) : key;
-    },
+    t: (key: string, options?: Record<string, unknown>) =>
+      /^rework\.chatTrace\.(thinking|summary|activitySummary\.|toolLabels\.capabilities\.documents\.|toolStatus\.)/.test(
+        key,
+      )
+        ? labels.t(key, options)
+        : key,
+    i18n: labels,
   }),
 }));
 
@@ -57,8 +59,10 @@ function call(callId: string, name = "lookup_record") {
   return message("tool_call", [{ type: "tool_call", call_id: callId, name, args: { query: callId } }]);
 }
 
-function result(callId: string, ok: boolean) {
-  return message("tool_result", [{ type: "tool_result", call_id: callId, ok, content: "result" }]);
+function result(callId: string, ok: boolean, latencyMs?: number) {
+  return message("tool_result", [
+    { type: "tool_result", call_id: callId, ok, content: "result", latency_ms: latencyMs },
+  ]);
 }
 
 function reasoning(id: string, text: string): ChatMessage {
@@ -149,7 +153,26 @@ describe("chat activity trace", () => {
 
     show([thought, tool, result("read", true)], { ...active, done: true });
     expect(letters()).toHaveLength(0);
-    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("rework.chatTrace.summaryTools");
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading documents");
+  });
+
+  it("keeps the activity title concise and shows tool count and latency beside it", () => {
+    const messages = [
+      call("excel", "create_spreadsheet"),
+      result("excel", false, 300),
+      call("retry", "create_spreadsheet"),
+      result("retry", true, 200),
+      call("ppt", "build_presentation"),
+      result("ppt", true, 200),
+    ];
+    show(messages, { done: true, alwaysExpanded: false });
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Creating Excel and PowerPoint files");
+    expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
+    act(() => header().click());
+    expect(header().textContent).toContain("Creating Excel and PowerPoint files");
+    expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
+    act(() => header().click());
+    expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
   });
 
   it("reveals the last tool started and keeps the same letters through retries and late results", () => {
@@ -259,7 +282,7 @@ describe("chat activity trace", () => {
     expect(reasoningRow("intro")).not.toBeNull();
   });
 
-  it("opens each repeated or different call directly, with neutral inline statuses and action SVGs", () => {
+  it("opens each repeated or different call directly, with neutral inline statuses and action icons", () => {
     const failed = call("a1", "create_spreadsheet");
     const succeeded = call("a2", "create_spreadsheet");
     const image = call("b", "read_image");
@@ -296,7 +319,7 @@ describe("chat activity trace", () => {
     expect(openTrace.mock.calls.map(([entry]) => entry.call)).toEqual([failed, succeeded, image]);
   });
 
-  it("uses the pencil for creating or editing files and Material Image for image tools", () => {
+  it("uses the pencil for file creation and editing and Material icons for reading, extraction and the web", () => {
     const writing = [
       "write_file",
       "edit_file",
@@ -310,14 +333,30 @@ describe("chat activity trace", () => {
       "concat_files",
       "create_technical_diagram",
     ];
-    const images = [
-      "read_image",
-      "mcp__knowledge_flow__get_visual_evidence_artifact_2",
-      "list_images_in_folder",
-      "list_presentation_images",
-    ];
+    const materialIcons = {
+      image: [
+        "read_image",
+        "mcp__knowledge_flow__get_visual_evidence_artifact_2",
+        "list_images_in_folder",
+        "list_presentation_images",
+      ],
+      language: ["web_search", "fetch_url", "mcp__tavily__tavily_search_2"],
+      menu_book: [
+        "read_document",
+        "summarize_document",
+        "read_file",
+        "read_template",
+        "get_tabular_document_markdown",
+        "wiki_read_page",
+      ],
+      text_snippet: [
+        "extract_from_document",
+        "mcp__knowledge_flow__get_document_chunks_ordered",
+        "find_similar_passages",
+      ],
+    };
     show(
-      [...writing, ...images].flatMap((name) => [call(name, name), result(name, true)]),
+      [...writing, ...Object.values(materialIcons).flat()].flatMap((name) => [call(name, name), result(name, true)]),
       { done: true },
     );
     const pencil = toolRow("edit_file")?.querySelector("svg path")?.getAttribute("d");
@@ -325,8 +364,10 @@ describe("chat activity trace", () => {
     for (const name of writing) {
       expect(toolRow(name)?.querySelector("svg path")?.getAttribute("d")).toBe(pencil);
     }
-    for (const name of images) {
-      expect(toolRow(name)?.querySelector('[data-icon="image"]')).not.toBeNull();
+    for (const [icon, names] of Object.entries(materialIcons)) {
+      for (const name of names) {
+        expect(toolRow(name)?.querySelector(`[data-icon="${icon}"]`)).not.toBeNull();
+      }
     }
   });
 
@@ -372,11 +413,14 @@ describe("chat activity trace", () => {
 
     const other = call("other", "summarize_document");
     show([...completed, retry, other, result("other", true)], active);
-    expect(header().querySelector(glyphs)).toBeNull();
-    expect(header().textContent).toContain("Summarizing a document");
+    expect(header().querySelector(glyphs)).not.toBeNull();
+    expect(header().textContent).toContain("Reading a document");
     act(() => header().click());
     expect(toolRow("retry")?.querySelector(glyphs)).not.toBeNull();
     expect(toolRow("other")?.querySelector(glyphs)).toBeNull();
+    show([...completed, retry, other, result("other", true), result("retry", true)], active);
+    expect(header().querySelector(glyphs)).toBeNull();
+    expect(header().textContent).toContain("Summarizing a document");
   });
 
   it("keeps each running call and late parallel result independent", () => {
