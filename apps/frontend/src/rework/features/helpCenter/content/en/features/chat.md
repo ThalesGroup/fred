@@ -89,8 +89,9 @@ it uses the same tool. The messages remain in the chat after the reply.
 
 Until the first progress message, the collapsed activity shows the beginning
 of the latest available reasoning. The first three lines remain readable as
-more text arrives. Select the preview to open the full reasoning. Progress
-messages then take over.
+more text arrives. Select the preview to open the full reasoning in the side
+panel. The preview returns when the panel closes, while the activity is still
+live and collapsed. Progress messages then take over.
 
 A subtle colour wave moves across Thinking and the current tool's label,
 continuing through the running calls in the expanded activity. The completed

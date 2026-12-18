@@ -94,6 +94,14 @@ describe("useFocusHandoff", () => {
     expect(document.activeElement).toBe(byId("elsewhere"));
   });
 
+  it("hands off a pointer trigger that is replaced as its panel opens", () => {
+    byId("trigger").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    render(true, false, false);
+    expect(document.activeElement).toBe(byId("current"));
+    render(false, false, false);
+    expect(document.activeElement).toBe(byId("elsewhere"));
+  });
+
   it("leaves focus where the user moved it outside the surface", () => {
     byId("trigger").focus();
     pressKey();

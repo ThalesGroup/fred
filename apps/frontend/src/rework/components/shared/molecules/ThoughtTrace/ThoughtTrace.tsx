@@ -103,7 +103,7 @@ export function ThoughtTrace({
   getDocumentReadSteps,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
-  const { openTrace } = useTraceDrawer();
+  const { openTrace, reasoningScope } = useTraceDrawer();
   const entries = useMemo(() => groupTraceEntries(messages), [messages]);
   const initialSkillCount = useMemo(() => {
     if (!showInitialSkillPins) return 0;
@@ -136,8 +136,15 @@ export function ThoughtTrace({
   const reasoningId = `${traceId}-reasoning`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
+  const reasoningInPanel =
+    reasoningScope &&
+    (!reasoningScope.entryKey || entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
   const showLiveReasoning =
-    activityMode && !expanded && showCollapsedReasoningPreview && (running || summary.awaitingConfirmation);
+    activityMode &&
+    !reasoningInPanel &&
+    !expanded &&
+    showCollapsedReasoningPreview &&
+    (running || summary.awaitingConfirmation);
   const latestReasoning = useMemo(
     () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
     [entries, initialSkillCount, showLiveReasoning],

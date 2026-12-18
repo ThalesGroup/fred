@@ -3880,6 +3880,8 @@
         "result": "Résultat",
         "preview": "Aperçu",
         "messages": {
+          "awaitingConfirmation": "Confirmez cet appel dans la conversation pour continuer.",
+          "interrupted": "Aucun résultat n'a été enregistré avant l'interruption de cet appel.",
           "cancelled": "Vous avez annulé cet appel avant son exécution.",
           "emptyDocument": "Le document ne contient aucun texte lisible.",
           "emptyExtraction": "L'outil n'a trouvé aucun élément correspondant à la demande dans le texte traité.",

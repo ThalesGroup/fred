@@ -274,9 +274,16 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
       }),
     [dispatch],
   );
+  const reasoningScope = activePushDrawer?.kind === "full-reasoning" ? activePushDrawer : undefined;
   const traceDrawerApi = useMemo(
-    () => ({ ...traceDrawerActions, conversationMessages: chat.messages, attachmentNames, loadCorpusDocumentName }),
-    [traceDrawerActions, chat.messages, attachmentNames, loadCorpusDocumentName],
+    () => ({
+      ...traceDrawerActions,
+      conversationMessages: chat.messages,
+      attachmentNames,
+      loadCorpusDocumentName,
+      reasoningScope,
+    }),
+    [traceDrawerActions, chat.messages, attachmentNames, loadCorpusDocumentName, reasoningScope],
   );
   const fork = useConversationFork(
     teamId,

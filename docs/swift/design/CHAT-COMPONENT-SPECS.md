@@ -226,7 +226,8 @@ activity label as a single update even when the visible text is truncated.
 Until the first progress message of a turn, the live collapsed activity line
 shows the latest readable reasoning below its label, including before the
 first tool or while awaiting confirmation. The first three lines stay readable
-as text arrives. Selecting the preview opens the full reasoning detail. Once
+as text arrives. Selecting the preview opens the full reasoning panel and
+removes its inline preview while the panel is open. Once
 the agent has published progress, its prose remains in the chat. The brain
 icon beside an activity with recorded reasoning opens the full flow in a resizable right-hand
 panel. The panel interleaves reasoning blocks with compact call rows in message

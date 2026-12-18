@@ -88,10 +88,14 @@ describe("chat activity trace", () => {
     vi.unstubAllGlobals();
   });
 
-  function show(messages: ChatMessage[], props?: Partial<ComponentProps<typeof ThoughtTrace>>) {
+  function show(
+    messages: ChatMessage[],
+    props?: Partial<ComponentProps<typeof ThoughtTrace>>,
+    reasoningScope?: { entryKey?: string },
+  ) {
     act(() =>
       root.render(
-        <TraceDrawerProvider value={{ openTrace }}>
+        <TraceDrawerProvider value={{ openTrace, reasoningScope }}>
           <ThoughtTrace messages={messages} alwaysExpanded activityMode {...props} />
         </TraceDrawerProvider>,
       ),
@@ -236,6 +240,23 @@ describe("chat activity trace", () => {
     expect(reasoningRow("retry")).toBeNull();
     expect(document.activeElement).toBe(brainButton);
     expect(host.querySelector(glyphs)).toBeNull();
+  });
+
+  it("renders the live reasoning in a single place while its detail panel is open", () => {
+    const intro = reasoning("intro", "Read the attached document.");
+    const active = { alwaysExpanded: false };
+    const messages = [intro, call("read", "read_document")];
+    show(messages, active);
+    expect(reasoningRow("intro")).not.toBeNull();
+    show(messages, active, { entryKey: "thought:another-activity" });
+    expect(reasoningRow("intro")).not.toBeNull();
+    show(messages, active, { entryKey: "thought:intro" });
+    expect(reasoningRow("intro")).toBeNull();
+    expect(brain()).not.toBeNull();
+    show(messages, active, {});
+    expect(reasoningRow("intro")).toBeNull();
+    show(messages, active);
+    expect(reasoningRow("intro")).not.toBeNull();
   });
 
   it("opens each repeated or different call directly, with neutral inline statuses and action SVGs", () => {

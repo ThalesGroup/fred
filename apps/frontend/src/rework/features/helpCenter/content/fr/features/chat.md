@@ -96,7 +96,9 @@ restent dans le chat après la réponse.
 Jusqu'au premier message d'avancement, l'activité repliée affiche le début du
 dernier raisonnement disponible. Les trois premières lignes restent lisibles
 au fil de l'arrivée du texte. Sélectionnez l'aperçu pour ouvrir le raisonnement
-complet. Ensuite, les messages d'avancement prennent le relais.
+complet dans le panneau latéral. L'aperçu revient à la fermeture du panneau si
+l'activité reste en cours et repliée. Ensuite, les messages d'avancement prennent
+le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
 nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Le résumé

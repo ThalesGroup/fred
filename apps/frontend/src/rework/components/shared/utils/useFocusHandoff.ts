@@ -108,7 +108,12 @@ export function useFocusHandoff(
     const now = performance.now();
     const recentPress = now - pressedAt < USER_WINDOW_MS;
     const recentUser = recentPress || now - keyAt < USER_WINDOW_MS;
-    const pressed = recentPress && pressedControl?.isConnected ? pressedControl : null;
+    const pressed =
+      recentPress && pressedControl
+        ? pressedControl.isConnected
+          ? pressedControl
+          : document.getElementById(pressedControl.dataset.focusReturnId ?? "")
+        : null;
     const trigger = pressed ?? (recentUser && focused !== document.body ? focused : null);
     // No recent user action opened it, or they are typing: leave focus alone.
     if (!trigger || isTextEntry(trigger) || isTextEntry(focused)) return;

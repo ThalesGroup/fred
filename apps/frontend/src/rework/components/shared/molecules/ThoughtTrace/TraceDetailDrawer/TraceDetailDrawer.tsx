@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import type { ChatMessage } from "../../../../../../slices/runtime/runtimeOpenApi";
@@ -329,10 +329,12 @@ function RecordedToolDetail({
   entry,
   decoded,
   messages,
+  pendingNotice,
 }: {
   entry: Extract<TraceEntry, { kind: "combo" }>;
   decoded: ReturnType<typeof decodeToolResult>;
   messages?: ChatMessage[];
+  pendingNotice: ReactNode;
 }) {
   const { t } = useTranslation();
   const { attachmentNames } = useTraceDrawer();
@@ -369,7 +371,7 @@ function RecordedToolDetail({
       <ToolFacts section="request" facts={request} />
       {typeof sql === "string" && <SqlQueryBlock sql={sql} />}
       {!entry.result ? (
-        <ToolNotice message={inactive ?? "pending"} />
+        pendingNotice
       ) : failed ? (
         <div className={styles.errorBox}>
           {isCancelledByUser(entry)
@@ -427,7 +429,15 @@ function RecordedToolDetail({
 }
 
 /** Dispatches a tool-result entry to the richest view its content shape supports. */
-function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "combo" }>; messages?: ChatMessage[] }) {
+function ToolDetail({
+  entry,
+  messages,
+  status,
+}: {
+  entry: Extract<TraceEntry, { kind: "combo" }>;
+  messages?: ChatMessage[];
+  status: ReturnType<typeof toolStatusKey>;
+}) {
   const name = toolName(entry.call);
   const slug = detailToolName(name);
   const raw = entry.result ? toolResultContent(entry.result) : "";
@@ -437,6 +447,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
   const data =
     payload && typeof payload === "object" && !Array.isArray(payload) ? (payload as Record<string, unknown>) : null;
   const sqlResult = useMemo(() => asSqlQueryResult(data), [data]);
+  const pendingNotice = entry.result ? null : <ToolNotice message={status === "running" ? "pending" : status} />;
   const webKind = webResearchToolKind(name);
   const webResult = webKind && entry.result ? parseWebResearchResult(content) : null;
   if (webKind && ((!entry.result && !inactiveHitlStatus(entry)) || webResult?.kind === "error" || (ok && webResult))) {
@@ -445,6 +456,7 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
         kind={webKind}
         target={webResearchTarget(webKind, toolArgs(entry.call)).value}
         result={webResult}
+        pendingNotice={pendingNotice}
       />
     );
   }
@@ -453,7 +465,15 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
     if (summary) return <HitlChoiceRecap summary={summary} />;
   }
   const callKey = JSON.stringify([entry.call.session_id, entry.call.exchange_id, toolCallId(entry.call)]);
-  const recorded = <RecordedToolDetail key={callKey} entry={entry} decoded={decoded} messages={messages} />;
+  const recorded = (
+    <RecordedToolDetail
+      key={callKey}
+      entry={entry}
+      decoded={decoded}
+      messages={messages}
+      pendingNotice={pendingNotice}
+    />
+  );
   if (!ok) return recorded;
   if (tabularToolKind(name)) {
     const tabular = parseTabularTraceResult(name, content);
@@ -468,7 +488,13 @@ function ToolDetail({ entry, messages }: { entry: Extract<TraceEntry, { kind: "c
         }
       />
     ) : (
-      <RecordedToolDetail key={callKey} entry={entry} decoded={{ content, payload: undefined }} messages={messages} />
+      <RecordedToolDetail
+        key={callKey}
+        entry={entry}
+        decoded={{ content, payload: undefined }}
+        messages={messages}
+        pendingNotice={pendingNotice}
+      />
     );
   }
   if (sqlResult)
@@ -556,7 +582,7 @@ export function TraceDetailDrawer({
         (isError ? (
           <ErrorDetail entry={entry} />
         ) : entry.kind === "combo" ? (
-          <ToolDetail entry={entry} messages={messages} />
+          <ToolDetail entry={entry} messages={messages} status={toolStatusKey(entry, turnOpen, pendingToolCallIds)} />
         ) : (
           <TextDetail entry={entry} />
         ))}

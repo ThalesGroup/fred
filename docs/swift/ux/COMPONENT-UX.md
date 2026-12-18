@@ -749,7 +749,8 @@ Before the first progress message in a running or paused turn, the collapsed
 activity line shows the first three lines of the most recent readable reasoning,
 starting before any tool call. The beginning stays readable as the block streams.
 The preview retains the preceding readable block while a new one has no content.
-Selecting it opens the full reasoning detail. Once progress is available, the
+Selecting it opens the full reasoning panel. The preview is absent while that activity's
+reasoning is displayed in the panel. Once progress is available, the
 agent's short messages stay in the conversation. When reasoning is recorded, the brain icon next to the
 activity title opens its chronological reasoning in `FullReasoningPanel`, a
 resizable right-hand chat panel. Expanded activities show only the tool steps.
