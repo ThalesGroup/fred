@@ -215,25 +215,6 @@ describe("CallableAgentsField", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("says nothing about the limit below it", () => {
-    renderField();
-    openPicker();
-    expect(dialog()!.textContent).not.toContain("capability.agent_delegation.limitReached");
-  });
-
-  it("says why the other boxes are disabled once the limit is reached", () => {
-    // Legal plus 19 picks no longer callable: 20, the maximum.
-    const stale = Array.from({ length: 19 }, (_, i) => ({
-      agent_instance_id: `gone-${i}`,
-      invocation_mode: "autonomous",
-    }));
-    renderField(vi.fn(), [LEGAL, ...stale]);
-    openPicker();
-    expect(dialog()!.querySelector('[role="status"]')?.textContent).toBe("capability.agent_delegation.limitReached");
-    const finance = Array.from(dialog()!.querySelectorAll("label")).find((label) => label.textContent === "Finance")!;
-    expect((document.getElementById(finance.htmlFor) as HTMLInputElement).disabled).toBe(true);
-  });
-
   it("counts unavailable picks apart and keeps them distinguishable in the dialog", () => {
     renderField(vi.fn(), [LEGAL, { agent_instance_id: "5f0f81aa-0000", invocation_mode: "autonomous" }]);
     const summary = host!.querySelector("[class*=count]")!.textContent;

@@ -63,7 +63,6 @@ from pydantic import (
 logger = logging.getLogger(__name__)
 
 TOOL_NAME = "delegate"
-MAX_CALLABLE_AGENTS = 20
 
 InvocationMode = Literal["autonomous", "on_request"]
 # `all`: every agent at the caller's disposal where it is called, so an agent
@@ -90,9 +89,7 @@ class AgentDelegationConfig(BaseModel):
     scope: CallableScope = "all"
 
     # Agents of this scope: a copy to another scope starts with none.
-    callable_agents: ScopePrivate[list[CallableAgent]] = Field(
-        default_factory=list, max_length=MAX_CALLABLE_AGENTS
-    )
+    callable_agents: ScopePrivate[list[CallableAgent]] = Field(default_factory=list)
 
     @field_validator("callable_agents")
     @classmethod

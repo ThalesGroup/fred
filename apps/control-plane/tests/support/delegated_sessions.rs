@@ -331,8 +331,8 @@ async fn a_runtime_reads_profiles_of_usable_agents_for_the_person() {
     let mut expected = vec![f.callee.to_string(), f.caller.to_string()];
     expected.sort();
     assert_eq!(every, expected);
-    // 20 callable agents and the caller itself, read in one request.
-    let mut many: Vec<Uuid> = (0..20).map(|_| Uuid::new_v4()).collect();
+    // Up to 200 agents, the caller among them, read in one request.
+    let mut many: Vec<Uuid> = (0..199).map(|_| Uuid::new_v4()).collect();
     many.push(f.caller);
     let (status, body) = f
         .post(

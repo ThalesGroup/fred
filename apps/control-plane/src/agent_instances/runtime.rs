@@ -197,13 +197,12 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AgentProfilesRequest {
-    /// A configuration's callable agents (at most 20) and the calling agent itself;
-    /// empty for every agent callable from the space.
-    #[schema(max_items = 21)]
+    /// The agents to describe, at most 200; empty for every agent callable from the space.
+    #[schema(max_items = 200)]
     pub agent_instance_ids: Vec<Uuid>,
 }
 
-const PROFILES_LIMIT: usize = 21;
+const PROFILES_LIMIT: usize = CALLABLE_LIMIT as usize;
 
 #[derive(Serialize, ToSchema)]
 pub struct AgentProfile {

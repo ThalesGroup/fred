@@ -19,7 +19,8 @@ empty id list, which older Control Plane versions answer with no agent.
 ## Configuration
 
 No configuration changes are required. On the capability card, editors choose
-between **All agents in this space** (the default) and **Specific agents…**.
+between **All agents in this space** (the default) and **Specific agents…**. Specific
+agents are no longer limited to 20.
 
 ## Upgrade
 

@@ -933,7 +933,6 @@
       },
       "unavailableAgent": "Agent no longer available",
       "unavailableHint": "These agents can no longer be asked. Uncheck them to remove them.",
-      "limitReached": "{{max}} agents maximum: uncheck one to choose another.",
       "summary": {
         "none": "No agent chosen",
         "count_one": "{{count}} agent it can ask",
