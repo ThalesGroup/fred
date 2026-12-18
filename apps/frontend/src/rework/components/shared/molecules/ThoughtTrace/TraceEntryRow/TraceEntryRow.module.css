@@ -32,7 +32,7 @@
   user-select: none;
 }
 
-.skillRow {
+.rowButton {
   border: 0;
   background: transparent;
   width: 100%;
@@ -49,9 +49,12 @@
   min-height: 32px;
 }
 
-.documentReadRow {
+.documentReadRow,
+.group:has(> .documentReadRow) {
   --trace-marker-y: calc(var(--spacing-2xs) + var(--trace-line-h, 1.125rem) / 2);
+}
 
+.documentReadRow {
   align-items: flex-start;
   height: auto;
 }
@@ -88,7 +91,8 @@
    continuous line. Trimming the sequence's two ends is ThoughtTrace's job:
    only it knows which row is first and last, now that reasoning rows sit in
    the same list. */
-.row::before {
+.row::before,
+.group::before {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -99,10 +103,44 @@
   content: "";
 }
 
+.group {
+  --trace-marker-y: 16px;
+
+  position: relative;
+}
+
+.group > .row::before,
+.groupReasoning > button::before,
+.attemptRow::before {
+  content: none;
+}
+
+.attemptRow {
+  margin-left: var(--spacing-l);
+}
+
+.groupReasoning {
+  margin-inline-start: var(--spacing-l);
+}
+
+.groupChevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--on-surface-retreat);
+}
+
 .row:hover,
 .row:focus-visible {
   outline: none;
   background: var(--state-on-surface-focused);
+}
+
+@media (forced-colors: active) {
+  .row:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 
 /* Status dot + step number cluster — its own gap, wider than the gap before
@@ -114,9 +152,7 @@
   gap: var(--spacing-xs);
 }
 
-/* Step number — the only thing that tells two identical tool labels apart at
-   a glance; always visible (a hover-reveal index was too subtle). Fixed width
-   keeps the label column aligned whether or not the row carries a number. */
+/* Fixed slot for numbered attempts and replay's step column. */
 .index {
   flex-shrink: 0;
   width: 18px;
@@ -145,6 +181,19 @@
 }
 .dot_error {
   background: var(--error);
+}
+.dot_active {
+  background: var(--success);
+}
+.dot_muted {
+  background: var(--outline-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dot_active {
+    --pulse-color: var(--success);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
 }
 /* In-progress dots pulse by fading their own colour toward
    surface-container-low, never through opacity — opacity would let the
@@ -199,6 +248,12 @@
 .discriminator::before {
   margin-right: var(--spacing-2xs);
   content: "·";
+}
+
+.toolStatus {
+  flex-shrink: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .documentReadCue::before {

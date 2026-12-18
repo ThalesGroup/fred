@@ -3788,6 +3788,8 @@
       "ariaLabel": "Agent reasoning trace",
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
+      "toolAttempts_one": "{{count}} attempt",
+      "toolAttempts_other": "{{count}} attempts",
       "details": "Details",
       "documentReadStep": {
         "start": "Starts reading",
@@ -3821,7 +3823,7 @@
       "summaryReasoning": "Reasoning {{duration}}",
       "summaryTools_one": "{{count}} tool",
       "summaryTools_other": "{{count}} tools",
-      "thinking": "Thinking…",
+      "thinking": "Thinking...",
       "tabular": {
         "catalogForDocument": "Reading the summary of document “{{name}}”.",
         "catalogForWorkbook": "Reading the workbook summary.",
@@ -3862,7 +3864,10 @@
         "tablesTruncated": "Partial result: other tables or documents may contain this value."
       },
       "toolStatus": {
+        "awaitingConfirmation": "Awaiting confirmation",
+        "cancelled": "Cancelled",
         "failure": "Failed",
+        "interrupted": "Interrupted",
         "running": "Running",
         "success": "Success",
         "unavailable": "Unavailable",
@@ -6816,7 +6821,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Under each answer, expand this summary to see the reasoning and the tools called. When a document is read in parts, each reading step shows whether it starts the read, visits another passage, or reads the same passage again. Select a tool call to see what the tool was asked to do and what it returned."
+          "body": "During a reply, this line shows the latest tool started, with the beginning of the latest reasoning underneath. Select the reasoning to read it in full, or open the line to see the tools and reasoning in order. Open a tool group to see its attempts. After the reply, the collapsed line shows the duration."
         },
         "title": {
           "title": "Rename the conversation",
@@ -7289,7 +7294,7 @@
         },
         "trace": {
           "title": "The agent's search",
-          "body": "This summary shows how the agent worked. After the tour, expand it to see the search it ran in your documents and the excerpts it found."
+          "body": "The activity line shows the latest tool during a reply and the duration at the end. After the tour, expand it to see the search and the passages it found in your documents."
         }
       }
     }

@@ -12,44 +12,50 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { TraceEntry } from "../../../../../utils/traceUtils";
-import { formatLatencyMs, sourceForEntry, statusForEntry, thoughtExtras } from "../../../../../utils/traceUtils";
+import {
+  formatLatencyMs,
+  sourceForEntry,
+  statusForEntry,
+  thoughtExtras,
+  traceEntryKey,
+} from "../../../../../utils/traceUtils";
 import { useTraceDrawer } from "../traceDrawerContext";
 import styles from "./ReasoningRow.module.css";
 
 /** Roughly the three clamped lines the row actually shows. */
 const LABEL_MAX_CHARS = 240;
+const PREVIEW_MAX_CHARS = 1024;
 
-function truncateForLabel(text: string): string {
-  if (text.length <= LABEL_MAX_CHARS) return text;
-  const head = text.slice(0, LABEL_MAX_CHARS);
+function truncatePreview(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const head = text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, "");
   const lastSpace = head.lastIndexOf(" ");
-  return `${(lastSpace > 0 ? head.slice(0, lastSpace) : head).trimEnd()}…`;
+  return `${(lastSpace > head.length - 32 ? head.slice(0, lastSpace) : head).trimEnd()}...`;
 }
 
-/**
- * One reasoning entry, sequenced in the trace where it actually happened.
- *
- * Deliberately NOT a `TraceEntryRow`: reasoning is not a tool step (#2172), so
- * it gets no step number and no status dot. It shares the timeline geometry
- * though — the icon is its marker on the rail, the way the status dot is a tool
- * row's — so the two read as one sequence rather than two stacked lists.
- *
- * `text` and `restated` are supplied rather than derived here: the row is trimmed
- * of what earlier reasoning rows already said, which only `traceRows` can know.
- */
+/** A reasoning entry with the preview prepared by the trace. */
 export function ReasoningRow({
   entry,
   text,
   restated,
   selected,
+  previewFor,
+  focusReturnId,
+  showMarker = true,
+  ref,
 }: {
   entry: TraceEntry;
   text: string;
   restated: boolean;
   selected?: boolean;
+  previewFor?: string;
+  focusReturnId?: string;
+  showMarker?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
   const { openTrace } = useTraceDrawer();
@@ -63,31 +69,31 @@ export function ReasoningRow({
   // earn their place.
   const title = sourceForEntry(entry) === "model_native" ? null : extras.title;
 
-  // Named by its own content, like a tool row is. A turn now holds one reasoning
-  // row per ReAct round, so a fixed label would announce them all identically and
-  // the reasoning itself would never reach assistive tech. The generic label is
-  // kept only for a row that has no text yet — a block that just opened.
-  //
-  // Bounded to roughly what the clamped preview shows: the name has to match the
-  // visible label, and the thread is an aria-live region, so an unbounded one
-  // would have a screen reader read a whole reasoning block aloud — growing, and
-  // re-announced, on every streamed delta. The full text is in the drawer.
-  // A block with nothing new keeps its row — it is still a round, with a duration
-  // and a drawer — but says so instead of repeating what the rows above showed.
+  // Keep the readable beginning stable as more reasoning streams in.
   const previewText = restated ? t("rework.chatTrace.restatedReasoning") : text;
-  const spokenLabel = [title, truncateForLabel(previewText), extras.conclusion].filter(Boolean).join(". ");
+  const displayedText = truncatePreview(previewText, PREVIEW_MAX_CHARS);
+  const labelText = truncatePreview(previewText, LABEL_MAX_CHARS);
+  const spokenLabel = [title, labelText, extras.conclusion].filter(Boolean).join(". ");
+  const fallbackLabel = t(!showMarker && isStreaming ? "rework.chatTrace.thinking" : "rework.chatTrace.openReasoning");
+  const visiblePreview = displayedText || (!showMarker && !spokenLabel ? fallbackLabel : "");
 
   return (
     <button
+      ref={ref}
       type="button"
-      className={styles.row}
+      className={showMarker ? styles.row : `${styles.row} ${styles.textOnly}`}
+      data-trace-entry-key={traceEntryKey(entry)}
+      data-trace-preview-for={previewFor}
+      data-focus-return-id={focusReturnId}
       onClick={() => openTrace(entry)}
       aria-current={selected || undefined}
-      aria-label={spokenLabel || t("rework.chatTrace.openReasoning")}
+      aria-label={spokenLabel || fallbackLabel}
     >
-      <span className={`${styles.marker} ${isStreaming ? styles.markerLive : ""}`} aria-hidden="true">
-        <Icon category="outlined" type="neurology" filled />
-      </span>
+      {showMarker && (
+        <span className={`${styles.marker} ${isStreaming ? styles.markerLive : ""}`} aria-hidden="true">
+          <Icon category="outlined" type="neurology" filled />
+        </span>
+      )}
 
       <span className={styles.content}>
         {title && <span className={styles.title}>{title}</span>}
@@ -95,7 +101,7 @@ export function ReasoningRow({
         {/* Clamped to three lines of the block's OWN content — the restated
             sentences are already gone. Markdown is flattened; the rendered version
             lives in the detail drawer. */}
-        {previewText && <span className={styles.preview}>{previewText}</span>}
+        {visiblePreview && <span className={styles.preview}>{visiblePreview}</span>}
 
         {extras.conclusion && <span className={styles.conclusion}>{extras.conclusion}</span>}
       </span>

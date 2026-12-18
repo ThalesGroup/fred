@@ -3788,6 +3788,8 @@
       "ariaLabel": "Trace de raisonnement de l'agent",
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
+      "toolAttempts_one": "{{count}} tentative",
+      "toolAttempts_other": "{{count}} tentatives",
       "details": "Détails",
       "documentReadStep": {
         "start": "Commence la lecture",
@@ -3821,7 +3823,7 @@
       "summaryReasoning": "Réflexion {{duration}}",
       "summaryTools_one": "{{count}} outil",
       "summaryTools_other": "{{count}} outils",
-      "thinking": "Réflexion en cours…",
+      "thinking": "Réflexion en cours...",
       "tabular": {
         "catalogForDocument": "Lecture du sommaire du document « {{name}} ».",
         "catalogForWorkbook": "Lecture du sommaire du classeur.",
@@ -3862,7 +3864,10 @@
         "tablesTruncated": "Résultat partiel : d'autres tables ou documents peuvent contenir cette valeur."
       },
       "toolStatus": {
+        "awaitingConfirmation": "En attente de confirmation",
+        "cancelled": "Annulé",
         "failure": "Échec",
+        "interrupted": "Interrompu",
         "running": "En cours",
         "success": "Succès",
         "unavailable": "Indisponible",
@@ -6816,7 +6821,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Lorsqu'un document est lu en plusieurs fois, les étapes distinguent le début de la lecture, les autres passages et les relectures. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
+          "body": "Pendant la réponse, cette ligne affiche le dernier outil lancé, avec le début du dernier raisonnement en dessous. Sélectionnez le raisonnement pour le lire en entier, ou dépliez la ligne pour voir les outils et raisonnements dans l'ordre. Dépliez un groupe pour retrouver ses tentatives. À la fin de la réponse, la ligne repliée indique la durée."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -7289,7 +7294,7 @@
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
+          "body": "La ligne d'activité affiche le dernier outil lancé pendant la réponse, puis la durée. Après le parcours, dépliez-la pour voir la recherche et les extraits retrouvés dans vos documents."
         }
       }
     }
