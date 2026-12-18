@@ -82,17 +82,21 @@ Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
 ## Suivre l'activité d'une réponse
 
 La ligne d'activité affiche **Réflexion en cours...**, puis le dernier outil
-lancé. Le nom reste affiché pendant les relances du même outil. La ligne
-indique **En attente de confirmation** lors d'une demande de validation, puis
-résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la trace
-d'exécution de cette réponse.
+lancé. Le nom reste affiché pendant les relances au sein d'une même activité.
+La ligne indique **En attente de confirmation** lors d'une demande de validation.
+Sélectionnez-la pour déplier le détail de cette activité.
 
-Pendant la réponse ou une attente de confirmation, la ligne repliée affiche
-juste en dessous le début du dernier raisonnement disponible, dès avant le
-premier outil. Les trois premières lignes restent lisibles au fil de l'arrivée
-du texte. Sélectionnez l'aperçu pour lire le raisonnement complet ou dépliez la
-ligne d'activité pour le retrouver dans la chronologie. À la fin, la ligne
-repliée résume la durée.
+Pendant une tâche longue, l'agent peut publier de brefs messages d'avancement
+pour expliquer ce qu'il a fait et ce qu'il prépare. Chaque message clôt
+l'activité précédente avec son récapitulatif de durée. Le prochain outil démarre
+une nouvelle ligne d'activité, même s'il s'agit du même outil. Les messages
+restent dans le chat après la réponse.
+
+Jusqu'au premier message d'avancement, la ligne d'activité affiche le début du
+dernier raisonnement disponible. Les trois premières lignes restent lisibles
+au fil de l'arrivée du texte. Sélectionnez l'aperçu pour lire le raisonnement
+complet. Après le premier message d'avancement, dépliez chaque activité pour
+retrouver ses raisonnements et ses appels d'outils.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
 nom de l'outil, jusqu'aux tentatives en cours dans
@@ -100,8 +104,8 @@ le détail déplié. Le résumé final est statique.
 
 Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
 verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
-termine son tour, la pastille passe au rouge si toutes les tentatives ont
-échoué.
+termine son activité ou son tour, la pastille passe au rouge si toutes les
+tentatives ont échoué.
 
 Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, le
 début de son dernier raisonnement apparaît juste en dessous.

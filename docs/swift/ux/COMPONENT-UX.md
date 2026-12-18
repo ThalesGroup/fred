@@ -729,10 +729,11 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
-The chat shows a single activity line before the answer. It starts with
-Thinking, shows the latest tool started while the turn runs, and switches to
-Awaiting confirmation for an approval pause. The duration summary appears at
-completion. Thinking and each newly started tool's name appear letter by letter,
+The chat shows compact activity lines between assistant progress messages and
+before the final answer. The current line starts with Thinking, shows the latest
+tool started, and switches to Awaiting confirmation for an approval pause. A
+progress message or the end of the turn closes the activity and displays its
+duration summary. Thinking and each newly started tool's name appear letter by letter,
 then an apricot reflection and the chat gradient's cyan, indigo, peach
 and rose stops travel across the text. Each accent mixes into the normal
 text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
@@ -740,17 +741,18 @@ Opening the timeline shows the same wave on the tool group and running
 attempts, staggered from one level to the next. Retries keep the current label
 and join the same sequence. Reduced motion displays the full label immediately.
 
-The timeline starts collapsed for each turn. The disclosure keeps its state
-while that turn streams, pauses or finishes. Explicit skill pins at the start
-of a turn stay visible. A search result can open its matching turn and group.
+Each activity section starts collapsed. Its disclosure keeps its state while
+the section streams, pauses or finishes. Explicit skill pins at the start of
+the turn stay visible. A search result can open its matching activity and group.
 
-During a running or paused managed chat turn, the collapsed activity line
-shows the first three lines of the most recent readable reasoning block,
-starting before any tool call. The beginning stays readable as the block
-streams. The preview retains the preceding readable block while a new one has
-no content. Selecting the preview opens the full reasoning detail. Expanding
-the activity places the latest block in the visible timeline. A completed
-collapsed turn presents its summary.
+Before the first progress message in a running or paused turn, the collapsed
+activity line shows the first three lines of the most recent readable reasoning,
+starting before any tool call. The beginning stays readable as the block streams.
+The preview retains the preceding readable block while a new one has no content.
+Selecting it opens the full reasoning detail. Once progress is available, the
+agent's short messages stay in the conversation and reasoning stays within its
+activity section. Expanding an activity places its reasoning in the visible
+timeline. A completed collapsed activity presents its summary.
 If the live preview disappears while its details are open, closing the detail
 returns keyboard focus to the activity disclosure.
 
@@ -775,7 +777,8 @@ on the main timeline below it. Opening the group places every block once in
 order among its attempts. If the next call uses a different tool, the
 intervening reasoning appears between the groups. Calls emitted in a single
 tool round share the recorded model-native reasoning block. The current group is green
-until another tool starts or the turn ends. A closed group remains green while
+until another tool starts, a progress message closes the activity, or the turn
+ends. A closed group remains green while
 results are outstanding and turns red only if every attempt failed. Completed
 groups and attempts show their outcome next to the tool name. Approval pauses
 keep the turn open, and user cancellations have a distinct status.
@@ -2215,11 +2218,17 @@ _(none)_
 **Location:** `src/rework/components/shared/organisms/AssistantTurn/AssistantTurn.tsx`
 **Status:** `Functional`
 
+One assistant turn interleaves independently collapsible activities with
+confirmed user-facing progress prose. The progress messages persist with the
+original trace and history ranks. Only the final answer owns the turn's copy
+and fork actions, sources, artifacts and usage footer. Search navigation targets
+the matching progress prose, and late tool results stay with the original call.
+
 #### Open UX issues
 
-- **`ThoughtTrace` + `AssistantMessage` stacking** — components now stack vertically (trace on top,
-  reply below) per spec §1.2. Previous implementation placed them side-by-side. Validate on a real
-  conversation that the vertical flow reads well, particularly when `ThoughtTrace` is long.
+- **Vertical activity and message flow** - validate the spacing of alternating
+  compact activities, progress prose and the final answer, including a long
+  expanded activity.
 
 - **`max-width: 75%`** on `AssistantTurn` — validates alignment with the `MessageBubble` assistant
   variant. Confirm both are visually consistent across viewport widths.

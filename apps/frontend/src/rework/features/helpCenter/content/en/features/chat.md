@@ -77,24 +77,28 @@ Servers listed under **Enterprise SSO** share one sign-in session.
 ## Following a reply's activity
 
 The activity line starts with **Thinking...**, then shows the latest tool
-started. Retries of that tool keep the same label. The line shows **Awaiting
-confirmation** during an approval pause and summarizes the duration after the
-reply. Select the line to open the execution trace for that reply.
+started. Retries within the same activity keep its label. The line shows
+**Awaiting confirmation** during an approval pause. Select the line to open
+the activity's execution trace.
 
-While a reply is in progress or awaiting confirmation, the collapsed line
-also shows the beginning of the latest available reasoning, starting before
-the first tool. The first three lines remain readable as the rest of the text
-arrives. Select the preview to read the complete reasoning, or open the
-activity line to see it in the timeline. A completed, collapsed reply shows
-its duration summary.
+During longer tasks, the agent can write short progress messages about what it
+has done and what it will do next. Each message closes the preceding activity
+with its duration summary. The next tool starts a new activity line, even when
+it uses the same tool. The messages remain in the chat after the reply.
+
+Until the first progress message, the collapsed activity also shows the
+beginning of the latest available reasoning. The first three lines remain
+readable as the rest of the text arrives. Select the preview to read the
+complete reasoning. After the first progress message, expand an activity to
+see all of its recorded reasoning and tool calls.
 
 A subtle colour wave moves across Thinking and the current tool's label, continuing through any open tool details to the attempts still
 running. The completed summary is static.
 
 Consecutive calls to the same tool share a row. Its indicator stays green
 while the group is in progress. When the agent moves to another tool or
-finishes the turn, the group can turn red once every attempt has reported a
-failure.
+finishes the activity or turn, the group can turn red once every attempt has
+reported a failure.
 
 A tool row shows its outcome next to its name. For a collapsed group, the
 beginning of its latest reasoning appears on the timeline below it. Expand

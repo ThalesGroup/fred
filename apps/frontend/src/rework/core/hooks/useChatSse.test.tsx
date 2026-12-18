@@ -92,6 +92,7 @@ vi.mock("../../../security/KeycloakService", () => ({
 import { KeyCloakService } from "../../../security/KeycloakService";
 import { requestSidePanelOpen } from "../../features/capabilities/sidePanelOpenRequestSlice";
 import { groupTraceEntries } from "../../utils/traceUtils";
+import { ASSISTANT_PROGRESS_THOUGHT_TITLE, isCompletedAssistantProgress } from "../../utils/assistantProgress";
 import { toolFailureDetail } from "../../utils/toolFailureTrace";
 import { projectToolDetail } from "../../utils/toolDetailProjection";
 
@@ -2199,6 +2200,114 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     },
   );
 
+  it("positions a refused approval before subsequent marked progress despite optimistic cancellation", async () => {
+    const approval: RuntimeAwaitingHumanEvent = {
+      ...hitlEvent,
+      payload: {
+        ...hitlEvent.payload,
+        stage: "tool_approval",
+        question: "Proceed?",
+        choices: [{ id: "cancel", label: "Cancel" }],
+      },
+    };
+    const frames = [
+      { kind: "steered_user_message", message_id: "steer", content: "Check the other document", rank: 5 },
+      {
+        kind: "thought_start",
+        rank: 6,
+        thought_id: "progress-after-cancel",
+        title: ASSISTANT_PROGRESS_THOUGHT_TITLE,
+        source: "model_native",
+        phase: "planning",
+      },
+      { kind: "thought_delta", thought_id: "progress-after-cancel", delta: "I will use another approach." },
+      { kind: "thought_end", thought_id: "progress-after-cancel" },
+      { kind: "tool_call", rank: 7, call_id: "next", tool_name: "read_document", arguments: {} },
+      { kind: "tool_result", rank: 8, call_id: "next", content: "ok" },
+      { kind: "final", rank: 9, content: "Done." },
+    ];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(""), { status: 200 }),
+      );
+    mount();
+    act(() =>
+      latest.replaceAllMessages([
+        {
+          session_id: "session-1",
+          exchange_id: "exch-1",
+          rank: 0,
+          timestamp: new Date().toISOString(),
+          role: "user",
+          channel: "final",
+          parts: [{ type: "text", text: "Analyze the file." }],
+        },
+        {
+          session_id: "session-1",
+          exchange_id: "exch-1",
+          rank: 1,
+          timestamp: new Date().toISOString(),
+          role: "assistant",
+          channel: "thought",
+          parts: [{ type: "text", text: "I need permission to read the file." }],
+          metadata: {
+            extras: {
+              thought_id: "progress-before",
+              phase: "planning",
+              title: ASSISTANT_PROGRESS_THOUGHT_TITLE,
+              source: "model_native",
+            },
+          },
+        },
+        {
+          session_id: "session-1",
+          exchange_id: "exch-1",
+          rank: 2,
+          timestamp: new Date().toISOString(),
+          role: "assistant",
+          channel: "tool_call",
+          parts: [{ type: "tool_call", call_id: "call-1", name: "old_tool", args: {} }],
+        },
+        {
+          session_id: "session-1",
+          exchange_id: "exch-1",
+          rank: 3,
+          timestamp: new Date().toISOString(),
+          role: "system",
+          channel: "hitl_request",
+          parts: [
+            {
+              type: "hitl_request",
+              stage: "tool_approval",
+              question: "Proceed?",
+              interrupt_id: "interrupt-a",
+              choices: [{ id: "cancel", label: "Cancel" }],
+            },
+          ],
+        },
+      ]),
+    );
+    await act(async () => {
+      expect(await latest.sendHitlResume(approval, "cancel")).toBe(true);
+    });
+    const reply = latest.messages.find((message) => message.channel === "hitl_response");
+    const progress = latest.messages.find(
+      (message) => message.metadata?.extras?.thought_id === "progress-after-cancel",
+    );
+    expect(reply?.rank).toBe(4);
+    expect(progress?.rank).toBe(6);
+    const rows = toThreadMessages(latest.messages, false);
+    const row = rows.find((message) => message.role === "hitl_response");
+    expect(row?.activityAnchor?.rank).toBe(4);
+    const [beforeSteer, afterSteer] = rows.filter((message) => message.role === "assistant");
+    expect(groupTraceEntries(beforeSteer.traceMessages).filter((entry) => entry.kind === "combo")).toHaveLength(1);
+    expect(afterSteer.traceMessages.some((message) => message.metadata?.extras?.cancelled_by_user === true)).toBe(
+      false,
+    );
+    fetchSpy.mockRestore();
+  });
+
   it("does not duplicate an existing tool approval prompt when showing its answer", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
@@ -2673,6 +2782,49 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
         fetchSpy.mockRestore();
       },
     );
+
+    it("commits marked progress once across a background turn and retains the actual final answer", async () => {
+      mount();
+      const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
+      const update = "I found the document.";
+      await act(async () => {
+        stream.push({ kind: "assistant_delta", delta: update });
+        stream.push({
+          kind: "thought_start",
+          rank: 2,
+          thought_id: "p1",
+          phase: "planning",
+          source: "model_native",
+          title: ASSISTANT_PROGRESS_THOUGHT_TITLE,
+        });
+        stream.push({ kind: "thought_delta", thought_id: "p1", delta: update });
+      });
+      expect(latest.messages.some((message) => message.channel === "thought" && text(message) === update)).toBe(true);
+      expect(latest.messages.filter(isCompletedAssistantProgress)).toHaveLength(0);
+      expect(latest.messages.some((message) => message.channel === "final" && text(message) === update)).toBe(true);
+      act(() => latest.reset());
+      stream.push({ kind: "thought_end", thought_id: "p1" });
+      stream.push({ kind: "tool_call", rank: 3, call_id: "read", tool_name: "read_document", arguments: {} });
+      stream.push({ kind: "tool_result", rank: 4, call_id: "read", content: "ok" });
+      stream.push({ kind: "assistant_delta", delta: "The result is ready." });
+      await act(async () => vi.waitFor(() => expect(latest.adoptBackgroundTurn("session-1")).toBe(true)));
+      expect(latest.messages.filter(isCompletedAssistantProgress)).toHaveLength(1);
+      expect(latest.messages.filter((message) => message.channel === "final" && text(message) === update)).toHaveLength(
+        0,
+      );
+      await act(async () => {
+        stream.push({ kind: "final", rank: 5, content: "The result is ready." });
+        stream.close();
+        await sendPromise;
+      });
+      const rows = latest.messages.filter(
+        (message) =>
+          message.role === "assistant" && (message.channel === "final" || isCompletedAssistantProgress(message)),
+      );
+      expect(rows.map(text)).toEqual([update, "The result is ready."]);
+      expect(rows.map((message) => message.rank)).toEqual([2, 5]);
+      fetchSpy.mockRestore();
+    });
 
     it("keeps streaming after its view unmounts and hands the full thread back", async () => {
       mount();

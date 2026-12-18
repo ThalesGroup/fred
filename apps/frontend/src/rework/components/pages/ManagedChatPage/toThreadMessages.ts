@@ -27,6 +27,7 @@ import type {
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import type { RawUiPart } from "@rework/types/parts";
 import type { ThreadMessage } from "@rework/types/thread";
+import { isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
 import type { TokenUsage } from "@rework/types/conversation";
 import type { SessionAttachment } from "@rework/types/attachments";
 import {
@@ -412,6 +413,9 @@ export function toThreadMessages(
     }
 
     let traceMessages = msgs.filter((m) => isTraceChannel(m.channel) && !isPauseMetadata(m));
+    const hasProgress = traceMessages.some(isCompletedAssistantProgress);
+    const activityAnchor = (rank: number) =>
+      hasProgress ? { activityAnchor: { assistantId: `${eid}:assistant`, rank } } : {};
     const resolvedCallIds = new Set(
       traceMessages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_result" ? [p.call_id] : []))),
     );
@@ -458,6 +462,7 @@ export function toThreadMessages(
       if (!(isLast && !hitlRespMsg && !inactive) && !(requestPart?.stage === "agent_question" && hitlRespMsg)) {
         result.push({
           id: `${eid}:hitl_req:${pairId}`,
+          ...activityAnchor(hitlReqMsg.rank),
           role: "hitl_request",
           text: requestPart?.question ?? "",
           isStreaming: false,
@@ -489,6 +494,7 @@ export function toThreadMessages(
         }
         result.push({
           id: `${eid}:hitl_resp:${pairId}`,
+          ...activityAnchor(hitlRespMsg.rank),
           historyRanks: [hitlRespMsg.rank],
           role: "hitl_response",
           text:
@@ -527,6 +533,7 @@ export function toThreadMessages(
       if (!response?.text || response.skipped) continue;
       result.push({
         id: `${eid}:hitl_resp_rank:${message.rank}`,
+        ...activityAnchor(message.rank),
         historyRanks: [message.rank],
         role: "hitl_response",
         text: response.text,

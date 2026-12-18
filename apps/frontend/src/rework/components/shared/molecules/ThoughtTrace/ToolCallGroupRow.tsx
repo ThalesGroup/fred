@@ -40,6 +40,7 @@ const TOOL_STATUS = {
 interface ToolCallGroupRowProps {
   group: ToolCallGroup;
   turnOpen: boolean;
+  acceptsMoreAttempts: boolean;
   animateTools: boolean;
   pendingToolCallIds?: readonly string[] | null;
   expanded: boolean;
@@ -57,6 +58,7 @@ interface ToolCallGroupRowProps {
 export function ToolCallGroupRow({
   group,
   turnOpen,
+  acceptsMoreAttempts,
   animateTools,
   pendingToolCallIds,
   expanded,
@@ -70,7 +72,7 @@ export function ToolCallGroupRow({
 
   const [{ entry: first, reasoningAfter: firstReasoning }] = group.attempts;
   const statuses = group.attempts.map(({ entry }) => toolAttemptStatus(entry, turnOpen, pendingToolCallIds));
-  const status = toolGroupStatus(statuses, group.last && turnOpen);
+  const status = toolGroupStatus(statuses, group.last && acceptsMoreAttempts);
   const { dot } = TOOL_STATUS[status];
   const labelForStatus = (value: ToolCallStatus) => t(`rework.chatTrace.toolStatus.${TOOL_STATUS[value].label}`);
   const statusLabel = labelForStatus(status);

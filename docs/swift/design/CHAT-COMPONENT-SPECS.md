@@ -164,11 +164,11 @@ Hint text: `"Les agents Fred peuvent faire des erreurs · Shift+Entrée pour sau
 ### 1.1 Concept
 
 Progressive-disclosure component that renders the agent's internal reasoning
-and tool usage. It sits at the top of an `AssistantTurn` and uses a
-**vertical timeline metaphor**.
-
-Each turn starts with the timeline collapsed. The activity line stays visible
-through the turn and shows its current status:
+and tool usage. It uses a vertical timeline within an `AssistantTurn`.
+Confirmed assistant progress messages divide the turn into activity sections.
+Each section starts collapsed, retains its own disclosure choice and shows its
+static summary once the next progress message closes it. The active section
+shows its current status:
 
 | State | Label |
 | --- | --- |
@@ -196,12 +196,12 @@ Rules (see `CHAT-UI-BACKLOG.md §1.6` for the full grouping algorithm):
 - ordered by `rank` ascending
 
 In chat, the timeline groups successive entries with the same tool name
-within a turn. A collapsed group streams its latest reasoning on its own
+within an activity section. A collapsed group streams its latest reasoning on its own
 timeline row. Expanding the group places that block in the chronological
 list of reasoning and attempts. The main timeline omits step numbers for both
 groups and standalone tool calls. Numbering is kept for attempts within a group.
 Reasoning that introduces a different tool appears between the tool rows.
-A different tool or the end of the turn closes the group.
+A different tool, a progress message or the end of the turn closes the group.
 The [component UX](../ux/COMPONENT-UX.md#thoughttrace) defines its status
 indicator and attempt details.
 
@@ -226,11 +226,12 @@ Completed attempts and approval pauses use static labels. Reduced motion
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.
 
-While the turn is running or awaiting confirmation, a collapsed activity line
-shows the last readable reasoning block below its label, including before the
-first tool. The preview shows its first three lines as they arrive, so the
-beginning stays readable. Selecting it opens the complete reasoning detail.
-Opening the activity moves the preview into the chronological trace. Reasoning blocks
+Until the first progress message of a turn, the live collapsed activity line
+shows the latest readable reasoning below its label, including before the
+first tool or while awaiting confirmation. The first three lines stay readable
+as text arrives. Selecting the preview opens the full reasoning detail. Once
+the agent has published progress, its prose remains in the chat and the
+reasoning is accessible by expanding each corresponding activity. Reasoning blocks
 appear between the attempts or groups that actually bracket them. Calls
 emitted as one batch share the reasoning recorded for that round. A completed
 collapsed activity presents its duration summary.
@@ -563,8 +564,13 @@ interface AssistantTurnProps {
 }
 ```
 
-`ThoughtTrace` receives the raw `ChatMessage[]` steps filtered to trace channels.
-`AssistantMessage` receives the current text and streaming state.
+`AssistantTurn` partitions its raw trace messages at completed progress
+blocks. Each `ThoughtTrace` receives the ordered activity for its section, with
+late results attached to their original calls and document-reading context
+shared across the turn. Progress text uses `AssistantMessage` between the
+sections. The final `AssistantMessage` receives the answer text and streaming
+state, and owns the existing answer actions. Search selects progress by its
+original history rank.
 `SourcesPanel` receives `sources` — renders null when the array is empty.
 
 ---

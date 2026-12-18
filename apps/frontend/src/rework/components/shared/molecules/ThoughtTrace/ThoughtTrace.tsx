@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
-import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
+import { documentReadTraceSteps, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
 import type { TraceEntry, TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
   entryLabel,
@@ -56,6 +56,10 @@ interface ThoughtTraceProps {
   alwaysExpanded?: boolean;
   partialHistory?: boolean;
   groupToolAttempts?: boolean;
+  turnOpen?: boolean;
+  showCollapsedReasoningPreview?: boolean;
+  showInitialSkillPins?: boolean;
+  getDocumentReadSteps?: () => ReadonlyMap<string, DocumentReadTraceStep>;
 }
 
 function useSummaryLabel(summary: TraceSummary, running: boolean, activeTool?: ChatMessage): string {
@@ -90,26 +94,26 @@ export function ThoughtTrace({
   alwaysExpanded = false,
   partialHistory = false,
   groupToolAttempts = false,
+  turnOpen,
+  showCollapsedReasoningPreview = true,
+  showInitialSkillPins = true,
+  getDocumentReadSteps,
 }: ThoughtTraceProps) {
   const { t } = useTranslation();
   // Memoized: this fold runs on every streamed delta, and the page re-renders
   // for reasons of its own on top of that.
   const entries = useMemo(() => groupTraceEntries(messages), [messages]);
   const initialSkillCount = useMemo(() => {
+    if (!showInitialSkillPins) return 0;
     const nextActivity = entries.findIndex((entry) => {
       const load = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
       return !load || load.origin !== "user" || load.child;
     });
     return nextActivity < 0 ? entries.length : nextActivity;
-  }, [entries]);
+  }, [entries, showInitialSkillPins]);
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const running = groupToolAttempts ? !done : summary.running;
-  const showLiveReasoning = groupToolAttempts && (running || summary.awaitingConfirmation);
-  const latestReasoning = useMemo(
-    () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
-    [entries, initialSkillCount, showLiveReasoning],
-  );
   const showLiveActivity = groupToolAttempts && running && !summary.awaitingConfirmation;
   const activeTool = useMemo(
     () => (showLiveActivity ? latestToolRunCall(messages) : undefined),
@@ -125,6 +129,12 @@ export function ThoughtTrace({
   const previewKey = `${traceId}-preview`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
+  const showLiveReasoning =
+    groupToolAttempts && (running || summary.awaitingConfirmation) && (expanded || showCollapsedReasoningPreview);
+  const latestReasoning = useMemo(
+    () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
+    [entries, initialSkillCount, showLiveReasoning],
+  );
   const [groupChoices, setGroupChoices] = useState(() => new Map<string, TraceExpansionChoice>());
   // The trace can close when a search match changes.
   if (!expanded && groupChoices.size > 0) setGroupChoices(new Map());
@@ -151,8 +161,8 @@ export function ThoughtTrace({
     return disclosures;
   }, [groupChoices, rows, searchMatchCall]);
   const readSteps = useMemo(
-    () => (expanded ? documentReadTraceSteps(entries, partialHistory) : undefined),
-    [entries, expanded, partialHistory],
+    () => (expanded ? (getDocumentReadSteps?.() ?? documentReadTraceSteps(entries, partialHistory)) : undefined),
+    [entries, expanded, partialHistory, getDocumentReadSteps],
   );
   const hasActivities = entries.length > initialSkillCount;
   const showHeader = hasActivities || (groupToolAttempts && running);
@@ -199,7 +209,7 @@ export function ThoughtTrace({
         key={traceEntryKey(entry)}
         entry={entry}
         index={index}
-        documentReadStep={readSteps?.get(entry)}
+        documentReadStep={callId ? readSteps?.get(callId) : undefined}
         selected={traceEntryKey(entry) === selectedEntryKey}
         pendingToolCallIds={pendingToolCallIds}
         searchMatch={callId !== undefined && callId === searchMatchCall?.callId}
@@ -330,7 +340,8 @@ export function ThoughtTrace({
               <ToolCallGroupRow
                 key={key}
                 group={toolGroup}
-                turnOpen={!done || summary.awaitingConfirmation}
+                turnOpen={turnOpen ?? (!done || summary.awaitingConfirmation)}
+                acceptsMoreAttempts={!done || summary.awaitingConfirmation}
                 animateTools={showLiveActivity}
                 pendingToolCallIds={pendingToolCallIds}
                 expanded={expanded}

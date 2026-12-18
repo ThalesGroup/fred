@@ -6821,7 +6821,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Pendant la réponse, cette ligne affiche le dernier outil lancé, avec le début du dernier raisonnement en dessous. Sélectionnez le raisonnement pour le lire en entier, ou dépliez la ligne pour voir les outils et raisonnements dans l'ordre. Dépliez un groupe pour retrouver ses tentatives. À la fin de la réponse, la ligne repliée indique la durée."
+          "body": "Cette ligne affiche l'activité en cours ou son récapitulatif de durée. Pendant une réponse longue, des messages d'avancement peuvent apparaître entre les lignes d'activité et restent dans la conversation. Dépliez une activité pour voir ses raisonnements et outils dans l'ordre, puis un groupe pour retrouver ses tentatives."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -7294,7 +7294,7 @@
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "La ligne d'activité affiche le dernier outil lancé pendant la réponse, puis la durée. Après le parcours, dépliez-la pour voir la recherche et les extraits retrouvés dans vos documents."
+          "body": "Les lignes d'activité affichent le dernier outil lancé pendant la réponse, puis leur durée. L'agent peut séparer ses activités par des messages d'avancement. Après le parcours, dépliez les lignes concernées pour voir la recherche et les extraits retrouvés dans vos documents."
         }
       }
     }

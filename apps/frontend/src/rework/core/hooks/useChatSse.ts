@@ -54,7 +54,7 @@ import type {
   ToolResultRuntimeEvent,
   TurnPersistedEvent,
 } from "../../../slices/runtime/runtimeOpenApi";
-import { toolResultCallId, upsertOne } from "./chatSseUtils";
+import { isOptimisticCancelledToolResult, toolResultCallId, upsertOne } from "./chatSseUtils";
 import {
   detachTurn,
   readTurnMessages,
@@ -980,6 +980,7 @@ export function useChatSse(
                   thought_id: thoughtId,
                   phase: buf.phase,
                   title: buf.title ?? null,
+                  source: buf.source ?? null,
                   conclusion: "Error",
                   duration_ms: null,
                 },
@@ -1122,7 +1123,7 @@ export function useChatSse(
       onAccepted?.();
 
       const visibleRanks = readTurnMessages(turn)
-        .filter((message) => message.rank >= 0)
+        .filter((message) => message.rank >= 0 && !isOptimisticCancelledToolResult(message))
         .map((message) => message.rank);
       const resumeAnswers = (body.resume_payload as { answers?: unknown[] } | null | undefined)?.answers;
       const openingSlots = body.pending_message_id
@@ -1703,10 +1704,17 @@ export function useChatSse(
                     toolResultCallId(x) === call.tool_call_id,
                 );
                 if (alreadyResolved) return;
+                const originalCall = next.find(
+                  (message) =>
+                    message.session_id === pending.session_id &&
+                    message.exchange_id === pending.exchange_id &&
+                    message.channel === "tool_call" &&
+                    message.parts.some((part) => part.type === "tool_call" && part.call_id === call.tool_call_id),
+                );
                 next = upsertOne(next, {
                   session_id: pending.session_id,
                   exchange_id: pending.exchange_id,
-                  rank: rankBase + i,
+                  rank: originalCall?.rank ?? rankBase + i,
                   timestamp: cancelTs,
                   role: "tool",
                   channel: "tool_result",
@@ -1722,7 +1730,12 @@ export function useChatSse(
               // The SSE resume does not emit HITL history rows. Mirror the accepted
               // answer now; a later history load replaces these with persisted rows.
               let next = readTurnMessages(turn);
-              let rank = next.reduce((max, message) => Math.max(max, message.rank), 0) + 1;
+              // Fallback cancellation placeholders use temporary high ranks outside the history sequence.
+              let rank =
+                next.reduce(
+                  (max, message) => (isOptimisticCancelledToolResult(message) ? max : Math.max(max, message.rank)),
+                  0,
+                ) + 1;
               const timestamp = new Date().toISOString();
               for (const item of answersToMirror) {
                 const itemPayload = item.event.payload;

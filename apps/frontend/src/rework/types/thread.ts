@@ -31,6 +31,8 @@ import type { HitlAnswerSummary } from "../utils/hitlAnswerSummary";
 export interface ThreadMessage {
   id: string;
   historyRanks?: readonly number[];
+  /** Positions saved confirmation cards between a turn's progress messages. */
+  activityAnchor?: { assistantId: string; rank: number };
   role: "user" | "assistant" | "hitl_request" | "hitl_response";
   text: string;
   isStreaming: boolean;

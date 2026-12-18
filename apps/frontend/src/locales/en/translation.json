@@ -6821,7 +6821,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "During a reply, this line shows the latest tool started, with the beginning of the latest reasoning underneath. Select the reasoning to read it in full, or open the line to see the tools and reasoning in order. Open a tool group to see its attempts. After the reply, the collapsed line shows the duration."
+          "body": "This line shows the current activity or its duration. During longer replies, progress messages can appear between activity lines and stay in the conversation. Expand any activity to see its reasoning and tools in order, then open a tool group to see its attempts."
         },
         "title": {
           "title": "Rename the conversation",
@@ -7294,7 +7294,7 @@
         },
         "trace": {
           "title": "The agent's search",
-          "body": "The activity line shows the latest tool during a reply and the duration at the end. After the tour, expand it to see the search and the passages it found in your documents."
+          "body": "Activity lines show the latest tool during a reply and their duration at the end. The agent may separate activities with progress messages. After the tour, expand the relevant lines to see the search and the passages found in your documents."
         }
       }
     }
