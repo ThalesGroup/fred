@@ -19,38 +19,28 @@ import { useFrontendProperties } from "../../../../../hooks/useFrontendPropertie
 import type { HomeAgent } from "../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
 import styles from "./CompactAgentCard.module.scss";
 
-interface CompactAgentCardProps {
-  instance: HomeAgent;
-  teamId: string;
-  /** Display name of the agent's origin team (or the personal-space label),
-   * shown above the agent name. */
-  teamName?: string;
-}
-
-/** A stripped-down `AgentCard` for the Home "recently used agents" row: icon +
- * name + role, no more-menu / chat / info affordances. The whole tile is a
- * single link — clicking it enters the agent's team and opens a fresh
- * conversation (managed-chat with no `?session`, same target as AgentCard's
- * Chat button). Only ever rendered for enabled, resolvable agents, so it needs
- * no disabled/suspended state. */
-export default function CompactAgentCard({ instance, teamId, teamName }: CompactAgentCardProps) {
+/** A stripped-down `AgentCard` for the Home "recent agents" grid: icon, name,
+ * its space and a short description, no more-menu / chat / info affordances.
+ * The whole tile is a single link — clicking it enters the agent's space and
+ * opens a fresh conversation (managed-chat with no `?session`, same target as
+ * AgentCard's Chat button). Only ever rendered for enabled, resolvable agents,
+ * so it needs no disabled/suspended state. */
+export default function CompactAgentCard({ agent }: { agent: HomeAgent }) {
   const { agentIconName } = useFrontendProperties();
-  const iconName = resolveAgentIcon(instance, agentIconName);
+  const description = agent.description?.trim() || agent.role;
 
   return (
-    <Link to={`/team/${teamId}/managed-chat/${instance.agent_instance_id}`} className={styles.card}>
-      <span className={styles.icon}>
-        <Icon category="outlined" type={iconName} />
-      </span>
+    <Link to={`/team/${agent.space_id}/managed-chat/${agent.agent_instance_id}`} className={styles.card}>
       <span className={styles.identity}>
-        {teamName && <span className={styles.team}>{teamName}</span>}
-        <span className={styles.name} title={instance.display_name}>
-          {instance.display_name}
+        <span className={styles.icon}>
+          <Icon category="outlined" type={resolveAgentIcon(agent, agentIconName)} />
         </span>
-        <span className={styles.role} title={instance.role}>
-          {instance.role}
+        <span className={styles.names}>
+          <span className={styles.name}>{agent.display_name}</span>
+          <span className={styles.team}>{agent.space_name}</span>
         </span>
       </span>
+      {description && <span className={styles.description}>{description}</span>}
     </Link>
   );
 }

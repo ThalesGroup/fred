@@ -7,9 +7,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { configureStore } from "@reduxjs/toolkit";
 import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { MySpace } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { INSTANCE, SPACES } from "../../TeamAgentsPage/weaverAgentFixtures";
-import { promptFixture, promptSummaryFixture } from "../../PromptsPage/weaverPromptFixtures";
+import type { MySpace } from "../../../slices/controlPlane/controlPlaneOpenApi";
+import { INSTANCE, SPACES } from "@components/pages/TeamAgentsPage/weaverAgentFixtures";
+import { promptFixture, promptSummaryFixture } from "@components/pages/PromptsPage/weaverPromptFixtures";
 
 const h = vi.hoisted(() => ({
   context: { currentData: undefined as MySpace[] | undefined, isFetching: false, isError: false },
@@ -24,15 +24,15 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => h.navigate }));
-vi.mock("../../../../../hooks/useFrontendProperties", () => ({
+vi.mock("../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showSuccess: vi.fn() }) }));
-vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async (importOriginal) => ({
+vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useMySpacesQuery: () => ({ ...h.context, refetch: h.refetch }),
 }));
-vi.mock("../../../../../security/KeycloakService", () => ({
+vi.mock("../../../security/KeycloakService", () => ({
   KeyCloakService: {
     GetToken: () => "fixture",
     GetUserId: () => "user",
@@ -40,7 +40,7 @@ vi.mock("../../../../../security/KeycloakService", () => ({
     ensureFreshToken: async () => true,
   },
 }));
-vi.mock("../../../../../common/platformAccess", () => ({ handlePlatformAccessDenial: vi.fn() }));
+vi.mock("../../../common/platformAccess", () => ({ handlePlatformAccessDenial: vi.fn() }));
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
   useWorkingOrganization: () => ({
     organizationId: "org",
@@ -48,9 +48,9 @@ vi.mock("@core/hooks/useWorkingOrganization", () => ({
     memberships: { ...h.context, refetch: h.refetch },
   }),
 }));
-import { enhancedControlPlaneApi as api } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { enhancedControlPlaneApi as api } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { useHomeSearchIndex } from "./useHomeSearchIndex";
-import HomeSearch from "./HomeSearch";
+import SearchPanel from "./SearchPanel";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const NativeRequest = globalThis.Request;
@@ -172,6 +172,39 @@ it("keeps its results through a memberships refresh that changes nothing", async
   expect(host.textContent).toContain("Known prompt");
   expect(fetch).toHaveBeenCalledTimes(calls);
 });
+it("is not failed by another screen cancelling the same catalog request", async () => {
+  h.context.currentData = [SPACES[0]];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  fetch.mockImplementation(async (request) => {
+    if (new URL(request.url).pathname.endsWith("/prompts")) await gate;
+    return response(
+      new URL(request.url).pathname.endsWith("/prompts")
+        ? [promptSummaryFixture({ display_name: "Known prompt" })]
+        : [],
+    );
+  });
+  // Another screen reads the same catalog, then leaves while its request is in flight.
+  const other = store.dispatch(api.endpoints.listPrompts.initiate({ spaceId: SPACES[0].id }));
+  await act(async () =>
+    root.render(
+      <Provider store={store}>
+        <Probe />
+      </Provider>,
+    ),
+  );
+  other.abort();
+  other.unsubscribe();
+  release();
+  await act(async () => {
+    for (let i = 0; i < 5; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+    }
+  });
+  expect(host.textContent).toContain("ready");
+  expect(host.textContent).toContain("Known prompt");
+});
 it("surfaces an unavailable catalog without a render or request loop", async () => {
   h.context.currentData = [SPACES[0]];
   fetch.mockImplementation(async () => response([], 503));
@@ -225,7 +258,7 @@ it.each([403, 404])("discards cached prompt and agent results after a catalog re
   const agents = store.dispatch(api.endpoints.listAgentInstances.initiate({ spaceId: SPACES[0].id }));
   await Promise.all([prompts, agents]);
   fetch.mockImplementation(async () => response([], status));
-  await render(<HomeSearch />);
+  await render(<SearchPanel />);
   await search("Real");
   expect(host.querySelector('[role="option"]')).toBeNull();
   await search("Saved");
@@ -242,7 +275,7 @@ it("does not expose a partial organization catalog after a later page is denied"
       ? response([], 403)
       : response([promptSummaryFixture({ space_id: "organization" })], 200, "cursor"),
   );
-  await render(<HomeSearch />);
+  await render(<SearchPanel />);
   await search("Real");
   expect(host.querySelector('[role="option"]')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(2);
@@ -251,7 +284,7 @@ it("does not expose a partial organization catalog after a later page is denied"
 it("does not infer content access from an organization's technical admin role", async () => {
   h.context.currentData = [{ ...ALL_SPACES[0], roles: ["organization_admin"] }];
   fetch.mockImplementation(async () => response([], 403));
-  await render(<HomeSearch />);
+  await render(<SearchPanel />);
   await search("organization");
   expect(host.querySelector('[role="option"]')).toBeNull();
   expect(fetch).toHaveBeenCalledTimes(1);
@@ -262,7 +295,7 @@ it.each(SPACES)("preserves agent and space navigation for $kind", async (space) 
   fetch.mockImplementation(async (request) =>
     response(new URL(request.url).pathname.endsWith("/agent-instances") ? [INSTANCE] : []),
   );
-  await render(<HomeSearch />);
+  await render(<SearchPanel />);
   await search("Saved Agent");
   await act(async () => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
   expect(h.navigate).toHaveBeenLastCalledWith(`/team/${space.id}/managed-chat/${INSTANCE.agent_instance_id}`);
@@ -286,7 +319,7 @@ it.each(ALL_SPACES)("opens the selected $kind prompt with its canonical space id
       ? response([prompt])
       : new Response(JSON.stringify(prompt), { headers: { "Content-Type": "application/json" } });
   });
-  await render(<HomeSearch />);
+  await render(<SearchPanel />);
   await search(`Prompt ${space.id}`);
   const option = host.querySelector<HTMLButtonElement>('[role="option"]');
   expect(option?.textContent).toContain(`Prompt ${space.id}`);
@@ -311,7 +344,7 @@ it("removes a prompt preview when its detail is refused after access is revoked"
     }
     return revoked ? response([], 403) : response([promptSummaryFixture({ space_id: "organization" })]);
   });
-  await render(<HomeSearch />);
+  await render(<SearchPanel />);
   await search("Real Name");
   await act(async () => host.querySelector<HTMLButtonElement>('[role="option"]')!.click());
   await act(async () => {

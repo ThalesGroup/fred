@@ -34,72 +34,83 @@
   max-width: 1160px;
 }
 
-/* Advanced home: room above the bar and at the bottom of the page. The bar
- * spans the content width, tabs at its left and the right slot (search or
- * period) at its right, in the flow: they can never overlap. */
+/* Advanced home: room above the content and at the bottom of the page. */
 .page[data-layout="advanced"] {
   padding: var(--spacing-l) 0 var(--spacing-2xl);
 
   .header {
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: var(--spacing-s);
     margin: 0 auto;
     width: 100%;
     max-width: 828px;
   }
-
-  .periodSlot {
-    position: static;
-    transform: none;
-  }
 }
 
-/* Tabs sit dead-center of the page; the period selector floats at the right
- * edge (absolute) so it never pulls the tabs off that center. */
+/* Back to the home from its activity or trends, with the period on the right. */
 .header {
   display: flex;
-  position: relative;
-  justify-content: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
+  gap: var(--spacing-s);
 }
 
-.periodSlot {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%);
+.alert {
+  color: var(--error);
+  font: var(--font-body-medium);
 }
 
-/* Not enough room to keep the tabs centered: the right slot (period or the
- * advanced home's search) wraps under them. */
-@media (max-width: 1100px) {
-  .header {
-    flex-wrap: wrap;
-    gap: var(--spacing-s);
+/* The home: a title row over two columns, the side one stacking under the main
+ * one when the page narrows. */
+.home {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  grid-template-areas:
+    "title title"
+    "main side";
+  align-items: start;
+  gap: var(--spacing-l) var(--spacing-m);
+  padding-top: var(--spacing-l);
+}
+
+@media (max-width: 1000px) {
+  .home {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      "title"
+      "main"
+      "side";
   }
-
-  .periodSlot {
-    position: static;
-    transform: none;
-  }
 }
 
-/* "Accès rapide" tab: content centered horizontally and anchored to the top,
- * pushed down from the tab bar by a comfortable top padding. */
-.quickAccessTab {
+.titleRow {
   display: flex;
-  flex-direction: column;
+  grid-area: title;
+  flex-wrap: wrap;
+  justify-content: space-between;
   align-items: center;
-  gap: var(--spacing-l);
-  padding-top: var(--spacing-4xl);
+  gap: var(--spacing-s) var(--spacing-l);
 }
 
 .headerText {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
+  min-width: 0;
+}
+
+.main,
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  min-width: 0;
+}
+
+.main {
+  grid-area: main;
+}
+
+.side {
+  grid-area: side;
 }
 
 .cols {
@@ -124,7 +135,6 @@
 }
 
 .subtitle {
-  margin: 0;
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
 }

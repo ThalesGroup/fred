@@ -13,6 +13,9 @@ une conversation les fait travailler ensemble :
 > **Équipe** → (agents · prompts · documents) → **conversation** → **réponse
 > appuyée sur vos documents**
 
+- **[L'accueil et la recherche](/help/fr/features/home)** — vos agents
+  récents, l'avancement de vos projets, votre activité, et la recherche
+  **Ctrl K** depuis n'importe quelle page.
 - **[Les agents](/help/fr/features/agents)** — les assistants à qui vous parlez.
   Chacun part d'un modèle fourni par la plateforme, puis reçoit ses instructions,
   ses documents et ses fonctions supplémentaires.

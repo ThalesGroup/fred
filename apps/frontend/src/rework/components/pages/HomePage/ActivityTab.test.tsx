@@ -42,7 +42,9 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("./ResponsibleAiSection/ResponsibleAiSection.tsx", () => ({ default: () => null }));
 vi.mock("./RecentAgents/RecentAgents.tsx", () => ({ default: () => null }));
-vi.mock("./HomeSearch/HomeSearch.tsx", () => ({ default: () => null }));
+vi.mock("@rework/features/globalSearch/SearchLauncher", () => ({ default: () => null }));
+vi.mock("./WhatsNewTile/WhatsNewTile.tsx", () => ({ default: () => null }));
+vi.mock("./EcoCard/EcoCard.tsx", () => ({ default: () => null }));
 vi.mock("./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx", () => ({ default: () => null }));
 vi.mock("@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart", () => ({ default: () => null }));
 vi.mock("@shared/molecules/BarChart/BarChart", () => ({ default: () => null }));

@@ -1,0 +1,85 @@
+/*
+ * Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The whole row opens the project's progress page. */
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-s);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-xs);
+  color: inherit;
+  text-decoration: none;
+
+  &:hover {
+    background: var(--state-on-surface-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--on-surface);
+    outline-offset: -2px;
+  }
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+}
+
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-xs);
+  min-width: 0;
+}
+
+.name,
+.process,
+.step {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  flex-shrink: 0;
+  max-width: 60%;
+  color: var(--on-surface);
+  font: var(--font-title-small);
+}
+
+.process {
+  flex: 1;
+  min-width: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
+.time {
+  flex-shrink: 0;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  white-space: nowrap;
+}
+
+.step {
+  color: var(--on-surface);
+  font: var(--font-body-small);
+}
+
+.checkpoint {
+  display: flex;
+}

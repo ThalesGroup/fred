@@ -31,8 +31,17 @@ vi.mock("../../../../security/KeycloakService", () => ({
 vi.mock("@shared/atoms/ButtonGroup/ButtonGroup.tsx", () => ({
   default: ({ items }: { items: { label: string }[] }) => items.map((item) => item.label).join(" "),
 }));
-vi.mock("./HomeSearch/HomeSearch.tsx", () => ({ default: () => null }));
-vi.mock("./RecentAgents/RecentAgents.tsx", () => ({ default: () => null }));
+vi.mock("@shared/atoms/Button/Button", () => ({
+  default: ({ children }: { children: string }) => `button:${children}`,
+}));
+vi.mock("@rework/features/globalSearch/SearchLauncher", () => ({ default: () => "search-launcher" }));
+vi.mock("./RecentAgents/RecentAgents.tsx", () => ({
+  default: ({ agents = [] }: { agents?: unknown[] }) => `recent-agents:${agents.length}`,
+}));
+vi.mock("./ProjectProgress/ProjectProgress.tsx", () => ({ default: () => "project-progress" }));
+vi.mock("./WhatsNewTile/WhatsNewTile.tsx", () => ({ default: () => "whats-new" }));
+vi.mock("./ActivityCard/ActivityCard.tsx", () => ({ default: () => "activity-card" }));
+vi.mock("./EcoCard/EcoCard.tsx", () => ({ default: () => "eco-card" }));
 vi.mock("./ActivityKpis/ActivityKpis.tsx", () => ({ default: () => null }));
 vi.mock("./ResponsibleAiSection/ResponsibleAiSection.tsx", () => ({ default: () => "responsible-ai-panel" }));
 vi.mock("./TopAgents/TopAgents.tsx", () => ({ default: () => null }));
@@ -45,6 +54,7 @@ vi.mock("./AdvancedQuickAccess/AdvancedQuickAccess.tsx", () => ({
 const homeQuery = vi.hoisted(() => ({ current: { currentData: undefined as unknown, isLoading: false } }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useOrganizationHomeQuery: () => homeQuery.current,
+  useOrganizationHomeProjectsQuery: () => ({ currentData: [], isLoading: false, isError: false }),
 }));
 
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
@@ -102,16 +112,36 @@ describe("HomePage mode", () => {
   });
 });
 
-it("hides optional sections from saved settings and defaults omitted settings to visible", () => {
+describe("HomePage classic layout", () => {
+  beforeEach(() => {
+    givenName = null;
+  });
+
+  it("titles the page with the greeting, its subtitle and the search launcher", () => {
+    homeQuery.current = { currentData: { layout: "classic", featured: [], recent_agents: [{}, {}] }, isLoading: false };
+    const html = renderToStaticMarkup(<HomePage />);
+    expect(html).toMatch(/<h1[^>]*>rework.home.greeting<\/h1>/);
+    expect(html).toContain("rework.home.subtitle");
+    expect(html).toContain("search-launcher");
+    // Main column: recent agents, then project progress; side column: news, activity, footprint.
+    expect(html.indexOf("recent-agents:2")).toBeLessThan(html.indexOf("project-progress"));
+    expect(html.indexOf("project-progress")).toBeLessThan(html.indexOf("whats-new"));
+    expect(html.indexOf("whats-new")).toBeLessThan(html.indexOf("activity-card"));
+    expect(html.indexOf("activity-card")).toBeLessThan(html.indexOf("eco-card"));
+    // No tab bar any more: the activity and trends open from the page.
+    expect(html).not.toContain("rework.home.tabs.activity");
+    expect(html).not.toContain("responsible-ai-panel");
+  });
+});
+
+it("hides the eco card from saved settings and shows it when the setting is omitted", () => {
   homeQuery.current = {
     currentData: { layout: "classic", featured: [], show_trends: false, show_responsible_ai: false },
     isLoading: false,
   };
   let html = renderToStaticMarkup(<HomePage />);
-  expect(html).not.toContain("rework.home.tabs.trending");
-  expect(html).not.toContain("responsible-ai-panel");
+  expect(html).not.toContain("eco-card");
   homeQuery.current = { currentData: { layout: "classic", featured: [] }, isLoading: false };
   html = renderToStaticMarkup(<HomePage />);
-  expect(html).toContain("rework.home.tabs.trending");
-  expect(html).toContain("responsible-ai-panel");
+  expect(html).toContain("eco-card");
 });

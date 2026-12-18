@@ -76,7 +76,7 @@ Les sélecteurs ne proposent pas tous la même bibliothèque :
 | Parcours                                                     | Prompts proposés et effet                                                                                                                                                        |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Page **Prompts**                                             | Bibliothèque de l'espace ouvert, parmi les quatre types d'espaces, selon vos droits.                                                                                             |
-| Recherche de l'accueil                                       | Prompts lisibles de vos espaces ; un résultat ouvre sa fiche dans son espace d'origine.                                                                                          |
+| Recherche (**Ctrl K**)                                       | Prompts lisibles de vos espaces ; un résultat ouvre sa fiche dans son espace d'origine.                                                                                          |
 | Panneau des prompts et menu des commandes d'une conversation | Espace de la conversation et, s'il est disponible, votre espace personnel de la même organisation. Dans une conversation personnelle, cette bibliothèque n'apparaît qu'une fois. |
 | Champ d'instructions d'un agent proposant la bibliothèque    | Prompts de l'espace de cet agent uniquement.                                                                                                                                     |
 

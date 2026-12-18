@@ -13,6 +13,8 @@ conversation makes them work together:
 > **Team** → (agents · prompts · documents) → **conversation** → **answer
 > grounded in your documents**
 
+- **[Home and search](/help/en/features/home)** — your recent agents, your
+  projects' progress, your activity, and **Ctrl K** search from any page.
 - **[Agents](/help/en/features/agents)** — the assistants you talk to. Each
   starts from a template the platform provides, then gets its instructions, its
   documents and its extra functions.

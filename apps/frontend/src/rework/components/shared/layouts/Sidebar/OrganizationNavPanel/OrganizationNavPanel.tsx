@@ -215,7 +215,17 @@ function WorkingOrganizationNavPanel() {
         )}
       </div>
 
-      {contentItems.length > 0 && <NavigationMenu items={contentItems} />}
+      <NavigationMenu
+        items={[
+          {
+            type: "link",
+            label: t("rework.mainNav.home"),
+            icon: { category: "outlined", type: "home", filled: true },
+            linkProps: { to: "/home" },
+          },
+          ...contentItems,
+        ]}
+      />
 
       {creating && org && organizationManage.offered && (
         <SpaceCreationDialog kind="team" parentId={org.id} onClose={() => setCreating(false)} />

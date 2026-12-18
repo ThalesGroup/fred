@@ -100,6 +100,7 @@ export const materialIcons = [
   "more_horiz",
   "storefront",
   "edit",
+  "eco",
   "visibility",
   "visibility_off",
   "reviews",

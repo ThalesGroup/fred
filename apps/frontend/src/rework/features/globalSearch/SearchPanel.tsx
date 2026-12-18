@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
@@ -21,58 +21,34 @@ import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import TeamInitials from "@shared/atoms/TeamInitials/TeamInitials.tsx";
 import { resolveAgentIcon } from "@shared/utils/agentIcon.ts";
-import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
-import { enhancedControlPlaneApi as api } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import MarketplaceDetailDialog from "../../marketplace/MarketplaceDetailDialog";
-import PromptViewDialog from "../../PromptsPage/PromptViewDialog/PromptViewDialog.tsx";
-import {
-  filterHomeSearch,
-  flattenResults,
-  type PromptHit,
-  type SearchHit,
-  totalResultCount,
-} from "./homeSearchIndex.ts";
+import { useFrontendProperties } from "../../../hooks/useFrontendProperties.ts";
+import { enhancedControlPlaneApi as api } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
+import MarketplaceDetailDialog from "@components/pages/marketplace/MarketplaceDetailDialog";
+import PromptViewDialog from "@components/pages/PromptsPage/PromptViewDialog/PromptViewDialog.tsx";
+import { filterHomeSearch, flattenResults, type SearchHit, totalResultCount } from "./homeSearchIndex.ts";
 import { useHomeSearchIndex } from "./useHomeSearchIndex.ts";
-import styles from "./HomeSearch.module.scss";
+import styles from "./SearchPanel.module.scss";
 
 type PromptDialogState = { spaceId: string; promptId: string; spaceName: string; marketplaceSpaceId?: string };
 
 /**
- * Home "Spotlight" — one search field over agents, teams and prompts. There is
- * no global search endpoint, so `useHomeSearchIndex` aggregates per space (lazily,
- * on first focus) and the pure `filterHomeSearch` ranks/caps the matches. The
- * field mimics the chat composer's look. Selecting a result: agent → new
- * conversation, team → its agents page, prompt → the read-only view dialog
- * (rendered here so a prompt opens without leaving Home).
+ * The global search body — one field over agents, teams and prompts. There is
+ * no global search endpoint, so `useHomeSearchIndex` aggregates per space (on
+ * mount, the dialog only mounts it when opened) and the pure `filterHomeSearch`
+ * ranks/caps the matches. Selecting a result: agent → new conversation, team →
+ * its page, prompt → the read-only view dialog (rendered here so a prompt opens
+ * without leaving the current page). Escape belongs to the surrounding dialog.
  */
-interface HomeSearchProps {
-  /** Header-sized field of the advanced home; the results menu is unchanged. */
-  compact?: boolean;
-}
-
-export default function HomeSearch({ compact = false }: HomeSearchProps) {
+export default function SearchPanel({ onNavigate }: { onNavigate?: () => void }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const { agentIconName } = useFrontendProperties();
 
   const [query, setQuery] = useState("");
-  // Latches on first focus so the (lazy, per-space) aggregation only ever starts
-  // once the user actually engages the search.
-  const [active, setActive] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const [promptDialog, setPromptDialog] = useState<PromptDialogState | null>(null);
 
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Land on Home ready to type: focus the spotlight on mount. This also latches
-  // `active` (via onFocus) so the per-space aggregation warms up right away.
-  useEffect(() => {
-    if (!compact) inputRef.current?.focus();
-  }, [compact]);
-
-  const sources = useHomeSearchIndex(active);
+  const sources = useHomeSearchIndex(true);
   // Observe the dialog's existing request; a refusal must also clear the search preview.
   const { error: promptError } = api.endpoints.getPrompt.useQueryState(
     { spaceId: promptDialog?.spaceId ?? "", promptId: promptDialog?.promptId ?? "" },
@@ -97,55 +73,32 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
   const results = useMemo(() => filterHomeSearch(sources, query), [sources, query]);
   const flat = useMemo(() => flattenResults(results), [results]);
   const count = totalResultCount(results);
-  const showMenu = menuOpen && query.trim() !== "";
+  const showResults = query.trim() !== "";
 
-  // Keep the highlighted row in range as results change; top hit pre-selected so
-  // Enter fires it (focus stays in the input — only the visual highlight moves).
+  // Top hit pre-selected so Enter fires it (focus stays in the input — only the
+  // visual highlight moves).
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
 
-  // Close on click outside.
-  useEffect(() => {
-    if (!menuOpen) return;
-    const handler = (event: MouseEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setMenuOpen(false);
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, [menuOpen]);
-
-  const dismiss = () => {
-    setMenuOpen(false);
-    setQuery("");
-  };
-
-  const openPrompt = (hit: PromptHit) =>
-    setPromptDialog({
-      spaceId: hit.spaceId,
-      promptId: hit.id,
-      spaceName: hit.spaceName,
-      marketplaceSpaceId: hit.marketplaceSpaceId,
-    });
-
   const activate = (hit: SearchHit) => {
-    if (hit.kind === "agent") {
-      dismiss();
-      navigate(`/team/${hit.teamId}/managed-chat/${hit.id}`);
-    } else if (hit.kind === "team") {
-      dismiss();
-      navigate(`/team/${hit.id}`);
-    } else {
-      setMenuOpen(false);
-      void openPrompt(hit);
+    if (hit.kind === "prompt") {
+      setPromptDialog({
+        spaceId: hit.spaceId,
+        promptId: hit.id,
+        spaceName: hit.spaceName,
+        marketplaceSpaceId: hit.marketplaceSpaceId,
+      });
+      return;
     }
+    navigate(hit.kind === "agent" ? `/team/${hit.teamId}/managed-chat/${hit.id}` : `/team/${hit.id}`);
+    onNavigate?.();
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      if (!showMenu) setMenuOpen(true);
-      else if (flat.length) setActiveIndex((i) => (i + 1) % flat.length);
+      if (flat.length) setActiveIndex((i) => (i + 1) % flat.length);
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
       if (flat.length) setActiveIndex((i) => (i - 1 + flat.length) % flat.length);
@@ -155,15 +108,7 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
         event.preventDefault();
         activate(hit);
       }
-    } else if (event.key === "Escape") {
-      if (showMenu) setMenuOpen(false);
-      else dismiss();
     }
-  };
-
-  const iconFor = (hit: SearchHit) => {
-    if (hit.kind === "agent") return resolveAgentIcon(hit.instance, agentIconName);
-    return "description";
   };
 
   // Teams show their real avatar (custom image, else coloured initials) rather
@@ -178,7 +123,10 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
     }
     return (
       <span className={styles.rowIcon}>
-        <Icon category="outlined" type={iconFor(hit)} />
+        <Icon
+          category="outlined"
+          type={hit.kind === "agent" ? resolveAgentIcon(hit.instance, agentIconName) : "description"}
+        />
       </span>
     );
   };
@@ -211,9 +159,7 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
       >
         {rowVisual(hit)}
         <span className={styles.rowText}>
-          <span className={styles.rowLabel} title={hit.name}>
-            {hit.name}
-          </span>
+          <span className={styles.rowLabel}>{hit.name}</span>
           {sublabel && <span className={styles.rowSublabel}>{sublabel}</span>}
         </span>
       </button>
@@ -223,46 +169,38 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
   const group = (titleKey: string, hits: SearchHit[]) =>
     hits.length > 0 && (
       <div className={styles.group} role="group" aria-label={t(titleKey)}>
-        <div className={styles.groupTitle}>{t(titleKey)}</div>
+        <span className={styles.groupTitle}>{t(titleKey)}</span>
         {hits.map(renderRow)}
       </div>
     );
 
   return (
-    <div ref={wrapRef} className={styles.wrap} data-compact={compact || undefined}>
+    <div className={styles.panel}>
       <div className={styles.field}>
         <span className={styles.searchIcon}>
           <Icon category="outlined" type="search" />
         </span>
         <input
-          ref={inputRef}
           className={styles.input}
           type="text"
           role="combobox"
-          aria-expanded={showMenu}
-          aria-controls="home-search-listbox"
+          aria-expanded={showResults}
+          aria-controls="global-search-listbox"
           autoComplete="off"
           aria-label={t("rework.home.search.placeholder")}
-          placeholder={t(compact ? "rework.home.search.placeholderSmall" : "rework.home.search.placeholder")}
+          placeholder={t("rework.home.search.placeholder")}
           value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
-            setMenuOpen(event.target.value.trim() !== "");
-          }}
-          onFocus={() => {
-            setActive(true);
-            if (query.trim() !== "") setMenuOpen(true);
-          }}
+          onChange={(event) => setQuery(event.target.value)}
           onKeyDown={handleKeyDown}
         />
       </div>
 
-      {showMenu && (
-        <div id="home-search-listbox" role="listbox" className={styles.menu}>
+      {showResults && (
+        <div id="global-search-listbox" role="listbox" className={styles.results}>
           {sources.isError ? (
             <ServiceNotice
               icon="cloud_off"
-              title={t("rework.weaverPrompts.catalogError")}
+              title={t("rework.home.search.loadError")}
               action={
                 <Button color="primary" variant="text" size="small" onClick={sources.retry}>
                   {t("rework.weaverPrompts.retry")}
@@ -272,7 +210,7 @@ export default function HomeSearch({ compact = false }: HomeSearchProps) {
           ) : sources.isLoading ? (
             <Spinner size={20} />
           ) : count === 0 ? (
-            <div className={styles.empty}>{t("rework.home.search.empty")}</div>
+            <span className={styles.empty}>{t("rework.home.search.empty")}</span>
           ) : (
             <>
               {group("rework.home.search.groups.agents", results.agents)}

@@ -15,8 +15,8 @@ import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDispatch } from "react-redux";
-import type { store } from "../../../../../common/store";
-import { enhancedControlPlaneApi as api } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { store } from "../../../common/store";
+import { enhancedControlPlaneApi as api } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { type SearchSources, unifyPrompts } from "./homeSearchIndex";
 
 const EMPTY: SearchSources = { agents: [], teams: [], prompts: [] };
@@ -77,10 +77,17 @@ export function useHomeSearchIndex(active: boolean) {
       while (!cancelled && nextSpace < spaces.length) {
         const space = spaces[nextSpace++];
         // Prompt catalogs support all spaces; agent routes retain their own scope.
-        const agents =
-          space.kind === "team" || space.kind === "personal" || space.kind === "project"
-            ? dispatch(api.endpoints.listAgentInstances.initiate({ spaceId: space.id }, { forceRefetch: true }))
-            : undefined;
+        const hasAgents = space.kind === "team" || space.kind === "personal" || space.kind === "project";
+        // A request another screen already runs for the same arguments would be joined, not
+        // replaced, and its cancellation would read as a failed index: let it settle first.
+        await Promise.all([
+          hasAgents ? dispatch(api.util.getRunningQueryThunk("listAgentInstances", { spaceId: space.id })) : undefined,
+          dispatch(api.util.getRunningQueryThunk("listPrompts", { spaceId: space.id })),
+        ]);
+        if (cancelled) break;
+        const agents = hasAgents
+          ? dispatch(api.endpoints.listAgentInstances.initiate({ spaceId: space.id }, { forceRefetch: true }))
+          : undefined;
         if (agents) sources.teams.push({ id: space.id, name: space.name });
         const prompts = dispatch(api.endpoints.listPrompts.initiate({ spaceId: space.id }, { forceRefetch: true }));
         if (agents) pending.add(agents);
@@ -117,6 +124,8 @@ export function useHomeSearchIndex(active: boolean) {
     };
     const readMarketplace = async () => {
       if (!marketplaceSpaceId) return;
+      await dispatch(api.util.getRunningQueryThunk("marketplaceEntries", { marketplaceSpaceId, kind: "prompt" }));
+      if (cancelled) return;
       const request = dispatch(
         api.endpoints.marketplaceEntries.initiate({ marketplaceSpaceId, kind: "prompt" }, { forceRefetch: true }),
       );
