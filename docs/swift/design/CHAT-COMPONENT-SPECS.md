@@ -225,6 +225,14 @@ Completed attempts and approval pauses use static labels. Reduced motion
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.
 
+While the turn is running or awaiting confirmation, a collapsed activity line
+shows the last readable reasoning block below its label, including before the
+first tool. The preview follows the latest three lines as they stream. Opening
+the activity moves the preview into the chronological trace. Reasoning blocks
+appear between the attempts or groups that actually bracket them. Calls
+emitted as one batch share the reasoning recorded for that round. A completed
+collapsed activity presents its duration summary.
+
 ### 1.5 Timeline (Expanded View)
 
 A vertically stacked list of `TraceEntryRow` molecules connected by a left-hand

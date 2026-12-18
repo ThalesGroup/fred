@@ -35,9 +35,13 @@ followed by a repeating pastel gradient with an apricot reflection through
 its visible group and running attempt. With reduced motion enabled, verify
 that the name appears immediately.
 
-Check that the latest reasoning updates as a text-only row on the timeline
-while the attempt group is collapsed. Expand it to check that each reasoning
-block appears once in order among the attempts.
+Check that the latest reasoning appears below the collapsed activity line
+before the first tool and follows the tail of the text while the turn runs or
+awaits confirmation. Open the activity to confirm that the preview moves
+into the timeline. Expand a tool group to check that each recorded reasoning
+block appears once in order among the attempts. Collapse the activity again
+and check that the latest preview returns, then that the completed collapsed
+activity presents its duration summary.
 Check the inline outcomes and the reasoning between two different tools.
 Check that a completed group with all attempts failed has a red indicator.
 

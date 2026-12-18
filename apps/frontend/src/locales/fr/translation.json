@@ -6821,7 +6821,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Pendant la réponse, cette ligne affiche le dernier outil lancé. À la fin, elle indique la durée. Cliquez dessus pour voir la chronologie, puis dépliez un groupe pour retrouver ses tentatives et ses raisonnements."
+          "body": "Pendant la réponse, cette ligne affiche le dernier outil lancé, avec le dernier raisonnement en dessous. Cliquez dessus pour voir les raisonnements et les outils dans l'ordre, puis dépliez un groupe pour retrouver ses tentatives. À la fin de la réponse, la ligne repliée indique la durée."
         },
         "title": {
           "title": "Renommer la conversation",

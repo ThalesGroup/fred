@@ -81,6 +81,12 @@ started. Retries of that tool keep the same label. The line shows **Awaiting
 confirmation** during an approval pause and summarizes the duration after the
 reply. Select the line to open the execution trace for that reply.
 
+While a reply is in progress or awaiting confirmation, the collapsed line
+also shows the latest available reasoning underneath and follows the newest
+text as it arrives, starting before the first tool. Opening the line moves
+that reasoning into the timeline. A completed, collapsed reply shows its
+duration summary.
+
 A pastel wave with an apricot reflection moves across the activity label and
 continues through any open tool details to the attempts still running.
 
@@ -91,8 +97,9 @@ failure.
 
 A tool row shows its outcome next to its name. For a collapsed group, its
 latest reasoning appears on the timeline below it as the text arrives. Expand
-the group to read that reasoning in order among all its attempts and earlier
-reasoning blocks. When the agent switches tools, the
+the group to read each recorded reasoning block in order among its attempts.
+Calls launched in the same batch can share one reasoning block. When the
+agent switches tools, the
 reasoning for the switch appears between the tool rows. Select an attempt or a
 reasoning block to open its details. A call shown on its own opens its request
 and result directly.

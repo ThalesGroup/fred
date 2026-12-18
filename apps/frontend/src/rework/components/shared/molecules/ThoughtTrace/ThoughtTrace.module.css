@@ -16,6 +16,8 @@
 
 /* ThoughtTrace: transparent strip, no box chrome */
 .root {
+  --trace-line-h: 1.125rem;
+
   border: none;
   background: transparent;
   overflow: visible;
@@ -49,6 +51,14 @@
   inline-size: 1em;
   block-size: 1em;
   font-size: 1rem;
+}
+
+.livePreview > button {
+  padding-inline-start: calc(1rem + var(--spacing-2xs));
+}
+
+.livePreview > button::before {
+  content: none;
 }
 
 /* The trace header is the ONLY size step in this component: everything inside
@@ -104,7 +114,6 @@
    the rail with no per-component magic. */
 .body {
   --trace-rail-x: 16.5px;
-  --trace-line-h: 1.125rem;
 
   display: flex;
   flex-direction: column;

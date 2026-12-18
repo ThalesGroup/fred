@@ -743,6 +743,13 @@ The timeline starts collapsed for each turn. The disclosure keeps its state
 while that turn streams, pauses or finishes. Explicit skill pins at the start
 of a turn stay visible. A search result can open its matching turn and group.
 
+During a running or paused managed chat turn, the collapsed activity line
+shows the trailing three lines of the most recent readable reasoning block,
+starting before any tool call. It updates as the block streams and retains
+the preceding readable block while a new one has no content. Expanding the
+activity places the latest block in the visible timeline, where it continues
+to follow the incoming text. A completed collapsed turn presents its summary.
+
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
 inventory in chat and recorded sources or document search and tree results in
@@ -762,7 +769,8 @@ In chat, consecutive calls with the same tool name share a row at the first
 call's position. While the group is collapsed, its latest reasoning streams
 on the main timeline below it. Opening the group places every block once in
 order among its attempts. If the next call uses a different tool, the
-intervening reasoning appears between the groups. The current group is green
+intervening reasoning appears between the groups. Calls emitted in a single
+tool round share the recorded model-native reasoning block. The current group is green
 until another tool starts or the turn ends. A closed group remains green while
 results are outstanding and turns red only if every attempt failed. Completed
 groups and attempts show their outcome next to the tool name. Approval pauses
@@ -937,7 +945,9 @@ timeline rail. Clicking opens `TraceDetailDrawer` for the rendered markdown.
 
 The text is supplied by `traceRows()`, not derived here: it is trimmed of the sentences the
 previous reasoning row already showed, which only the caller walking the sequence can know.
-It is clamped to 3 lines — see the 2026-09-04 entry under `ThoughtTrace`.
+Regular previews are clamped to the first three lines. The latest readable
+block of an active turn follows the last three lines, including inside the
+expanded timeline.
 
 Deliberately not a `TraceEntryRow`: reasoning is not a tool step, so it gets no step number
 and no status dot. Successive rounds of weight-trimming, each from developer review:
@@ -962,7 +972,7 @@ clamped lines the row actually shows: the thread is an `aria-live` region, so an
 would have a screen reader read a whole reasoning block aloud, re-announced on every delta.
 
 The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
-`--trace-rail-x` and `--trace-line-h` on `.body`. Each row publishes
+`--trace-rail-x` on `.body` and shares `--trace-line-h` with the activity preview. Each row publishes
 `--trace-marker-y` to trim the rail at the ends of the sequence.
 
 ---

@@ -23,6 +23,7 @@ import {
   entryLabel,
   formatLatencyMs,
   groupTraceEntries,
+  latestReasoningPreview,
   reasoningPreviewForEntry,
   skillLoadOf,
   traceEntryKey,
@@ -104,12 +105,18 @@ export function ThoughtTrace({
   const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const running = groupToolAttempts ? !done : summary.running;
+  const showLiveReasoning = groupToolAttempts && (running || summary.awaitingConfirmation);
+  const latestReasoning = useMemo(
+    () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
+    [entries, initialSkillCount, showLiveReasoning],
+  );
   const showLiveTool = groupToolAttempts && running && !summary.awaitingConfirmation;
   const activeTool = useMemo(() => (showLiveTool ? latestToolRunCall(messages) : undefined), [messages, showLiveTool]);
   const label = useSummaryLabel(summary, running, activeTool);
   const traceId = useId();
   const labelId = `${traceId}-label`;
   const detailsId = `${traceId}-details`;
+  const previewKey = `${traceId}-preview`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
   const [groupChoices, setGroupChoices] = useState(() => new Map<string, TraceExpansionChoice>());
@@ -144,7 +151,8 @@ export function ThoughtTrace({
   const hasActivities = entries.length > initialSkillCount;
   const showHeader = hasActivities || (groupToolAttempts && running);
   const canExpand = hasActivities && !alwaysExpanded;
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLButtonElement>(null);
   const detachedFocus = useRef<{ key: string; previewFor?: string } | undefined>(undefined);
   const rememberFocus = useCallback((row: HTMLElement) => {
     const key = row.dataset.traceEntryKey;
@@ -162,14 +170,14 @@ export function ThoughtTrace({
   useLayoutEffect(() => {
     const focus = detachedFocus.current;
     detachedFocus.current = undefined;
-    const body = bodyRef.current;
-    if (!focus || !body || body.ownerDocument.activeElement !== body.ownerDocument.body) return;
-    const controls = [...body.querySelectorAll<HTMLElement>("[data-trace-entry-key]")];
+    const root = rootRef.current;
+    if (!focus || !root || root.ownerDocument.activeElement !== root.ownerDocument.body) return;
+    const controls = [...root.querySelectorAll<HTMLElement>("[data-trace-entry-key]")];
     const control =
       (focus.previewFor ? controls.find((row) => row.dataset.tracePreviewFor === focus.previewFor) : undefined) ??
       controls.find((row) => row.dataset.traceEntryKey === focus.key);
-    control?.focus({ preventScroll: true });
-  }, [groupDisclosures, rows]);
+    (control ?? headerRef.current)?.focus({ preventScroll: true });
+  }, [groupDisclosures, rows, latestReasoning]);
 
   if (entries.length === 0 && !showHeader) return null;
 
@@ -197,18 +205,32 @@ export function ThoughtTrace({
     );
   };
 
-  const renderReasoning = ({ entry, reasoningText, restated, previewFor }: GroupedTraceRow) => (
-    <ReasoningRow
-      key={traceEntryKey(entry)}
-      ref={groupToolAttempts ? trackFocus : undefined}
-      entry={entry}
-      text={previewFor && (restated || !reasoningText) ? reasoningPreviewForEntry(entry) : (reasoningText ?? "")}
-      restated={restated && !previewFor}
-      previewFor={previewFor}
-      selected={traceEntryKey(entry) === selectedEntryKey}
-      showMarker={!groupToolAttempts}
-    />
-  );
+  const renderReasoning = ({
+    entry,
+    reasoningText,
+    restated,
+    previewFor,
+  }: Pick<GroupedTraceRow, "entry" | "reasoningText" | "restated" | "previewFor">) => {
+    const liveReasoning = entry === latestReasoning?.entry ? latestReasoning : undefined;
+    const text = liveReasoning
+      ? liveReasoning.reasoningText
+      : previewFor && (restated || !reasoningText)
+        ? reasoningPreviewForEntry(entry)
+        : reasoningText;
+    return (
+      <ReasoningRow
+        key={traceEntryKey(entry)}
+        ref={groupToolAttempts ? trackFocus : undefined}
+        entry={entry}
+        text={text ?? ""}
+        restated={restated && !previewFor && !liveReasoning}
+        previewFor={previewFor}
+        selected={traceEntryKey(entry) === selectedEntryKey}
+        showMarker={!groupToolAttempts}
+        showTail={Boolean(liveReasoning)}
+      />
+    );
+  };
 
   const summaryText = activeTool ? (
     <ToolActivityLabel
@@ -239,6 +261,7 @@ export function ThoughtTrace({
 
   return (
     <div
+      ref={rootRef}
       className={styles.root}
       aria-label={t("rework.chatTrace.ariaLabel")}
       data-tour={canExpand ? TOUR_ANCHORS.chatTraceActivity : undefined}
@@ -258,6 +281,7 @@ export function ThoughtTrace({
       {showHeader &&
         (canExpand ? (
           <button
+            ref={headerRef}
             type="button"
             className={`${styles.header} ${styles.toggle}`}
             onClick={toggle}
@@ -277,10 +301,15 @@ export function ThoughtTrace({
           {label}
         </span>
       )}
+      {!expanded && latestReasoning && (
+        <div className={styles.livePreview}>
+          {renderReasoning({ ...latestReasoning, restated: false, previewFor: previewKey })}
+        </div>
+      )}
 
       {/* Groups stay at their first call's position as the trace streams. */}
       {hasActivities && (
-        <div id={detailsId} className={styles.body} ref={bodyRef} hidden={!expanded}>
+        <div id={detailsId} className={styles.body} hidden={!expanded}>
           {rows.map((row) => {
             const { entry, lane, index, toolGroup, previewFor } = row;
             if (lane === "reasoning") {

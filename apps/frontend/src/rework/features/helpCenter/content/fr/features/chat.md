@@ -87,6 +87,12 @@ indique **En attente de confirmation** lors d'une demande de validation, puis
 résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la trace
 d'exécution de cette réponse.
 
+Pendant la réponse ou une attente de confirmation, la ligne repliée affiche
+juste en dessous la fin du dernier raisonnement disponible et suit le texte
+au fil de son arrivée, dès avant le premier outil. Dépliez la ligne pour
+retrouver ce raisonnement dans la chronologie. À la fin, la ligne repliée
+résume la durée.
+
 Une vague de couleurs pastel avec un reflet abricot parcourt le nom de
 l'outil, jusqu'aux tentatives en cours dans le détail déplié.
 
@@ -97,8 +103,9 @@ termine son tour, la pastille passe au rouge si toutes les tentatives ont
 
 Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, son
 dernier raisonnement apparaît au fil de l'exécution juste en dessous.
-Dépliez le groupe pour retrouver ce bloc parmi tous les raisonnements et
-les tentatives, dans l'ordre. Quand l'agent change d'outil, le raisonnement qui
+Dépliez le groupe pour retrouver les raisonnements reçus entre ses tentatives,
+dans l'ordre. Des appels lancés ensemble peuvent partager un même bloc.
+Quand l'agent change d'outil, le raisonnement qui
 précède le changement apparaît entre les lignes d'outils. Sélectionnez une
 tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
 ouvre directement sa requête et son résultat.

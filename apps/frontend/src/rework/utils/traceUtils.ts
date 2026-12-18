@@ -1358,6 +1358,23 @@ export function reasoningPreviewForEntry(entry: TraceEntry): string {
   return preview || reasoningCodePreview(segments);
 }
 
+export function latestReasoningPreview(
+  entries: readonly TraceEntry[],
+  startIndex: number,
+): Pick<TraceRow, "entry" | "reasoningText"> | undefined {
+  for (let index = entries.length - 1; index >= startIndex; index--) {
+    const entry = entries[index];
+    if (entry.kind !== "solo" || !isReasoningEntry(entry)) continue;
+    const reasoningText = reasoningPreviewForEntry(entry);
+    const { title, conclusion } = thoughtExtras(entry.message);
+    // Keep the last readable block until the next thought receives content.
+    if (reasoningText || conclusion || (title && sourceForEntry(entry) !== "model_native")) {
+      return { entry, reasoningText };
+    }
+  }
+  return undefined;
+}
+
 // How many leading segments of a block were already said, valid while the blocks
 // before it are the same objects. Matching is quadratic in the turn's sentences,
 // so on each streamed frame only the block still streaming pays for it.

@@ -145,6 +145,104 @@ describe("chat tool groups", () => {
     expect(revealDelay(longLabel[longLabel.length - 1]) - revealDelay(longLabel[0])).toBeLessThanOrEqual(432);
   });
 
+  it("keeps one live reasoning tail under the collapsed turn and restores all reasoning among its calls", () => {
+    const active = { alwaysExpanded: false };
+    const intro = reasoning("intro", "Inspect the attached documents.");
+    const row = (id: string) => host.querySelector<HTMLButtonElement>(`[data-trace-entry-key="thought:${id}"]`);
+    const header = () => host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
+
+    show([intro], active);
+    expect(row("intro")?.textContent).toContain("Inspect the attached documents.");
+    expect(header().getAttribute("aria-expanded")).toBe("false");
+    row("intro")!.focus();
+
+    const first = [intro, call("a1"), result("a1", true)];
+    const empty = {
+      ...reasoning("between-1", ""),
+      metadata: { extras: { thought_id: "between-1", source: "model_native", streaming_delta: true } },
+    };
+    show([...first, empty], active);
+    expect(row("intro")).toBe(document.activeElement);
+    expect(row("between-1")).toBeNull();
+
+    const betweenFirst = reasoning("between-1", "The first document covers the northern region.");
+    show([...first, betweenFirst], active);
+    expect(row("intro")).toBeNull();
+    expect(row("between-1")).toBe(document.activeElement);
+
+    const betweenSecond = reasoning("between-2", "The next document contains the southern region.");
+    const latest = reasoning("last", `Opening details. ${"Earlier material. ".repeat(100)} Verify the totals now.`);
+    const messages = [
+      ...first,
+      betweenFirst,
+      call("a2"),
+      result("a2", true),
+      betweenSecond,
+      call("a3"),
+      result("a3", true),
+      latest,
+    ];
+    show(messages, active);
+    expect(row("between-1")).toBeNull();
+    expect(row("between-2")).toBeNull();
+    expect(row("last")?.textContent).toContain("Verify the totals now.");
+    expect(row("last")?.textContent).not.toContain("Opening details.");
+    expect(row("last")?.getAttribute("aria-label")).toContain("Verify the totals now.");
+    expect(row("last")).toBe(document.activeElement);
+    act(() => row("last")!.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
+
+    act(() => header().click());
+    const macro = groupButton();
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:last"]')).toHaveLength(1);
+    act(() => macro.click());
+    const details = document.getElementById(macro.getAttribute("aria-controls")!)!;
+    const blocks = [...details.querySelectorAll("button, [role='button']")].map((control) => control.textContent);
+    expect(blocks).toEqual([
+      expect.stringContaining("Success"),
+      expect.stringContaining("The first document covers the northern region."),
+      expect.stringContaining("Success"),
+      expect.stringContaining("The next document contains the southern region."),
+      expect.stringContaining("Success"),
+      expect.stringContaining("Verify the totals now."),
+    ]);
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:last"]')).toHaveLength(1);
+
+    act(() => header().click());
+    expect(row("between-1")).toBeNull();
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:last"]')).toHaveLength(1);
+    const approval = call("approval", "save_record");
+    show([...messages, approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
+    expect(row("last")?.textContent).toContain("Verify the totals now.");
+    expect(header().getAttribute("aria-expanded")).toBe("false");
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Awaiting confirmation");
+    row("last")!.focus();
+
+    show([...messages, approval, result("approval", true)], { ...active, done: true });
+    expect(row("last")).toBeNull();
+    expect(document.activeElement).toBe(header());
+  });
+
+  it("keeps consecutive calls from one tool batch together with their recorded reasoning", () => {
+    show([
+      reasoning("before", "Read the three images in this batch."),
+      call("a1"),
+      call("a2"),
+      call("a3"),
+      result("a1", true),
+      result("a2", true),
+      result("a3", true),
+      reasoning("after", "The three images have been read."),
+    ]);
+    const macro = groupButton();
+    act(() => macro.click());
+    const details = document.getElementById(macro.getAttribute("aria-controls")!)!;
+    expect(
+      [...details.querySelectorAll("[data-trace-entry-key]")].map((row) => row.getAttribute("data-trace-entry-key")),
+    ).toEqual(["tool:a1", "tool:a2", "tool:a3", "thought:after"]);
+    expect(host.querySelectorAll('[data-trace-entry-key^="thought:"]')).toHaveLength(2);
+  });
+
   it("cascades the wave through the running attempt when details open late", () => {
     const first = call("first");
     const start = Date.parse(first.timestamp);
