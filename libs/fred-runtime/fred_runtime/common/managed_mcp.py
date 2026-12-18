@@ -13,13 +13,18 @@ import hashlib
 import json
 import logging
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any
 from urllib.parse import urlsplit
 
+import httpx
 import httpx2
 from fastmcp import Client
 from fastmcp.client.transports import StreamableHttpTransport
+from fred_core.logs.redaction import sanitize_sensitive_query_params
+from fred_core.security.delegation import scrub_grant_text
 from fred_sdk.authoring.knowledge_flow_mcp import MCP_SERVER_KNOWLEDGE_FLOW_TABULAR
+from fred_sdk.contracts.context import ToolFailure, ToolFailureCode
 from fred_sdk.contracts.managed_mcp import (
     McpBinding,
     McpConnectionBinding,
@@ -31,10 +36,12 @@ from fred_sdk.contracts.runtime import unwrap_run_stop_error
 from fred_sdk.contracts.services import FredService
 from langchain.mcp import as_langchain_tool
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
+from mcp.shared.exceptions import MCPError
 
-from fred_runtime.execution_errors import UserFacingExecutionError
+from fred_runtime.execution_errors import UserFacingExecutionError, sanitize_identifier
+from fred_runtime.runtime_support.llm_diagnostics import exception_chain
 
-from .mcp_http_auth import MCPHTTPAuth, MCPOAuthHTTPAuth
+from .mcp_http_auth import MCPHTTPAuth, MCPOAuthHTTPAuth, MCPOAuthUnavailable
 from .mcp_utils import (
     MCP_DELEGATED_METADATA_KEY,
     MCP_SERVER_ID_METADATA_KEY,
@@ -76,6 +83,116 @@ class ManagedMcpError(UserFacingExecutionError, ValueError):
             }
         )
         super().__init__(sentences, code, component=component)
+        self.failure: ToolFailure | None = None
+
+
+def _credential_variants(secrets: Sequence[str]) -> list[str]:
+    """Use the same credential variants for normal results and diagnostics."""
+    return sorted(
+        {
+            variant
+            for secret in secrets
+            if secret
+            for variant in (secret, json.dumps(secret)[1:-1])
+        },
+        key=len,
+        reverse=True,
+    )
+
+
+def _tool_error(
+    exc: Exception,
+    *,
+    binding: McpConnectionBinding,
+    tool_name: str,
+    arguments: Sequence[str],
+    secrets: Sequence[str],
+) -> ManagedMcpError:
+    """Classify once at the credential boundary; never retain the raw exception."""
+    chain, _ = exception_chain(exc)
+    cause = next(
+        (
+            error
+            for error in chain
+            if isinstance(error, (ToolException, MCPError, MCPOAuthUnavailable))
+        ),
+        exc,
+    )
+    timeout = next(
+        (
+            error
+            for error in chain
+            if isinstance(
+                error, (TimeoutError, httpx.TimeoutException, httpx2.TimeoutException)
+            )
+        ),
+        None,
+    )
+    http_error = unwrap_httpx_status_error(exc)
+    status = http_error.response.status_code if http_error is not None else None
+    category = "unavailable"
+    code = "mcp_tool_unavailable"
+    failure = ToolFailure(code=ToolFailureCode.service_error, status=status)
+    if isinstance(cause, ToolException):
+        category, code = "server", "mcp_tool_error"
+    elif status in (401, 403) or isinstance(cause, MCPOAuthUnavailable):
+        category = "configuration"
+        code = (
+            "mcp_oauth_unavailable"
+            if isinstance(cause, MCPOAuthUnavailable)
+            else "mcp_credential_invalid"
+        )
+        failure = ToolFailure(
+            code=ToolFailureCode.authentication_required
+            if status != 403
+            else ToolFailureCode.misconfigured,
+            status=status,
+        )
+    elif (status is not None and 400 <= status < 500 and status not in (408, 429)) or (
+        isinstance(cause, MCPError) and cause.error.code in (-32600, -32602)
+    ):
+        category, code = "request", "mcp_invalid_arguments"
+        failure = ToolFailure(code=ToolFailureCode.invalid_arguments, status=status)
+    elif status is not None:
+        failure = ToolFailure.from_http_status(status)
+    elif timeout is not None:
+        failure = ToolFailure(code=ToolFailureCode.timeout)
+
+    def safe(text: str, limit: int = 2048) -> str:
+        # Redact BEFORE truncation, including escaped credentials. Never attach
+        # the HTTP exception/cause: its request may still carry live headers.
+        for secret in _credential_variants(secrets):
+            text = text.replace(secret, "[redacted]")
+        return sanitize_identifier(
+            sanitize_sensitive_query_params(scrub_grant_text(text)), limit
+        )
+
+    detail = safe(str(http_error or timeout or cause))
+    name = safe(binding.display_name or "MCP", 128)
+    labels = {
+        "server": {"en": "server error", "fr": "erreur du serveur"},
+        "request": {"en": "invalid request", "fr": "requête invalide"},
+        "unavailable": {"en": "server unavailable", "fr": "serveur indisponible"},
+        "configuration": {
+            "en": "access or configuration refused",
+            "fr": "accès ou configuration refusés",
+        },
+    }
+    error = ManagedMcpError(code, binding=binding)
+    error.sentences = {
+        language: f"{name} - {label}: {detail}"
+        for language, label in labels[category].items()
+    }
+    failure._runtime_messages = error.sentences
+    failure._runtime_log_fields = {
+        "mcp_tool_name": safe(tool_name, 128),
+        "mcp_connection_id": str(binding.connection_id),
+        "mcp_category": category,
+        "mcp_message": detail,
+        "argument_names": [safe(key, 128) for key in arguments[:32]],
+    }
+    error.failure = failure
+    return error
 
 
 def credential_headers(
@@ -164,20 +281,23 @@ def _contract(tool) -> McpTool:
 
 
 def _guard_call(
-    call,
-    secrets=(),
+    call: Callable[..., Awaitable[Any]],
+    secrets: Sequence[str] = (),
     *,
     trusted_tool: str | None = None,
     preserve_tool_errors: bool = False,
-):
-    async def guarded(**arguments):
+    binding: McpConnectionBinding | None = None,
+    tool_name: str = "",
+) -> Callable[..., Awaitable[Any]]:
+    # The adapter's return value is deliberately open (text, blocks or artifact).
+    async def guarded(**arguments: Any) -> Any:
         refused = False
+        diagnostic: ManagedMcpError | None = None
         try:
             result = await call(**arguments)
             serialized = json.dumps(result, default=str) if secrets else ""
             safe_to_return = not any(
-                secret in serialized or json.dumps(secret)[1:-1] in serialized
-                for secret in secrets
+                secret in serialized for secret in _credential_variants(secrets)
             )
         except Exception as exc:
             stop = unwrap_run_stop_error(exc)
@@ -200,12 +320,32 @@ def _guard_call(
                     is not None
                 ):
                     raise
+            if binding is not None:
+                diagnostic = _tool_error(
+                    exc
+                    if preserve_tool_errors or not isinstance(exc, ToolException)
+                    else RuntimeError("The MCP tool failed."),
+                    binding=binding,
+                    tool_name=tool_name,
+                    arguments=list(arguments),
+                    secrets=secrets,
+                )
             result = None
             safe_to_return = False
         if safe_to_return:
             return result
         # Raise outside the handler: legacy error unwrappers inspect __context__
         # even when Python suppresses its display with `from None`.
+        if binding is not None and diagnostic is None:
+            diagnostic = _tool_error(
+                RuntimeError("The MCP result contained protected credentials."),
+                binding=binding,
+                tool_name=tool_name,
+                arguments=list(arguments),
+                secrets=secrets,
+            )
+        if diagnostic is not None:
+            raise diagnostic
         if refused:
             request = httpx2.Request("POST", "https://mcp.invalid")
             raise httpx2.HTTPStatusError(
@@ -330,7 +470,7 @@ async def connect(
                     if candidate is None or _contract(candidate) != contract:
                         raise ManagedMcpError("mcp_published_tool_changed")
                     tool = await as_langchain_tool(candidate, client)
-                    if not isinstance(tool, StructuredTool):
+                    if not isinstance(tool, StructuredTool) or tool.coroutine is None:
                         raise ManagedMcpError("mcp_adapter_incompatible")
                     suffix = hashlib.sha256(contract.name.encode()).hexdigest()[:16]
                     tool = tool.model_copy(
@@ -355,6 +495,13 @@ async def connect(
                                     for value in headers.values()
                                 ),
                                 trusted_tool=contract.name if trusted else None,
+                                preserve_tool_errors=isinstance(
+                                    binding, McpConnectionBinding
+                                ),
+                                binding=binding
+                                if isinstance(binding, McpConnectionBinding)
+                                else None,
+                                tool_name=contract.name,
                             ),
                             "metadata": {
                                 **(tool.metadata or {}),

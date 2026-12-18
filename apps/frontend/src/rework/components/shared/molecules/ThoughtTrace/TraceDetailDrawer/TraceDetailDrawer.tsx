@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useAnswerLinkRenderer } from "@shared/molecules/MarkdownRenderer/useAnswerLinkRenderer";
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
@@ -91,6 +92,7 @@ interface TraceDetailDrawerProps {
 
 /** Pretty, markdown-rendered view for reasoning / note text entries. */
 function TextDetail({ entry, localLinksAsText }: { entry: TraceEntry; localLinksAsText: boolean }) {
+  const linkRenderer = useAnswerLinkRenderer();
   const extras = entry.kind === "solo" ? thoughtExtras(entry.message) : {};
   const phase = phaseKeyForEntry(entry);
   const source = sourceForEntry(entry);
@@ -121,6 +123,7 @@ function TextDetail({ entry, localLinksAsText }: { entry: TraceEntry; localLinks
         <div className={styles.markdown}>
           <MarkdownRenderer
             text={text}
+            linkRenderer={linkRenderer}
             streaming={isStreaming}
             externalImagesAsLinks
             localLinksAsText={localLinksAsText}
@@ -232,11 +235,13 @@ function RagToolDetail({ data, localLinksAsText }: { data: RagSearchResult; loca
 
 /** Curated view for the on-demand document summarizer: the generated summary as prose. */
 function SummarizeDocumentDetail({ text, localLinksAsText }: { text: string; localLinksAsText: boolean }) {
+  const linkRenderer = useAnswerLinkRenderer();
   return (
     <div className={styles.detail}>
       <div className={styles.markdown}>
         <MarkdownRenderer
           text={text}
+          linkRenderer={linkRenderer}
           externalImagesAsLinks
           localLinksAsText={localLinksAsText}
           diagramsAsCode={localLinksAsText}

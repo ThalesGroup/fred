@@ -58,6 +58,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    PrivateAttr,
     field_validator,
     model_validator,
 )
@@ -266,6 +267,12 @@ class ToolFailure(BaseModel):
     """
 
     model_config = ConfigDict(frozen=True)
+
+    # In-process provenance only: remote JSON cannot authorize a diagnostic for
+    # display or logging. The runtime sets these after filtering credentials;
+    # serialization carries only the localized public message below.
+    _runtime_messages: dict[str, str] = PrivateAttr(default_factory=dict)
+    _runtime_log_fields: dict[str, object] = PrivateAttr(default_factory=dict)
 
     code: ToolFailureCode
     status: Optional[int] = None
