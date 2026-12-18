@@ -8078,8 +8078,8 @@ in their original tool messages, with bounded text in legacy assistant metadata.
 This projection reduces model input and adds a bounded value to the checkpoint.
 Storage retention and fan-out from long checkpoint chains remain part of #2833.
 
-Managed ReAct and Deep conversations expose `POST /agents/context` for context
-measurement and explicit compaction. The route uses the managed execution authorization and
+Managed ReAct, Deep and opted-in Graph conversations expose `POST /agents/context`
+for context measurement and explicit compaction. The route uses the managed execution authorization and
 model routing. Its estimate covers retained conversation messages and uses the
 routed model's input budget. `/compact` can summarize a bounded prefix below the
 automatic threshold while keeping the latest completed exchange.
@@ -8089,7 +8089,7 @@ messages and reply anchors available. It checks the completed head at commit
 time. A newer chat checkpoint takes precedence over maintenance. An open
 interrupt or unfinished exchange makes the command unavailable.
 
-A root checkpoint commit that writes a ReAct or Deep summary emits the
+A root checkpoint commit that writes a new conversation summary emits the
 `context_compacted` status before the terminal turn event. The transcript
 stores it as a `system_note` row with `metadata.context_compaction` set to
 `automatic`. Manual compaction sets `context_compacted_after` on the reply
@@ -8113,11 +8113,46 @@ summary at its selected checkpoint and drops the link to the source archive,
 which may include later exchanges. The copied transcript retains the original
 messages available at that reply.
 
-The conversation summary calls in root ReAct and Deep use shared context extraction
+Graph compaction is an explicit authoring option on `GraphAgentDefinition`
+(`context_compaction_enabled`, default `False`). It requires a bound chat model
+and `ConversationalState`. The existing turn-count limit applies to graphs with
+compaction disabled. For opted-in graphs, the current checkpoint carries
+`conversation_summary` and the retained `conversation_history`. Only that
+memory is summarized, and the most recent completed exchange is preserved.
+
+Graph checks the 85% threshold inside its entry node after the turn's input
+checkpoint is written, and before calls to the SDK model helpers that request
+`include_conversation_history=True`. The latter include the current messages
+and structured-output schema in their estimate. One summary attempt is allowed
+per execution request. A checkpointed LangGraph task records its decision and
+result, including checks below the threshold and unsuccessful attempts, for
+HITL replay. Memory preparation and tool task creation share ordered admission
+within a node; model and tool execution can still overlap. Graph authors must
+preserve the order of task initiation when a paused node is replayed. The
+runtime counts the usage of calls executed during each request. When a smaller
+model or a large current prompt leaves insufficient room for the full memory,
+only the outgoing history projection is reduced, keeping the recorded exchanges
+for subsequent turns. An oversized current prompt still returns a context
+limit error. If a summary cannot reduce the memory and the older exchanges
+alone exceed the model's input budget at entry, the turn reports a context
+limit error instead of accumulating further unsummarized exchanges. The latest
+exchange can still use a bounded outgoing projection. The context indicator
+measures shared conversation memory; individual nodes can use different
+prompts. Physical checkpoint retention also applies to Graph history.
+
+Manual Graph compaction uses the concrete graph thread ID (session and agent
+instance). A compact-enabled graph checks its expected parent when committing
+a fresh input checkpoint. If a maintenance update advances the head before the
+input checkpoint, the graph rebuilds its carried state from the new checkpoint.
+Maintenance and the first input checkpoint participate in the same SQL head
+lock. Fork retains the memory from its selected reply checkpoint alongside the
+workflow state and the existing document and approval contracts.
+
+The conversation summary calls in root ReAct, Graph and Deep use shared context extraction
 instructions with the native Deep sections for session intent, summary,
 artifacts and next steps. The instructions preserve confirmed artifact and
 workbook references, exact facts needed for continuation, and outstanding data
 retrieval. A summary can carry excerpts and scoped tool-result references, so
 the instructions require an explicit record of missing data and available
-recovery references. ReAct reserves the instructions' token cost in the summary
-input budget and requests an output within its checkpoint size bound.
+recovery references. ReAct and Graph reserve the instructions' token cost in the
+summary input budget and request an output within the checkpoint size bound.

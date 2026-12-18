@@ -22,11 +22,19 @@ executor's `sink` as it happens. Spans and KPIs for each call live here too.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time as _time
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator, Mapping, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from dataclasses import dataclass, field
 from typing import Any, cast
@@ -41,6 +49,8 @@ from fred_sdk.contracts.context import (
     AgentInvocationRequest,
     AgentInvocationResult,
     BoundRuntimeContext,
+    ConversationalState,
+    ConversationMemorySummary,
     ConversationTurn,
     InvocationScope,
     RuntimeContext,
@@ -97,11 +107,28 @@ from fred_runtime.common.session_vision import (
     read_image_uid,
     with_vision_images,
 )
+from fred_runtime.graph.context_compaction import (
+    GraphCompactionAttempt,
+    apply_graph_summary,
+    inspect_graph_memory,
+    memory_messages,
+    older_history_tokens,
+    project_graph_history,
+    summarize_graph_memory,
+    with_conversation_memory,
+)
+from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.react.react_prompting import build_attachment_context_suffix
+from fred_runtime.runtime_support.checkpoints import CONTEXT_COMPACTION_PROGRESS
 from fred_runtime.runtime_support.content_policy import (
     check_model_message,
     normalize_model_error,
     notice_from_exception,
+)
+from fred_runtime.runtime_support.context_compaction import (
+    ContextSummaryUnavailable,
+    _message_tokens,
+    input_token_budget,
 )
 from fred_runtime.runtime_support.current_date import current_date_instruction
 from fred_runtime.runtime_support.llm_diagnostics import classify_error
@@ -125,7 +152,7 @@ from fred_runtime.runtime_support.trace_payloads import (
     to_langfuse_usage,
 )
 from fred_runtime.runtime_support.user_identity import user_identity_instruction
-from fred_runtime.support.tool_loop import total_char_len
+from fred_runtime.support.tool_loop import ChatTurnTooLargeError, total_char_len
 
 logger = logging.getLogger(__name__)
 
@@ -259,6 +286,12 @@ class NodeContext:
     trace_parent: Span | None = None
     vision: SessionVision | None = None
     _requested_image_uids: list[str] = field(default_factory=list)
+    context_compaction_enabled: bool = False
+    conversation_memory: ConversationalState | None = None
+    compacted_memory: ConversationalState | None = None
+    compaction_attempt: GraphCompactionAttempt = field(
+        default_factory=GraphCompactionAttempt
+    )
 
     def record_model_metadata(
         self,
@@ -384,6 +417,31 @@ class NodeContext:
         image_document_uids: Sequence[str],
         *,
         include_turn_images: bool,
+        include_conversation_history: bool = False,
+        output_model: type[BaseModel] | None = None,
+    ) -> tuple[list[BaseMessage], list[BaseMessage], tuple[VisionImage, ...]]:
+        # Acquire before vision/token work so parallel model calls keep their task order on replay.
+        admission = (
+            self.compaction_attempt.lock
+            if include_conversation_history and self.context_compaction_enabled
+            else nullcontext()
+        )
+        async with admission:
+            original, effective, images = await self._raw_model_inputs(
+                messages, image_document_uids, include_turn_images=include_turn_images
+            )
+            if include_conversation_history:
+                original, effective = await self._with_conversation_history(
+                    original, effective, output_model=output_model
+                )
+            return original, effective, images
+
+    async def _raw_model_inputs(
+        self,
+        messages: list[BaseMessage],
+        image_document_uids: Sequence[str],
+        *,
+        include_turn_images: bool,
     ) -> tuple[list[BaseMessage], list[BaseMessage], tuple[VisionImage, ...]]:
         attachments = build_attachment_context_suffix(
             self.binding,
@@ -413,6 +471,113 @@ class NodeContext:
             else [*original, HumanMessage(content="")]
         )
         return original, with_vision_images(inputs, images), images
+
+    async def prepare_conversation_memory(
+        self, *, extra_tokens: int = 0, at_entry: bool = False
+    ) -> ConversationalState | None:
+        """Prepare memory at node entry or with model input admission held."""
+        memory = self.conversation_memory
+        if (
+            not self.context_compaction_enabled
+            or memory is None
+            or len(memory.conversation_history) <= 1
+        ):
+            return memory
+        model = self._require_model()
+        limit = input_token_budget(model)
+
+        async def summarize() -> tuple[bool, dict[str, Any] | None, bool]:
+            if self.compaction_attempt.attempted:
+                return True, None, False
+            used, plan = await asyncio.to_thread(
+                inspect_graph_memory, memory, limit, extra_tokens=extra_tokens
+            )
+            if plan is None:
+                return False, None, used > limit
+            self.compaction_attempt.attempted = True
+            self.emit_status(CONTEXT_COMPACTION_PROGRESS, "started")
+            try:
+                updated = await summarize_graph_memory(
+                    model,
+                    memory,
+                    plan,
+                    kpi=self.services.kpi_writer,
+                    tracing=TracingKpiMiddleware(
+                        binding=self.binding,
+                        kpi=self.services.kpi_writer,
+                        tracer=self.services.tracer,
+                        parent=self.trace_parent,
+                    ),
+                    on_usage=lambda usage: self.record_model_metadata(
+                        model_name=_resolve_model_name(model),
+                        token_usage=usage,
+                        finish_reason=None,
+                    ),
+                )
+            except ContextSummaryUnavailable:
+                updated = None
+            finally:
+                self.emit_status(CONTEXT_COMPACTION_PROGRESS, "finished")
+            summary = updated.conversation_summary if updated else None
+            return (
+                True,
+                summary.model_dump(mode="json") if summary else None,
+                used > limit,
+            )
+
+        # Cache decisions as well as successful summaries so replay keeps the
+        # same task order and never bills a completed summary twice.
+        if self.checkpoint_tools:
+            checkpointed = task(name="fred_conversation_summary")(summarize)
+            attempted, saved, over_budget = await checkpointed()
+        else:
+            attempted, saved, over_budget = await summarize()
+        self.compaction_attempt.attempted |= attempted
+        if saved is not None:
+            updated = apply_graph_summary(
+                memory, ConversationMemorySummary.model_validate(saved)
+            )
+            self.conversation_memory = self.compacted_memory = updated
+            return updated
+        if at_entry and over_budget:
+            older = await asyncio.to_thread(older_history_tokens, memory)
+            if older > limit:
+                # Failed summaries must not allow the live checkpoint history to grow without bound.
+                raise ChatTurnTooLargeError(limit=limit, actual=older, unit="tokens")
+        return memory
+
+    async def _with_conversation_history(
+        self,
+        original: list[BaseMessage],
+        effective: list[BaseMessage],
+        *,
+        output_model: type[BaseModel] | None = None,
+    ) -> tuple[list[BaseMessage], list[BaseMessage]]:
+        memory = self.conversation_memory
+        if memory is None:
+            raise ValueError(
+                "include_conversation_history requires a ConversationalState."
+            )
+        if self.context_compaction_enabled:
+            limit = input_token_budget(self._require_model())
+            schema = (
+                [SystemMessage(json.dumps(output_model.model_json_schema()))]
+                if output_model
+                else []
+            )
+            fixed = await asyncio.to_thread(_message_tokens, [*effective, *schema])
+            if fixed > limit:
+                raise ChatTurnTooLargeError(limit=limit, actual=fixed, unit="tokens")
+            memory = await self.prepare_conversation_memory(extra_tokens=fixed)
+            assert memory is not None
+            history = await asyncio.to_thread(
+                project_graph_history, memory, limit - fixed
+            )
+        else:
+            history = await asyncio.to_thread(memory_messages, memory)
+        return with_conversation_memory(original, history), with_conversation_memory(
+            effective, history
+        )
 
     async def _stream_model(
         self,
@@ -445,11 +610,15 @@ class NodeContext:
         *,
         image_document_uids: Sequence[str] = (),
         include_turn_images: bool = False,
+        include_conversation_history: bool = False,
     ) -> BaseMessage:
         """Call the bound model, streaming each token to the UI as it arrives."""
         model = self._require_model()
         original, effective_messages, images = await self._model_inputs(
-            messages, image_document_uids, include_turn_images=include_turn_images
+            messages,
+            image_document_uids,
+            include_turn_images=include_turn_images,
+            include_conversation_history=include_conversation_history,
         )
         model_name = _resolve_model_name(model)
         call_id = uuid4().hex if is_trace_capture_active() else ""
@@ -510,11 +679,16 @@ class NodeContext:
         *,
         image_document_uids: Sequence[str] = (),
         include_turn_images: bool = False,
+        include_conversation_history: bool = False,
     ) -> BaseModel:
         """Call the bound model for validated routing or extraction output."""
         model = self._require_model()
         original, effective_messages, images = await self._model_inputs(
-            messages, image_document_uids, include_turn_images=include_turn_images
+            messages,
+            image_document_uids,
+            include_turn_images=include_turn_images,
+            include_conversation_history=include_conversation_history,
+            output_model=output_model,
         )
         model_name = _resolve_model_name(model)
         # include_raw: the parsed object alone carries no usage metadata, and
@@ -588,6 +762,18 @@ class NodeContext:
                 else output_model.model_validate(parsed)
             )
 
+    async def _run_tool_task[T](self, call: Callable[[], Awaitable[T]]) -> T:
+        # Reserve the task position alongside model memory preparation. The tool
+        # itself runs outside the admission lock and can overlap other calls.
+        admission = (
+            self.compaction_attempt.lock
+            if self.context_compaction_enabled
+            else nullcontext()
+        )
+        async with admission:
+            future = call()
+        return await future
+
     async def invoke_tool(
         self, tool_ref: str, payload: dict[str, object]
     ) -> ToolInvocationResult:
@@ -597,7 +783,7 @@ class NodeContext:
             return result.model_dump(mode="json")
 
         result = (
-            ToolInvocationResult.model_validate(await call())
+            ToolInvocationResult.model_validate(await self._run_tool_task(call))
             if self.checkpoint_tools
             else await self._invoke_tool(tool_ref, payload)
         )
@@ -618,7 +804,7 @@ class NodeContext:
         async def call() -> object:
             return await self._invoke_runtime_tool(tool_name, arguments)
 
-        return await call()
+        return await self._run_tool_task(call)
 
     async def _approve_tool(
         self,

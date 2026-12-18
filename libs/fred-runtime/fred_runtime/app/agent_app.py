@@ -296,13 +296,6 @@ from fred_runtime.graph.graph_runtime import GraphRuntime
 from fred_runtime.model_routing import ModelProvider, RoutedChatModelFactory
 from fred_runtime.model_routing.authz import usable_model_capability_ids
 from fred_runtime.model_routing.contracts import ModelNotUsableError
-from fred_runtime.react.context_operations import (
-    ContextReplyUnavailable,
-    ContextSummaryUnavailable,
-    ConversationContextRequest,
-    ConversationContextUsage,
-    operate_conversation_context,
-)
 from fred_runtime.react.react_runtime import ReActRuntime
 from fred_runtime.runtime_support.authority import (
     AuthorityLostError,
@@ -321,6 +314,13 @@ from fred_runtime.runtime_support.checkpoints import (
 )
 from fred_runtime.runtime_support.content_policy import (
     content_policy_error_from_exception,
+)
+from fred_runtime.runtime_support.context_operations import (
+    ContextReplyUnavailable,
+    ContextSummaryUnavailable,
+    ConversationContextRequest,
+    ConversationContextUsage,
+    operate_conversation_context,
 )
 from fred_runtime.runtime_support.conversation_editing import (
     EDITING_VERSIONS_KEY,
@@ -3202,7 +3202,14 @@ async def _operate_managed_context(
 ) -> ConversationContextUsage:
     """Resolve the authorized model and operate on its own checkpoint."""
     category = target.definition.execution_category
-    if category not in (ExecutionCategory.REACT, ExecutionCategory.DEEP):
+    graph_compaction = (
+        isinstance(target.definition, GraphAgentDefinition)
+        and target.definition.context_compaction_enabled
+    )
+    if (
+        category not in (ExecutionCategory.REACT, ExecutionCategory.DEEP)
+        and not graph_compaction
+    ):
         raise HTTPException(404, "react_context_unavailable")
     config = get_runtime_context().config
     checkpointer = config.checkpointer
@@ -3274,6 +3281,9 @@ async def _operate_managed_context(
             binding,
             compact=body.compact,
             deep_backend=deep_backend,
+            graph_agent_instance_id=body.agent_instance_id
+            if graph_compaction
+            else None,
             commit_before=commit_before,
             kpi=container.get_kpi_writer(),
             tracer=build_default_tracer() if body.compact else None,
@@ -4928,9 +4938,19 @@ def _parse_turn_outcome(
     error = next(
         (p for p in reversed(payloads) if p.get("kind") == "execution_error"), None
     )
-    token_usage: dict[str, Any] | None = final.get("token_usage") if final else None
+    usage_event = final or next(
+        (
+            p
+            for p in payloads
+            if p.get("kind") == "awaiting_human" and p.get("token_usage")
+        ),
+        None,
+    )
+    token_usage: dict[str, Any] | None = (
+        usage_event.get("token_usage") if usage_event else None
+    )
     return _TurnOutcome(
-        model_name=final.get("model_name") if final else None,
+        model_name=usage_event.get("model_name") if usage_event else None,
         finish_reason="error"
         if error is not None
         else ((final.get("finish_reason") or "") if final else ""),
@@ -9024,7 +9044,7 @@ def _build_agent_router(
         ),
         container: PodApplicationContext = Depends(get_pod_container),
     ) -> ConversationContextUsage:
-        """Inspect or compact a managed ReAct or Deep session without starting a chat turn."""
+        """Inspect or compact a supported managed session without starting a chat turn."""
         commit_before = time.monotonic() + 30 if body.compact else None
         if body.compact and not body.session_id:
             raise HTTPException(422, "context_session_required")

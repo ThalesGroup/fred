@@ -31,7 +31,7 @@ import json
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, aclosing, nullcontext
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, cast
 
 from fred_core.history.history_schema import coerce_finish_reason
@@ -43,6 +43,7 @@ from fred_sdk.contracts.context import (
     AgentInvocationRequest,
     AgentInvocationResult,
     BoundRuntimeContext,
+    ConversationalState,
     UiPart,
 )
 from fred_sdk.contracts.models import (
@@ -63,6 +64,7 @@ from fred_sdk.contracts.runtime import (
     RuntimeEvent,
     RuntimeEventBase,
     RuntimeServices,
+    StatusRuntimeEvent,
     ToolResultRuntimeEvent,
     unwrap_run_stop_error,
 )
@@ -86,6 +88,7 @@ from pydantic import BaseModel, TypeAdapter
 from pydantic_core import to_jsonable_python
 
 from fred_runtime.common.session_vision import SessionImageSource, SessionVision
+from fred_runtime.graph.context_compaction import GraphCompactionAttempt
 from fred_runtime.graph.node_context import (
     NodeContext,
     _graph_phase_timer,
@@ -96,14 +99,21 @@ from fred_runtime.react.react_stream_adapter import (
     split_stream_event_mode,
 )
 from fred_runtime.runtime_support.checkpoints import (
+    CONTEXT_COMPACTED_STATUS,
+    GRAPH_CONTEXT_SUMMARY_CHANNEL,
+    GRAPH_INPUT_PARENT_KEY,
     active_checkpoint_write,
     graph_thread_id,
 )
 from fred_runtime.runtime_support.content_policy import notice_from_exception
 from fred_runtime.runtime_support.hitl_batch import parse_batched_human_answers
 from fred_runtime.runtime_support.model_metadata import sum_token_usage
-from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
+from fred_runtime.runtime_support.sql_checkpointer import (
+    FredSqlCheckpointer,
+    GraphInputHeadChanged,
+)
 from fred_runtime.runtime_support.tool_approval import ToolApproval
+from fred_runtime.support.tool_loop import ChatTurnTooLargeError
 
 logger = logging.getLogger(__name__)
 
@@ -236,6 +246,10 @@ class _TurnRecorder:
     token_usage: dict[str, int] | None = None
     finish_reason: str | None = None
     vision: SessionVision | None = None
+    context_compacted: bool = False
+    compaction_attempt: GraphCompactionAttempt = field(
+        default_factory=GraphCompactionAttempt
+    )
 
     def absorb(self, context: NodeContext) -> None:
         model_name, token_usage, finish_reason = context.last_model_metadata
@@ -252,6 +266,8 @@ class _RunOutcome:
     output: BaseModel | None = None
     error: Exception | None = None
     awaiting: HumanInputRequest | None = None
+    model_name: str | None = None
+    token_usage: dict[str, int] | None = None
 
 
 class _IsolatedAgentInvoker(AgentInvokerPort):
@@ -326,6 +342,15 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
         self._allowed_tool_refs = frozenset(allowed_tool_refs)
         self._nodes_by_id = {node.node_id: node for node in self._graph.nodes}
         self._state_model = definition.state_model()
+        if definition.context_compaction_enabled:
+            if not issubclass(self._state_model, ConversationalState):
+                raise ValueError(
+                    "Graph context compaction requires a ConversationalState."
+                )
+            if model is None:
+                raise ValueError(
+                    "Graph context compaction requires a bound chat model."
+                )
         self._adapters: dict[str, TypeAdapter[Any]] = {}
         self._checkpoint_ns = checkpoint_ns
         self._checkpointer = checkpointer
@@ -370,6 +395,11 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 tool_approval=self._tool_approval,
                 checkpoint_tools=True,
                 vision=recorder.vision,
+                context_compaction_enabled=self._definition.context_compaction_enabled,
+                compaction_attempt=recorder.compaction_attempt,
+                conversation_memory=state
+                if isinstance(state, ConversationalState)
+                else None,
             )
             span = _start_runtime_span(
                 services=self._services,
@@ -386,7 +416,18 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 agent_step=node_id,
                 extra_dims={"node_id": node_id},
             ) as kpi_dims:
+                handler_started = False
                 try:
+                    if (
+                        self._definition.context_compaction_enabled
+                        and node_id == self._graph.entry_node
+                    ):
+                        await context.prepare_conversation_memory(at_entry=True)
+                        if context.compacted_memory is not None:
+                            state = state.model_copy(
+                                update=_as_update(context.compacted_memory)
+                            )
+                    handler_started = True
                     raw_result = handler(state, context)
                     result = GraphNodeResult.model_validate(
                         await raw_result
@@ -405,6 +446,7 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                         span.set_attribute("status", "error")
                     if (
                         on_error is None
+                        or not handler_started
                         or unwrap_run_stop_error(exc) is not None
                         or notice_from_exception(exc) is not None
                     ):
@@ -412,22 +454,43 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                     # Caught here rather than via add_node(error_handler=...):
                     # LangGraph 1.2.12 still re-raises a handled error under
                     # astream (see test_graph_capabilities.py).
-                    return self._route_error(node_id, on_error, exc)
+                    if context.compacted_memory is not None:
+                        recorder.context_compacted = True
+                    return self._route_error(
+                        node_id, on_error, exc, context.compacted_memory
+                    )
                 finally:
+                    recorder.absorb(context)
                     if span is not None:
                         span.end()
-            recorder.absorb(context)
             target = _next_node_id(
                 graph=self._graph, current_node_id=node_id, route_key=result.route_key
             )
+            updates = dict(result.state_update)
+            if context.compacted_memory is not None:
+                memory_updates = _as_update(context.compacted_memory)
+                for key in updates.keys() & memory_updates.keys():
+                    value = self._field_adapter(key).validate_python(updates[key])
+                    if value != getattr(state, key) and value != memory_updates[key]:
+                        raise ValueError(
+                            "Append managed conversation history in build_completed_state, after node compaction."
+                        )
+                updates.update(memory_updates)
+                recorder.context_compacted = True
             return Command(
                 goto=target or _COMPLETE_NODE,
-                update=self._jsonable(result.state_update),
+                update=self._jsonable(updates),
             )
 
         return run
 
-    def _route_error(self, node_id: str, target: str, exc: Exception) -> Command:
+    def _route_error(
+        self,
+        node_id: str,
+        target: str,
+        exc: Exception,
+        memory: ConversationalState | None = None,
+    ) -> Command:
         """`on_error`: report the failure and continue at the fallback node."""
         message = str(exc).strip() or type(exc).__name__
         logger.warning(
@@ -442,7 +505,9 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 node_id=node_id, error_message=message, routed_to=target
             )
         )
-        return Command(goto=target, update=self._jsonable({"node_error": message}))
+        updates = _as_update(memory) if memory is not None else {}
+        updates["node_error"] = message
+        return Command(goto=target, update=self._jsonable(updates))
 
     async def _complete_node(self, state: Any) -> dict[str, object]:
         completed = self._definition.build_completed_state(state)
@@ -484,8 +549,15 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 config
             ):
                 observation.failed = True
+            if isinstance(
+                outcome.error, (ChatTurnTooLargeError, GraphInputHeadChanged)
+            ):
+                raise outcome.error
             yield FinalRuntimeEvent(
-                sequence=sequence, content=f"An error occurred: {outcome.error}"
+                sequence=sequence,
+                content=f"An error occurred: {outcome.error}",
+                model_name=outcome.model_name,
+                token_usage=outcome.token_usage,
             )
 
     async def _run(
@@ -504,12 +576,20 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             admission = self._checkpointer.graph_resume_lock.acquire(
                 self.thread_id(config)
             )
-        async with (
-            admission,
-            aclosing(self._run_admitted(input_model, config, outcome)) as events,
-        ):
-            async for event in events:
-                yield event
+        async with admission:
+            for attempt in range(2):
+                try:
+                    async with aclosing(
+                        self._run_admitted(input_model, config, outcome)
+                    ) as events:
+                        async for event in events:
+                            yield event
+                    return
+                except GraphInputHeadChanged as exc:
+                    # No graph node runs before the initial checkpoint commits.
+                    if attempt:
+                        outcome.error = exc
+                        return
 
     async def _run_admitted(
         self,
@@ -528,6 +608,20 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
             if self._session_images is not None
             else None
         )
+        observation = active_checkpoint_write.get()
+        if observation is not None and observation.thread_id == self.thread_id(config):
+            observation.track_graph_summary = (
+                self._definition.context_compaction_enabled
+            )
+            observation.graph_summary = snapshot.values.get(
+                GRAPH_CONTEXT_SUMMARY_CHANNEL
+            )
+        graph_input_parent = (
+            _checkpoint_id(snapshot.config)
+            if self._definition.context_compaction_enabled
+            and isinstance(graph_input, dict)
+            else None
+        )
         completed: BaseModel | None = None
         tool_ui_parts: list[UiPart] = []
         run_config = cast(
@@ -536,6 +630,11 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                 "configurable": {
                     **thread.get("configurable", {}),
                     **self._owner_keys(),
+                    **(
+                        {GRAPH_INPUT_PARENT_KEY: graph_input_parent}
+                        if graph_input_parent
+                        else {}
+                    ),
                     _TURN_KEY: recorder,
                 },
                 # +1: the technical completion node is one more superstep.
@@ -570,11 +669,12 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                             completed = self._state_model.model_validate(
                                 payload[_COMPLETE_NODE]
                             )
+        except GraphInputHeadChanged:
+            raise
         except GraphRecursionError:
             outcome.error = RuntimeError(
                 f"Graph execution exceeded max_steps={config.max_steps}."
             )
-            return
         except Exception as exc:
             if (stop_error := unwrap_run_stop_error(exc)) is not None:
                 raise stop_error
@@ -584,12 +684,28 @@ class GraphExecutor(Executor[BaseModel, BaseModel]):
                     self._definition.agent_id,
                 )
             outcome.error = exc
-            return
+        finally:
+            outcome.model_name = recorder.model_name
+            outcome.token_usage = recorder.token_usage
 
+        if (
+            observation is not None
+            and observation.thread_id == self.thread_id(config)
+            and observation.context_compacted
+        ) or (
+            observation is None and recorder.context_compacted and outcome.error is None
+        ):
+            yield StatusRuntimeEvent(sequence=0, status=CONTEXT_COMPACTED_STATUS)
+
+        if outcome.error is not None:
+            return
         if outcome.awaiting is not None:
             # Resume identity is LangGraph's own `interrupt_id`, as for ReAct.
             yield AwaitingHumanRuntimeEvent(
-                request=outcome.awaiting, ui_parts=tuple(tool_ui_parts)
+                request=outcome.awaiting,
+                ui_parts=tuple(tool_ui_parts),
+                model_name=recorder.model_name,
+                token_usage=recorder.token_usage,
             )
             return
 

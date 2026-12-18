@@ -49,15 +49,15 @@ from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult
 from fred_core.kpi.kpi_writer import KPIWriter
 from fred_core.kpi.kpi_writer_structures import KPIEvent
-from fred_runtime.react.middleware.context_compaction import (
+from fred_runtime.react.react_stream_adapter import extract_interrupt_request
+from fred_runtime.react.react_tool_loop import (
+    build_tool_loop_compiled_react_agent,
+)
+from fred_runtime.runtime_support.context_compaction import (
     _SUMMARY_PROMPT,
     UNKNOWN_INPUT_TOKENS,
     _message_tokens,
     _summary_input,
-)
-from fred_runtime.react.react_stream_adapter import extract_interrupt_request
-from fred_runtime.react.react_tool_loop import (
-    build_tool_loop_compiled_react_agent,
 )
 from fred_runtime.runtime_support.context_summary_prompt import (
     CONTEXT_SUMMARY_INSTRUCTIONS,

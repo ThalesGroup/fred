@@ -41,12 +41,12 @@ from fred_core.model.sse_relay import (
     get_relay_frame_origin,
     set_relay_frame_origin,
 )
-from fred_runtime.react.middleware.context_compaction import ContextSummaryUsage
 from fred_runtime.react.middleware.tool_call_recovery import (
     RECOVERED_TOOL_CALL_TEXT_METADATA_KEY,
     ToolCallTextRecoveryMiddleware,
 )
 from fred_runtime.react.react_runtime import _TransportBackedReActExecutor
+from fred_runtime.runtime_support.context_compaction import ContextSummaryUsage
 from fred_sdk.contracts.context import RuntimeContext
 from fred_sdk.contracts.react_contract import ReActInput, ReActMessage, ReActMessageRole
 from fred_sdk.contracts.runtime import (

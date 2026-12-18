@@ -107,6 +107,7 @@ from fred_runtime.runtime_support.checkpoints import (
     CONTEXT_COMPACTION_PROGRESS,
     active_checkpoint_write,
 )
+from fred_runtime.runtime_support.context_compaction import ContextSummaryUsage
 
 # Everything imported from `react_langchain_adapter` below is SDK-bound glue.
 # Read it as one boundary:
@@ -126,10 +127,7 @@ from fred_runtime.skills.catalog import PlatformSkills, build_skills_middleware
 from fred_runtime.support.reasoning_replay import with_openai_reasoning
 from fred_runtime.support.thinking import content_to_text
 
-from .middleware.context_compaction import (
-    ContextSummaryUsage,
-    read_context_tool_result,
-)
+from .middleware.context_compaction import read_context_tool_result
 from .middleware.tool_call_recovery import (
     MAX_TOOL_CALL_RECOVERY_CHARS,
     MAX_TOOL_CALL_RECOVERY_NAME_CHARS,

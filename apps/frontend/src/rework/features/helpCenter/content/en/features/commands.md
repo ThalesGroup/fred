@@ -47,6 +47,7 @@ its own, press **Enter** to run it.
   remains available.
 - `/compact` summarizes earlier exchanges in a supported conversation, even
   before automatic compaction is needed, and keeps the latest exchange in full.
+  Availability is indicated by the context window ring in the composer.
   Wait for the current response
   or approval to finish before using it. The original messages and documents
   stay accessible. The chat shows manual compaction in progress and confirms

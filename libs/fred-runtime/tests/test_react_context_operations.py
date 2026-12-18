@@ -10,8 +10,8 @@ from uuid import uuid4
 import pytest
 from fred_core.history.history_schema import make_assistant_final
 from fred_core.history.postgres_history_store import PostgresHistoryStore
-from fred_runtime.react import context_operations
-from fred_runtime.react.context_operations import (
+from fred_runtime.runtime_support import context_operations
+from fred_runtime.runtime_support.context_operations import (
     ContextReplyUnavailable,
     operate_conversation_context,
 )
@@ -247,7 +247,7 @@ async def test_compaction_rejects_a_checkpoint_advanced_by_another_connection(
         await proceed.wait()
         return "The audit needs the retained evidence."
 
-    monkeypatch.setattr(context_operations, "summarize_history", slow_summary)
+    monkeypatch.setattr(context_operations, "summarize_model_history", slow_summary)
     compaction = asyncio.create_task(
         operate_conversation_context(
             reader, Model(), _session_binding(thread), compact=True
@@ -298,7 +298,9 @@ async def test_two_manual_compactions_can_publish_only_one_summary(
         await asyncio.wait_for(barrier.wait(), timeout=5)
         return "The audit needs the retained evidence."
 
-    monkeypatch.setattr(context_operations, "summarize_history", competing_summary)
+    monkeypatch.setattr(
+        context_operations, "summarize_model_history", competing_summary
+    )
     session = _session_binding(thread)
     results = await asyncio.gather(
         operate_conversation_context(writer, Model(), session, compact=True),

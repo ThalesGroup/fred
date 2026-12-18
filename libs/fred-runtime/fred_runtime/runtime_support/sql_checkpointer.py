@@ -103,6 +103,8 @@ from sqlalchemy.sql.elements import ColumnElement
 
 from fred_runtime.runtime_support.checkpoints import (
     DEEP_CONTEXT_SUMMARY_CHANNEL,
+    GRAPH_CONTEXT_SUMMARY_CHANNEL,
+    GRAPH_INPUT_PARENT_KEY,
     REACT_CONTEXT_SUMMARY_CHANNEL,
     TURN_BINDING_KEY,
     active_checkpoint_write,
@@ -167,6 +169,10 @@ class _BatchClaimUnavailable(Exception):
 
 class CheckpointHeadChanged(ValueError):
     """A session operation lost its expected completed checkpoint."""
+
+
+class GraphInputHeadChanged(CheckpointHeadChanged):
+    """The Graph turn must rebuild its carried state from the new checkpoint."""
 
 
 class FredSqlCheckpointer(BaseCheckpointSaver[str]):
@@ -778,6 +784,8 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
         thread_id: str,
         checkpoint_ns: str,
         expected_head: str,
+        *,
+        nowait: bool = True,
     ) -> ColumnElement[datetime]:
         """Serialize maintenance on the observed row, then check the current head."""
         table = self.checkpoints_table.c
@@ -787,7 +795,7 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
             locked = await conn.scalar(
                 select(table.checkpoint_id)
                 .where(*expected)
-                .with_for_update(nowait=True)
+                .with_for_update(nowait=nowait)
             )
         except DBAPIError as exc:
             if getattr(exc.orig, "sqlstate", None) == "55P03":
@@ -856,7 +864,26 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                         conn, thread_id, checkpoint_ns, expected_head
                     )
                 parent_id = configurable.get("checkpoint_id")
+                graph_parent = configurable.get(GRAPH_INPUT_PARENT_KEY)
                 if (
+                    expected_head is None
+                    and not checkpoint_ns
+                    and metadata.get("source") == "input"
+                    and isinstance(graph_parent, str)
+                ):
+                    if parent_id != graph_parent:
+                        raise GraphInputHeadChanged(
+                            "The graph context changed while starting the turn."
+                        )
+                    try:
+                        await self._lock_maintenance_head(
+                            conn, thread_id, checkpoint_ns, graph_parent, nowait=False
+                        )
+                    except CheckpointHeadChanged as exc:
+                        raise GraphInputHeadChanged(
+                            "The graph context changed while starting the turn."
+                        ) from exc
+                elif (
                     parent_id is not None
                     and expected_head is None
                     and not checkpoint_ns
@@ -938,6 +965,14 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                     )
                 ):
                     observation.context_compacted = True
+                if (
+                    observation.track_graph_summary
+                    and GRAPH_CONTEXT_SUMMARY_CHANNEL in new_versions
+                ):
+                    summary = values.get(GRAPH_CONTEXT_SUMMARY_CHANNEL)
+                    if summary and summary != observation.graph_summary:
+                        observation.context_compacted = True
+                    observation.graph_summary = summary
             # Best-effort owner/age index write — see _record_thread_owner.
             # MUST run after the checkpoint transaction commits (its own tx) and
             # MUST NEVER raise: a failed owner write cannot fail a user's turn.

@@ -56,6 +56,8 @@ rechargement.
   disponible, survolez-la ou utilisez Tab pour l'atteindre et voir les
   jetons utilisés, le budget du modèle et le pourcentage restant. L'estimation
   se met à jour après une réponse, un changement de modèle ou `/compact`.
+  Dans une conversation avec un workflow compatible, la couronne mesure la
+  mémoire conversationnelle commune. Chaque étape peut ajouter ses propres données à l'appel au modèle.
 - Le compteur de **jetons traités**, en haut du fil, additionne les totaux
   déclarés pour les appels au modèle enregistrés. L'historique compte à
   chaque envoi. Survolez le compteur ou utilisez Tab pour voir les entrées

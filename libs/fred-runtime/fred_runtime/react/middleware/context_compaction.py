@@ -10,10 +10,9 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from itertools import takewhile
-from math import ceil
 from typing import Annotated, NotRequired, TypedDict
 
-from fred_core.kpi import BaseKPIWriter, KPIActor
+from fred_core.kpi import BaseKPIWriter
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.runtime import StatusRuntimeEvent
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -25,7 +24,6 @@ from langchain.agents.middleware.types import (
 )
 from langchain.tools import ToolRuntime, tool
 from langchain_core.exceptions import ContextOverflowError
-from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
@@ -35,31 +33,32 @@ from langchain_core.messages import (
     ToolMessage,
 )
 from langchain_core.messages.utils import count_tokens_approximately
-from langchain_core.runnables.config import (
-    ensure_config,
-    merge_configs,
-    set_config_context,
-)
 from langchain_core.tools import BaseTool
 from langgraph.config import get_config, get_stream_writer
-from langgraph.constants import TAG_NOSTREAM
-from langgraph.errors import GraphBubbleUp
 from langgraph.types import Command
 from pydantic import Field
 
-from fred_runtime.runtime_support.authority import RunStopError
 from fred_runtime.runtime_support.checkpoints import CONTEXT_COMPACTION_PROGRESS
-from fred_runtime.runtime_support.context_summary_prompt import (
-    CONTEXT_SUMMARY_INSTRUCTIONS,
+from fred_runtime.runtime_support.context_compaction import (
+    _CHARS_PER_TOKEN,
+    SummaryInput,
+    _completed_turns,
+    _message_tokens,
+    _preloaded_skill,
+    _recent_excerpt,
+    _starts_turn,
+    _summary_input,
+    _summary_message,
+    _turn_starts,
+    input_token_budget,
+    should_compact,
+    summarize_history,
 )
 from fred_runtime.runtime_support.current_date import current_date_instruction
 from fred_runtime.runtime_support.llm_diagnostics import (
-    REACT_INPUT_LIMIT_METADATA,
     classify_error,
     exception_chain,
 )
-from fred_runtime.runtime_support.model_metadata import runtime_metadata_from_message
-from fred_runtime.runtime_support.turn_steering import INLINE_STEERING_PREAMBLE
 from fred_runtime.runtime_support.user_identity import user_identity_instruction
 from fred_runtime.support.tool_loop import ChatTurnTooLargeError
 
@@ -68,17 +67,8 @@ from .vision_attachments import vision_request_retry
 
 logger = logging.getLogger(__name__)
 
-UNKNOWN_INPUT_TOKENS = 16_000
-_CHARS_PER_TOKEN = 1.3
-_SUMMARY_INPUT_CHARS = 32_000
-_SUMMARY_CHARS = 2_400
 _TOOL_PREVIEW_CHARS = 1_000
 _TOOL_READ_CHARS = 2_000
-_SUMMARY_SOURCE = "context_compaction"
-_RECENT_MESSAGE_CHARS = 1000
-_SUMMARY_PROMPT = SystemMessage(
-    f"{CONTEXT_SUMMARY_INSTRUCTIONS}\nUse at most 400 words and {_SUMMARY_CHARS} characters."
-)
 
 
 class ConversationSummary(TypedDict):
@@ -98,17 +88,6 @@ class CompactionState(AgentState):
 
 
 @dataclass(frozen=True)
-class ContextSummaryUsage:
-    usage: dict[str, int]
-
-
-@dataclass(frozen=True)
-class SummaryInput:
-    text: str
-    through_message_id: str
-
-
-@dataclass(frozen=True)
 class Projection:
     messages: list[AnyMessage]
     before: int
@@ -118,54 +97,6 @@ class Projection:
     previous_summary: bool = False
     summary_input: SummaryInput | None = None
     user_message_id: str | None = None
-
-
-def input_token_budget(model: BaseChatModel) -> int:
-    """Return the same routed input limit for model calls and the composer."""
-    profile = model.profile or {}
-    return (model.metadata or {}).get(
-        REACT_INPUT_LIMIT_METADATA, profile.get("max_input_tokens")
-    ) or UNKNOWN_INPUT_TOKENS
-
-
-def _preloaded_skill(message: BaseMessage) -> bool:
-    return isinstance(message, HumanMessage) and (message.id or "").startswith("skill:")
-
-
-def _starts_turn(message: BaseMessage) -> bool:
-    if not isinstance(message, HumanMessage) or _preloaded_skill(message):
-        return False
-    if (message.id or "").startswith("steered:"):
-        return bool(
-            message.additional_kwargs.get("fred_turn_start")
-        ) or not message.text.startswith(INLINE_STEERING_PREAMBLE)
-    return message.additional_kwargs.get("lc_source") not in {
-        _SUMMARY_SOURCE,
-        "summarization",
-        "pinned_skill",
-    }
-
-
-def _turn_starts(messages: Sequence[BaseMessage]) -> list[tuple[int, int]]:
-    starts = []
-    for i, message in enumerate(messages):
-        if not _starts_turn(message):
-            continue
-        start = i
-        while start and _preloaded_skill(messages[start - 1]):
-            start -= 1
-        starts.append((start, i))
-    return starts
-
-
-def _completed_turns(
-    messages: Sequence[BaseMessage], starts: Sequence[tuple[int, int]]
-) -> list[tuple[int, int]]:
-    return [
-        (start, end)
-        for (start, _), (end, _) in zip(starts, starts[1:])
-        if isinstance(final := messages[end - 1], AIMessage) and not final.tool_calls
-    ]
 
 
 def _active_tool_result(
@@ -197,21 +128,6 @@ def read_context_tool_result(
     return text[offset:end] + suffix
 
 
-def _message_tokens(messages: Sequence[BaseMessage]) -> int:
-    tokens = count_tokens_approximately(
-        messages, chars_per_token=_CHARS_PER_TOKEN, tokens_per_image=4096
-    )
-    # LangChain assumes list-valued AI content contains the native tool arguments.
-    for message in messages:
-        if (
-            isinstance(message, AIMessage)
-            and isinstance(message.content, list)
-            and message.tool_calls
-        ):
-            tokens += ceil(len(repr(message.tool_calls)) / _CHARS_PER_TOKEN)
-    return tokens
-
-
 def _fixed_tokens(request: ModelRequest, tools: list[BaseTool | dict]) -> int:
     tokens = count_tokens_approximately(
         [], tools=tools, chars_per_token=_CHARS_PER_TOKEN
@@ -219,13 +135,6 @@ def _fixed_tokens(request: ModelRequest, tools: list[BaseTool | dict]) -> int:
     if request.system_message is not None:
         tokens += _message_tokens([request.system_message])
     return tokens
-
-
-def _summary_message(text: str) -> HumanMessage:
-    return HumanMessage(
-        f"Summary of earlier completed turns. Resolve references through current tools.\n\n{text}",
-        additional_kwargs={"lc_source": _SUMMARY_SOURCE},
-    )
 
 
 def _summary_boundary(
@@ -284,63 +193,6 @@ def _tool_preview(message: AnyMessage, reader_calls: set[str]) -> AnyMessage:
     )
 
 
-def _recent_excerpt(message: AnyMessage) -> AnyMessage:
-    text = message.text
-    if len(text) > _RECENT_MESSAGE_CHARS:
-        text = f"{text[:_RECENT_MESSAGE_CHARS]}\n[Earlier message excerpt]"
-    return message.model_copy(update={"content": text})
-
-
-def _summary_input(
-    history: Sequence[BaseMessage],
-    turns: Sequence[tuple[int, int]],
-    prior: HumanMessage | None,
-    input_budget: int,
-) -> SummaryInput | None:
-    parts: list[str] = [prior.text] if prior else []
-    history_tokens = max(
-        0, input_budget - _message_tokens([_SUMMARY_PROMPT, HumanMessage("")])
-    )
-    remaining = min(
-        _SUMMARY_INPUT_CHARS, input_budget, int(history_tokens * _CHARS_PER_TOKEN)
-    ) - sum(len(part) + 2 for part in parts)
-    through = None
-    for start, end in turns:
-        final = history[end - 1]
-        if not final.id:
-            break
-        turn = history[start:end]
-        opening = next(message for message in turn if _starts_turn(message))
-        details = []
-        detail_budget = 600
-        for message in turn:
-            if detail_budget < 60:
-                break
-            if (
-                message is not opening
-                and isinstance(message, (HumanMessage, ToolMessage))
-                and not _preloaded_skill(message)
-            ):
-                detail = (
-                    f"{message.type}\n{message.text[: min(300, detail_budget - 16)]}"
-                )
-                details.append(detail)
-                detail_budget -= len(detail) + 2
-        part = "\n\n".join(
-            [
-                f"user\n{opening.text[:1000]}",
-                *details,
-                f"assistant\n{final.text[:1000]}",
-            ]
-        )
-        if len(part) + 2 > remaining:
-            break
-        parts.append(part)
-        remaining -= len(part) + 2
-        through = final.id
-    return SummaryInput("\n\n".join(parts), through) if through else None
-
-
 def _project(
     request: ModelRequest,
     tools: list[BaseTool | dict],
@@ -356,7 +208,7 @@ def _project(
     prefix: list[AnyMessage] = [*leading, *([prior] if prior else [])]
     fixed = _fixed_tokens(request, tools) + system_reserve
     before = fixed + _message_tokens([*prefix, *tail])
-    if not force and before <= input_budget * 85 // 100:
+    if not force and not should_compact(before, input_budget):
         return Projection([*prefix, *tail], before, before)
 
     starts = _turn_starts(tail)
@@ -609,56 +461,3 @@ class ContextCompactionMiddleware(AgentMiddleware):
         return ExtendedModelResponse(
             model_response=response, command=Command(update=updates)
         )
-
-
-async def summarize_history(
-    request: ModelRequest,
-    handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
-    history: str,
-    *,
-    kpi: BaseKPIWriter | None,
-    stream_usage: bool = False,
-) -> str:
-    """Summarize bounded history with the same model policy for both triggers."""
-    summary_request = request.override(
-        system_message=_SUMMARY_PROMPT,
-        messages=[HumanMessage(history)],
-        tools=[],
-        tool_choice=None,
-        response_format=None,
-    )
-    config = merge_configs(ensure_config(), {"tags": [TAG_NOSTREAM]})
-
-    async def invoke_summary() -> ModelResponse:
-        return await handler(summary_request)
-
-    try:
-        async with asyncio.timeout(20):
-            with set_config_context(config) as context:
-                response = await asyncio.create_task(invoke_summary(), context=context)
-        message = response.result[-1] if response.result else None
-        if stream_usage and isinstance(message, AIMessage):
-            _, usage, _ = runtime_metadata_from_message(message)
-            if usage:
-                get_stream_writer()(ContextSummaryUsage(usage))
-        text = (
-            message.text.strip()[:_SUMMARY_CHARS]
-            if isinstance(message, AIMessage)
-            else ""
-        )
-    except (RunStopError, GraphBubbleUp):
-        raise
-    except Exception as exc:
-        logger.warning(
-            "event=react_context_summary_failed exception_type=%s",
-            type(exc).__name__,
-        )
-        text = ""
-    if kpi is not None:
-        kpi.count(
-            "agent.context_summary_total",
-            1,
-            dims={"status": "ok" if text else "error"},
-            actor=KPIActor(type="system"),
-        )
-    return text

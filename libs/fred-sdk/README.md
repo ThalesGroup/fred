@@ -148,6 +148,14 @@ The `*_step` functions are helpers you call **inside** a node, with its
 | `choice_step`           | Pauses for a human choice and returns the chosen id (HITL)          |
 | `finalize_step`         | Builds the node result that ends the graph with its final text      |
 
+For conversational workflows, use `ConversationalState` and append completed
+exchanges in `build_completed_state`. Set `context_compaction_enabled = True`
+on your Graph agent class to enable token-based memory compaction in
+`fred-runtime`. In model steps that need memory, pass
+`include_conversation_history=True` to the graph context's model helpers. Graph
+compaction is opt-in. The runtime supplies automatic compaction and `/compact`
+for the managed conversation. See the [authoring guide](../../docs/swift/authoring/AGENTS.md#model-aware-context-compaction-opt-in).
+
 ---
 
 ### Team agent

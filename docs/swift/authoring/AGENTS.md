@@ -363,8 +363,8 @@ state inherits from `ConversationalState` get automatic carry-forward.
 
 ### How it works
 
-1. **`ConversationalState` mixin** — adds `conversation_history: tuple[ConversationTurn, ...]`
-   to any graph state class. `TeamState` already inherits it.
+1. **`ConversationalState` mixin** - adds `conversation_history` and
+   `conversation_summary` to any graph state class. `TeamState` already inherits it.
 2. **`build_turn_state` carry-forward** — on each new turn the runtime calls
    `build_turn_state(input, binding, previous_state=<last checkpoint>)`. If the state
    includes `ConversationalState`, the previous history is carried forward automatically.
@@ -372,7 +372,7 @@ state inherits from `ConversationalState` get automatic carry-forward.
    checkpoint is persisted. `TeamAgent` auto-generates an override that appends a
    `ConversationTurn(user_message, agent_response, agent_name)` so the next turn sees it.
 4. **Sub-agent seeding** — when a graph node calls `context.invoke_agent(...)` it can
-   pass `prior_turns=state.conversation_history`. `TeamAgent` does this automatically.
+   pass `prior_turns=state.conversation_context_turns()`. `TeamAgent` does this automatically.
    ReAct sub-agents receive the history as a leading `SystemMessage`; graph sub-agents
    receive it through `build_turn_state(invocation_turns=...)`.
 
@@ -407,8 +407,48 @@ class MyAgent(GraphAgent):
 ### Depth limit
 
 `GraphAgentDefinition.conversation_history_max_turns` (default `20`) caps the number
-of turns carried forward. Oldest turns are dropped first. Override as a `ClassVar` on
-your agent class to change the limit.
+of turns carried forward when compaction is disabled. Oldest turns are dropped
+first. Override as a `ClassVar` on your agent class to change the limit.
+
+### Model-aware context compaction (opt-in)
+
+ReAct agents use model-aware compaction by default. Graph agents can opt in by
+using `ConversationalState`, appending completed exchanges as shown above, and
+setting the following class option. The Graph needs a bound chat model.
+
+```python
+from typing import ClassVar
+
+class MyAgent(GraphAgent):
+    context_compaction_enabled: ClassVar[bool] = True
+    # Declare input, state schema and workflow as usual.
+```
+
+The runtime carries `conversation_summary` and the retained history using the
+routed model's token budget. It checks memory at the start of the workflow and
+before context-bearing SDK model calls. Request the managed memory explicitly
+in the steps that need it:
+
+```python
+response = await context.invoke_model(
+    messages,
+    include_conversation_history=True,
+)
+```
+
+The same option is available on `invoke_structured_model`, `model_text_step`,
+`structured_model_step` and `intent_router_step`. Supply the current node's
+messages and let the runtime add the retained history. Authors composing their
+own history can read `context.conversation_memory` (including any summary
+prepared in that node) or the state at node entry. To seed a sub-agent, use
+`conversation_memory.conversation_context_turns()` as `prior_turns`. Append
+completed exchanges through `build_completed_state`; the runtime manages the
+memory changes made by compaction during a node.
+
+The default for Graph, including `TeamAgent`, is `False`. With the option enabled,
+the managed chat also supports `/compact`, the context window indicator and
+compaction notices. The indicator estimates shared conversation memory. Each
+node can add its own inputs and has its own model-call budget.
 
 ### TeamAgent — fully automatic
 
@@ -417,10 +457,11 @@ your agent class to change the limit.
 - `TeamState` already inherits `ConversationalState`
 - `build_completed_state` is auto-generated in `__pydantic_init_subclass__`
 - All coordinator and member prompts receive the history block when non-empty
-- `_make_agent_invoke_step` passes `state.conversation_history` as `prior_turns`
-  to every routed sub-agent
+- `_make_agent_invoke_step` passes `state.conversation_context_turns()` as
+  `prior_turns` to each routed sub-agent, including a retained summary if present
 
-No author action is required.
+With compaction enabled on the class, the coordinator and member helpers use
+managed history automatically.
 
 ---
 

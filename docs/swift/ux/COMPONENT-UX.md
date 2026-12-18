@@ -6162,9 +6162,11 @@ approval steps. It never enters the runtime message queue. Stopping the turn
 or leaving the conversation drops the command. If the last checkpoint remains unavailable,
 show an error without falling back to an older reply.
 
-The composer displays a context usage ring when the ReAct or Deep session
-supports compaction. Hover or keyboard focus shows the estimated tokens in the retained
-history, the routed model's input budget and the percentage remaining. Refresh
+The composer displays a context usage ring when the ReAct, Deep or opted-in
+Graph session supports compaction. Hover or keyboard focus shows the estimated
+tokens in the retained history, the routed model's input budget and the
+percentage remaining. In a Graph conversation the estimate covers shared
+conversation memory that can be used by multiple workflow steps. Refresh
 at completed-turn boundaries, at a model change and after explicit compaction.
 Each result belongs to the conversation and model that requested it.
 The header shows tokens processed by adding the reported totals across the

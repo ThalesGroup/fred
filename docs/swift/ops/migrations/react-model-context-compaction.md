@@ -1,6 +1,6 @@
 ---
 schema: 1
-title: "Use model token budgets for ReAct and Deep context"
+title: "Use model token budgets for conversation context"
 impact: minor
 configuration: production
 configuration_reason: "The bundled and Helm-mounted model catalogs declare context limits using existing optional profile fields."
@@ -8,8 +8,8 @@ configuration_reason: "The bundled and Helm-mounted model catalogs declare conte
 
 ## Applicability
 
-Agent pods running ReAct or Deep, and pods using the bundled or Helm-mounted
-chat model catalog.
+Agent pods running ReAct, Deep or opted-in Graph agents, and pods using the
+bundled or Helm-mounted chat model catalog.
 
 ## Prerequisites
 
@@ -25,9 +25,10 @@ See the [model catalog guide](../../platform/MODEL_CONFIGURATION.md#chat-context
 
 ## Upgrade
 
-Deploy the updated agent pod image and chart normally. Existing conversations
-generate a rolling summary when their model input reaches the compaction
-threshold. The normal runtime migration applies revision `68dd2b5734ac`
+Deploy the updated agent pod image and chart normally. Eligible conversations generate a rolling summary when their model input
+reaches the compaction threshold. Graph agent authors must explicitly enable
+`context_compaction_enabled` in their SDK definitions. Publish compatible SDK
+and runtime versions together for these pods. The normal runtime migration applies revision `68dd2b5734ac`
 before the upgraded pods start and adds the nullable `context_compacted_after`
 column to `session_history`.
 
@@ -37,9 +38,9 @@ Continue a conversation after a large tool result and verify the continuation
 uses the original request and plan. Fork a completed reply from that conversation
 and check that the branch can continue from its selected reply. Use
 `llm.call_latency_ms` to inspect model calls and `agent.context_summary_total`
-to inspect ReAct summaries.
+to inspect ReAct and Graph summaries.
 
-On an idle ReAct or Deep conversation with earlier exchanges, run `/compact`
+On an idle ReAct, Deep or opted-in Graph conversation with earlier exchanges, run `/compact`
 from the composer. Verify the notice after the latest reply and the new token count in
 the composer's context ring. Check that the notice survives a reload and the
 latest reply can still be forked. Automatic compaction shows a notice before

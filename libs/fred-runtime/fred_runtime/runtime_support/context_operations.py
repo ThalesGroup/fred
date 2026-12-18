@@ -14,10 +14,13 @@ from deepagents.backends import CompositeBackend
 from deepagents.middleware.summarization import SummarizationEvent
 from fred_core.history.managed_session_erasure import ManagedSessionWriteBusy
 from fred_core.kpi import BaseKPIWriter
-from fred_sdk.contracts.context import BoundRuntimeContext, RuntimeContext
+from fred_sdk.contracts.context import (
+    BoundRuntimeContext,
+    ConversationalState,
+    RuntimeContext,
+)
 from fred_sdk.contracts.execution import RuntimeExecuteRequest
 from fred_sdk.contracts.runtime import TracerPort
-from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage
 from langgraph.checkpoint.base import (
@@ -34,9 +37,23 @@ from fred_runtime.deep.context_compaction import (
     detach_deep_history_path,
     load_deep_messages,
 )
+from fred_runtime.graph.context_compaction import (
+    GraphSummaryInput,
+    inspect_graph_memory,
+    memory_messages,
+    summarize_graph_memory,
+)
+from fred_runtime.react.middleware.context_compaction import (
+    ConversationSummary,
+    _retained_history,
+)
+from fred_runtime.react.middleware.shared import state_messages
+from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.runtime_support.checkpoints import (
     DEEP_CONTEXT_SUMMARY_CHANNEL,
+    GRAPH_CONTEXT_SUMMARY_CHANNEL,
     active_managed_checkpoint_session,
+    graph_thread_id,
 )
 from fred_runtime.runtime_support.checkpoints import (
     REACT_CONTEXT_SUMMARY_CHANNEL as _SUMMARY_CHANNEL,
@@ -46,19 +63,16 @@ from fred_runtime.runtime_support.sql_checkpointer import (
     FredSqlCheckpointer,
 )
 
-from .middleware.context_compaction import (
-    ConversationSummary,
+from .context_compaction import (
+    ContextSummaryUnavailable,
     SummaryInput,
     _completed_turns,
     _message_tokens,
-    _retained_history,
     _summary_input,
     _turn_starts,
     input_token_budget,
-    summarize_history,
+    summarize_model_history,
 )
-from .middleware.shared import state_messages
-from .middleware.tracing_kpi import TracingKpiMiddleware
 
 _PUBLISHED_REPLY_CHECKPOINT = "fred_context_compaction_reply"
 
@@ -94,10 +108,6 @@ class ConversationContextUsage(BaseModel):
     input_budget_tokens: int = Field(gt=0)
     outcome: Literal["measured", "compacted", "already_compact"] = "measured"
     compaction_after_rank: int | None = Field(default=None, ge=0)
-
-
-class ContextSummaryUnavailable(ValueError):
-    """The routed model failed to produce a summary."""
 
 
 class ContextReplyUnavailable(ValueError):
@@ -136,19 +146,8 @@ async def _summarize_react_context(
     kpi: BaseKPIWriter | None,
     tracing: TracingKpiMiddleware,
 ) -> str:
-    async def invoke(request: ModelRequest) -> ModelResponse:
-        reply = await request.model.ainvoke(
-            [request.system_message, *request.messages]
-            if request.system_message is not None
-            else request.messages
-        )
-        return ModelResponse(result=[reply])
-
-    async def summarize(request: ModelRequest) -> ModelResponse:
-        return await tracing.awrap_model_call(request, invoke)
-
-    summary = await summarize_history(
-        ModelRequest(model=model, messages=[]), summarize, text, kpi=kpi
+    summary = await summarize_model_history(
+        model, text, kpi=kpi, wrap_call=tracing.awrap_model_call
     )
     if not summary:
         raise ContextSummaryUnavailable()
@@ -162,6 +161,7 @@ async def operate_conversation_context(
     *,
     compact: bool,
     deep_backend: CompositeBackend | None = None,
+    graph_agent_instance_id: str | None = None,
     commit_before: float | None = None,
     kpi: BaseKPIWriter | None = None,
     tracer: TracerPort | None = None,
@@ -174,10 +174,18 @@ async def operate_conversation_context(
     channel = (
         DEEP_CONTEXT_SUMMARY_CHANNEL if deep_backend is not None else _SUMMARY_CHANNEL
     )
+    graph = graph_agent_instance_id is not None
+    thread_id = (
+        graph_thread_id(session_id, graph_agent_instance_id)
+        if session_id and graph_agent_instance_id is not None
+        else session_id
+    )
     snapshot = (
         await checkpointer.aget_tuple(
-            {"configurable": {"thread_id": session_id}},
-            channels={"messages", channel},
+            {"configurable": {"thread_id": thread_id}},
+            channels={"conversation_history", GRAPH_CONTEXT_SUMMARY_CHANNEL}
+            if graph
+            else {"messages", channel},
         )
         if session_id
         else None
@@ -190,6 +198,15 @@ async def operate_conversation_context(
         )
     if compact and any(
         channel == "__interrupt__" for _, channel, _ in snapshot.pending_writes or ()
+    ):
+        raise CheckpointHeadChanged()
+    if (
+        compact
+        and graph
+        and any(
+            name == "__start__" or name.startswith("branch:to:")
+            for name in snapshot.checkpoint.get("updated_channels") or ()
+        )
     ):
         raise CheckpointHeadChanged()
 
@@ -206,9 +223,17 @@ async def operate_conversation_context(
     ):
         raise CheckpointHeadChanged()
 
-    summary_input: int | SummaryInput | None
+    summary_input: int | SummaryInput | GraphSummaryInput | None
     deep_event = None
-    if deep_backend is not None:
+    graph_memory = None
+    if graph:
+        graph_memory = ConversationalState.model_validate(values)
+        used, summary_input = await asyncio.to_thread(
+            inspect_graph_memory, graph_memory, limit, force=compact
+        )
+        if not compact:
+            summary_input = None
+    elif deep_backend is not None:
         deep_event = cast(SummarizationEvent | None, values.get(channel))
         used, summary_input = await asyncio.to_thread(
             _inspect_deep_history, messages, deep_event, compact=compact
@@ -235,7 +260,18 @@ async def operate_conversation_context(
     tracing = TracingKpiMiddleware(binding=binding, kpi=kpi, tracer=tracer)
     archive = None
     updates: dict[str, Any]
-    if isinstance(summary_input, int):
+    if isinstance(summary_input, GraphSummaryInput):
+        assert graph_memory is not None
+        compacted_memory = await summarize_graph_memory(
+            model, graph_memory, summary_input, kpi=kpi, tracing=tracing
+        )
+        if compacted_memory is None:
+            return usage
+        updates = compacted_memory.model_dump(mode="json")
+        after = await asyncio.to_thread(
+            _message_tokens, memory_messages(compacted_memory)
+        )
+    elif isinstance(summary_input, int):
         assert deep_backend is not None
         candidate = await compact_deep_context(
             model, deep_backend, messages, deep_event, summary_input, tracing

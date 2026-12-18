@@ -32,6 +32,7 @@ turn unit:
 `ConversationalState` is a state mixin with:
 
 - `conversation_history: tuple[ConversationTurn, ...] = ()`
+- `conversation_summary: ConversationMemorySummary | None = None`
 
 Agent definitions opt in by using a state model that includes
 `ConversationalState`. Agents that do not opt in keep their previous behavior.
@@ -46,12 +47,16 @@ The default carry policy is explicit:
 
 - `GraphAgentDefinition._turn_carry_fields()` returns the fields that may cross
   turn boundaries.
-- The default implementation carries only `conversation_history` when the
-  previous state has it.
+- The default implementation carries the declared `conversation_history` and
+  `conversation_summary` fields.
 - When there is no previous state, `invocation_turns` may seed
   `conversation_history` for invoked graph agents.
 - `conversation_history_max_turns` defaults to `20` and is applied during
-  carry-forward and invocation seeding.
+  carry-forward and invocation seeding when context compaction is disabled.
+- Graph authors can explicitly enable `context_compaction_enabled` to use the
+  routed model's token budget and checkpointed summaries. See the [runtime
+  execution contract](RUNTIME-EXECUTION-CONTRACT.md) for automatic and manual
+  compaction, lifecycle and Fork semantics.
 
 This makes the persisted graph state the source of truth while avoiding broad
 state copying between turns.
@@ -83,7 +88,12 @@ TeamAgent consumes history in three places:
 - coordinator prompts include a rendered prior-history block when history is
   present;
 - inline member prompts include the same history block;
-- agent-invoke member steps pass `state.conversation_history` as `prior_turns`.
+- agent-invoke member steps pass `state.conversation_context_turns()` as
+  `prior_turns`, including the retained summary as labeled context.
+
+When context compaction is enabled, model steps request managed history from
+`GraphNodeContext`. The workflow's typed business state is independently
+persisted in the same graph checkpoint.
 
 This lets the team leader and invoked members see the relevant prior exchange
 without sharing the whole caller graph state.
@@ -142,7 +152,6 @@ hardening RFC.
 The current design does not provide:
 
 - long-term semantic memory;
-- memory summarization;
 - cross-session memory;
 - arbitrary caller/callee state sharing;
 - automatic merging of callee state back into caller state;

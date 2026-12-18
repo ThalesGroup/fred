@@ -47,9 +47,9 @@ from langgraph.types import Command
 
 from fred_runtime.app.conversation_trace_storage import storage_deadline
 from fred_runtime.deep.conversation_backend import ConversationNamespaceBackend
-from fred_runtime.react.middleware.context_compaction import ContextSummaryUsage
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.runtime_support.checkpoints import CONTEXT_COMPACTION_PROGRESS
+from fred_runtime.runtime_support.context_compaction import ContextSummaryUsage
 from fred_runtime.runtime_support.context_summary_prompt import (
     CONTEXT_SUMMARY_INSTRUCTIONS,
 )

@@ -18,17 +18,17 @@ from fred_runtime.deep.deep_runtime import (
     _create_compiled_deep_agent,
     build_conversation_filesystem,
 )
-from fred_runtime.react import context_operations
-from fred_runtime.react.context_operations import (
-    ContextReplyUnavailable,
-    ContextSummaryUnavailable,
-    operate_conversation_context,
-)
 from fred_runtime.react.react_model_adapter import CompiledReActAgent
 from fred_runtime.react.react_runtime import _TransportBackedReActExecutor
+from fred_runtime.runtime_support import context_operations
 from fred_runtime.runtime_support.checkpoints import (
     CheckpointWriteObservation,
     active_managed_checkpoint_session,
+)
+from fred_runtime.runtime_support.context_operations import (
+    ContextReplyUnavailable,
+    ContextSummaryUnavailable,
+    operate_conversation_context,
 )
 from fred_runtime.runtime_support.context_summary_prompt import (
     CONTEXT_SUMMARY_INSTRUCTIONS,

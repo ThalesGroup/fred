@@ -42,7 +42,6 @@ from fred_runtime.react.middleware import (
     VisionAttachmentsMiddleware,
     build_react_platform_middleware_frame,
 )
-from fred_runtime.react.middleware.context_compaction import _message_tokens
 from fred_runtime.react.react_runtime import ReActRuntime
 from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
 from fred_runtime.runtime_support.authority import (
@@ -50,6 +49,7 @@ from fred_runtime.runtime_support.authority import (
     DelegationUnavailableError,
     RunStopError,
 )
+from fred_runtime.runtime_support.context_compaction import _message_tokens
 from fred_runtime.runtime_support.llm_diagnostics import REACT_INPUT_LIMIT_METADATA
 from fred_runtime.support.thinking import content_to_text
 from fred_runtime.support.tool_loop import ChatTurnTooLargeError
