@@ -448,6 +448,20 @@ class GitTests(unittest.TestCase):
         self.git("tag", "chart/v1.2.4")
         result = self.run_cli("verify", "--version", "1.2.4", "--require-tags")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_cli("baseline").stdout.strip(), "code/v1.2.4")
+        previous = self.run_cli("baseline", "--version", "1.2.4")
+        self.assertEqual(previous.stdout.strip(), "code/v1.2.3")
+
+    def test_package_comparison_rejects_a_guide_that_skips_a_stable_release(self):
+        self.add_note("prepare")
+        generated = self.run_cli("generate", "--worktree", "--version", "1.2.5")
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.commit("prepare release")
+        self.git("tag", "code/v1.2.4", self.installed)
+        self.git("tag", "code/v1.2.5")
+        result = self.run_cli("baseline", "--version", "1.2.5")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("previous stable release", result.stderr)
 
     def test_prerelease_cannot_go_backwards(self):
         self.add_note("feature", "minor")
@@ -481,6 +495,37 @@ class GitTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_only_new_stable_code_tags_can_publish_packages(self):
+        workflow = SCRIPT.parents[1] / ".github/workflows/Publish-packages.yml"
+        data = m.yaml.load(workflow.read_text(), Loader=m.yaml.BaseLoader)
+        self.assertEqual(set(data["on"]), {"push", "workflow_dispatch"})
+        self.assertEqual(data["on"]["push"], {"tags": ["code/v[0-9]+.[0-9]+.[0-9]+"]})
+        self.assertEqual(data["permissions"], {"contents": "read"})
+        jobs = data["jobs"]
+        gate = jobs["migration-guide"]
+        self.assertEqual(
+            gate["uses"], "./.github/workflows/Validate-release-migration.yml"
+        )
+        self.assertIn("github.event.created", gate["if"])
+        self.assertIn("!github.event.deleted", gate["if"])
+        self.assertIn("!github.event.forced", gate["if"])
+        self.assertEqual(jobs["baseline"]["needs"], "migration-guide")
+        self.assertIn(
+            "needs.migration-guide.result == 'success'", jobs["baseline"]["if"]
+        )
+        for job in ("python-archives", "npm-plan"):
+            self.assertEqual(jobs[job]["needs"], "baseline")
+        upload = jobs.pop("pypi")
+        self.assertNotIn("secrets.", str(jobs))
+        self.assertEqual(upload["needs"], ["baseline", "python-archives"])
+        self.assertEqual(upload["if"], "github.event_name == 'push'")
+        self.assertEqual(upload["environment"], "pypi")
+        mutations = [step for step in upload["steps"] if "secrets." in str(step)]
+        self.assertEqual(
+            [step["run"] for step in mutations], ["make publish-built-libs"]
+        )
+        self.assertEqual(mutations[0]["env"]["PYPI_TOKEN"], "${{ secrets.PYPI_TOKEN }}")
+
     def test_publication_gates_and_attachments(self):
         root = SCRIPT.parents[1]
         for file, publish in [

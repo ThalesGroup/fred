@@ -120,6 +120,28 @@ class PublishLibsTest(unittest.TestCase):
                             expected += ["publish:first", "publish:second"]
                         self.assertEqual(trace.read_text().splitlines(), expected)
 
+            trace.unlink()
+            for status, token, success in (
+                ("200", "", True),
+                ("404", "", False),
+                ("404", "offline", True),
+            ):
+                with self.subTest(status=status, authenticated=bool(token)):
+                    result = subprocess.run(
+                        ["make", "publish-built-libs", *common],
+                        cwd=project,
+                        env={**env, "PUBLISH_TEST_STATUS": status, "PYPI_TOKEN": token},
+                        text=True,
+                        capture_output=True,
+                        timeout=10,
+                    )
+                    self.assertEqual(
+                        result.returncode == 0, success, result.stdout + result.stderr
+                    )
+            self.assertEqual(
+                trace.read_text().splitlines(), ["publish:first", "publish:second"]
+            )
+
     def test_validation_failure_stops_before_any_upload(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"

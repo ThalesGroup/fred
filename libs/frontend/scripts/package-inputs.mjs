@@ -191,6 +191,8 @@ export const VALIDATION_ORCHESTRATION_PATHS = [
   "scripts/makefiles/node.mk",
   WORKFLOW_PATH,
   PUBLISH_WORKFLOW_PATH,
+  ".github/workflows/Publish-packages.yml",
+  ".github/workflows/Release-frontend-package.yml",
   PUBLISH_WORKFLOW_HELPER_PATH,
 ];
 

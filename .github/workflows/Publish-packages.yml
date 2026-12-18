@@ -1,0 +1,168 @@
+name: Publish release packages
+
+on:
+  push:
+    tags: ['code/v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration-guide:
+    if: >-
+      github.event_name == 'push' && github.event.created &&
+      !github.event.deleted && !github.event.forced &&
+      github.repository == 'ThalesGroup/fred'
+    uses: ./.github/workflows/Validate-release-migration.yml
+
+  baseline:
+    needs: migration-guide
+    if: >-
+      !cancelled() && (needs.migration-guide.result == 'success' ||
+      github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.base.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+      - name: Resolve the previous stable release
+        id: base
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^code/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            git merge-base --is-ancestor HEAD refs/remotes/origin/swift
+            args=(--version "${GITHUB_REF_NAME#code/v}")
+          else
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          fi
+          base=$(uv run --project libs/fred-pod --locked --no-dev \
+            python scripts/migration_guides.py baseline "${args[@]}")
+          [[ "$base" =~ ^code/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$base" >> "$GITHUB_OUTPUT"
+          echo "Comparing with $base" >> "$GITHUB_STEP_SUMMARY"
+
+  python-archives:
+    needs: baseline
+    if: "!cancelled() && needs.baseline.result == 'success'"
+    runs-on: ubuntu-24.04
+    outputs:
+      attempt: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+      - name: Build and compare all distributions with PyPI
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+        run: make publish-libs-dry-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions-${{ github.run_attempt }}
+          path: libs/**/target/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  pypi:
+    needs: [baseline, python-archives]
+    if: github.event_name == 'push'
+    environment: pypi
+    concurrency:
+      group: fred-pypi-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions-${{ needs.python-archives.outputs.attempt }}
+          path: libs
+      - name: Publish pending Python distributions in dependency order
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: make publish-built-libs
+
+  npm-plan:
+    needs: baseline
+    if: "!cancelled() && needs.baseline.result == 'success'"
+    runs-on: ubuntu-24.04
+    outputs:
+      packages: ${{ steps.select.outputs.packages }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --global npm@11.19.0
+      - run: npm ci --ignore-scripts
+        working-directory: libs/frontend
+      - name: Select increased npm versions
+        id: select
+        working-directory: libs/frontend
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+        run: |
+          packages=$(node scripts/release-selection.mjs "$BASE_TAG")
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "Selected npm packages: $packages" >> "$GITHUB_STEP_SUMMARY"
+
+  design-tokens:
+    needs: npm-plan
+    if: >-
+      !cancelled() && needs.npm-plan.result == 'success' &&
+      contains(fromJSON(needs.npm-plan.outputs.packages), 'design-tokens')
+    uses: ./.github/workflows/Release-frontend-package.yml
+    with:
+      release: true
+      package: design-tokens
+
+  iframe-sdk:
+    needs: npm-plan
+    if: >-
+      !cancelled() && needs.npm-plan.result == 'success' &&
+      contains(fromJSON(needs.npm-plan.outputs.packages), 'iframe-sdk')
+    uses: ./.github/workflows/Release-frontend-package.yml
+    with:
+      release: true
+      package: iframe-sdk
+
+  ui:
+    needs: [npm-plan, design-tokens]
+    if: >-
+      !cancelled() && needs.npm-plan.result == 'success' &&
+      (needs.design-tokens.result == 'success' || needs.design-tokens.result == 'skipped') &&
+      contains(fromJSON(needs.npm-plan.outputs.packages), 'ui')
+    uses: ./.github/workflows/Release-frontend-package.yml
+    with:
+      release: true
+      package: ui

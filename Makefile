@@ -263,7 +263,7 @@ _build-libs:
 	@set -e; \
 	for dir in $(PYPI_PACKAGES); do \
 		echo "************ Building $$dir ************"; \
-		env -u VIRTUAL_ENV $(MAKE) -C $$dir UV="$(PYPI_UV)" publish-dry-run; \
+		env -u VIRTUAL_ENV $(MAKE) -C $$dir PYTHON=python3 UV="$(PYPI_UV)" publish-dry-run; \
 		done
 
 .PHONY: publish-libs-dry-run
@@ -279,11 +279,17 @@ validate-python-release: ## Check the built PyPI packages against PyPI: what is 
 publish-libs: ## Build, check against PyPI, then upload in order the packages with a new version (requires PYPI_TOKEN)
 	@test -n "$$PYPI_TOKEN" || { echo "PYPI_TOKEN is not set: nothing was built or uploaded."; exit 1; }
 	@$(MAKE) --no-print-directory _build-libs
+	@$(MAKE) --no-print-directory publish-built-libs
+
+.PHONY: publish-built-libs
+publish-built-libs: ## Recheck and publish the exact archives from publish-libs-dry-run
+	@test -n "$(PYPI_UV)" || { echo "uv is required to publish the PyPI packages."; exit 1; }
 	@set -e; \
 	pending=$$($(PYPI_RELEASE_CHECK) --pypi $(PYPI_PACKAGES)); \
+	if test -n "$$pending" && test -z "$$PYPI_TOKEN"; then echo "Missing PYPI_TOKEN for pending packages."; exit 1; fi; \
 	for dir in $$pending; do \
 		echo "************ Publishing $$dir ************"; \
-		env -u VIRTUAL_ENV $(MAKE) -C $$dir UV="$(PYPI_UV)" publish; \
+		env -u VIRTUAL_ENV $(MAKE) -C $$dir PYTHON=python3 UV="$(PYPI_UV)" publish; \
 	done; \
 	echo "Every PyPI package is published."
 
