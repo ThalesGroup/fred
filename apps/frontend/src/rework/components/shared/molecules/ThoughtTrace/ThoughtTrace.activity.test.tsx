@@ -1,0 +1,418 @@
+// @vitest-environment jsdom
+
+// Copyright Thales 2026
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { act } from "react";
+import type { ComponentProps } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import en from "../../../../../locales/en/translation.json";
+import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
+import { ThoughtTrace } from "./ThoughtTrace";
+import { TraceDrawerProvider } from "./traceDrawerContext";
+
+vi.mock("react-i18next", () => ({
+  useTranslation: () => ({
+    t: (key: string) => {
+      const { toolStatus: statuses, toolLabels } = en.rework.chatTrace;
+      const documents = toolLabels.capabilities.documents;
+      if (key === "rework.chatTrace.thinking") return en.rework.chatTrace.thinking;
+      const documentPrefix = "rework.chatTrace.toolLabels.capabilities.documents.";
+      if (key.startsWith(documentPrefix)) {
+        return documents[key.slice(documentPrefix.length) as keyof typeof documents] ?? key;
+      }
+      const status = key.slice("rework.chatTrace.toolStatus.".length) as keyof typeof statuses;
+      return key.startsWith("rework.chatTrace.toolStatus.") ? (statuses[status] ?? key) : key;
+    },
+  }),
+}));
+
+vi.mock("@shared/atoms/Icon/Icon", () => ({ default: () => null }));
+
+function message(channel: ChatMessage["channel"], parts: ChatMessage["parts"]): ChatMessage {
+  return {
+    session_id: "session",
+    exchange_id: "turn",
+    rank: 0,
+    timestamp: "2026-01-01T00:00:00.000Z",
+    role: channel === "tool_result" ? "tool" : "assistant",
+    channel,
+    parts,
+  };
+}
+
+function call(callId: string, name = "lookup_record") {
+  return message("tool_call", [{ type: "tool_call", call_id: callId, name, args: { query: callId } }]);
+}
+
+function result(callId: string, ok: boolean) {
+  return message("tool_result", [{ type: "tool_result", call_id: callId, ok, content: "result" }]);
+}
+
+function reasoning(id: string, text: string): ChatMessage {
+  return {
+    ...message("thought", [{ type: "text", text }]),
+    metadata: { extras: { thought_id: id, source: "model_native" } },
+  };
+}
+
+describe("chat activity trace", () => {
+  const openTrace = vi.fn();
+  let host: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+
+  beforeEach(() => {
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    openTrace.mockClear();
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function show(messages: ChatMessage[], props?: Partial<ComponentProps<typeof ThoughtTrace>>) {
+    act(() =>
+      root.render(
+        <TraceDrawerProvider value={{ openTrace }}>
+          <ThoughtTrace messages={messages} alwaysExpanded activityMode {...props} />
+        </TraceDrawerProvider>,
+      ),
+    );
+  }
+
+  const header = () => host.querySelector<HTMLButtonElement>("button[aria-controls]")!;
+  const brain = () =>
+    host.querySelector<HTMLButtonElement>('button[aria-label="rework.chatTrace.openActivityReasoning"]')!;
+  const toolRow = (id: string) => host.querySelector<HTMLElement>(`[data-trace-entry-key="tool:${id}"]`);
+  const reasoningRow = (id: string) => host.querySelector<HTMLButtonElement>(`[data-trace-entry-key="thought:${id}"]`);
+  const glyphs = '[class*="activityLetter"]';
+
+  it("animates Thinking before the first tool and leaves the completed summary static", () => {
+    const active = { alwaysExpanded: false };
+    const start = Date.parse("2026-01-01T00:00:00.000Z");
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const letters = () => [...host.querySelectorAll<HTMLSpanElement>('[class*="activityLetter"]')];
+    const delays = () => letters()[0].style.animationDelay.split(",").map(Number.parseFloat);
+
+    show([], active);
+    expect(
+      letters()
+        .map((letter) => letter.textContent)
+        .join(""),
+    ).toBe(en.rework.chatTrace.thinking);
+    expect(delays()).toEqual([0, 500]);
+    const thinkingLetter = letters()[0];
+
+    now.mockReturnValue(start + 1100);
+    const thought = reasoning("intro", "Inspect the document.");
+    show([thought], active);
+    expect(host.querySelector('button[data-tour="chat-trace"]')).not.toBeNull();
+    expect(
+      letters()
+        .map((letter) => letter.textContent)
+        .join(""),
+    ).toBe(en.rework.chatTrace.thinking);
+    expect(letters()[0]).toBe(thinkingLetter);
+    expect(delays()).toEqual([0, 500]);
+
+    now.mockReturnValue(start + 1400);
+    const tool = { ...call("read", "read_document"), timestamp: new Date(start + 1400).toISOString() };
+    show([thought, tool], active);
+    expect(
+      letters()
+        .map((letter) => letter.textContent)
+        .join(""),
+    ).toBe("Reading a document");
+    expect(delays()).toEqual([0, 500]);
+
+    show([thought, tool, result("read", true)], { ...active, done: true });
+    expect(letters()).toHaveLength(0);
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("rework.chatTrace.summaryTools");
+  });
+
+  it("reveals the last tool started and keeps the same letters through retries and late results", () => {
+    const first = call("read-1", "read_document");
+    const retry = call("read-2", "read_document");
+    const overlap = call("summarize", "summarize_document");
+    const active = { alwaysExpanded: false };
+    const status = () => host.querySelector('[aria-live="polite"]')!;
+    const disclosure = () => host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
+    const letters = () => [...disclosure().querySelectorAll<HTMLSpanElement>('[class*="activityLetter"]')];
+
+    show([first], active);
+    const toggle = disclosure();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-labelledby")).toBe(status().id);
+    expect(document.getElementById(toggle.getAttribute("aria-controls")!)?.hidden).toBe(true);
+    expect(status().textContent).toBe("Reading a document");
+    const firstLetters = letters();
+    expect(firstLetters.map((letter) => letter.textContent)).toEqual(Array.from("Reading a document"));
+    toggle.focus();
+
+    const calls = [first, result("read-1", false), reasoning("retry", "Read the next page."), retry];
+    show(calls, active);
+    expect(letters()[0]).toBe(firstLetters[0]);
+    expect(status().textContent).toBe("Reading a document");
+
+    show([...calls, overlap], active);
+    const nextLetters = letters();
+    expect(nextLetters[0]).not.toBe(firstLetters[0]);
+    expect(status().textContent).toBe("Summarizing a document");
+    expect(document.activeElement).toBe(toggle);
+
+    show([...calls, overlap, result("read-2", true), first], active);
+    expect(letters()[0]).toBe(nextLetters[0]);
+    expect(status().textContent).toBe("Summarizing a document");
+
+    show([...calls, overlap, call("extract", "extract_from_document")], active);
+    const longLabel = letters();
+    expect(longLabel.map((letter) => letter.textContent)).toEqual(Array.from("Extracting information from a document"));
+    const revealDelay = (letter: HTMLSpanElement) => Number.parseFloat(letter.style.animationDelay);
+    expect(revealDelay(longLabel[longLabel.length - 1]) - revealDelay(longLabel[0])).toBeLessThanOrEqual(432);
+  });
+
+  it("shows a stable live preview before progress, and opens the complete activity from its brain", () => {
+    const active = { alwaysExpanded: false };
+    const intro = reasoning("intro", "Inspect the attached documents.");
+    show([intro], active);
+    const preview = reasoningRow("intro")!;
+    expect(preview.textContent).toContain("Inspect the attached documents.");
+    expect(preview.dataset.focusReturnId).toBe(brain().id);
+    expect(header()).toBeNull();
+    preview.focus();
+
+    const first = [intro, call("a1"), result("a1", false)];
+    const opening = `Try another query. ${"Earlier material. ".repeat(100)}`;
+    const stream = (text: string) => ({
+      ...reasoning("retry", text),
+      metadata: { extras: { thought_id: "retry", source: "model_native", streaming_delta: true } },
+    });
+    show([...first, stream("")], active);
+    expect(reasoningRow("intro")).toBe(preview);
+    show([...first, stream(opening)], active);
+    expect(reasoningRow("retry")).toBe(preview);
+    const readableText = preview.textContent;
+    const readableLabel = preview.getAttribute("aria-label");
+    const latest = stream(`${opening}Verify the totals now.`);
+    show([...first, latest], active);
+    expect(preview.textContent).toBe(readableText);
+    expect(preview.getAttribute("aria-label")).toBe(readableLabel);
+    expect(document.activeElement).toBe(preview);
+    act(() => preview.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
+    act(() => brain().click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: intro });
+    const brainButton = brain();
+    act(() => header().click());
+    expect(host.querySelectorAll('[data-trace-entry-key^="thought:"]')).toHaveLength(0);
+    expect(toolRow("a1")?.textContent).toContain("Failed");
+    expect(brain()).toBe(brainButton);
+    expect(header().getAttribute("aria-expanded")).toBe("true");
+    act(() => header().click());
+    expect(reasoningRow("retry")).not.toBeNull();
+    const approval = call("approval", "save_record");
+    show([...first, latest, approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
+    expect(reasoningRow("retry")).not.toBeNull();
+    reasoningRow("retry")!.focus();
+    show([...first, latest, approval, result("approval", true)], { ...active, done: true });
+    expect(reasoningRow("retry")).toBeNull();
+    expect(document.activeElement).toBe(brainButton);
+    expect(host.querySelector(glyphs)).toBeNull();
+  });
+
+  it("opens each repeated or different call directly, with neutral inline statuses and action SVGs", () => {
+    const failed = call("a1", "create_spreadsheet");
+    const succeeded = call("a2", "create_spreadsheet");
+    const image = call("b", "read_image");
+    const messages = [
+      reasoning("intro", "Create an example."),
+      failed,
+      result("a1", false),
+      reasoning("retry", "Simplify the workbook."),
+      succeeded,
+      result("a2", true),
+      image,
+      result("b", true),
+    ];
+    show(messages, { done: true, alwaysExpanded: false });
+    expect(toolRow("a1")).toBeNull();
+    expect(brain()).not.toBeNull();
+    act(() => header().click());
+    const rows = [...host.querySelectorAll<HTMLElement>('[data-trace-entry-key^="tool:"]')];
+    expect(rows.map((row) => row.getAttribute("data-trace-entry-key"))).toEqual(["tool:a1", "tool:a2", "tool:b"]);
+    expect(rows.map((row) => row.querySelector('[class*="toolStatus"]')?.textContent)).toEqual([
+      "Failed",
+      "Success",
+      "Success",
+    ]);
+    expect(rows[0].querySelector("svg path")?.getAttribute("d")).toBe(
+      rows[1].querySelector("svg path")?.getAttribute("d"),
+    );
+    expect(rows[0].querySelector("svg path")?.getAttribute("d")).not.toBe(
+      rows[2].querySelector("svg path")?.getAttribute("d"),
+    );
+    expect(host.querySelectorAll("button[aria-controls]")).toHaveLength(1);
+    expect(host.querySelector('[class*="dot_"]')).toBeNull();
+    expect(host.querySelector('[class*="index"]')).toBeNull();
+    expect(host.textContent).not.toContain("Simplify the workbook.");
+    rows.forEach((row) => act(() => row.click()));
+    expect(openTrace.mock.calls.map(([entry]) => entry.call)).toEqual([failed, succeeded, image]);
+  });
+
+  it("cascades the wave from the activity to the running call when details open late", () => {
+    const first = call("first");
+    const start = Date.parse(first.timestamp);
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const delays = (row: ParentNode) =>
+      row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",").map(Number.parseFloat);
+    show([first], { alwaysExpanded: false });
+    const headerWave = delays(header())[1];
+    const retry = { ...call("retry"), timestamp: new Date(start + 1200).toISOString() };
+    const messages = [first, result("first", false), retry];
+    now.mockReturnValue(start + 1600);
+    show(messages, { alwaysExpanded: false });
+    act(() => header().click());
+    const running = toolRow("retry")!;
+    const [reveal, wave] = delays(running);
+    expect(reveal).toBeLessThan(0);
+    expect(wave + 1600 - headerWave - 2200).toBe(155);
+    expect(toolRow("first")?.querySelector(glyphs)).toBeNull();
+    show([...messages, result("retry", true)], { alwaysExpanded: false });
+    expect(running.querySelector(glyphs)).toBeNull();
+    expect(header().querySelector(glyphs)).not.toBeNull();
+  });
+
+  it("keeps each running call and late parallel result independent", () => {
+    const first = call("a1");
+    const second = call("a2");
+    const third = call("b", "get_summary");
+    const messages = [first, result("a1", false), second, third];
+    show(messages);
+    const row = toolRow("a1")!;
+    row.focus();
+    expect(toolRow("a2")?.textContent).toContain("Running");
+    expect(toolRow("b")?.textContent).toContain("Running");
+    show([...messages, result("b", true), result("a2", false)]);
+    expect(toolRow("a1")).toBe(row);
+    expect(document.activeElement).toBe(row);
+    expect(toolRow("a2")?.textContent).toContain("Failed");
+    expect(toolRow("b")?.textContent).toContain("Success");
+  });
+
+  it("keeps the activity disclosure open through confirmation and completion", () => {
+    const approval = call("approval", "summarize_document");
+    const active = { alwaysExpanded: false };
+    show([approval], active);
+    const toggle = header();
+    act(() => toggle.click());
+    show([approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Awaiting confirmation");
+    expect(toolRow("approval")?.textContent).toContain("Awaiting confirmation");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector(glyphs)).toBeNull();
+    show([approval], { ...active, done: true });
+    expect(toolRow("approval")?.textContent).toContain("Interrupted");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it.each([
+    ["Unavailable", "unavailable"],
+    ["Unknown", "unknown"],
+  ])("retains the historical %s confirmation annotation", (label, hitl_resume_status) => {
+    const unavailable = { ...call("approval"), metadata: { extras: { hitl_resume_status } } };
+    show([unavailable], { done: true });
+    expect(toolRow("approval")?.textContent).toContain(label);
+  });
+
+  it("reveals a searched cancelled call and closes again when the search clears", () => {
+    const cancelled = { ...result("a2", false), metadata: { extras: { cancelled_by_user: true } } };
+    const messages = [
+      call("a1"),
+      result("a1", false),
+      reasoning("retry", "Use a narrower query."),
+      call("a2"),
+      cancelled,
+    ];
+    const props = { done: true, alwaysExpanded: false };
+    show(messages, { ...props, searchMatchCall: { callId: "a2", key: "history" } });
+    const disclosure = header();
+    expect(disclosure.getAttribute("aria-expanded")).toBe("true");
+    expect(toolRow("a2")?.textContent).toContain("Cancelled");
+    expect(reasoningRow("retry")).toBeNull();
+    toolRow("a2")!.focus();
+    show(messages, props);
+    expect(disclosure.getAttribute("aria-expanded")).toBe("false");
+    expect(toolRow("a2")).toBeNull();
+    expect(document.activeElement).toBe(disclosure);
+  });
+
+  it("keeps a skill load as a separate flat activity without a status dot", () => {
+    const skillLoaded = {
+      ...message("system_note", []),
+      metadata: { extras: { skill_load: { name: "glossary", origin: "agent", load_id: "skill" } } },
+    };
+    show([
+      call("a1"),
+      result("a1", false),
+      call("skill", "load_skill"),
+      skillLoaded,
+      result("skill", true),
+      call("a2"),
+    ]);
+    expect(host.querySelectorAll('[data-trace-entry-key^="tool:"]')).toHaveLength(2);
+    expect(host.textContent).toContain("chatbot.skills.loaded");
+    expect(host.querySelector('[class*="dot_"]')).toBeNull();
+  });
+
+  it("returns focus to the activity when a pending skill call becomes its recorded load", () => {
+    const skill = call("skill", "load_skill");
+    const prior = [call("a1"), result("a1", true)];
+    show([...prior, skill], { alwaysExpanded: false });
+    const disclosure = header();
+    act(() => disclosure.click());
+    toolRow("skill")!.focus();
+    const loaded = {
+      ...message("system_note", []),
+      metadata: { extras: { skill_load: { name: "glossary", origin: "agent", load_id: "skill" } } },
+    };
+    show([...prior, skill, loaded], { alwaysExpanded: false });
+    expect(toolRow("skill")).toBeNull();
+    expect(document.activeElement).toBe(disclosure);
+  });
+
+  it("keeps the header label when a represented task-list call finishes", () => {
+    const todo = message("tool_call", [
+      {
+        type: "tool_call",
+        call_id: "todo",
+        name: "write_todos",
+        args: { todos: [{ content: "Check data", status: "in_progress" }] },
+      },
+    ]);
+    const messages = [reasoning("plan", "List the next steps."), todo];
+    show(messages, { alwaysExpanded: false });
+    const status = host.querySelector('[aria-live="polite"]')!;
+    const label = status.textContent;
+    expect(label).not.toBe(en.rework.chatTrace.thinking);
+    show([...messages, result("todo", true)], { alwaysExpanded: false });
+    expect(status.textContent).toBe(label);
+  });
+});

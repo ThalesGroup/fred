@@ -21,7 +21,7 @@ agent** bascule l'affichage (désactivé par défaut). Vous pouvez en **reprendr
 une, en **démarrer** une nouvelle, ou en **supprimer** une.
 
 Cliquez sur la loupe dans **Conversations** pour retrouver un passage de vos
-messages ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
+messages, des messages d'avancement de l'agent ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
 Chaque résultat affiche l'agent, le titre de la conversation et la date du
 message. Le mot ou l'expression recherchée apparaît en gras dans l'extrait.
 Cliquez sur un résultat pour ouvrir le message, brièvement surligné. Utilisez
@@ -93,29 +93,25 @@ l'activité précédente avec son récapitulatif de durée. Le prochain outil d�
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Les messages
 restent dans le chat après la réponse.
 
-Jusqu'au premier message d'avancement, la ligne d'activité affiche le début du
+Jusqu'au premier message d'avancement, l'activité repliée affiche le début du
 dernier raisonnement disponible. Les trois premières lignes restent lisibles
-au fil de l'arrivée du texte. Sélectionnez l'aperçu pour lire le raisonnement
-complet. Après le premier message d'avancement, dépliez chaque activité pour
-retrouver ses raisonnements et ses appels d'outils.
+au fil de l'arrivée du texte. Sélectionnez l'aperçu pour ouvrir le raisonnement
+complet. Ensuite, les messages d'avancement prennent le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de l'outil, jusqu'aux tentatives en cours dans
-le détail déplié. Le résumé final est statique.
+nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Le résumé
+final est statique.
 
-Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
-verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
-termine son activité ou son tour, la pastille passe au rouge si toutes les
-tentatives ont échoué.
+Dépliez une activité pour voir tous ses appels d'outils dans l'ordre. Chaque
+appel a une icône liée à son action et un état à côté de son nom (succès,
+échec, en cours ou en attente de confirmation, par exemple). Sélectionnez un
+appel pour ouvrir sa requête et son résultat.
 
-Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, le
-début de son dernier raisonnement apparaît juste en dessous.
-Dépliez le groupe pour retrouver les raisonnements reçus entre ses tentatives,
-numérotées dans l'ordre. Des appels lancés ensemble peuvent partager un même bloc.
-Quand l'agent change d'outil, le raisonnement qui
-précède le changement apparaît entre les lignes d'outils. Sélectionnez une
-tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
-ouvre directement sa requête et son résultat.
+Si un raisonnement a été enregistré, l'icône cerveau à côté du titre de
+l'activité permet de l'ouvrir dans le panneau de droite. Les appels associés y apparaissent en petit, dans
+l'ordre du raisonnement, avec leur état. Le panneau peut également s'ouvrir
+depuis l'icône de raisonnement complet dans la barre latérale pour consulter
+l'ensemble de la conversation.
 
 ## Choisir les sources de la réponse
 

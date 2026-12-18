@@ -30,7 +30,7 @@ An answer can carry several things:
   document is read in several parts, each step indicates whether the agent
   starts reading, reads another passage, or returns to a passage already read.
   The agent can post progress messages between activity lines. Expand an
-  [activity line](/help/en/features/chat) to see its steps and tool attempts.
+  [activity line](/help/en/features/chat) to see its tool calls and outcomes.
 - **Produced documents**: some agents generate a file, which you download.
 
 ## Checking

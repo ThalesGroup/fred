@@ -20,7 +20,7 @@ The list on the left keeps your conversations. A **Group by agent** switch
 changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
-Select the magnifying glass in **Conversations** to search your messages and
+Select the magnifying glass in **Conversations** to search your messages, the agent's progress messages and
 final replies in the current personal or team space. Each result shows the
 agent, conversation title, and message date. The matching words or phrase appear
 in bold in the excerpt. Select a result to open the matching message with a brief
@@ -87,29 +87,23 @@ progress message closes the preceding activity
 with its duration summary. The next tool starts a new activity line, even when
 it uses the same tool. The messages remain in the chat after the reply.
 
-Until the first progress message, the collapsed activity also shows the
-beginning of the latest available reasoning. The first three lines remain
-readable as the rest of the text arrives. Select the preview to read the
-complete reasoning. After the first progress message, expand an activity to
-see all of its recorded reasoning and tool calls.
+Until the first progress message, the collapsed activity shows the beginning
+of the latest available reasoning. The first three lines remain readable as
+more text arrives. Select the preview to open the full reasoning. Progress
+messages then take over.
 
-A subtle colour wave moves across Thinking and the current tool's label, continuing through any open tool details to the attempts still
-running. The completed summary is static.
+A subtle colour wave moves across Thinking and the current tool's label,
+continuing through the running calls in the expanded activity. The completed
+summary is static.
 
-Consecutive calls to the same tool share a row. Its indicator stays green
-while the group is in progress. When the agent moves to another tool or
-finishes the activity or turn, the group can turn red once every attempt has
-reported a failure.
+Expand an activity to see all its tool calls in order. Each call has an action
+icon and a status next to its name (such as success, failure, running or
+awaiting confirmation). Select a call to open its request and result.
 
-A tool row shows its outcome next to its name. For a collapsed group, the
-beginning of its latest reasoning appears on the timeline below it. Expand
-the group to read each recorded reasoning block in order among its numbered
-attempts.
-Calls launched in the same batch can share one reasoning block. When the
-agent switches tools, the
-reasoning for the switch appears between the tool rows. Select an attempt or a
-reasoning block to open its details. A call shown on its own opens its request
-and result directly.
+When recorded reasoning is available, the brain icon next to the activity's
+title opens it in the right-hand panel. Compact tool rows show the corresponding calls and their
+outcomes in chronological order. The full reasoning icon in the sidebar opens
+the same panel for the whole conversation.
 
 ## Choosing the answer sources
 

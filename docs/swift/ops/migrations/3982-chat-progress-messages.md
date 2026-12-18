@@ -30,7 +30,10 @@ and history channel stay compatible with older clients.
 
 Start a multi-step agent task. When an assistant progress message arrives before
 a tool round, verify that it appears between the previous and next compact activity
-sections. Open individual sections to inspect their reasoning and tools. Confirm
+sections. Expand a section to inspect its individual calls, action icons and
+outcomes. On a section containing reasoning, open the brain icon and check that all of its reasoning
+appears in the right-hand panel with the associated tool rows, including retries
+and late results. Confirm
 that successive progress messages remain visible after the final answer, after
 reopening the conversation and in conversation search. Clarify a requirement
 during a longer task and verify that the agent acknowledges the change and
@@ -46,7 +49,7 @@ presentation convention.
 
 Earlier saved reasoning blocks cannot identify which text was originally a
 user-facing preamble. Agents that emit no progress text keep the existing
-activity and reasoning preview behavior.
+activity behavior with the collapsed preview until the turn ends.
 
 During a mixed-version rollout, an older frontend still displays new progress
 blocks in the reasoning timeline. It opens a search hit for a progress message

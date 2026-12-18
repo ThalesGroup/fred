@@ -121,6 +121,18 @@ function groupByExchange(messages: ChatMessage[]): { order: string[]; groups: Ma
   return { order, groups };
 }
 
+export function pendingHitlToolCallIds(
+  pendingHitl: RuntimeAwaitingHumanEvent | null,
+  pendingHitlTabs: readonly RuntimeAwaitingHumanEvent[] = [],
+): string[] {
+  const prompts = pendingHitlTabs.length ? pendingHitlTabs : pendingHitl ? [pendingHitl] : [];
+  return prompts.flatMap(({ payload }) =>
+    payload.stage === "agent_question" && payload.occurrence_id
+      ? [payload.occurrence_id]
+      : (payload.pending_calls ?? []).flatMap(({ tool_call_id }) => (tool_call_id ? [tool_call_id] : [])),
+  );
+}
+
 // Only confirmed pending questions (or legacy unannotated history) offer actions.
 export function reconstructPendingHitls(messages: ChatMessage[]): RuntimeAwaitingHumanEvent[] {
   const { order, groups } = groupByExchange(

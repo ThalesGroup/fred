@@ -23,6 +23,23 @@
   overflow: visible;
 }
 
+.headerLine {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.activityHeader > .header {
+  width: auto;
+  min-width: 0;
+}
+
+.toolIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 1.125rem;
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -51,14 +68,6 @@
   inline-size: 1em;
   block-size: 1em;
   font-size: 1rem;
-}
-
-.livePreview > button {
-  padding-inline-start: calc(1rem + var(--spacing-2xs));
-}
-
-.livePreview > button::before {
-  content: none;
 }
 
 /* The trace header is the ONLY size step in this component: everything inside

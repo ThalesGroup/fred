@@ -39,6 +39,8 @@ import { TraceDetailDrawer } from "@shared/molecules/ThoughtTrace/TraceDetailDra
 import { TraceDrawerProvider } from "@shared/molecules/ThoughtTrace/traceDrawerContext";
 import {
   findTraceEntry,
+  isReasoningEntry,
+  toolCallId,
   skillFileReadOf,
   skillLoadOf,
   traceEntryKey,
@@ -71,7 +73,8 @@ import {
 import { useOpenSessionId } from "../../../features/capabilities/useOpenSessionId";
 import PromptSelectionChatPanel from "@shared/molecules/PromptSelectionChatPanel/PromptSelectionChatPanel.tsx";
 import type { CommandDescriptor } from "../../../../slices/runtime/runtimeOpenApi";
-import { conversationTokenTotals } from "./toThreadMessages";
+import { conversationTokenTotals, pendingHitlToolCallIds } from "./toThreadMessages";
+import { isTraceTurnOpen } from "@rework/utils/activitySections";
 import { useChatAutoScroll } from "../../../core/hooks/useChatAutoScroll";
 import { useRefetchOnWindowFocus } from "../../../core/hooks/crossSessionRefresh";
 import { readOnce } from "@rework/core/utils/readOnce";
@@ -126,7 +129,7 @@ type ActivePushDrawer =
   | { kind: "document-scope" }
   | { kind: "prompt-library" }
   | { kind: "debug" }
-  | { kind: "full-reasoning" }
+  | { kind: "full-reasoning"; entryKey?: string }
   // Carries the turn's own stored text: the prompt is overwritten on edit
   // and gone once deleted, so it cannot be re-fetched by id.
   | { kind: "command-prompt"; text: string; command: string | null; promptName: string | null }
@@ -197,6 +200,9 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         } else if (skill) {
           setSelectedTraceKey(null);
           openSkill(skill.name);
+        } else if (isReasoningEntry(entry)) {
+          setSelectedTraceKey(null);
+          setActivePushDrawer({ kind: "full-reasoning", entryKey: traceEntryKey(entry) });
         } else {
           setSelectedTraceKey(traceEntryKey(entry));
         }
@@ -429,6 +435,19 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         selectedTraceKey,
       )
     : null;
+  const pendingToolCallIds = useMemo(
+    () => pendingHitlToolCallIds(chat.pendingHitl, chat.pendingHitlTabs),
+    [chat.pendingHitl, chat.pendingHitlTabs],
+  );
+  const selectedTraceOwner =
+    selectedTraceEntry?.kind === "combo"
+      ? chat.threadMessages.find((row) =>
+          row.traceMessages.some((message) => toolCallId(message) === toolCallId(selectedTraceEntry.call)),
+        )
+      : undefined;
+  const selectedTraceTurnOpen = selectedTraceOwner
+    ? isTraceTurnOpen(selectedTraceOwner.traceMessages, selectedTraceOwner.isStreaming, pendingToolCallIds)
+    : false;
   const fileTraceEntry =
     activePushDrawer?.kind === "skill-file" ? findTraceEntry(chat.messages, activePushDrawer.entryKey) : null;
   const previewFile = fileTraceEntry ? skillFileReadOf(fileTraceEntry) : null;
@@ -1015,9 +1034,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
       key: "full-reasoning",
       label: t("chatbot.fullReasoning.title"),
       icon: "neurology" as const,
-      selected: activePushDrawer?.kind === "full-reasoning",
+      selected: activePushDrawer?.kind === "full-reasoning" && !activePushDrawer.entryKey,
       onOpen: () =>
-        setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : { kind: "full-reasoning" as const })),
+        setActivePushDrawer((v) =>
+          v?.kind === "full-reasoning" && !v.entryKey ? null : { kind: "full-reasoning" as const },
+        ),
     },
     ...(isAdmin || chat.sessionId
       ? [
@@ -1351,9 +1372,12 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
               />
 
               <FullReasoningPanel
+                key={chat.sessionId ?? "draft"}
                 open={activePushDrawer?.kind === "full-reasoning"}
                 onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
-                messages={chat.messages}
+                thread={chat.threadMessages}
+                scopeEntryKey={activePushDrawer?.kind === "full-reasoning" ? activePushDrawer.entryKey : undefined}
+                pendingToolCallIds={pendingToolCallIds}
               />
 
               {(isAdmin || chat.sessionId) && (
@@ -1442,6 +1466,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             <TraceDetailDrawer
               entry={selectedTraceEntry}
               messages={chat.messages}
+              turnOpen={selectedTraceTurnOpen}
+              pendingToolCallIds={pendingToolCallIds}
               onClose={() => setSelectedTraceKey(null)}
             />
             <UploadWarningAckDialog

@@ -180,7 +180,7 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
       key: "trace",
       anchor: TOUR_ANCHORS.chatTraceActivity,
       side: "bottom",
-      allowedAnchors: [TOUR_ANCHORS.chatTraceDetails],
+      allowedAnchors: [TOUR_ANCHORS.chatTraceDetails, TOUR_ANCHORS.chatTraceReasoningDetails],
       helpPage: "features/chat",
     },
     { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
@@ -429,6 +429,7 @@ export const CREATE_AGENT_TOUR: TourDefinition = {
 const CHAT_INSPECTION_PANELS = [
   TOUR_ANCHORS.chatPromptPreview,
   TOUR_ANCHORS.chatTraceDetails,
+  TOUR_ANCHORS.chatTraceReasoningDetails,
   TOUR_ANCHORS.chatSourceDetails,
 ];
 

@@ -38,6 +38,7 @@ export const TOUR_ANCHORS = {
   chatSend: "chat-send",
   chatConversation: "chat-conversation",
   chatTraceDetails: "chat-trace-details",
+  chatTraceReasoningDetails: "chat-trace-reasoning-details",
   chatSourceDetails: "chat-source-details",
   chatAnswer: "chat-answer",
   chatSources: "chat-sources",

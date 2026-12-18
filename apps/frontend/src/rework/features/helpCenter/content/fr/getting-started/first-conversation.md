@@ -33,7 +33,7 @@ Une réponse peut contenir plusieurs choses :
   plusieurs fois, les étapes indiquent si l'agent commence la lecture, lit un
   autre passage ou revient sur un passage déjà lu. L'agent peut publier des
   messages d'avancement entre les lignes d'activité. Dépliez une
-  [ligne d'activité](/help/fr/features/chat) pour voir ses étapes et tentatives.
+  [ligne d'activité](/help/fr/features/chat) pour voir ses appels d'outils et leurs résultats.
 - **Les documents produits** : certains agents génèrent un fichier, que vous
   téléchargez.
 

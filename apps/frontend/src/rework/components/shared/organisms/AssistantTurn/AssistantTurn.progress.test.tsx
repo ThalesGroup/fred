@@ -145,7 +145,7 @@ describe("assistant progress messages", () => {
     let messages = upsertOne([...initial, provisional, partial], progress);
     messages = [...messages, second, nextThought];
     await render(messages, true);
-    expect(toolRow("first")?.querySelector('[class*="dot_active"]')).not.toBeNull();
+    expect(toolRow("first")?.textContent).toContain("rework.chatTrace.toolStatus.running");
     expect(toolRow("first")?.textContent).not.toContain("rework.chatTrace.toolStatus.interrupted");
     messages = [...messages, result(6, "first")];
     await render(messages, true);
@@ -162,7 +162,13 @@ describe("assistant progress messages", () => {
     expect(firstHeader.querySelector('[class*="activityLetter"]')).toBeNull();
     expect(runningHeader.querySelector('[class*="activityLetter"]')).not.toBeNull();
     await act(async () => runningHeader.click());
-    expect(host.textContent).toContain("Check the data before the next step.");
+    expect(host.textContent).not.toContain("Check the data before the next step.");
+    const brains = host.querySelectorAll<HTMLButtonElement>(
+      'button[aria-label="rework.chatTrace.openActivityReasoning"]',
+    );
+    expect(brains).toHaveLength(2);
+    await act(async () => brains[1].click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: nextThought });
     expect(toolRow("first")).not.toBeNull();
     expect(host.querySelector('[data-trace-entry-key="tool:second"]')).not.toBeNull();
     expect(host.querySelectorAll('[data-trace-entry-key="tool:first"]')).toHaveLength(1);

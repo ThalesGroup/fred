@@ -31,7 +31,7 @@ import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { hitlResponseKey } from "../toThreadMessages";
+import { hitlResponseKey, pendingHitlToolCallIds } from "../toThreadMessages";
 import { TraceIncidentShare } from "../TraceIncidentShare";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
 
@@ -131,14 +131,10 @@ export const ConversationThread = memo(function ConversationThread({
     }
     return { imagePreviews: previews, sessionAttachmentIds: ids };
   }, [sessionId, sessionAttachments, hasAttachmentInventory]);
-  const pendingToolCallIds = useMemo(() => {
-    const prompts = pendingHitlTabs.length ? pendingHitlTabs : pendingHitl ? [pendingHitl] : [];
-    return prompts.flatMap(({ payload }) =>
-      payload.stage === "agent_question" && payload.occurrence_id
-        ? [payload.occurrence_id]
-        : (payload.pending_calls ?? []).flatMap(({ tool_call_id }) => (tool_call_id ? [tool_call_id] : [])),
-    );
-  }, [pendingHitl, pendingHitlTabs]);
+  const pendingToolCallIds = useMemo(
+    () => pendingHitlToolCallIds(pendingHitl, pendingHitlTabs),
+    [pendingHitl, pendingHitlTabs],
+  );
 
   const activityMessagesByTurn = useMemo(() => {
     const turns = new Set(messages.filter((message) => message.role === "assistant").map((message) => message.id));

@@ -17,14 +17,7 @@ import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import { readDocumentTraceUid } from "@rework/utils/toolDetailProjection";
 import { toolResultOk, type TraceEntry } from "../../../../utils/traceUtils";
 
-/**
- * Lets a deeply-nested {@link TraceEntryRow} open the trace detail panel that is
- * mounted at the page level. The panel must be a sibling of the chat's main
- * column so it can use `layout="push"` and reflow the conversation instead of
- * overlaying it — which is impossible if every row mounts its own drawer.
- *
- * The default `openTrace` is a no-op so rows render safely outside a provider.
- */
+/** Trace rows open page-owned detail panels without mounting a drawer per row. */
 export interface TraceDrawerApi {
   openTrace: (entry: TraceEntry) => void;
   conversationMessages?: readonly ChatMessage[];

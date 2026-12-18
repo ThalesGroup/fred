@@ -62,3 +62,14 @@ export function splitAssistantActivity(messages: ChatMessage[]): ActivitySection
   }
   return sections;
 }
+
+export function isTraceTurnOpen(
+  messages: readonly ChatMessage[],
+  streaming: boolean,
+  pendingToolCallIds?: readonly string[] | null,
+): boolean {
+  if (streaming) return true;
+  if (!pendingToolCallIds?.length) return false;
+  const pending = new Set(pendingToolCallIds);
+  return messages.some((message) => pending.has(toolCallId(message)));
+}

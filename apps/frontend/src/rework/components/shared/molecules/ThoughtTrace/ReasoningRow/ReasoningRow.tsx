@@ -43,7 +43,6 @@ export function ReasoningRow({
   text,
   restated,
   selected,
-  previewFor,
   focusReturnId,
   showMarker = true,
   ref,
@@ -52,7 +51,6 @@ export function ReasoningRow({
   text: string;
   restated: boolean;
   selected?: boolean;
-  previewFor?: string;
   focusReturnId?: string;
   showMarker?: boolean;
   ref?: Ref<HTMLButtonElement>;
@@ -83,7 +81,6 @@ export function ReasoningRow({
       type="button"
       className={showMarker ? styles.row : `${styles.row} ${styles.textOnly}`}
       data-trace-entry-key={traceEntryKey(entry)}
-      data-trace-preview-for={previewFor}
       data-focus-return-id={focusReturnId}
       onClick={() => openTrace(entry)}
       aria-current={selected || undefined}

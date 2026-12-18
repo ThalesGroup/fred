@@ -189,7 +189,7 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
             key={message.id}
             messages={message.traceMessages ?? []}
             done={!message.isStreaming}
-            groupToolAttempts
+            activityMode
           />
         ))}
       </div>
@@ -307,7 +307,10 @@ vi.mock("@shared/molecules/DebugRawDrawer/DebugRawDrawer", () => ({
     <div data-testid="debug-drawer" data-show-raw={showRaw} data-sharing={Boolean(sharing)} />
   ),
 }));
-vi.mock("@shared/molecules/FullReasoningPanel/FullReasoningPanel", () => ({ FullReasoningPanel: () => null }));
+vi.mock("@shared/molecules/FullReasoningPanel/FullReasoningPanel", () => ({
+  FullReasoningPanel: ({ open, scopeEntryKey }: { open: boolean; scopeEntryKey?: string }) =>
+    open ? <div data-testid="reasoning-panel" data-scope={scopeEntryKey ?? "conversation"} /> : null,
+}));
 vi.mock("@shared/molecules/AttachmentChips/AttachmentChips", () => ({ AttachmentChips: () => null }));
 vi.mock("@shared/molecules/SessionAttachmentsDrawer/SessionAttachmentsDrawer", () => ({
   SessionAttachmentsDrawer: ({ attachments }: { attachments: { attachmentId: string }[] }) => {
@@ -1683,6 +1686,43 @@ describe("ManagedChatPage skill preview", () => {
   });
 });
 
+describe("ManagedChatPage activity reasoning", () => {
+  it("opens the selected activity in the reasoning drawer and permits switching to the whole conversation", () => {
+    const thought = {
+      session_id: "session-1",
+      exchange_id: "exchange-1",
+      rank: 1,
+      timestamp: "2026-12-18T10:00:00Z",
+      role: "assistant",
+      channel: "thought",
+      parts: [{ type: "text", text: "Read the document." }],
+      metadata: { extras: { thought_id: "plan" } },
+    };
+    chatValue = { ...baseChatValue([thought]), threadMessages: [{ ...renderedTurn, traceMessages: [thought] }] };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      const brain = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="rework.chatTrace.openActivityReasoning"]',
+      )!;
+      expect(brain).not.toBeNull();
+      act(() => brain.click());
+      expect(container.querySelector('[data-testid="reasoning-panel"]')?.getAttribute("data-scope")).toBe(
+        "thought:plan",
+      );
+      act(() => rail.footerLaunchers.find((launcher) => launcher.key === "full-reasoning")!.onOpen());
+      expect(container.querySelector('[data-testid="reasoning-panel"]')?.getAttribute("data-scope")).toBe(
+        "conversation",
+      );
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
+  });
+});
+
 describe("ManagedChatPage historical HITL detail", () => {
   it.each(["unavailable", "unknown"] as const)("retains %s availability when opening the trace", (status) => {
     const common = { session_id: "session-1", exchange_id: "exchange-1", timestamp: "2026-11-04T10:00:00Z" };
@@ -1717,7 +1757,7 @@ describe("ManagedChatPage historical HITL detail", () => {
     const root = createRoot(container);
     try {
       act(() => root.render(<ManagedChatPage />));
-      const toggle = container.querySelector<HTMLButtonElement>('button[title="rework.chatTrace.show"]');
+      const toggle = container.querySelector<HTMLButtonElement>('button[title="rework.chatTrace.showTools"]');
       if (toggle) act(() => toggle.click());
       const row = container.querySelector<HTMLElement>('[role="button"][data-trace-entry-key="tool:question"]');
       expect(row?.getAttribute("aria-label")).toContain("rework.chatTrace.toolLabels.platform.askUser");

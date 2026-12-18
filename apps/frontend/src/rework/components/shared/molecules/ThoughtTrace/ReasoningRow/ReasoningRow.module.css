@@ -38,7 +38,11 @@
 }
 
 .textOnly {
-  padding-inline-start: calc(var(--trace-rail-x) + 0.4375rem + var(--spacing-xs));
+  padding-inline-start: calc(1rem + var(--spacing-2xs));
+}
+
+.textOnly::before {
+  display: none;
 }
 
 /* Timeline rail — drawn per row and full height, exactly like TraceEntryRow, so

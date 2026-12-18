@@ -46,6 +46,7 @@ import {
   toolName,
   toolResultContent,
   toolResultLatencyMs,
+  toolStatusKey,
   toolResultOk,
 } from "../../../../../utils/traceUtils";
 import {
@@ -80,6 +81,8 @@ interface TraceDetailDrawerProps {
   /** The entry to inspect, or null when the panel is closed. */
   entry: TraceEntry | null;
   messages?: ChatMessage[];
+  turnOpen?: boolean;
+  pendingToolCallIds?: readonly string[] | null;
   onClose: () => void;
 }
 
@@ -506,14 +509,17 @@ function ErrorDetail({ entry }: { entry: TraceEntry }) {
   );
 }
 
-export function TraceDetailDrawer({ entry, messages, onClose }: TraceDetailDrawerProps) {
+export function TraceDetailDrawer({
+  entry,
+  messages,
+  turnOpen = true,
+  pendingToolCallIds,
+  onClose,
+}: TraceDetailDrawerProps) {
   const { t } = useTranslation();
   const label = entry ? entryLabel(entry, (key) => t(key)) : "";
   const isError = entry?.kind === "solo" && statusForEntry(entry) === "error";
-  const toolStatus =
-    entry?.kind === "combo"
-      ? (inactiveHitlStatus(entry) ?? (!entry.result ? "running" : toolResultOk(entry.result) ? "success" : "failure"))
-      : null;
+  const toolStatus = entry?.kind === "combo" ? toolStatusKey(entry, turnOpen, pendingToolCallIds) : null;
   const toolLatency =
     entry?.kind === "combo" && entry.result && !isCancelledByUser(entry)
       ? formatLatencyMs(toolResultLatencyMs(entry.result))

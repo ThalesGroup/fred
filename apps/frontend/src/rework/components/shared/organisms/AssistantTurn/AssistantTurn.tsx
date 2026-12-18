@@ -35,7 +35,7 @@ import { forkResources } from "./forkResources";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { groupTraceEntries, textOf, toolCallId } from "@rework/utils/traceUtils";
 import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
-import { splitAssistantActivity } from "./activitySections";
+import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activitySections";
 
 interface AssistantTurnProps {
   text: string;
@@ -94,12 +94,10 @@ export const AssistantTurn = memo(function AssistantTurn({
 
   // All hooks before any conditional returns.
   const activitySections = useMemo(() => splitAssistantActivity(traceMessages), [traceMessages]);
-  const turnOpen = useMemo(() => {
-    if (activitySections.length === 1) return undefined;
-    if (isStreaming) return true;
-    const pending = new Set(pendingToolCallIds ?? []);
-    return traceMessages.some((message) => pending.has(toolCallId(message)));
-  }, [activitySections.length, isStreaming, pendingToolCallIds, traceMessages]);
+  const turnOpen = useMemo(
+    () => isTraceTurnOpen(traceMessages, isStreaming, pendingToolCallIds),
+    [isStreaming, pendingToolCallIds, traceMessages],
+  );
   const getDocumentReadSteps = useMemo(() => {
     if (activitySections.length < 2) return undefined;
     let steps: ReturnType<typeof documentReadTraceSteps> | undefined;
@@ -208,7 +206,7 @@ export const AssistantTurn = memo(function AssistantTurn({
               <ThoughtTrace
                 messages={section.messages}
                 done={!running}
-                groupToolAttempts
+                activityMode
                 turnOpen={turnOpen}
                 showCollapsedReasoningPreview={activitySections.length === 1}
                 showInitialSkillPins={index === 0}

@@ -737,24 +737,24 @@ duration summary. Thinking and each newly started tool's name appear letter by l
 then an apricot reflection and the chat gradient's cyan, indigo, peach
 and rose stops travel across the text. Each accent mixes into the normal
 text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
-Opening the timeline shows the same wave on the tool group and running
-attempts, staggered from one level to the next. Retries keep the current label
-and join the same sequence. Reduced motion displays the full label immediately.
+Opening the activity shows the same wave on its running tool calls, staggered
+from the header to the call. Retries keep the current activity label and join
+the same animation phase. Reduced motion displays the full label immediately.
 
 Each activity section starts collapsed. Its disclosure keeps its state while
 the section streams, pauses or finishes. Explicit skill pins at the start of
-the turn stay visible. A search result can open its matching activity and group.
+the turn stay visible. A search result can open its matching activity.
 
 Before the first progress message in a running or paused turn, the collapsed
 activity line shows the first three lines of the most recent readable reasoning,
 starting before any tool call. The beginning stays readable as the block streams.
 The preview retains the preceding readable block while a new one has no content.
 Selecting it opens the full reasoning detail. Once progress is available, the
-agent's short messages stay in the conversation and reasoning stays within its
-activity section. Expanding an activity places its reasoning in the visible
-timeline. A completed collapsed activity presents its summary.
-If the live preview disappears while its details are open, closing the detail
-returns keyboard focus to the activity disclosure.
+agent's short messages stay in the conversation. When reasoning is recorded, the brain icon next to the
+activity title opens its chronological reasoning in `FullReasoningPanel`, a
+resizable right-hand chat panel. Expanded activities show only the tool steps.
+A completed collapsed activity presents its summary. The brain icon is the
+focus fallback for a live preview that disappears.
 
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
@@ -771,33 +771,14 @@ reading label covers calls launched in parallel and replay windows that lack
 enough history to distinguish the step. A complete single read uses the usual
 row.
 
-In chat, consecutive calls with the same tool name share a row at the first
-call's position. While the group is collapsed, its latest reasoning streams
-on the main timeline below it. Opening the group places every block once in
-order among its attempts. If the next call uses a different tool, the
-intervening reasoning appears between the groups. Calls emitted in a single
-tool round share the recorded model-native reasoning block. The current group is green
-until another tool starts, a progress message closes the activity, or the turn
-ends. A closed group remains green while
-results are outstanding and turns red only if every attempt failed. Completed
-groups and attempts show their outcome next to the tool name. Approval pauses
-keep the turn open, and user cancellations have a distinct status.
-
-Groups and standalone calls appear without step numbers. Expand a group to
-see its numbered attempts and their statuses and open each original detail
-drawer. A call displayed on its own opens its details directly. Conversation
-search expands the group containing the selected result.
-
-#### Open UX issues
-
-- **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent
-  response. Validate this width at different viewport sizes: is 210px too wide on small
-  screens, and should it collapse below a breakpoint? On mobile the two-column layout
-  likely needs to stack vertically.
-
-- **Label chip style** — channel labels (`THOUGHT`, `TOOL_CALL`, etc.) are uppercase
-  monospace on a light background. May be too visually heavy for secondary UI. Consider
-  lowercase with a subtler pill, or icon-only at narrow widths.
+Managed chat displays each recorded call in chronological order, including
+repeated calls. The flat `TraceEntryRow` shows an action-specific outline icon,
+localized tool name, outcome text and available duration or result metadata.
+Every call opens its original detail directly. `toolStatusKey()` is shared with
+the reasoning panel and tool details, including pending confirmation,
+cancellation, interrupted and unavailable historical calls. An outstanding
+call remains running while its turn can still receive a result. The replay
+keeps its existing numbered timeline and status markers.
 
 #### Resolved
 
@@ -918,7 +899,7 @@ search expands the group containing the selected result.
 
 - **Timeline guideline alignment (2026-07-30)** - all status dots sit on the same
   vertical line at `.body`'s `--trace-rail-x`. The replay reserves the step-number
-  column. The managed chat uses that column inside expanded tool groups.
+  column for administrative replay. Managed chat uses flat action rows.
 
 - **i18n (2026-07-30)** — the trace surface was hardcoded English inside a translated app.
   Its static strings now live under `rework.chatTrace.*` (en + fr). The `phase.*` keys were
@@ -975,8 +956,8 @@ and no status dot. Successive rounds of weight-trimming, each from developer rev
 The row is named by its own text (title, preview, conclusion) rather than a fixed "Open the
 full reasoning" label — a turn holds one row per ReAct round, so a static label would announce
 them all identically and the reasoning would never reach assistive tech. The generic label
-remains only for a block that has streamed nothing yet. In managed chat an
-empty streaming row displays Thinking. The name is capped near the three
+remains only for an empty reasoning block in replay. In managed chat the
+collapsed preview holds the last readable block until some new text arrives. The name is capped near the three
 clamped lines the row actually shows: the thread is an `aria-live` region, so an unbounded name
 would have a screen reader read a whole reasoning block aloud, re-announced on every delta.
 
@@ -1028,12 +1009,12 @@ The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
 
 - **Step numbers + curated discriminator (2026-07-30, #2172)** — two calls to the same tool
   rendered as byte-identical rows ("READING QUERY" ×2), because the redaction rule from
-  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Numbered attempts and
-  replay steps carry a permanent 1-based step number. When the
+  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Replay steps carry a permanent 1-based step number. Managed chat identifies
+  each call through its label, result metadata and outcome. When the
   result matches a recognised curated shape, a volume discriminator chip: `12 rows`
   (`SqlQueryResult`) or `5 sources` (`RagSearchResult`), from `traceUtils.toolDiscriminator()`.
   Only volume metadata is exposed — raw arguments and raw result content stay redacted.
-  Failed and unrecognised results get no chip; the red status dot already carries the failure.
+  Failed and unrecognised results get no chip; the call's status communicates the failure.
 
 - **Row layout (2026-07-30)** — the two-row grid is replaced by a single flex line
   `[n] ● label · discriminator … latency`, with latency trailing right. The second grid row
@@ -1231,23 +1212,6 @@ The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
 #### Resolved
 
 - **Soft elevation (2026-10-10)** — the user bubble takes the new `--shadow-xs` token (`0 1px 2px`, black 8% light / 32% dark), shared with the HITL answer bubble so both read as the person's own turns.
-
----
-
-### `ToolBadge`
-
-**Location:** `src/rework/components/shared/atoms/ToolBadge/ToolBadge.tsx`
-**Status:** `Functional`
-
-#### Open UX issues
-
-- **`color-mix` fallback** — uses `color-mix(in srgb, ...)` for background tints. Verify browser
-  support in the target deployment (Firefox 113+, Chrome 111+). Add a plain-color fallback if
-  older browsers are in scope.
-
-#### Resolved
-
-_(none yet)_
 
 ---
 
@@ -1853,36 +1817,24 @@ single push-drawer slot.
 
 **Status:** `Functional`
 
-Expert view of the agent's whole reasoning across the conversation, in one
-block. The chain of thought stays the condensed view: each `ReasoningRow` is
-clamped to three lines and trimmed of what earlier rows said. This panel is the
-opposite, every reasoning block (`thought`, `plan`, `observation`) untrimmed and
-markdown-rendered, grouped by turn under the user's question, with the block's
-duration. The tools run _between_ two blocks collapse into one marker (`build`
-glyph, humanized labels): they are why the reasoning resumed. Tools before the
-first block or after the last are left out. Each part has its own look so they
-tell apart at a glance: a block sits in a `surface-main` container (`--radius-s`),
-the tool marker is `primary` text, and the user's message is a
-`secondary-container` / `on-secondary-container` container (`--radius-m`). The header's copy action
-exports the same content as markdown (`## question`, blocks, `_→ tools_`).
+The same right-hand `ChatSidePanel` serves an activity's brain action and the
+conversation-wide full reasoning launcher. It renders complete markdown blocks
+(`thought`, `plan`, `observation`), with recorded authored titles, conclusions
+and durations. The activity scope is resolved by the selected reasoning entry's
+stable key against the rendered thread and `splitAssistantActivity()`. Confirmed
+progress text belongs to the conversation. Calls and their matching results
+appear in their recorded order using the compact `TraceEntryRow` presentation,
+including parallel calls and retries. The panel copy action exports the blocks,
+localized tool names and outcomes as markdown. The global launcher groups turns that contain recorded reasoning and includes
+the user's question.
 
-**Launcher.** At the rail's foot (expert tooling), above the admin-only raw
-message dump, with the glyph a reasoning row carries (`settings`, **filled**:
-`ChatLauncher.iconFilled`) and the rail's usual tooltip. **Every user** gets
-it, not only admins: each block is already readable one at a time in
-`TraceDetailDrawer`, so restricting the panel would protect nothing.
-
-**Hide restatements.** A switch pinned above the turns (off by default) trims
-each block the way the chain of thought does (`traceRows`, same detection), but
-keeps its markdown: `TraceRow.reasoningMarkdown` cuts the original text at the
-dropped paragraph or item, so the lists and code after the cut still render.
-Only the rest of a paragraph cut mid-way comes back flattened. A block with
+**Hide restatements.** The existing optional switch uses `traceRows()` to trim
+repeated reasoning while preserving markdown. It starts off. A block with
 nothing new shows `rework.chatTrace.restatedReasoning`. Copy follows the switch.
 
-**Streaming.** `fullReasoning()` runs only while the panel is open, since
-`messages` changes on every token. Each block is a memoized component, so a
-token re-renders the block it lands in, not the markdown of the whole
-conversation.
+**Streaming.** `fullReasoning()` runs while the panel is open. The default flow
+uses `groupTraceEntries()` directly, and semantic reasoning reduction runs only
+if the user enables the switch. Each block is memoized while new tokens arrive.
 
 ---
 
@@ -2229,9 +2181,6 @@ the matching progress prose, and late tool results stay with the original call.
 - **Vertical activity and message flow** - validate the spacing of alternating
   compact activities, progress prose and the final answer, including a long
   expanded activity.
-
-- **`max-width: 75%`** on `AssistantTurn` — validates alignment with the `MessageBubble` assistant
-  variant. Confirm both are visually consistent across viewport widths.
 
 - **Multi-turn selection copy (#2346)** — a manual selection contained inside one reply gets the
   clean clipboard serialisation described below; one that spans multiple assistant replies (or
@@ -2591,7 +2540,7 @@ group-by-agent control. It opens a focused search dialog. Each result shows the
 agent icon and bold name, the conversation title, the message date, and an
 excerpt with the matching text in bold. Selecting it opens the matching message
 with a brief highlight. Search includes the current owner's text and code in
-delivered user messages and final replies. The dialog shows up to five results
+delivered user messages, confirmed progress messages and final replies. The dialog shows up to five results
 at a time and requests the next group in the background. The control plane
 scans the underlying history batches in that request. **Show more results**
 reveals the prepared group immediately, including a shorter final group.

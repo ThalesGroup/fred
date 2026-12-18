@@ -1061,6 +1061,7 @@
     },
     "fullReasoning": {
       "title": "Raisonnement complet",
+      "activityTitle": "Raisonnement de l'activité",
       "copy": "Copier le raisonnement complet",
       "copied": "Copié",
       "empty": "L'agent n'a pas encore raisonné dans cette conversation.",
@@ -3788,8 +3789,6 @@
       "ariaLabel": "Trace de raisonnement de l'agent",
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
-      "toolAttempts_one": "{{count}} tentative",
-      "toolAttempts_other": "{{count}} tentatives",
       "details": "Détails",
       "documentReadStep": {
         "start": "Commence la lecture",
@@ -3803,14 +3802,17 @@
       "turnErrorLabel": "Erreur d'exécution",
       "turnFailed": "Voir le détail technique",
       "hide": "Masquer le raisonnement et les appels d'outils",
+      "hideTools": "Masquer les appels d'outils",
       "matches_one": "{{count}} correspondance",
       "matches_other": "{{count}} correspondances",
       "openReasoning": "Ouvrir le raisonnement complet",
+      "openActivityReasoning": "Ouvrir le raisonnement de cette activité",
       "restatedReasoning": "Reprise du raisonnement précédent",
       "rows_one": "{{count}} ligne",
       "rows_other": "{{count}} lignes",
       "running": "en cours…",
       "show": "Afficher le raisonnement et les appels d'outils",
+      "showTools": "Afficher les appels d'outils",
       "showMore_one": "Afficher {{count}} élément supplémentaire",
       "showMore_other": "Afficher {{count}} éléments supplémentaires",
       "copyFullResponse": "Le bouton de copie de la réponse copie la réponse enregistrée complète.",
@@ -6821,7 +6823,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Cette ligne affiche l'activité en cours ou son récapitulatif de durée. Pendant une réponse longue, des messages d'avancement peuvent apparaître entre les lignes d'activité et restent dans la conversation. Dépliez une activité pour voir ses raisonnements et outils dans l'ordre, puis un groupe pour retrouver ses tentatives."
+          "body": "Cette ligne affiche l'activité en cours ou son récapitulatif de durée. Pendant une réponse longue, des messages d'avancement peuvent apparaître entre les lignes d'activité et restent dans la conversation. Dépliez une activité pour voir ses appels d'outils et leurs résultats. Si elle est disponible, sélectionnez l'icône cerveau pour ouvrir le raisonnement complet dans le panneau latéral."
         },
         "title": {
           "title": "Renommer la conversation",

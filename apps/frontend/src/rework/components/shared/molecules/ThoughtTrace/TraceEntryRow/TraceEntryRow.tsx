@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useRef } from "react";
+import { memo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
 import {
@@ -24,11 +24,13 @@ import {
   statusForEntry,
   skillLoadOf,
   toolDiscriminator,
+  toolStatusKey,
   traceEntryKey,
 } from "../../../../../utils/traceUtils";
 import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
 import { ToolActivityLabel } from "../ToolActivityLabel";
 import type { ToolActivityTiming } from "../ToolActivityLabel";
+import { ToolTraceIcon } from "../ToolTraceIcon";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
 import type { HitlAnswerSummary as Summary } from "@rework/utils/hitlAnswerSummary";
 import { readDocumentTraceName, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
@@ -45,24 +47,18 @@ interface TraceEntryRowProps {
   hitlAnswerSummary?: Summary;
   searchMatch?: boolean;
   selected?: boolean;
-  toolStatus?: ToolStatusPresentation;
+  presentation?: "timeline" | "flat" | "compact";
+  turnOpen?: boolean;
   toolActivity?: ToolActivityTiming;
-  onRowDetached?: (row: HTMLDivElement) => void;
+  focusReturnId?: string;
+  onRowDetached?: (row: HTMLElement) => void;
 }
 
-type TraceDotStatus = TraceStatus | "active" | "muted";
-
-export interface ToolStatusPresentation {
-  label: string;
-  dot?: TraceDotStatus;
-  showInline: boolean;
+function DotStatus({ status }: { status: TraceStatus }) {
+  return <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-label={status} />;
 }
 
-export function DotStatus({ status, label = status }: { status: TraceDotStatus; label?: string }) {
-  return <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-label={label} />;
-}
-
-export function TraceEntryRow({
+export const TraceEntryRow = memo(function TraceEntryRow({
   entry,
   index,
   documentReadStep,
@@ -70,47 +66,59 @@ export function TraceEntryRow({
   hitlAnswerSummary,
   searchMatch,
   selected,
-  toolStatus,
+  presentation = "timeline",
+  turnOpen = true,
   toolActivity,
+  focusReturnId,
   onRowDetached,
 }: TraceEntryRowProps) {
   const { t } = useTranslation();
   const { openTrace, conversationMessages, attachmentNames } = useTraceDrawer();
-  const rowRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLElement>(null);
   const setRowRef = useCallback(
-    (row: HTMLDivElement | null) => {
+    (row: HTMLElement | null) => {
       rowRef.current = row;
-      if (!row || !onRowDetached) return;
-      return () => {
-        onRowDetached(row);
-        rowRef.current = null;
-      };
+      if (row && onRowDetached)
+        return () => {
+          onRowDetached(row);
+          rowRef.current = null;
+        };
     },
     [onRowDetached],
   );
+  const flat = presentation !== "timeline";
+  const compact = presentation === "compact";
   const status = statusForEntry(entry, pendingToolCallIds);
+  const inlineStatusText =
+    flat && entry.kind === "combo"
+      ? t(`rework.chatTrace.toolStatus.${toolStatusKey(entry, turnOpen, pendingToolCallIds)}`)
+      : "";
   const label = entryLabel(entry, (key) => t(key));
-  const recordedName = readDocumentTraceName(entry, conversationMessages, attachmentNames);
-  const corpusName = useCorpusDocumentName(entry, Boolean(recordedName), rowRef);
+  const recordedName = compact ? undefined : readDocumentTraceName(entry, conversationMessages, attachmentNames);
+  const corpusName = useCorpusDocumentName(entry, compact || Boolean(recordedName), rowRef);
   const documentName = recordedName || corpusName;
-  const primary = primaryTextForEntry(entry);
+  const primary = compact ? "" : primaryTextForEntry(entry);
   const secondary = secondaryTextForEntry(entry);
+  const rowClass = `${styles.row}${flat ? ` ${styles.flatRow}` : ""}${compact ? ` ${styles.compactRow}` : ""}`;
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
   const skillDisplay = skill ? skillPresentation(t, skill) : null;
-  const numberPrefix = typeof index === "number" ? `${index}. ` : "";
+  const numberPrefix = !flat && typeof index === "number" ? `${index}. ` : "";
   if (skill)
     return (
       <button
+        ref={setRowRef}
         type="button"
-        className={`${styles.row} ${styles.rowButton}`}
+        data-trace-entry-key={traceEntryKey(entry)}
+        data-focus-return-id={focusReturnId}
+        className={`${rowClass} ${styles.rowButton}`}
         aria-current={selected || undefined}
         aria-label={`${numberPrefix}${label}: ${skillDisplay.title}`}
         title={skillDisplay.description || skill.name}
         onClick={() => openTrace(entry)}
       >
         <span className={styles.marker}>
-          <DotStatus status="ok" />
-          {index !== undefined && (
+          {flat ? <ToolTraceIcon entry={entry} /> : <DotStatus status="ok" />}
+          {!flat && index !== undefined && (
             <span className={styles.index} aria-hidden="true">
               {index ?? ""}
             </span>
@@ -134,29 +142,30 @@ export function TraceEntryRow({
   // Only solo errors use the turn failure wording.
   const isCrashLine = entry.kind === "solo" && status === "error";
   const isCancelled = isCancelledByUser(entry);
-  const isAttempt = toolStatus !== undefined && toolStatus.dot === undefined;
   const inactive = inactiveHitlStatus(entry);
-  const rowText = inactive
-    ? t(`rework.hitlPrompt.${inactive}`)
-    : primary ||
-      (isAttempt || toolStatus?.showInline
-        ? ""
-        : isCancelled
-          ? t("rework.chatTrace.cancelledByUser")
-          : isAwaitingConfirmation
-            ? t("rework.chatTrace.awaitingConfirmation")
-            : isPending
-              ? (toolStatus?.label ?? t("rework.chatTrace.running"))
-              : isCrashLine
-                ? t("rework.chatTrace.turnFailed")
-                : "");
+  const rowText = compact
+    ? ""
+    : inactive
+      ? t(`rework.hitlPrompt.${inactive}`)
+      : primary ||
+        (inlineStatusText
+          ? ""
+          : isCancelled
+            ? t("rework.chatTrace.cancelledByUser")
+            : isAwaitingConfirmation
+              ? t("rework.chatTrace.awaitingConfirmation")
+              : isPending
+                ? t("rework.chatTrace.running")
+                : isCrashLine
+                  ? t("rework.chatTrace.turnFailed")
+                  : "");
   const readStepText = documentReadStep ? t(`rework.chatTrace.documentReadStep.${documentReadStep}`) : "";
   const accessibleText = [readStepText, documentName || primary, documentName ? rowText : ""]
     .filter(Boolean)
     .join(". ");
 
   // Safe result metadata distinguishes repeated calls with the same label.
-  const discriminator = documentReadStep ? null : toolDiscriminator(entry);
+  const discriminator = compact || documentReadStep ? null : toolDiscriminator(entry);
   const discriminatorText = discriminator
     ? `${t(`rework.chatTrace.${discriminator.kind}`, { count: discriminator.count })}${discriminator.partial ? ` · ${t("rework.chatTrace.tabular.partialResult")}` : ""}`
     : readStepText;
@@ -166,8 +175,8 @@ export function TraceEntryRow({
   ) : (
     <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
   );
-  const inlineStatus = toolStatus?.showInline && (
-    <span className={`${styles.discriminator} ${styles.toolStatus}`}>{toolStatus.label}</span>
+  const inlineStatus = inlineStatusText && (
+    <span className={`${styles.discriminator} ${styles.toolStatus}`}>{inlineStatusText}</span>
   );
   const toolDetail = discriminatorText && (
     <span
@@ -179,7 +188,7 @@ export function TraceEntryRow({
   );
   const primaryContent = (
     <span
-      className={`${styles.primary} ${documentName ? styles.documentName : ""} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
+      className={`${styles.primary} ${documentName ? styles.documentName : ""} ${isPending || isAwaitingConfirmation ? styles.primaryPending : ""} ${isPending && !flat ? styles.primaryRunning : ""} ${isCrashLine ? styles.errorText : ""}`}
       title={documentName || undefined}
     >
       {documentName || rowText}
@@ -189,11 +198,12 @@ export function TraceEntryRow({
     <div
       ref={setRowRef}
       data-trace-entry-key={traceEntryKey(entry)}
-      className={`${styles.row} ${isAttempt ? styles.attemptRow : ""} ${hitlAnswerSummary ? styles.hasAnswer : ""} ${showDocumentNameBelow ? styles.documentReadRow : ""}`}
+      data-focus-return-id={focusReturnId}
+      className={`${rowClass} ${hitlAnswerSummary ? styles.hasAnswer : ""} ${showDocumentNameBelow ? styles.documentReadRow : ""}`}
       role="button"
       tabIndex={0}
       aria-current={selected || undefined}
-      aria-label={`${numberPrefix}${label}${accessibleText ? `: ${accessibleText}` : ""}${toolStatus ? `. ${toolStatus.label}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
+      aria-label={`${numberPrefix}${label}${accessibleText ? `: ${accessibleText}` : ""}${inlineStatusText ? `. ${inlineStatusText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
       onClick={() => openTrace(entry)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -202,12 +212,9 @@ export function TraceEntryRow({
         }
       }}
     >
-      {/* Own gap from .row's, so the marker cluster (dot + number) can sit
-          closer together than the wider spacing before the label. */}
       <div className={styles.marker}>
-        {!isAttempt && <DotStatus status={toolStatus?.dot ?? status} label={toolStatus?.label} />}
-
-        {index !== undefined && (
+        {flat ? <ToolTraceIcon entry={entry} /> : <DotStatus status={status} />}
+        {!flat && index !== undefined && (
           <span className={styles.index} aria-hidden="true">
             {index ?? ""}
           </span>
@@ -228,7 +235,7 @@ export function TraceEntryRow({
           {toolLabel}
           {inlineStatus}
           {toolDetail}
-          {primaryContent}
+          {!compact && primaryContent}
         </>
       )}
 
@@ -246,4 +253,4 @@ export function TraceEntryRow({
       )}
     </div>
   );
-}
+});

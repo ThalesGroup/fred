@@ -1061,6 +1061,7 @@
     },
     "fullReasoning": {
       "title": "Full reasoning",
+      "activityTitle": "Activity reasoning",
       "copy": "Copy the full reasoning",
       "copied": "Copied",
       "empty": "The agent has not reasoned in this conversation yet.",
@@ -3788,8 +3789,6 @@
       "ariaLabel": "Agent reasoning trace",
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
-      "toolAttempts_one": "{{count}} attempt",
-      "toolAttempts_other": "{{count}} attempts",
       "details": "Details",
       "documentReadStep": {
         "start": "Starts reading",
@@ -3803,14 +3802,17 @@
       "turnErrorLabel": "Execution error",
       "turnFailed": "View technical details",
       "hide": "Hide the agent's reasoning and tool calls",
+      "hideTools": "Hide tool calls",
       "matches_one": "{{count}} match",
       "matches_other": "{{count}} matches",
       "openReasoning": "Open the full reasoning",
+      "openActivityReasoning": "Open the reasoning for this activity",
       "restatedReasoning": "Restates the earlier reasoning",
       "rows_one": "{{count}} row",
       "rows_other": "{{count}} rows",
       "running": "running…",
       "show": "Show the agent's reasoning and tool calls",
+      "showTools": "Show tool calls",
       "showMore_one": "Show {{count}} more item",
       "showMore_other": "Show {{count}} more items",
       "copyFullResponse": "The response copy button copies the complete recorded response.",
@@ -6821,7 +6823,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "This line shows the current activity or its duration. During longer replies, progress messages can appear between activity lines and stay in the conversation. Expand any activity to see its reasoning and tools in order, then open a tool group to see its attempts."
+          "body": "This line shows the current activity or its duration. During longer replies, progress messages can appear between activity lines and stay in the conversation. Expand any activity to see its tool calls and their outcomes. When available, select the brain icon to open the full reasoning in the side panel."
         },
         "title": {
           "title": "Rename the conversation",

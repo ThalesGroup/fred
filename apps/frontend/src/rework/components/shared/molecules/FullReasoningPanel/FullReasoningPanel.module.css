@@ -93,20 +93,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Between two blocks: what ran, in primary so it reads apart from the reasoning. */
-.tools {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2xs);
-  color: var(--primary);
-  font: var(--font-label-small);
-}
-
-.toolLabels {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.blockTitle {
+  font: var(--font-label-medium);
 }
 
 .empty {
