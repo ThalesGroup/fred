@@ -97,6 +97,11 @@ class AgentDelegationPort(ABC):
     ) -> list[CallableAgentProfile]:
         """Describe the callable agents the person can currently use."""
 
+    async def available(self) -> list[CallableAgentProfile]:
+        """Every agent callable in the conversation's space, the caller excluded:
+        the agents at its disposal where it is called."""
+        return []
+
     @abstractmethod
     async def delegate(
         self,

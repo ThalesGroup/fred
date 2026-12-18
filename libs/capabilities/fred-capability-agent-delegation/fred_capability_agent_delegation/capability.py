@@ -106,6 +106,26 @@ class AgentDelegationConfig(BaseModel):
             if agent.agent_instance_id in wanted
         ]
 
+    def split(
+        self, available: Sequence[CallableAgentProfile], mentioned: Iterable[str]
+    ) -> tuple[list[CallableAgentProfile], list[CallableAgentProfile]]:
+        """Every agent at the caller's disposal where it is called: callable this
+        turn (autonomous, or mentioned), or reachable only by a mention. The listed
+        agents only set their mode; an unlisted one is autonomous."""
+        on_request = {
+            agent.agent_instance_id
+            for agent in self.callable_agents
+            if agent.invocation_mode == "on_request"
+        }
+        wanted = _uuids(mentioned)
+        now = [
+            p
+            for p in available
+            if p.agent_instance_id not in on_request or p.agent_instance_id in wanted
+        ]
+        later = [p for p in available if p not in now]
+        return now, later
+
     def turn_ids(self, mentioned: Iterable[str]) -> list[str]:
         """The agents of one turn: the autonomous ones and the mentioned ones."""
         wanted = set(self.mentioned_ids(mentioned))
@@ -414,15 +434,12 @@ class CallableAgentsMiddleware(AgentMiddleware):
     def __init__(
         self,
         port: AgentDelegationPort,
-        agent_ids: Sequence[str],
-        mentioned_ids: Sequence[str] = (),
-        on_mention_ids: Sequence[str] = (),
+        config: AgentDelegationConfig,
     ) -> None:
         super().__init__()
         self._port = port
-        self._agent_ids = tuple(agent_ids)
-        self._mentioned_ids = tuple(mentioned_ids)
-        self._on_mention_ids = tuple(on_mention_ids)
+        self._config = config
+        self._mentioned_ids: tuple[str, ...] = ()
         self._callable: list[CallableAgentProfile] = []
         self._tool: BaseTool | None = None
         self._instruction: str | None = None
@@ -437,12 +454,12 @@ class CallableAgentsMiddleware(AgentMiddleware):
         if self._resolved:
             return
         self._resolved = True
-        wanted = (*self._agent_ids, *self._on_mention_ids)
-        profiles = await self._port.profiles(wanted) if wanted else []
-        self._callable = [p for p in profiles if p.agent_instance_id in self._agent_ids]
-        on_mention = [
-            p for p in profiles if p.agent_instance_id in self._on_mention_ids
-        ]
+        available = await self._port.available()
+        mentioned = _uuids(self._port.mentioned_agent_ids)
+        self._mentioned_ids = tuple(
+            p.agent_instance_id for p in available if p.agent_instance_id in mentioned
+        )
+        self._callable, on_mention = self._config.split(available, mentioned)
         instruction = _instruction(self._callable, self._mentioned_ids, on_mention)
         self._instruction = instruction or None
         if self._callable:
@@ -562,11 +579,7 @@ class AgentDelegationCapability(
         # A delegated callee has no port: it never delegates again.
         if port is None:
             return ()
-        # The same per-turn set as the tool's schema: an `on_request` agent the
-        # message does not mention cannot be called even by a guessed id.
-        allowed = set(ctx.config.turn_ids(port.mentioned_agent_ids))
-        if not allowed:
-            return ()
+        config = ctx.config
         tree = ctx.services.document_tree
 
         async def delegate(
@@ -578,7 +591,10 @@ class AgentDelegationCapability(
             documents: str | None = None,
             constraints: str | None = None,
         ) -> tuple[str, ToolInvocationResult]:
-            if agent not in allowed:
+            # The same per-turn set as the tool's schema: an `on_request` agent the
+            # message does not mention cannot be called even by a guessed id.
+            now, _ = config.split(await port.available(), port.mentioned_agent_ids)
+            if agent not in {p.agent_instance_id for p in now}:
                 refused = DelegationResult(
                     status="failed",
                     agent_instance_id=agent,
@@ -621,18 +637,4 @@ class AgentDelegationCapability(
         port = ctx.services.agent_delegation
         if port is None:
             return []
-        mentioned = port.mentioned_agent_ids
-        ids = ctx.config.turn_ids(mentioned)
-        # Listed but not mentioned: named in the prompt as reachable by mention.
-        on_mention = [
-            agent.agent_instance_id
-            for agent in ctx.config.callable_agents
-            if agent.agent_instance_id not in ids
-        ]
-        if not ids and not on_mention:
-            return []
-        return [
-            CallableAgentsMiddleware(
-                port, ids, ctx.config.mentioned_ids(mentioned), on_mention
-            )
-        ]
+        return [CallableAgentsMiddleware(port, ctx.config)]

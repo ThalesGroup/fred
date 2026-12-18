@@ -58,9 +58,9 @@ export interface MentionToken {
 
 const CAPABILITY_ID = "agent_delegation";
 
-/** The agents the current agent may ask, whatever their invocation mode,
- *  named as Control Plane lists the space's callable agents now (its own and,
- *  for a project, its team's). None when delegation is off. */
+/** The agents the current agent may ask, whatever their invocation mode: every
+ *  agent Control Plane lists as callable in the conversation's space now (its own
+ *  and, for a project, its team's), itself excluded. None when delegation is off. */
 export function mentionableAgents(
   agent: ManagedAgentInstanceSummary | undefined,
   callable: readonly AgentProfile[] | undefined,
@@ -68,25 +68,16 @@ export function mentionableAgents(
   defaultIcon = "smart_toy",
 ): MentionableAgent[] {
   if (!agent?.selected_capability_ids?.includes(CAPABILITY_ID)) return [];
-  // Saved capability config is an envelope: `{schema_version, config}`.
-  const envelope = agent.capability_config?.[CAPABILITY_ID] as { config?: { callable_agents?: unknown } } | undefined;
-  const listed = envelope?.config?.callable_agents;
-  if (!Array.isArray(listed)) return [];
-  const agents: MentionableAgent[] = listed.flatMap((item: unknown) => {
-    const id = (item as { agent_instance_id?: unknown } | null)?.agent_instance_id;
-    const profile = callable?.find((candidate) => candidate.agent_instance_id === id);
-    return profile
-      ? [
-          {
-            id: profile.agent_instance_id,
-            name: profile.display_name,
-            description: profile.description,
-            icon: resolveAgentIcon(profile, defaultIcon),
-            space: { id: profile.space_id, name: profile.space_name, kind: profile.space_kind },
-          },
-        ]
-      : [];
-  });
+  // Every agent at its disposal where it is called, itself excluded.
+  const agents: MentionableAgent[] = (callable ?? [])
+    .filter((profile) => profile.agent_instance_id !== agent.agent_instance_id)
+    .map((profile) => ({
+      id: profile.agent_instance_id,
+      name: profile.display_name,
+      description: profile.description,
+      icon: resolveAgentIcon(profile, defaultIcon),
+      space: { id: profile.space_id, name: profile.space_name, kind: profile.space_kind },
+    }));
   // By space, in the order Control Plane lists them: own space first, then its ancestors.
   const spaceOrder = [...new Set((callable ?? []).map((profile) => profile.space_id))];
   const rank = (agent: MentionableAgent) => spaceOrder.indexOf(agent.space?.id ?? "");
