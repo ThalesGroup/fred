@@ -17,7 +17,11 @@
 // React, RTK Query, or Keycloak dependencies.
 
 import type { ChatMessage } from "../../../slices/runtime/runtimeOpenApi";
-import { isAssistantProgressThought, isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
+import {
+  hasStreamingDeltaFlag,
+  isAssistantProgressThought,
+  isCompletedAssistantProgress,
+} from "@rework/utils/assistantProgress";
 
 export const keyOf = (m: ChatMessage) => `${m.session_id}|${m.exchange_id}|${m.rank}|${m.role}|${m.channel}`;
 
@@ -48,11 +52,6 @@ export const toolResultCallId = (m: ChatMessage): string => {
   const p = m.parts?.[0] as { type?: string; call_id?: string } | undefined;
   return p?.type === "tool_result" ? (p.call_id ?? "") : "";
 };
-
-export const hasStreamingDeltaFlag = (m: ChatMessage) =>
-  m.role === "assistant" &&
-  m.channel === "final" &&
-  (m.metadata?.extras as { streaming_delta?: unknown } | undefined)?.streaming_delta === true;
 
 export const shouldClearStreamingDeltas = (m: ChatMessage) =>
   exchangeKeyOf(m) &&

@@ -2826,6 +2826,54 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       fetchSpy.mockRestore();
     });
 
+    it("streams the next progress prose after a delivered steering message", async () => {
+      mount();
+      const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
+      const firstUpdate = "I will read the first document.";
+      await act(async () => {
+        stream.push({ kind: "assistant_delta", delta: firstUpdate });
+        stream.push({
+          kind: "thought_start",
+          rank: 1,
+          thought_id: "progress1",
+          phase: "planning",
+          source: "model_native",
+          title: ASSISTANT_PROGRESS_THOUGHT_TITLE,
+        });
+        stream.push({ kind: "thought_delta", thought_id: "progress1", delta: firstUpdate });
+        stream.push({ kind: "thought_end", thought_id: "progress1" });
+        stream.push({ kind: "tool_call", rank: 2, call_id: "read", tool_name: "read_document", arguments: {} });
+        stream.push({ kind: "tool_result", rank: 3, call_id: "read", content: "ok" });
+        stream.push({
+          kind: "steered_user_message",
+          message_id: "steer",
+          content: "Read the other document instead.",
+          rank: 4,
+        });
+        stream.push({ kind: "assistant_delta", delta: "I will switch" });
+        stream.push({ kind: "tool_result", rank: 3, call_id: "read", content: "ok" });
+        stream.push({ kind: "assistant_delta", delta: " to the other document." });
+      });
+      const rows = toThreadMessages(latest.messages, true);
+      const users = rows.filter((row) => row.role === "user");
+      expect(users[users.length - 1]?.text).toBe("Read the other document instead.");
+      expect(rows[rows.length - 1]).toMatchObject({
+        role: "assistant",
+        text: "I will switch to the other document.",
+        isStreaming: true,
+      });
+      expect(rows.filter((row) => row.role === "assistant" && row.text.includes("I will switch"))).toHaveLength(1);
+      await act(async () => {
+        stream.push({ kind: "final", rank: 5, content: "I read the other document." });
+        stream.close();
+        await sendPromise;
+      });
+      expect(latest.messages.filter(isCompletedAssistantProgress)).toHaveLength(1);
+      const completedRows = toThreadMessages(latest.messages, false);
+      expect(completedRows[completedRows.length - 1]?.text).toBe("I read the other document.");
+      fetchSpy.mockRestore();
+    });
+
     it("keeps streaming after its view unmounts and hands the full thread back", async () => {
       mount();
       const { stream, fetchSpy, signal, sendPromise } = await startStreaming("session-1");

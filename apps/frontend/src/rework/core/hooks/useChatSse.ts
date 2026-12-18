@@ -54,7 +54,12 @@ import type {
   ToolResultRuntimeEvent,
   TurnPersistedEvent,
 } from "../../../slices/runtime/runtimeOpenApi";
-import { isOptimisticCancelledToolResult, toolResultCallId, upsertOne } from "./chatSseUtils";
+import {
+  isOptimisticCancelledToolResult,
+  shouldClearStreamingDeltas,
+  toolResultCallId,
+  upsertOne,
+} from "./chatSseUtils";
 import {
   detachTurn,
   readTurnMessages,
@@ -71,6 +76,7 @@ import { countUnicodeCodePoints } from "../utils/chatInput";
 import { personalTeamId } from "../../components/shared/utils/teamId";
 import { normalizeApiError } from "../errors/normalizeApiError";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { hasStreamingDeltaFlag } from "@rework/utils/assistantProgress";
 
 function canonicalizeRuntimeTeamId(teamId: string): string {
   return teamId === "personal" ? personalTeamId(KeyCloakService.GetUserId() ?? "") : teamId;
@@ -589,7 +595,23 @@ export function useChatSse(
         turnCallbacks(turn);
       const ts = new Date().toISOString();
 
-      const emit = (msg: ChatMessage) => writeTurnMessages(turn, upsertOne(readTurnMessages(turn), msg));
+      const emit = (msg: ChatMessage) => {
+        const messages = upsertOne(readTurnMessages(turn), msg);
+        // A committed preamble retires its provisional rank, including across a steering boundary.
+        if (
+          deltaRankRef.current !== null &&
+          shouldClearStreamingDeltas(msg) &&
+          !messages.some(
+            (message) =>
+              message.session_id === sessionId &&
+              message.exchange_id === exchangeId &&
+              message.rank === deltaRankRef.current &&
+              hasStreamingDeltaFlag(message),
+          )
+        )
+          deltaRankRef.current = null;
+        writeTurnMessages(turn, messages);
+      };
       const takeRank = (rank?: number | null) => {
         const resolved = rank ?? rankRef.current;
         rankRef.current = Math.max(rankRef.current, resolved + 1);

@@ -76,9 +76,15 @@ _PAYLOADLESS_KEYS = frozenset({"type", "index", "id"})
 
 def is_payloadless_block(item: object) -> bool:
     """Recognize empty provider deltas without accepting malformed text or references."""
+    if not isinstance(item, dict):
+        return False
+    if item.get("type") in ("text", "output_text") and (
+        "annotations" in item or "citations" in item
+    ):
+        # Providers emit separate citation/annotation deltas with no prose.
+        return item.keys() <= _PAYLOADLESS_KEYS | {"annotations", "citations"}
     return (
-        isinstance(item, dict)
-        and item.get("type") not in ("text", "reference")
+        item.get("type") not in ("text", "reference")
         and item.keys() <= _PAYLOADLESS_KEYS
     )
 

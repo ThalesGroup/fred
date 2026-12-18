@@ -35,3 +35,6 @@ export function isCompletedAssistantProgress(message: ChatMessage): boolean {
     message.parts.some((part) => part.type === "text" && part.text.trim().length > 0)
   );
 }
+
+export const hasStreamingDeltaFlag = (message: ChatMessage) =>
+  message.role === "assistant" && message.channel === "final" && message.metadata?.extras?.streaming_delta === true;

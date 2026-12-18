@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { hasStreamingDeltaFlag } from "@rework/utils/assistantProgress";
 import { describe, it, expect } from "vitest";
 import type { ChatMessage } from "../../../slices/runtime/runtimeOpenApi";
 import { ASSISTANT_PROGRESS_THOUGHT_TITLE } from "@rework/utils/assistantProgress";
@@ -19,7 +20,6 @@ import {
   keyOf,
   exchangeKeyOf,
   isOptimisticUserMessage,
-  hasStreamingDeltaFlag,
   shouldClearStreamingDeltas,
   sortMessages,
   upsertOne,

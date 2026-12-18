@@ -440,12 +440,19 @@ class _FakeCompiledAgent:
             yield event
 
 
-async def _run_stream(events: list[object]) -> list[object]:
+async def _run_stream(
+    events: list[object],
+    *,
+    model_name: str | None = None,
+    available_tool_names: tuple[str, ...] = (),
+) -> list[object]:
     executor = _TransportBackedReActExecutor(
         compiled_agent=_FakeCompiledAgent(events),  # type: ignore[arg-type]
         binding=_FakeBinding(),  # type: ignore[arg-type]
         services=_FakeServices(),  # type: ignore[arg-type]
         runtime_class_name="ReActRuntime",
+        model_name=model_name,
+        available_tool_names=available_tool_names,
     )
     input_model = ReActInput(
         messages=(ReActMessage(role=ReActMessageRole.USER, content="hi"),)
@@ -829,6 +836,200 @@ async def test_progress_excludes_responses_api_function_call_payloads(
         if isinstance(e, ThoughtDeltaEvent)
         and any(e.thought_id == start.thought_id for start in starts)
     ] == ([prose] if prose else [])
+
+
+@pytest.mark.parametrize("metadata_key", ["annotations", "citations"])
+@pytest.mark.asyncio
+async def test_progress_ignores_metadata_only_text_deltas(metadata_key: str) -> None:
+    prose = "I found the document."
+    native_call: ToolCall = {"id": "call-1", "name": "read_query", "args": {}}
+    annotation: dict[object, object] = {
+        "type": "text",
+        "index": 0,
+        metadata_key: [{"type": "file_citation", "file_id": "file-1"}],
+    }
+    collected = await _run_stream(
+        [
+            _stream_frame([{"type": "text", "text": prose, "index": 0}]),
+            _stream_frame([annotation]),
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [
+                            AIMessage(
+                                content=[
+                                    {
+                                        "type": "text",
+                                        "text": prose,
+                                        metadata_key: annotation[metadata_key],
+                                    }
+                                ],
+                                tool_calls=[native_call],
+                            )
+                        ]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content="ok", tool_call_id="call-1", name="read_query"
+                            )
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ]
+    )
+    starts = [
+        event
+        for event in collected
+        if isinstance(event, ThoughtStartEvent)
+        and event.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == 1
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, ThoughtDeltaEvent)
+        and event.thought_id == starts[0].thought_id
+    ] == [prose]
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, AssistantDeltaRuntimeEvent)
+    ] == [prose]
+
+
+@pytest.mark.asyncio
+async def test_internal_summary_stream_does_not_become_progress() -> None:
+    prose = "I will read the table."
+    summary = "Internal compacted context. " * 100
+    native_call: ToolCall = {"id": "call-1", "name": "read_query", "args": {}}
+    collected = await _run_stream(
+        [
+            (
+                "messages",
+                (
+                    AIMessageChunk(content=summary),
+                    {"langgraph_node": "model", "lc_source": "summarization"},
+                ),
+            ),
+            _stream_frame(prose),
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [AIMessage(content="", tool_calls=[native_call])]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content="ok", tool_call_id="call-1", name="read_query"
+                            )
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ]
+    )
+    starts = [
+        event
+        for event in collected
+        if isinstance(event, ThoughtStartEvent)
+        and event.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == 1
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, ThoughtDeltaEvent)
+        and event.thought_id == starts[0].thought_id
+    ] == [prose]
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, AssistantDeltaRuntimeEvent)
+    ] == [prose]
+
+
+@pytest.mark.asyncio
+async def test_native_reasoning_with_mistral_call_marker_stays_out_of_progress() -> (
+    None
+):
+    prose = "I will inspect. "
+    content: list[str | dict[Any, Any]] = [
+        {"type": "reasoning", "reasoning": "Native thought."},
+        {"type": "text", "text": prose + "ls"},
+        {"type": "reference", "reference_ids": []},
+        {"type": "text", "text": '{"path":'},
+    ]
+    collected = await _run_stream(
+        [
+            _stream_frame(content),
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [
+                            AIMessage(
+                                content=content,
+                                tool_calls=[
+                                    {
+                                        "id": "call-1",
+                                        "name": "ls",
+                                        "args": {"path": "/"},
+                                    }
+                                ],
+                            )
+                        ]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(content="ok", tool_call_id="call-1", name="ls")
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ],
+        model_name="mistral-medium-latest",
+        available_tool_names=("ls",),
+    )
+    starts = [
+        event
+        for event in collected
+        if isinstance(event, ThoughtStartEvent)
+        and event.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == 1
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, ThoughtDeltaEvent)
+        and event.thought_id == starts[0].thought_id
+    ] == [prose]
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, AssistantDeltaRuntimeEvent)
+    ] == [prose]
 
 
 @pytest.mark.asyncio

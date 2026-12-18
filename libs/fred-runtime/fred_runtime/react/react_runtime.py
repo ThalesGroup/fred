@@ -144,6 +144,9 @@ from .react_langchain_adapter import (
     extract_model_name_from_object as _extract_model_name_from_object,
 )
 from .react_langchain_adapter import (
+    is_internal_summary_stream as _is_internal_summary_stream,
+)
+from .react_langchain_adapter import (
     final_assistant_message as _final_assistant_message_adapter,
 )
 from .react_langchain_adapter import (
@@ -851,6 +854,8 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                     continue
 
                 if mode == "messages":
+                    if _is_internal_summary_stream(update):
+                        continue
                     # Token usage is deliberately not read here: "updates" mode
                     # (below) delivers the same completed AIMessage exactly
                     # once per model call and is the sole accumulation point —

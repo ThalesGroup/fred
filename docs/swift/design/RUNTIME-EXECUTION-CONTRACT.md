@@ -5885,8 +5885,9 @@ round retains its genuine assistant preamble within the existing
 `MAX_PREAMBLE_CHARS` bound, including ordinary prose delivered with a native
 call in a single frame or only in the completed model message. The completed
 text can extend the streamed prefix, while marked Mistral call syntax remains
-excluded and recovered calls use their normalized safe preamble. Its
-model-native planning `THOUGHT_START`
+excluded and recovered calls use their normalized safe preamble. Provider
+annotation-only text deltas and native compaction summary streams do not
+become assistant prose. Its model-native planning `THOUGHT_START`
 now uses the reserved title `Assistant progress`. Provider-native reasoning
 continues to use `Model reasoning`. The combination of source, phase and title
 is the discriminator for live and persisted progress. The frozen event fields
@@ -5908,7 +5909,8 @@ whenever it emits a genuine preamble.
 Managed chat commits a marked preamble when its thought block closes and
 removes the provisional assistant text from the same exchange in that update.
 It renders the completed prose between compact activity sections. Replaying a
-completed progress frame preserves the next round's provisional text. Reasoning
+completed progress frame preserves the next round's provisional text, and a
+retired provisional rank is allocated anew for the next text stream. Reasoning
 and tool results remain in their corresponding activity sections, and the final
 answer, approval and model-context semantics are unchanged. Conversation search
 includes the explicitly marked assistant text. Technical replay and OpenAI
