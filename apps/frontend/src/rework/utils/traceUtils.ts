@@ -1329,23 +1329,22 @@ function isReasoningEntry(entry: TraceEntry): boolean {
   return channel === "thought" || channel === "plan" || channel === "observation";
 }
 
-// Flattened preview and segments, keyed on the message object itself.
-//
-// `toThreadMessages` rebuilds every exchange's `traceMessages` array on each SSE
-// frame, so this fold re-runs for every OPEN trace in the conversation on every
-// token — and a turn that streamed in this session stays open. The message
-// objects inside those arrays are the same ones, though: only the block still
-// streaming is rebuilt, and it is the only one that misses.
-type ReasoningText = { markdown: string; preview: string; segments: ReasoningSegment[] };
+// Cache by message identity so only changing blocks are flattened again.
+type ReasoningText = { markdown: string; preview: string; segments?: ReasoningSegment[] };
 const reasoningTextCache = new WeakMap<ChatMessage, ReasoningText>();
 
 function reasoningTextFor(message: ChatMessage): ReasoningText {
   const cached = reasoningTextCache.get(message);
   if (cached) return cached;
   const markdown = textOf(message);
-  const computed = { markdown, preview: plainPreviewText(markdown), segments: reasoningSegments(markdown) };
+  const computed = { markdown, preview: plainPreviewText(markdown) };
   reasoningTextCache.set(message, computed);
   return computed;
+}
+
+// Only the expanded trace and code-only previews need semantic segments.
+function segmentsForReasoning(text: ReasoningText): ReasoningSegment[] {
+  return (text.segments ??= reasoningSegments(text.markdown));
 }
 
 function reasoningCodePreview(segments: ReasoningSegment[]): string {
@@ -1354,8 +1353,8 @@ function reasoningCodePreview(segments: ReasoningSegment[]): string {
 
 export function reasoningPreviewForEntry(entry: TraceEntry): string {
   if (entry.kind !== "solo") return "";
-  const { preview, segments } = reasoningTextFor(entry.message);
-  return preview || reasoningCodePreview(segments);
+  const text = reasoningTextFor(entry.message);
+  return text.preview || reasoningCodePreview(segmentsForReasoning(text));
 }
 
 export function latestReasoningPreview(
@@ -1432,7 +1431,9 @@ export function traceRows(entries: TraceEntry[]): TraceRow[] {
 
   return entries.map((entry) => {
     if (isReasoningEntry(entry) && entry.kind === "solo") {
-      const { markdown, preview, segments } = reasoningTextFor(entry.message);
+      const text = reasoningTextFor(entry.message);
+      const { markdown, preview } = text;
+      const segments = segmentsForReasoning(text);
       const streaming = statusForEntry(entry) === "streaming";
       const lead = restatedLead(entry.message, segments, earlier, said, streaming);
       said.push(...segments);

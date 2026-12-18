@@ -120,6 +120,7 @@ export function ThoughtTrace({
   const label = useSummaryLabel(summary, running, activeTool);
   const traceId = useId();
   const labelId = `${traceId}-label`;
+  const disclosureId = `${traceId}-disclosure`;
   const detailsId = `${traceId}-details`;
   const previewKey = `${traceId}-preview`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
@@ -224,12 +225,13 @@ export function ThoughtTrace({
         : reasoningText;
     return (
       <ReasoningRow
-        key={traceEntryKey(entry)}
+        key={previewFor === previewKey ? previewKey : traceEntryKey(entry)}
         ref={groupToolAttempts ? trackFocus : undefined}
         entry={entry}
         text={text ?? ""}
         restated={restated && !previewFor && !liveReasoning}
         previewFor={previewFor}
+        focusReturnId={groupToolAttempts && canExpand ? disclosureId : undefined}
         selected={traceEntryKey(entry) === selectedEntryKey}
         showMarker={!groupToolAttempts}
         showTail={Boolean(liveReasoning)}
@@ -287,6 +289,7 @@ export function ThoughtTrace({
         (canExpand ? (
           <button
             ref={headerRef}
+            id={disclosureId}
             type="button"
             className={`${styles.header} ${styles.toggle}`}
             onClick={toggle}

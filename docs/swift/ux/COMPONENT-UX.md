@@ -749,6 +749,8 @@ starting before any tool call. It updates as the block streams and retains
 the preceding readable block while a new one has no content. Expanding the
 activity places the latest block in the visible timeline, where it continues
 to follow the incoming text. A completed collapsed turn presents its summary.
+If the live preview disappears while its details are open, closing the detail
+returns keyboard focus to the activity disclosure.
 
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
@@ -865,7 +867,9 @@ search expands the group containing the selected result.
   `traceMessages` array on each SSE frame, so an ungated memo re-flattened the markdown of the
   WHOLE conversation's collapsed history on every token (measured at ~0.036 ms per KB of
   reasoning text, so ~3.5 ms per frame on a long conversation — main-thread time competing with
-  React's own render). Expanded turns benefit from a `WeakMap` cache of the flattened
+  React's own render). A collapsed active turn scans backward for its latest
+  readable reasoning. Semantic segmentation is deferred until the expanded
+  trace or a code-only preview needs it. Expanded turns benefit from a `WeakMap` cache of the flattened
   preview text keyed on the message object. `upsertOne` rebuilds a streaming block
   on each delta, so settled blocks continue to use their cached text.
 
@@ -943,8 +947,9 @@ clamp of the block's text and the duration trailing right. The managed chat
 uses an inset, text-only row. The replay shows a reasoning marker on the
 timeline rail. Clicking opens `TraceDetailDrawer` for the rendered markdown.
 
-The text is supplied by `traceRows()`, not derived here: it is trimmed of the sentences the
-previous reasoning row already showed, which only the caller walking the sequence can know.
+Chronological rows receive their preview text from `traceRows()`, with
+repeated leading sentences trimmed. The active preview uses the latest
+readable block from the same trace entries.
 Regular previews are clamped to the first three lines. The latest readable
 block of an active turn follows the last three lines, including inside the
 expanded timeline.

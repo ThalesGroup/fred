@@ -196,7 +196,9 @@ describe("chat tool groups", () => {
     show([intro], active);
     expect(row("intro")?.textContent).toContain("Inspect the attached documents.");
     expect(header().getAttribute("aria-expanded")).toBe("false");
-    row("intro")!.focus();
+    const previewControl = row("intro")!;
+    expect(previewControl.dataset.focusReturnId).toBe(header().id);
+    previewControl.focus();
 
     const first = [intro, call("a1"), result("a1", true)];
     const empty = {
@@ -210,6 +212,7 @@ describe("chat tool groups", () => {
     const betweenFirst = reasoning("between-1", "The first document covers the northern region.");
     show([...first, betweenFirst], active);
     expect(row("intro")).toBeNull();
+    expect(row("between-1")).toBe(previewControl);
     expect(row("between-1")).toBe(document.activeElement);
 
     const betweenSecond = reasoning("between-2", "The next document contains the southern region.");
