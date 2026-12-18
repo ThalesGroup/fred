@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -91,9 +92,9 @@ vi.mock("../../CodeBlock/CodeBlock", () => ({
   ),
 }));
 
-vi.mock("../../MarkdownRenderer/MarkdownRenderer", () => ({
-  MarkdownRenderer: ({ text }: { text: string }) => <article>{text}</article>,
-}));
+vi.mock("../../../../../../common/config", () => ({ getConfig: () => ({ frontend_basename: "/fred" }) }));
+vi.mock("../../MermaidBlock/MermaidBlock", () => ({ MermaidBlock: () => null }));
+vi.mock("../../MindMapBlock", () => ({ MindMapBlock: () => null }));
 
 vi.mock("../../InlineDrawer/InlineDrawer", () => ({
   InlineDrawer: ({
@@ -1128,4 +1129,66 @@ describe("recorded tool details without an approved result", () => {
       );
     },
   );
+});
+
+it.each(["reasoning", "summary"])("blocks invented links in the %s detail", (kind) => {
+  const text = "[Invented](/team/x/managed-chat/id) [Web](https://example.com)";
+  const entry: TraceEntry =
+    kind === "reasoning"
+      ? { kind: "solo", message: message({ channel: "thought", parts: [{ type: "text", text }] }) }
+      : {
+          kind: "combo",
+          call: message({
+            channel: "tool_call",
+            parts: [{ type: "tool_call", call_id: "call", name: "summarize_document", args: {} }],
+          }),
+          result: message({
+            role: "tool",
+            channel: "tool_result",
+            parts: [{ type: "tool_result", call_id: "call", content: text }],
+          }),
+        };
+  const doc = document.createElement("div");
+  doc.innerHTML = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+  expect(doc.textContent).toContain("Invented");
+  const links = doc.querySelectorAll("a");
+  expect(links).toHaveLength(1);
+  expect(links[0].href).toBe("https://example.com/");
+  expect(links[0].target).toBe("_blank");
+});
+
+it("shows the runtime's sanitized MCP connection, category and diagnostic", () => {
+  const entry: TraceEntry = {
+    kind: "combo",
+    call: message({
+      channel: "tool_call",
+      parts: [
+        {
+          type: "tool_call",
+          call_id: "call",
+          name: "mcp_opaque_identity",
+          display_name: "Service Public · rechercher_entreprise",
+          args: {},
+        },
+      ],
+    }),
+    result: message({
+      role: "tool",
+      channel: "tool_result",
+      parts: [
+        {
+          type: "tool_result",
+          call_id: "call",
+          content: "Error",
+          failure: {
+            code: "service_error",
+            message: "Service Public - erreur du serveur: 429 Too Many Requests [redacted]",
+          },
+        },
+      ],
+    }),
+  };
+  const html = renderToStaticMarkup(<TraceDetailDrawer entry={entry} onClose={() => undefined} />);
+  expect(html).toContain("Service Public - erreur du serveur: 429 Too Many Requests [redacted]");
+  expect(html).not.toContain("rework.chatTrace.failure.unexpected");
 });

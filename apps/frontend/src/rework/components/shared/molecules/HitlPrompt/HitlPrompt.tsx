@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useAnswerLinkRenderer } from "@shared/molecules/MarkdownRenderer/useAnswerLinkRenderer";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
@@ -107,6 +108,7 @@ export function HitlPrompt({
   onFreeTextChange,
 }: HitlPromptProps) {
   const { t } = useTranslation();
+  const linkRenderer = useAnswerLinkRenderer();
   const payload = event.payload;
   const pendingCalls = payload.pending_calls ?? [];
   // An agent action's card reads its proposal, by the occurrence id, from Control Plane.
@@ -377,6 +379,7 @@ export function HitlPrompt({
             <div className={styles.question}>
               <MarkdownRenderer
                 text={question}
+                linkRenderer={linkRenderer}
                 externalImagesAsLinks
                 localLinksAsText={readonly}
                 diagramsAsCode={readonly}

@@ -465,6 +465,8 @@ The chat interface is built around the `rework/` component tree and communicates
 
 ### Rich message rendering
 
+Internal links in model-generated chat text are clickable only when Fred emitted the exact destination during that turn.
+
 Assistant messages are rendered by `rework/components/shared/molecules/MarkdownRenderer` which supports:
 
 | Feature                                            | Syntax                                 |

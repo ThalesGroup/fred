@@ -205,11 +205,14 @@ def describe_failure(failure: ToolFailure, language: str | None) -> ToolFailure:
 
     Called once, where a tool result leaves the turn: the live event and the
     stored history then carry the same sentence, and any `message` a tool or a
-    dependency set is replaced.
+    dependency set is replaced. Only diagnostics filtered and marked in-process
+    by the runtime may supply their own localized wording.
     """
 
     platform = _PLATFORM_SENTENCES.get(failure.code)
-    if failure.origin is not None and platform is not None:
+    if failure._runtime_messages:
+        message = localize(failure._runtime_messages, language)
+    elif failure.origin is not None and platform is not None:
         origin = localize(_ORIGINS[failure.origin], language)
         message = localize(platform, language).format(origin=origin)
     elif failure.reason is not None:
@@ -328,8 +331,9 @@ class ToolExecution:
             finally:
                 duration_ms = (time.perf_counter() - started) * 1000
                 if failure is not None:
-                    # Operations need the cause, never the content, arguments
-                    # or downstream body; `tool_name` comes from the log scope.
+                    # Operations receive classified facts and, for managed MCP,
+                    # the credential-filtered diagnostic. Never raw arguments or
+                    # exception chains; `tool_name` comes from the log scope.
                     logger.warning(
                         "Tool invocation failed",
                         extra={
@@ -341,6 +345,7 @@ class ToolExecution:
                             else None,
                             "failure_setting": failure.setting,
                             "duration_ms": duration_ms,
+                            **failure._runtime_log_fields,
                         },
                     )
                 else:

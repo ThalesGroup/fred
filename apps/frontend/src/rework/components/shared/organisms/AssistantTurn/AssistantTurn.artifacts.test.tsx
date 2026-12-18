@@ -141,7 +141,7 @@ it.each(["stream", "history"] as const)(
 
 it("activates the Markdown link only once structured parts arrive, including while streaming", async () => {
   render(path, [], "stream", true);
-  expect(await click(anchor())).toBe(false);
+  expect(anchor()).toBeNull();
   expect(fetchMock).not.toHaveBeenCalled();
   render(path, [artifact], "tool_result", true);
   expect(chip()).toBeNull();
@@ -170,9 +170,10 @@ describe("untrusted Markdown destinations", () => {
     path.replace("/sessions/", "/other/"),
     path.replace("/content", "/%63ontent"),
     "/control-plane/v1/me",
-  ])("leaves an unrecognized URL as an ordinary link: %s", async (href) => {
+  ])("only keeps unrecognized external HTTP URLs clickable: %s", async (href) => {
     render(href);
-    expect(await click(anchor())).toBe(false);
+    if (href.startsWith("https://")) expect(await click(anchor())).toBe(false);
+    else expect(anchor()).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(getToken).not.toHaveBeenCalled();
     expect(chip()).toBeNull();
@@ -188,7 +189,7 @@ describe("untrusted Markdown destinations", () => {
     `${path}?redirect=/other`,
   ])("does not trust an unsafe destination even when a structured download repeats it: %s", async (href) => {
     render(href, [{ ...artifact, href }]);
-    expect(await click(anchor())).toBe(false);
+    if (anchor()) expect(await click(anchor())).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(getToken).not.toHaveBeenCalled();
   });
@@ -248,7 +249,7 @@ it.each(["stream", "history"] as const)(
       "/fred" + href,
     ]);
     render(href, [], carrier);
-    expect(anchor().getAttribute("href")).toBe("/fred" + href);
+    expect(anchor()).toBeNull();
   },
 );
 
@@ -295,3 +296,65 @@ it.each(["preview", "content?redirect=/other", "content#fragment"])(
     expect(fetchMock).not.toHaveBeenCalled();
   },
 );
+
+it.each(["stream", "history", "tool_result"] as const)("keeps emitted wiki links across %s", (carrier) => {
+  const href = "/team/space/wiki/rule";
+  render(href, [{ type: "link", kind: "citation", href, title: "Rule" }], carrier, carrier !== "history");
+  expect(anchor().getAttribute("href")).toBe("/fred" + href);
+});
+
+it.each(["stream", "history"] as const)("accepts an exact source citation URL (%s)", (carrier) => {
+  const href = "/documents/document";
+  const source = { uid: "document", title: "Source", content: "Evidence", score: 1, citation_url: href };
+  render(href, [], carrier, false, [source]);
+  expect(anchor().getAttribute("href")).toBe("/fred" + href);
+  render(href + "?other=1", [], carrier, false, [source]);
+  expect(container.querySelector("[data-copyable-content] a")).toBeNull();
+});
+
+it("does not borrow a previous turn's emitted links", () => {
+  const href = "/team/space/wiki/rule";
+  const base = { session_id: "session", timestamp: "2026-12-18T00:00:00Z" };
+  const messages: ChatMessage[] = [
+    { ...base, exchange_id: "first", rank: 0, role: "user", channel: "final", parts: [{ type: "text", text: "Read" }] },
+    {
+      ...base,
+      exchange_id: "first",
+      rank: 1,
+      role: "assistant",
+      channel: "final",
+      parts: [{ type: "text", text: `[Rule](${href})` }],
+      metadata: { ui_parts: [{ type: "link", kind: "citation", href }] },
+    },
+    {
+      ...base,
+      exchange_id: "second",
+      rank: 2,
+      role: "user",
+      channel: "final",
+      parts: [{ type: "text", text: "Continue" }],
+    },
+    {
+      ...base,
+      exchange_id: "second",
+      rank: 3,
+      role: "assistant",
+      channel: "final",
+      parts: [{ type: "text", text: `[Rule](${href})` }],
+    },
+  ];
+  const turns = toThreadMessages(messages, false).filter((turn) => turn.role === "assistant");
+  act(() =>
+    root.render(
+      <>
+        {turns.map((turn) => (
+          <AssistantTurn key={turn.id} {...turn} />
+        ))}
+      </>,
+    ),
+  );
+  const prose = container.querySelectorAll("[data-copyable-content]");
+  expect(prose).toHaveLength(2);
+  expect(prose[0].querySelector("a")).not.toBeNull();
+  expect(prose[1].querySelector("a")).toBeNull();
+});

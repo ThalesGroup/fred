@@ -32,6 +32,14 @@ turn delegation. The [capability README](../../libs/capabilities/fred-capability
 explains configuration and the [schema constraint](../../apps/control-plane/migrations/0001_schema.sql)
 excludes internal authentication from administrable connections.
 
+External MCP tool failures reuse the runtime's failure taxonomy: server-reported
+errors, invalid requests, transport unavailability and credential/configuration
+refusals remain distinguishable. The managed-call boundary filters credentials
+before bounding the diagnostic shared with the model, UI and the single tool-failure
+log. Only in-process runtime provenance permits this detail; provider-supplied
+failure messages cannot opt out of redaction. Knowledge Flow Tabular and native
+Control Plane retain their existing trusted error handling.
+
 The following fragments are generated from existing responsibility anchors; they
 identify the catalogue/admission bridge without copying its implementation.
 

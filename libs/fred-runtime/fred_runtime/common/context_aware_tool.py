@@ -38,6 +38,7 @@ from langgraph.errors import GraphBubbleUp
 from pydantic import Field
 
 from fred_runtime.common.kf_base_client import reported_failure
+from fred_runtime.common.managed_mcp import ManagedMcpError
 from fred_runtime.common.mcp_utils import (
     MCP_DELEGATED_METADATA_KEY,
     MCP_SERVER_ID_METADATA_KEY,
@@ -116,6 +117,8 @@ def _build_tool_error_message(
     the agent (and ultimately the user) sees the root cause rather than the HTTP status
     line.  Falls back to ``str(exc)`` when no HTTP response is present.
     """
+    if isinstance(exc, ManagedMcpError) and exc.failure is not None:
+        return exc.user_message("en")
     if inner is None:
         parsed = _parse_fastapi_mcp_http_error(exc, tool_name=tool_name)
         if parsed is not None and tool_name in _CURATED_400_TOOL_NAMES:
@@ -278,6 +281,16 @@ def _build_tool_error_artifact(
     remains in the paired tool-call arguments; the frontend joins those two trusted
     fields only for its dedicated ``query_tabular_documents`` failure view.
     """
+    if isinstance(exc, ManagedMcpError) and exc.failure is not None:
+        return ToolInvocationResult(
+            tool_ref=tool_name,
+            failure=exc.failure,
+            blocks=(
+                ToolContentBlock(
+                    kind=ToolContentKind.TEXT, text=exc.user_message("en")
+                ),
+            ),
+        )
     is_query_tabular_documents = tool_name in _CURATED_400_TOOL_NAMES and (
         tool_name != _QUERY_TABULAR_DOCUMENTS_TOOL_NAME
         or (isinstance(kwargs.get("sql"), str) and bool(str(kwargs["sql"]).strip()))
@@ -684,10 +697,13 @@ class ContextAwareTool(BaseTool):
             # Check for HTTP status in the exception chain for better logs
             inner = unwrap_httpx_status_error(e)
 
-            if inner:
-                _log_http_error(self.name, inner)
-            else:
-                logger.exception("[%s] Tool execution failed (captured)", self.name)
+            # Managed diagnostics are logged once by ToolExecution with their
+            # filtered fields; never log the original exception here.
+            if not (isinstance(e, ManagedMcpError) and e.failure is not None):
+                if inner:
+                    _log_http_error(self.name, inner)
+                else:
+                    logger.exception("[%s] Tool execution failed (captured)", self.name)
 
             # CRITICAL: Return error as text to preserve chat history integrity.
             # This ensures every ToolCall gets a ToolResult, preventing "orphan" calls.
@@ -729,10 +745,13 @@ class ContextAwareTool(BaseTool):
             # Check for HTTP status in the exception chain for better logs
             inner = unwrap_httpx_status_error(e)
 
-            if inner:
-                _log_http_error(self.name, inner)
-            else:
-                logger.exception("[%s] Tool execution failed (captured)", self.name)
+            # Managed diagnostics are logged once by ToolExecution with their
+            # filtered fields; never log the original exception here.
+            if not (isinstance(e, ManagedMcpError) and e.failure is not None):
+                if inner:
+                    _log_http_error(self.name, inner)
+                else:
+                    logger.exception("[%s] Tool execution failed (captured)", self.name)
 
             # CRITICAL: Return error as text to preserve chat history integrity.
             return self._tool_error(e, inner, kwargs)

@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import { forwardRef, useMemo, type AnchorHTMLAttributes } from "react";
+import { forwardRef } from "react";
+import type { VectorSearchHit } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RawUiPart } from "@rework/types/parts";
 import { MessageBubble } from "@shared/atoms/MessageBubble/MessageBubble";
 import { ThinkingDots } from "@shared/atoms/ThinkingDots/ThinkingDots";
 import { MarkdownRenderer, MarkdownImageLabel } from "../MarkdownRenderer/MarkdownRenderer";
-import { ArtifactLinkChip, conversationArtifactForHref } from "../ArtifactLinks/ArtifactLinkChip";
+import { useAnswerLinkRenderer } from "../MarkdownRenderer/useAnswerLinkRenderer";
 
 interface AssistantMessageProps {
   text: string;
@@ -26,6 +26,7 @@ interface AssistantMessageProps {
   isStreaming: boolean;
   onSourceClick?: (index: number) => void;
   uiParts?: readonly RawUiPart[];
+  sources?: readonly VectorSearchHit[];
   localLinksAsText?: boolean;
 }
 
@@ -33,24 +34,10 @@ interface AssistantMessageProps {
 // button) can read the rendered content directly instead of querying the DOM
 // for it. Stays null while only ThinkingDots is rendered — same as before.
 export const AssistantMessage = forwardRef<HTMLDivElement, AssistantMessageProps>(function AssistantMessage(
-  { text, searchMatch, isStreaming, onSourceClick, uiParts, localLinksAsText = false },
+  { text, searchMatch, isStreaming, onSourceClick, uiParts, sources, localLinksAsText = false },
   ref,
 ) {
-  const linkRenderer = useMemo(() => {
-    if (!uiParts?.length) return undefined;
-    return function ArtifactLink({ href, children, title }: AnchorHTMLAttributes<HTMLAnchorElement>) {
-      const artifact = href ? conversationArtifactForHref(href, uiParts) : undefined;
-      return artifact ? (
-        <ArtifactLinkChip link={artifact} title={title}>
-          {children}
-        </ArtifactLinkChip>
-      ) : (
-        <Tooltip content={title} asChild>
-          <a href={href}>{children}</a>
-        </Tooltip>
-      );
-    };
-  }, [uiParts]);
+  const linkRenderer = useAnswerLinkRenderer(uiParts, sources);
 
   if (!text && !isStreaming) return null;
 
