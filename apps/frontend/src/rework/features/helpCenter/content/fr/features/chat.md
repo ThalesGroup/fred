@@ -94,8 +94,8 @@ du texte. Sélectionnez l'aperçu pour lire le raisonnement complet ou dépliez 
 ligne d'activité pour le retrouver dans la chronologie. À la fin, la ligne
 repliée résume la durée.
 
-Une vague dans la couleur principale du thème parcourt le libellé
-Réflexion en cours et le nom de l'outil, jusqu'aux tentatives en cours dans
+Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
+nom de l'outil, jusqu'aux tentatives en cours dans
 le détail déplié. Le résumé final est statique.
 
 Les appels consécutifs du même outil partagent une ligne. Sa pastille reste

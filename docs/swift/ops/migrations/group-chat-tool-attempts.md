@@ -31,8 +31,8 @@ stays open when the turn ends. Start another turn and check that it starts
 collapsed. In a turn with an approval pause, verify the confirmation label.
 
 With animations enabled, verify that Thinking and each new tool name appear
-letter by letter, followed by a repeating wave in the theme's primary
-colour through the visible group and running attempt. The completed
+letter by letter, followed by a subtle repeating colour wave through the
+visible group and running attempt. The completed
 summary displays immediately. With reduced motion enabled, verify that every
 label appears immediately.
 

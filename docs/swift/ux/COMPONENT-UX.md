@@ -733,8 +733,9 @@ The chat shows a single activity line before the answer. It starts with
 Thinking, shows the latest tool started while the turn runs, and switches to
 Awaiting confirmation for an approval pause. The duration summary appears at
 completion. Thinking and each newly started tool's name appear letter by letter,
-then the theme's primary colour travels across the text before blending
-back into its normal colour. Each wave repeats every 2.2 seconds.
+then an apricot reflection and the chat gradient's cyan, indigo, peach
+and rose stops travel across the text. Each accent mixes into the normal
+text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
 Opening the timeline shows the same wave on the tool group and running
 attempts, staggered from one level to the next. Retries keep the current label
 and join the same sequence. Reduced motion displays the full label immediately.
@@ -2738,9 +2739,9 @@ Displays one managed agent instance. Current layout (#2096, superseding the #207
   palette belongs in the semantic token system. Its individual color stops live
   in `styles/gradients.css`. The Chat card button, recently used agent tiles
   and New conversation button share the continuous spectrum through the
-  `spectrum-border` mixin. Chat activity labels use the theme's primary
-  colour with an ink blend adapted to hover, keyboard focus and increased
-  contrast preferences.
+  `spectrum-border` mixin. Chat activity labels use a subtle mix of the
+  same stops with the normal text colour, adapted to hover, keyboard focus
+  and increased contrast preferences.
 
 #### Resolved
 

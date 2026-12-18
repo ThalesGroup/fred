@@ -88,8 +88,7 @@ arrives. Select the preview to read the complete reasoning, or open the
 activity line to see it in the timeline. A completed, collapsed reply shows
 its duration summary.
 
-A wave in the theme's primary colour moves across Thinking and the current
-tool's label, continuing through any open tool details to the attempts still
+A subtle colour wave moves across Thinking and the current tool's label, continuing through any open tool details to the attempts still
 running. The completed summary is static.
 
 Consecutive calls to the same tool share a row. Its indicator stays green
