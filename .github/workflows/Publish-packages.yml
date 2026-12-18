@@ -143,6 +143,10 @@ jobs:
             [[ "$tag" =~ ^fred-capability-[a-z0-9-]+/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             ref="refs/tags/$tag"
             if git show-ref --verify --quiet "$ref"; then
+              [[ "$(git cat-file -t "$ref")" == tag ]] || {
+                echo "::error::$tag must be an annotated tag"
+                exit 1
+              }
               [[ "$(git rev-parse "$ref^{commit}")" == "$GITHUB_SHA" ]] || {
                 echo "::error::$tag already points to another commit"
                 exit 1

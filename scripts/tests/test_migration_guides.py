@@ -493,7 +493,9 @@ class GitTests(unittest.TestCase):
             for tag in (first, second):
                 self.assertIn(f"{head}\trefs/tags/{tag}^{{}}", published)
             self.assertEqual(push(f"{first} {second}").returncode, 0)
-            self.git("tag", "fred-capability-other/v1.0.1", self.base)
+            self.git("tag", "fred-capability-light/v1.0.0")
+            self.assertNotEqual(push("fred-capability-light/v1.0.0").returncode, 0)
+            self.git("tag", "-a", "fred-capability-other/v1.0.1", "-m", "other", self.base)
             result = push("fred-capability-new/v1.0.0 fred-capability-other/v1.0.1")
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(self.git("ls-remote", "--tags", "origin"), published)

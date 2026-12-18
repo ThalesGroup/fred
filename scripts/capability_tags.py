@@ -26,6 +26,8 @@ def plan(root: Path, base: str, packages: list[Path]) -> list[str]:
         if tag not in existing:
             missing.append(tag)
             continue
+        if git(root, "cat-file", "-t", f"refs/tags/{tag}") != "tag":
+            raise ValueError(f"{tag} must be an annotated tag")
         commit = git(root, "rev-parse", f"refs/tags/{tag}^{{commit}}")
         if commit == head:
             continue

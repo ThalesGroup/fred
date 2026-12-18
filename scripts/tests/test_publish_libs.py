@@ -45,13 +45,17 @@ class PublishLibsTest(unittest.TestCase):
             self.assertEqual(plan_tags(root, base, [package]), [original])
             self.assertEqual(git(root, "tag"), base)
             git(root, "tag", original)
+            with self.assertRaisesRegex(ValueError, "annotated tag"):
+                plan_tags(root, base, [package])
+            git(root, "tag", "-d", original)
+            git(root, "tag", "-a", original, "-m", original)
             self.assertEqual(plan_tags(root, base, [package]), [])
             git(root, "commit", "--allow-empty", "-qm", "next release")
             self.assertEqual(plan_tags(root, base, [package]), [])
             manifest.write_text(manifest.read_text().replace("1.2.3", "1.2.4"))
             bumped = "fred-capability-example/v1.2.4"
             self.assertEqual(plan_tags(root, base, [package]), [bumped])
-            git(root, "tag", bumped, base)
+            git(root, "tag", "-a", bumped, "-m", bumped, base)
             with self.assertRaisesRegex(ValueError, "conflicts"):
                 plan_tags(root, base, [package])
 
