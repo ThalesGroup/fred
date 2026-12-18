@@ -17,6 +17,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("@rework/core/hooks/backgroundTurns", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rework/core/hooks/backgroundTurns")>()),
+  useTurnContextCompacting: vi.fn(() => false),
+}));
 vi.mock("@shared/organisms/ChatMessagesArea/ChatMessagesArea", () => ({
   ChatMessagesArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
@@ -56,11 +60,14 @@ vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
   ),
 }));
 
+import { useTurnContextCompacting } from "@rework/core/hooks/backgroundTurns";
 import { ConversationThread } from "./ConversationThread";
 import { toThreadMessages } from "../toThreadMessages";
 import type { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 
-it("labels an in-flight manual compaction in the conversation", () => {
+it.each(["manual", "automatic"] as const)("labels an in-flight %s compaction in the conversation", (kind) => {
+  const manual = kind === "manual";
+  vi.mocked(useTurnContextCompacting).mockReturnValueOnce(!manual);
   const html = renderToStaticMarkup(
     <ConversationThread
       messages={[]}
@@ -68,15 +75,17 @@ it("labels an in-flight manual compaction in the conversation", () => {
       pendingHitl={null}
       isLoading={false}
       isStreaming={false}
-      manualCompacting
+      manualCompacting={manual}
       scrollContainerRef={createRef<HTMLDivElement>()}
       onHitlAnswer={() => {}}
       hitlFreeText=""
       onHitlFreeTextChange={() => {}}
     />,
   );
-  expect(html).toContain("chatbot.contextUsage.manualProgress");
+  expect(html).toContain(`chatbot.contextUsage.${kind}Progress`);
+  expect(html).toContain('data-in-progress="true"');
   expect(html).not.toContain("chatbot.contextUsage.manualNotice");
+  expect(html).not.toContain("chatbot.contextUsage.automaticNotice");
 });
 
 it("shows the automatic and manual compaction notices on either side of the forkable reply", () => {
@@ -124,6 +133,7 @@ it("shows the automatic and manual compaction notices on either side of the fork
   expect(automatic).toBeGreaterThanOrEqual(0);
   expect(reply).toBeGreaterThan(automatic);
   expect(manual).toBeGreaterThan(reply);
+  expect(html.match(/data-in-progress="false"/g)).toHaveLength(2);
 });
 
 it("links only images on the sent turn to previews in the current inventory", () => {

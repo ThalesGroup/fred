@@ -44,10 +44,10 @@ Dans les conversations compatibles, la compaction peut se lancer automatiquement
 quand la fenêtre de contexte du modèle choisi se remplit, y compris pendant
 un échange qui utilise des outils. Vous pouvez relire les messages d'origine
 dans la conversation.
-Pendant le résumé, un message dans le fil précise si la compaction est
-automatique ou manuelle.
+Pendant le résumé, un repère centré entre deux traits précise si la compaction
+est automatique ou manuelle.
 Le fil affiche **Contexte compacté automatiquement** avant la réponse qui
-utilise le résumé, ou **Contexte compacté avec /compact** après la dernière
+utilise le résumé, ou **Contexte compacté manuellement** après la dernière
 réponse quand vous lancez la commande. Ces repères restent visibles après
 rechargement.
 

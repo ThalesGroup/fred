@@ -40,10 +40,10 @@ immediate.
 In supported conversations, compaction can run automatically as the context
 window of the selected model fills, including while the agent is working with
 tools. You can still read the original messages in the conversation.
-While the summary is in progress, a chat message identifies the compaction
-as automatic or manual.
+While the summary is in progress, a centered separator identifies the
+compaction as automatic or manual.
 The conversation shows **Context compacted automatically** before the reply
-that used the summary, or **Context compacted with /compact** after the last
+that used the summary, or **Context compacted manually** after the last
 reply when you run the command. These notices stay visible after reloading.
 
 - The **context window** ring in the composer estimates how much space the

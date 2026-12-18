@@ -6176,9 +6176,12 @@ Reply badges can estimate the input added by each turn. Cached prompt tokens
 still occupy input space in the context window.
 
 `/compact` runs in place on an idle conversation. While the summary runs, the
-thread shows a live status labeled automatic or manual. Successful manual
-compaction adds a notice after the latest reply. A committed automatic
-compaction adds a notice before the corresponding reply. These notices are
+thread shows a live status labeled automatic or manual, with a centered label
+between two thin lines across the message lane. The in-progress label uses a
+spinner and the primary color. A confirmed compaction uses a summary icon and
+a neutral text color. Successful manual compaction adds a notice after the
+latest reply. A committed automatic compaction adds a notice before the
+corresponding reply. These notices are
 part of the transcript and survive reload. Forking the reply before a manual
 compaction starts before its notice. The latest exchange, attachments and
 visible messages stay available.

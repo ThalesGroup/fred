@@ -42,11 +42,13 @@ function ContextCompactionNotice({ manual = false, inProgress = false }: { manua
   const { t } = useTranslation();
   const kind = manual ? "manual" : "automatic";
   return (
-    <p className={styles.contextNotice} role="status">
-      <span aria-hidden="true">
-        {inProgress ? <Spinner size={16} decorative /> : <Icon category="outlined" type="summarize" />}
+    <p className={styles.contextNotice} data-in-progress={inProgress} role="status">
+      <span className={styles.contextNoticeLabel}>
+        <span aria-hidden="true">
+          {inProgress ? <Spinner size={16} decorative /> : <Icon category="outlined" type="summarize" />}
+        </span>
+        {t(`chatbot.contextUsage.${kind}${inProgress ? "Progress" : "Notice"}`)}
       </span>
-      {t(`chatbot.contextUsage.${kind}${inProgress ? "Progress" : "Notice"}`)}
     </p>
   );
 }
