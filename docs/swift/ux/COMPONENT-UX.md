@@ -735,9 +735,11 @@ still-running tool sequences, and switches to Awaiting confirmation for an appro
 progress message or the end of the turn closes the activity. Once its calls
 settle, it displays a concise action title with the tool count and recorded
 duration in smaller text beside it. Thinking and each newly started tool's name appear letter by letter,
-then an apricot reflection and the chat gradient's cyan, indigo, peach
-and rose stops travel across the text. Each accent mixes into the normal
-text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
+then each pass briefly blends the text into the chat surface before an apricot
+reflection and the chat gradient's cyan, indigo, peach and rose stops reveal
+it again. The surface colour follows the light or dark theme. Each accent
+mixes into the normal text colour at a maximum of 35%, and the wave repeats
+every 2.2 seconds.
 Opening the activity shows the same wave on its running tool calls, staggered
 from the header to the call. Retries keep the current activity label and join
 the same animation phase. Each distinct overlapping sequence has its own

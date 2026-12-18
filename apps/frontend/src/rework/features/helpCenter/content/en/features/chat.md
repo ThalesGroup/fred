@@ -98,7 +98,8 @@ panel. The preview returns when the panel closes, while the activity is still
 live and collapsed. Progress messages then take over.
 
 A subtle colour wave moves across Thinking and each running tool's label,
-continuing through the running calls in the expanded activity. It stays active
+briefly blending letters into the chat background before they reappear. The
+wave continues through the running calls in the expanded activity. It stays active
 between calls and while any overlapping call is still running. The label
 becomes static when the reply starts arriving after the last result.
 

@@ -105,7 +105,8 @@ l'activité reste en cours et repliée. Ensuite, les messages d'avancement prenn
 le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de chaque outil en cours, jusqu'aux appels actifs dans le détail déplié. Elle continue
+nom de chaque outil en cours. Les lettres se fondent brièvement dans le fond du chat
+avant de réapparaître. La vague se poursuit jusqu'aux appels actifs dans le détail déplié. Elle continue
 entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
 devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
 

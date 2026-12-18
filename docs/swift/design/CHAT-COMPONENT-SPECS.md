@@ -226,11 +226,13 @@ call, including calls shown elsewhere in the chat. Consecutive starts of the
 same tool keep one header label, and distinct overlapping sequences have their
 own label and animation phase. Thinking and each newly
 started tool's label appear letter by letter within half a second. A subtle wave
-blends an apricot reflection and the chat gradient's cyan, indigo, peach and
-rose stops into the normal text colour, with a maximum accent mix of 35%
-in a 2.2-second loop. The same wave travels from the activity header to
-visible running calls with a delay at each level. Focus, hover and
-increased contrast preferences use a stronger ink blend. The first call of each tool run sets the phase, including when details
+passes briefly through the actual chat surface colour in both light and dark
+themes, then reveals the glyph through an apricot reflection and the chat
+gradient's cyan, indigo, peach and rose stops. The accent colours mix into
+the normal text colour at a maximum of 35% in a 2.2-second loop. The same wave
+travels from the activity header to visible running calls with a delay at each
+level. Focus, hover and increased contrast reduce the fade and accent strengths.
+The first call of each tool run sets the phase, including when details
 open mid-call or a retry joins a later pass.
 The wave continues while any tool call in the activity is running and between
 calls in an open activity before visible assistant prose arrives. When parallel
