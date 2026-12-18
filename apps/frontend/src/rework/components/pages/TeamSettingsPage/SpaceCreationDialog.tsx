@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -11,6 +11,7 @@ import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select, { type SelectOption } from "@shared/molecules/Select/Select";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import TeamDescriptionField from "@shared/organisms/TeamSettingsPanel/TeamSettingsParameters/TeamDescriptionField";
+import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { isValidTeamDescription, MAX_TEAM_NAME_LENGTH } from "@core/utils/teamFields";
 import {
@@ -20,44 +21,66 @@ import {
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { AvailableProcess as AvailableProcessResponse } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { KeyCloakService } from "../../../../security/KeycloakService";
-import SpaceMemberPicker, { type PendingMember } from "../TeamSettingsPage/SpaceMemberPicker";
-import styles from "./ProjectCreationModal.module.css";
+import SpaceMemberPicker, { type PendingMember } from "./SpaceMemberPicker";
+import styles from "./SpaceCreationDialog.module.css";
 
-// Responsables own the project and edit it from the start.
-const OWNER_ROLES: PendingMember["roles"] = ["owner", "editor"];
+// Keep project creation's explicit editing grant; a team starts with its chosen owners only.
+const OWNER_ROLES: Record<"team" | "project", PendingMember["roles"]> = {
+  team: ["owner"],
+  project: ["owner", "editor"],
+};
 const NO_PROCESS = "";
 
 type StepState = "waiting" | "running" | "done";
 
-/** The person creating the project, proposed as its first responsable. */
-function creator(): PendingMember[] {
+/** The creator is proposed explicitly as the first owner and can be removed. */
+function creator(roles: PendingMember["roles"]): PendingMember[] {
   const id = KeyCloakService.GetUserId();
   if (!id) return [];
   const user = { id, first_name: KeyCloakService.GetUserFullName(), username: KeyCloakService.GetUserName() };
-  return [{ user, roles: OWNER_ROLES }];
+  return [{ user, roles }];
 }
 
-/**
- * Creates a project in one dialog: name, description, an optional team process
- * and its responsables. Everything else lives in the project's settings.
- * Creating then runs in steps: the project, then the process and its agents.
- */
-export default function ProjectCreationModal({ teamId, onClose }: { teamId: string; onClose: () => void }) {
+/** Teams and projects share identity fields and the choice of initial owners from their parent. */
+export default function SpaceCreationDialog({
+  kind,
+  parentId,
+  onClose,
+}: {
+  kind: "team" | "project";
+  parentId: string;
+  onClose: () => void;
+}) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { showError } = useToast();
+  const { showError, showSuccess } = useToast();
+  const access = useSpaceAccess(parentId, "manage");
+  const project = kind === "project";
+  const keys = project ? "rework.projectCreation" : "rework.teamCreation";
+  const nameKeys = project ? "rework.projectParameters.name" : "rework.teamSettings.parameters.name";
+  const ownerRoles = OWNER_ROLES[kind];
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [processId, setProcessId] = useState(NO_PROCESS);
-  const [owners, setOwners] = useState<PendingMember[]>(creator);
+  const [owners, setOwners] = useState<PendingMember[]>(() => creator(ownerRoles));
   const [attempted, setAttempted] = useState(false);
   const [error, setError] = useState<string>();
   const [steps, setSteps] = useState<StepState[]>();
   const [create] = useCreateSpaceMutation();
   const [associate] = useProcessAssociateMutation();
   // Published processes of the team, latest version each (organization ones later).
-  const available = useProcessAvailableQuery({ spaceId: teamId }, { refetchOnMountOrArgChange: true });
-  const processes = available.currentData ?? [];
+  const available = useProcessAvailableQuery(
+    { spaceId: parentId },
+    { skip: !project, refetchOnMountOrArgChange: true },
+  );
+  const processes = project ? (available.currentData ?? []) : [];
   const chosen = processes.find((process) => process.definition_id === processId);
 
   const trimmedName = name.trim();
@@ -90,7 +113,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
   };
   const chosenToCreate = chosen ? toCreate(chosen) : [];
   const stepLabels = [
-    t("rework.projectCreation.steps.project"),
+    t(project ? "rework.projectCreation.steps.project" : "rework.teamCreation.creating"),
     ...(chosen
       ? [
           chosenToCreate.length > 0
@@ -101,37 +124,47 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
   ];
 
   const submit = async () => {
-    if (busy) return;
+    if (busy || !access.allowed) return;
     setAttempted(true);
     setError(undefined);
     if (!nameValid || !descriptionValid || !hasOwner) return;
     setSteps(stepLabels.map((_, index) => (index === 0 ? "running" : "waiting")));
-    let projectId: string;
+    let spaceId: string;
     try {
-      projectId = (
+      spaceId = (
         await create({
           createSpace: {
-            kind: "project",
-            parent_id: teamId,
+            kind,
+            parent_id: parentId,
             name: trimmedName,
             description: description.trim(),
-            // A new project is visible in its team and joined on invitation, whatever the team's own settings.
+            // The new space is visible in its parent and joined on invitation.
             visibility: "visible",
             joining_mode: "invite_only",
-            members: owners.map((owner) => ({ user: owner.user.id, roles: OWNER_ROLES })),
+            members: owners.map((owner) => ({ user: owner.user.id, roles: ownerRoles })),
           },
         }).unwrap()
       ).id;
     } catch (failure) {
+      if (!mounted.current) return;
       setSteps(undefined);
       const { status, detail } = normalizeApiError(failure);
       if (status === 409 && detail?.startsWith("a space with this name")) {
-        setError(t("rework.projectParameters.name.alreadyTaken"));
+        setError(t(`${nameKeys}.alreadyTaken`));
       } else if (status === 409 && detail?.startsWith("the user must first be a member")) {
-        setError(t("rework.projectCreation.notEligible"));
+        setError(t(`${keys}.notEligible`));
+      } else if (status === 403) {
+        setError(t("rework.spaceMembers.forbidden"));
       } else {
-        setError(t("rework.projectCreation.failed"));
+        setError(t(`${keys}.failed`));
       }
+      return;
+    }
+    if (!mounted.current) return;
+    if (!project) {
+      showSuccess({ summary: t("rework.teamCreation.created", { name: trimmedName }) });
+      // The creator may have chosen somebody else and have no access to the team.
+      onClose();
       return;
     }
     // A failed association leaves the project without a process: its settings offer it again.
@@ -140,7 +173,7 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
       setSteps(["done", "running"]);
       try {
         await associate({
-          spaceId: projectId,
+          spaceId,
           associateProcessRequest: {
             source: { definition_id: chosen.definition_id, version: chosen.version },
             // Process roles are given to members afterwards, on the overview.
@@ -153,21 +186,22 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
         landing = "settings/process";
       }
     }
+    if (!mounted.current) return;
     onClose();
-    navigate(`/team/${projectId}/${landing}`);
+    navigate(`/team/${spaceId}/${landing}`);
   };
 
   return (
     <Dialog
       open
-      title={t("rework.projectCreation.title")}
+      title={t(`${keys}.title`)}
       confirmLabel={t("rework.create")}
       onConfirm={() => void submit()}
       // Removing the last owner leaves nobody to manage the project: creation waits for one.
-      confirmDisabled={!hasOwner}
+      confirmDisabled={!hasOwner || !access.allowed}
       onCancel={onClose}
       busy={busy}
-      maxWidth={960}
+      maxWidth={project ? 960 : 640}
       // A filled form is costly to lose to a stray click; Escape and Cancel still close it.
       scrimDismissible={false}
       // What the chosen process will create reads next to the button that creates it.
@@ -193,10 +227,10 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
           ))}
         </ol>
       ) : (
-        <div className={styles.form}>
+        <div className={project ? styles.form : styles.column}>
           <div className={styles.column}>
             <TextInput
-              label={t("rework.projectParameters.name.label")}
+              label={t(`${nameKeys}.label`)}
               size="small"
               value={name}
               required
@@ -204,38 +238,40 @@ export default function ProjectCreationModal({ teamId, onClose }: { teamId: stri
               onChange={(event) => setName(event.target.value)}
             />
             <TeamDescriptionField
-              project
+              project={project}
               rows={3}
               value={description}
               disabled={false}
               invalid={(attempted || description !== "") && !descriptionValid}
               onChange={setDescription}
             />
-            <div className={styles.field}>
-              <Select<string>
-                size="small"
-                label={t("rework.projectCreation.process.label")}
-                options={processOptions}
-                value={processId}
-                onChange={setProcessId}
-              />
-            </div>
+            {project && (
+              <div className={styles.field}>
+                <Select<string>
+                  size="small"
+                  label={t("rework.projectCreation.process.label")}
+                  options={processOptions}
+                  value={processId}
+                  onChange={setProcessId}
+                />
+              </div>
+            )}
           </div>
           <div className={styles.field}>
-            <span className={styles.label}>{t("rework.projectCreation.owners.label")}</span>
+            <span className={styles.label}>{t(`${keys}.owners.label`)}</span>
             <SpaceMemberPicker
-              spaceId={teamId}
+              spaceId={parentId}
               source="roster"
               roles={[]}
-              eligibility={t("rework.projectCreation.owners.hint")}
+              eligibility={t(`${keys}.owners.hint`)}
               pending={owners}
-              onPendingChange={(selection) => setOwners(selection.map((owner) => ({ ...owner, roles: OWNER_ROLES })))}
+              onPendingChange={(selection) => setOwners(selection.map((owner) => ({ ...owner, roles: ownerRoles })))}
               disabled={false}
               size="small"
             />
             {!hasOwner && (
               <span role="alert" className={styles.error}>
-                {t("rework.projectCreation.ownerRequired")}
+                {t(`${keys}.ownerRequired`)}
               </span>
             )}
           </div>

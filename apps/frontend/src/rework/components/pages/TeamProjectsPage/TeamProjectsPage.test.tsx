@@ -24,9 +24,9 @@ vi.mock("@core/hooks/useSpaceAccess", () => ({
     allowed: h.manager,
   }),
 }));
-vi.mock("./ProjectCreationModal", () => ({
-  default: ({ teamId, onClose }: { teamId: string; onClose: () => void }) => (
-    <div data-creation={teamId}>
+vi.mock("../TeamSettingsPage/SpaceCreationDialog", () => ({
+  default: ({ parentId, onClose }: { parentId: string; onClose: () => void }) => (
+    <div data-creation={parentId}>
       <button onClick={onClose}>close</button>
     </div>
   ),

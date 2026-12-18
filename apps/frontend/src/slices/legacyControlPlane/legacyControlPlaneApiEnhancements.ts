@@ -358,9 +358,6 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
     deleteTeamControlPlaneV1TeamsTeamIdDelete: {
       invalidatesTags: [{ type: "ControlPlaneTeam", id: "LIST" }],
     },
-    createTeamControlPlaneV1TeamsPost: {
-      invalidatesTags: [{ type: "ControlPlaneTeam", id: "LIST" }, "PlatformAccess"],
-    },
     // Platform-wide default teams for new users: replaced as a whole, one LIST tag.
     getDefaultTeamsForNewUsersControlPlaneV1AdminPlatformDefaultTeamsGet: {
       providesTags: [{ type: "ControlPlanePlatformDefaultTeams" as const, id: "LIST" }],
@@ -753,7 +750,6 @@ export const {
   useListTeamsControlPlaneV1TeamsGetQuery: useListTeamsQuery,
   useListAllTeamsControlPlaneV1TeamsAllGetQuery: useListAllTeamsQuery,
   useGetTeamControlPlaneV1TeamsTeamIdGetQuery: useGetTeamQuery,
-  useCreateTeamControlPlaneV1TeamsPostMutation: useCreateTeamMutation,
   useGetDefaultTeamsForNewUsersControlPlaneV1AdminPlatformDefaultTeamsGetQuery: useDefaultTeamsForNewUsersQuery,
   useSetDefaultTeamsForNewUsersControlPlaneV1AdminPlatformDefaultTeamsPutMutation:
     useSetDefaultTeamsForNewUsersMutation,

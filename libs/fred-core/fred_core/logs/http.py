@@ -31,6 +31,14 @@ logger = logging.getLogger("http")
 exception_logger = logging.getLogger(__name__)
 REFERENCE_HEADERS = ["X-Request-ID", "X-Correlation-ID"]
 _RESPONSE_START_OBSERVER = "fred.response_start_observer"
+# Keep the routine completion policy aligned with Control Plane's logging.rs.
+_POLLED_ROUTES = (
+    ("GET", "/capability-preparations/cleanup"),
+    ("GET", "/document-processing/cleanup"),
+    ("GET", "/me/onboarding"),
+    ("GET", "/document-processing/vector-reindex/retired"),
+    ("POST", "/internal/runtimes/{runtime_id}/conversation-traces/cleanup"),
+)
 
 
 def observe_response_start(
@@ -144,6 +152,15 @@ class RequestLoggingMiddleware:
                         or (response.status is not None and response.status >= 500)
                         else logging.WARNING
                     )
+                    if (
+                        successful
+                        and isinstance(route, str)
+                        and any(
+                            scope["method"] == method and route.endswith(path)
+                            for method, path in _POLLED_ROUTES
+                        )
+                    ):
+                        level = logging.DEBUG
                     with completion_log_scope(owner.values):
                         logger.log(
                             level,

@@ -76,7 +76,7 @@ def enrich_slides_with_vision(
             logger.warning(
                 "Vision enrichment failed for slide %s: %s",
                 slide_number,
-                exc,
+                type(exc).__name__,
             )
             enrichments[slide_number] = "Visual enrichment not available."
 

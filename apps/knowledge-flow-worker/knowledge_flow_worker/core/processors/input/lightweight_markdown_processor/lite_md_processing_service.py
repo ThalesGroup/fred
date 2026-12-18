@@ -113,7 +113,7 @@ class LiteMdProcessingService:
                     pages=pages,
                 )
         except Exception as e:
-            logger.warning(f"Lightweight extraction failed for {file_path.name}: {e}")
-            raise LiteExtractionFailed(f"Failed to extract lightweight Markdown from '{file_path.name}': {e}")
+            logger.warning("Lightweight extraction failed: %s", type(e).__name__)
+            raise LiteExtractionFailed("Lightweight Markdown extraction failed") from None
 
         raise LiteTypeNotSupportedError(f"Unsupported file type for lightweight extraction: '{ext}' (only .pdf, .docx, .doc, .odt, .csv, .pptx, .ppt, .md are supported)")

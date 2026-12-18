@@ -155,6 +155,13 @@ vi.mock("@shared/molecules/SearchInput/SearchInput.tsx", () => ({
   ),
 }));
 import { setCurrentUserPreferences } from "../../../../../../app/userPreferences";
+vi.mock("@components/pages/TeamSettingsPage/SpaceCreationDialog", () => ({
+  default: ({ kind, parentId, onClose }: { kind: string; parentId: string; onClose: () => void }) => (
+    <div data-creation={`${kind}:${parentId}`}>
+      <button onClick={onClose}>close-creation</button>
+    </div>
+  ),
+}));
 import OrganizationNavPanel from "./OrganizationNavPanel";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -492,4 +499,25 @@ it("orders the personal space, then the organization's content, then the teams, 
   expect(node.querySelector('[role="separator"], hr')).toBeNull();
   expect(node.textContent).not.toContain("rework.home.yourSpaces");
   expect(state.open).not.toHaveBeenCalled();
+});
+
+const createTeamButton = () => node.querySelector<HTMLButtonElement>('button[aria-label="rework.teamCreation.open"]');
+it("offers team creation only with Manage on the current organization and closes it on organization change", async () => {
+  state.roles = ["member", "organization_admin"];
+  await render();
+  expect(createTeamButton()).toBeNull();
+  state.roles = ["member", "owner"];
+  state.organizationManage = true;
+  await render();
+  await act(async () => createTeamButton()!.click());
+  expect(node.querySelector("[data-creation]")?.getAttribute("data-creation")).toBe("team:org");
+  state.otherOrganization = true;
+  await render();
+  expect(node.querySelector("[data-creation]")).toBeNull();
+  await act(async () => createTeamButton()!.click());
+  expect(node.querySelector("[data-creation]")?.getAttribute("data-creation")).toBe("team:other");
+  state.organizationManage = false;
+  await render();
+  expect(createTeamButton()).toBeNull();
+  expect(node.querySelector("[data-creation]")).toBeNull();
 });

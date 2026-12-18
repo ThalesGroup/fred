@@ -52,12 +52,12 @@ export default function AdminTeamsPage() {
   const { notifyApiError } = useApiErrorToast();
   const { runMutationAction } = useMutationAction();
 
-  // `null`: closed; `"create"`: a new team; a team: that team's edit.
-  const [teamForm, setTeamForm] = useState<Team | "create" | null>(null);
+  // The legacy registry only edits existing teams; creation belongs to the active organization.
+  const [teamForm, setTeamForm] = useState<Team | null>(null);
   // The admins column needs each team's roster.
   const { data: allTeams } = useListAllTeamsQuery({ includeMembership: true });
 
-  const { canAdmin, canManageTeams, canManagePlatformAccess } = useUserCapabilities();
+  const { canAdmin, canManagePlatformAccess } = useUserCapabilities();
   const admissionEnabled = canManagePlatformAccess && (getConfig()?.platform_access_enabled ?? false);
   const admission = usePlatformAccessStateQuery(undefined, { skip: !admissionEnabled });
   const admissionTeams = usePlatformAccessTeamsQuery(undefined, { skip: !admissionEnabled });
@@ -230,22 +230,7 @@ export default function AdminTeamsPage() {
 
   return (
     <div className={styles.adminTeamsPage} data-shell-scroll="contained">
-      <PageHeader
-        title={t("rework.adminTeams.title")}
-        actions={
-          canManageTeams && (
-            <Button
-              color="primary"
-              variant="filled"
-              size="medium"
-              icon={{ category: "outlined", type: "add" }}
-              onClick={() => setTeamForm("create")}
-            >
-              {t("rework.adminTeams.createTeam.open")}
-            </Button>
-          )
-        }
-      />
+      <PageHeader title={t("rework.adminTeams.title")} />
       {canAdmin && (
         <>
           <section className={styles.defaultTeamSection}>
@@ -300,9 +285,7 @@ export default function AdminTeamsPage() {
           <p className={styles.emptyTeamsMessage}>{t("rework.adminTeams.existingTeams.empty")}</p>
         )}
       </section>
-      {teamForm && (
-        <TeamFormDialog team={teamForm === "create" ? undefined : teamForm} onClose={() => setTeamForm(null)} />
-      )}
+      {teamForm && <TeamFormDialog team={teamForm} onClose={() => setTeamForm(null)} />}
       {admissionEnabled && selectedLinkTeam && (
         <PlatformAccessLinkManager team={selectedLinkTeam} onClose={() => setLinkTeam(undefined)} />
       )}

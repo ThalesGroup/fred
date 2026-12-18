@@ -1216,3 +1216,52 @@ async def test_http_error_diagnostic_ownership(
         assert diagnostic["logger"] == (
             "synthetic.controller" if case == "caught" else "fred_core.logs.http"
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("GET", "/document-processing/vector-reindex/retired"),
+        ("POST", "/internal/runtimes/{runtime_id}/conversation-traces/cleanup"),
+        ("GET", "/document-processing/cleanup"),
+    ],
+)
+@pytest.mark.parametrize(
+    "status,expected",
+    [(200, "DEBUG"), (401, "WARNING"), (403, "WARNING"), (500, "ERROR")],
+)
+async def test_routine_poll_severity_keeps_errors_visible(
+    capsys, method, path, status, expected
+):
+    from types import SimpleNamespace
+
+    from fred_core.logs.http import RequestLoggingMiddleware
+
+    log_setup(
+        service_name="poll-test",
+        service_role="api",
+        log_format="json",
+        log_level="DEBUG",
+        include_uvicorn=False,
+    )
+    capsys.readouterr()
+
+    async def app(scope, receive, send):
+        scope["route"] = SimpleNamespace(path="/prefix" + path)
+        await send({"type": "http.response.start", "status": status, "headers": []})
+        await send({"type": "http.response.body", "body": b"", "more_body": False})
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(message):
+        pass
+
+    await RequestLoggingMiddleware(app)(
+        {"type": "http", "method": method, "path": path}, receive, send
+    )
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    completion = next(e for e in events if e["logger"] == "http")
+    assert completion["severity"] == expected
+    assert completion["http_status"] == status

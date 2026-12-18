@@ -32,6 +32,7 @@ import {
   useCreatePersonalSpaceMutation,
 } from "../../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { PERSONAL_TEAM_COLOR } from "@shared/atoms/TeamInitials/teamColor.ts";
+import SpaceCreationDialog from "@components/pages/TeamSettingsPage/SpaceCreationDialog";
 import TeamSortSelect, { type TeamSortOption } from "./TeamSortSelect.tsx";
 import { getTeamRecency, setTeamSortMode, type TeamSortMode } from "@shared/utils/teamRecency.ts";
 import { useCurrentUserPreference } from "../../../../../../app/userPreferences.ts";
@@ -49,6 +50,7 @@ function WorkingOrganizationNavPanel() {
   const { t } = useTranslation();
   const { defaultTeamAvatarFile } = useFrontendProperties();
   const { currentData: pictureUrl } = useGetMyAvatarQuery(undefined, { refetchOnMountOrArgChange: 60 });
+  const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const { memberships: spaces, organizationId, organization } = useWorkingOrganization();
   const me = useMeQuery();
@@ -215,10 +217,23 @@ function WorkingOrganizationNavPanel() {
 
       {contentItems.length > 0 && <NavigationMenu items={contentItems} />}
 
+      {creating && org && organizationManage.offered && (
+        <SpaceCreationDialog kind="team" parentId={org.id} onClose={() => setCreating(false)} />
+      )}
       <div className={styles.teamList} data-tour={TOUR_ANCHORS.homeTeamList}>
         <div className={styles.teamListHeader}>
           <span className={styles.teamListHeaderLabel}>{t("rework.home.yourTeams")}</span>
           <span className={styles.teamListActions}>
+            {org && organizationManage.offered && (
+              <IconButton
+                size="small"
+                variant="icon"
+                icon={{ category: "outlined", type: "add" }}
+                aria-label={t("rework.teamCreation.open")}
+                disabled={!organizationManage.allowed}
+                onClick={() => setCreating(true)}
+              />
+            )}
             <TeamSortSelect<TeamSortMode>
               value={sortMode}
               options={sortOptions}

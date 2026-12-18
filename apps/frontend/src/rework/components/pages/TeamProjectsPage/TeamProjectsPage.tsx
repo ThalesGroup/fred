@@ -11,7 +11,7 @@ import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState.tsx"
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { useMySpacesQuery, useTeamProjectsQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { sessionQueryArgs } from "../../../../slices/controlPlane/controlPlaneApi";
-import ProjectCreationModal from "./ProjectCreationModal";
+import SpaceCreationDialog from "../TeamSettingsPage/SpaceCreationDialog";
 import ProjectRow from "./ProjectRow";
 import type { ProjectCard } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./TeamProjectsPage.module.css";
@@ -122,7 +122,9 @@ export default function TeamProjectsPage() {
           )}
         </div>
       )}
-      {creating && teamId && <ProjectCreationModal teamId={teamId} onClose={() => setCreating(false)} />}
+      {creating && teamId && (
+        <SpaceCreationDialog kind="project" parentId={teamId} onClose={() => setCreating(false)} />
+      )}
     </div>
   );
 }

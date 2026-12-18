@@ -37,6 +37,9 @@ refused the write upstream.
   context never removes the event's facts. An event field beyond that bound, with an
   invalid name, or with an unsupported or oversized value, is counted in
   `dropped_fields`, never removed silently.
+- Office conversion and extraction diagnostics retain document identifiers, format
+  and duration, never original filenames, derived paths or converter output.
+  Ingestion stages originals under an opaque name while retaining their extension.
 - Crates outside the service and `fred_*` log from WARNING only, as `Dependency
   diagnostic`, without their text or text fields; numeric and boolean fields such as
   a slow acquire's `elapsed_secs` remain (I11). An error field carries the error
@@ -46,8 +49,16 @@ refused the write upstream.
   event on logger `http`: `METHOD route → status | Nms`, fields `http_method`, `route`
   (template), `http_status`, `duration_ms`, `outcome`; without a matched route, the
   message and a `path` field name the request path, never its query string; INFO
-  below 400, WARNING for other 4xx, ERROR for 5xx; omitted for a successful `/healthz`;
+  below 400, WARNING for other 4xx, ERROR for 5xx; successful routine polls use
+  DEBUG in Rust and Python (capability/document cleanup, retired vector corpora,
+  trace storage cleanup and onboarding). Matching uses method and route template;
+  reports and failures retain their normal severity. Successful `/healthz` and
+  `/ready` probes are omitted;
   `cancelled` when the client goes away (I13).
+  Trace storage cleanup runs once per runtime process, including the preparation
+  worker; SQL leases coordinate claims across processes. Two consecutive failures
+  emit one payload-free WARNING, and completed storage work emits one recovery
+  INFO per process. Empty polls during retry leases do not clear failure state.
   For authenticated application API errors, the proxy logs valid upstream UUID
   references as `upstream_request_id` and `upstream_correlation_id` under the CP
   request context. Response references remain CP-owned; this links diagnostics,
@@ -76,7 +87,9 @@ separation keeps operational measurement and accounting under distinct contracts
 The [Python KPI factory](../../libs/fred-core/fred_core/kpi/kpi_factory.py),
 [Prometheus label policy](../../libs/fred-core/fred_core/kpi/prometheus_kpi_store.py)
 and [Rust metrics library](../../libs/fred-rust-sdk/src/metrics.rs) provide the
-implementation references. [Consumption analytics](A12-control-plane-api.md#consumption-analytics)
+implementation references. Vectorization keeps its `vectorization_duration_ms`
+histogram; its byte/chunk/vector counters use `vectorization_quantity_*_total`,
+without a duration unit. [Consumption analytics](A12-control-plane-api.md#consumption-analytics)
 defines recording and read contracts; [footprint estimation](A14-footprint.md)
 defines the estimates derived from consumption.
 

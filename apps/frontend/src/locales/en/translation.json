@@ -5532,23 +5532,13 @@
         }
       },
       "createTeam": {
-        "title": "Create team",
         "nameLabel": "Team name",
         "namePlaceholder": "e.g. swiftpost",
         "adminsLabel": "Team owner(s)",
         "adminsPlaceholder": "Enter a name, first name, or user ID",
         "adminsSearching": "Searching...",
         "adminsNoMatch": "No user matches this search.",
-        "adminRemove": "Remove {{name}}",
-        "open": "Create team",
-        "submit": "Create team",
-        "successSummary": "Team created",
-        "errors": {
-          "summary": "Failed to create team",
-          "fallbackDetail": "Could not create the team. Please try again.",
-          "conflictDetail": "A team with this name already exists.",
-          "forbiddenDetail": "You are not allowed to create teams."
-        }
+        "adminRemove": "Remove {{name}}"
       },
       "editTeam": {
         "title": "Edit team",
@@ -7786,6 +7776,19 @@
       "metadataOnly": "Discoverable resource",
       "hint": "These resources share their name and description. Access to their content remains subject to source-space permissions.",
       "openSource": "Open in its space"
+    },
+    "teamCreation": {
+      "open": "Create a team",
+      "title": "New team",
+      "ownerRequired": "The team needs at least one owner.",
+      "notEligible": "A selected person is no longer a member of the organization.",
+      "failed": "Could not create the team. Try again.",
+      "creating": "Creating the team",
+      "created": "Team \"{{name}}\" created.",
+      "owners": {
+        "label": "Owners",
+        "hint": "Choose from the organization's members. Only the selected people will become owners of this team."
+      }
     },
     "projectCreation": {
       "title": "New project",

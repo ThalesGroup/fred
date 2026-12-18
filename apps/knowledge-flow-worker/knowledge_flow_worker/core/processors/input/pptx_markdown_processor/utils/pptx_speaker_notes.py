@@ -83,8 +83,8 @@ def extract_speaker_notes(slide) -> Optional[str]:
         content = "\n\n".join(texts).strip()
         return content or None
     except (AttributeError, TypeError) as exc:
-        logger.debug("Failed to extract speaker notes due to expected error: %s", exc)
+        logger.debug("Failed to extract speaker notes: %s", type(exc).__name__)
         return None
     except Exception:
-        logger.debug("Unexpected error while extracting speaker notes", exc_info=True)
+        logger.debug("Unexpected error while extracting speaker notes")
         return None

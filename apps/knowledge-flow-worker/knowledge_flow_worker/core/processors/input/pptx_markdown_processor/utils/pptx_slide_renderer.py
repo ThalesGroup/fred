@@ -40,15 +40,20 @@ def render_pdf_pages_to_png(pdf_path: Path, slide_numbers: list[int], out_dir: P
     out_dir.mkdir(parents=True, exist_ok=True)
     if not slide_numbers:
         return {}
-    result = subprocess.run(  # nosec B603 # fixed executable/script, paths passed as separate arguments
-        [sys.executable, str(Path(__file__).resolve()), str(pdf_path.resolve()), str(out_dir.resolve()), json.dumps(slide_numbers)],
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=RENDER_TIMEOUT_SECONDS,
-    )
+    try:
+        result = subprocess.run(  # nosec B603 # fixed executable/script, paths passed as separate arguments
+            [sys.executable, str(Path(__file__).resolve()), str(pdf_path.resolve()), str(out_dir.resolve()), json.dumps(slide_numbers)],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=RENDER_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        raise subprocess.TimeoutExpired("PDF renderer", RENDER_TIMEOUT_SECONDS) from None
+    except subprocess.CalledProcessError as exc:
+        raise subprocess.CalledProcessError(exc.returncode, "PDF renderer") from None
     if result.stderr:
-        logger.info("%s", result.stderr.strip())
+        logger.warning("PDF renderer emitted diagnostics")
     return {number: out_dir / f"slide_{number:03d}.png" for number in json.loads(result.stdout)}
 
 
@@ -59,7 +64,7 @@ def _render_in_child(pdf_path: Path, slide_numbers: list[int], out_dir: Path) ->
     with pdfium.PdfDocument(pdf_path) as doc:
         for number in dict.fromkeys(slide_numbers):
             if number < 1 or number > len(doc):
-                logger.warning("Requested slide %s is out of PDF page range for %s", number, pdf_path)
+                logger.warning("Requested slide %s is out of PDF page range", number)
                 continue
             page = doc[number - 1]
             try:

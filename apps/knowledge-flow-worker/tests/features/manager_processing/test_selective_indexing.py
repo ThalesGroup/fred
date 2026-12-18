@@ -347,3 +347,42 @@ def test_extraction_still_restores_original_and_every_predecessor_file(storage, 
     storage.worker().get_local_copy(SimpleNamespace(uid="writer"), metadata(descriptor), tmp_path)
     assert storage.originals == [descriptor.name]
     assert (tmp_path / "output/media/image.png").read_bytes() == b"image"
+
+
+@pytest.mark.parametrize("suffix", [".pptx", ".docx", ".doc", ".ppt", ".odt"])
+def test_original_workspace_path_does_not_contain_document_name(storage, descriptor, tmp_path, suffix):
+    descriptor.name = "private-customer-deal" + suffix
+    descriptor.stage = "extraction"
+    storage.seed({"policy.json": b"{}"})
+    worker = storage.worker()
+    worker.get_local_copy(SimpleNamespace(uid="writer"), metadata(descriptor), tmp_path)
+    files = list((tmp_path / "input").iterdir())
+    assert [file.name for file in files] == ["source" + suffix]
+
+
+@pytest.mark.parametrize("name", ["network-topology.png", "customer-call.mp3", "demo-session.mp4", "sales.csv", "Budget.XLSX", "notes.pdf"])
+def test_non_office_converter_inputs_keep_their_display_name(storage, descriptor, tmp_path, name):
+    descriptor.name = name
+    descriptor.stage = "extraction"
+    storage.seed({"policy.json": b"{}"})
+    storage.worker().get_local_copy(SimpleNamespace(uid="writer"), metadata(descriptor), tmp_path)
+    files = list((tmp_path / "input").iterdir())
+    assert [file.name for file in files] == [name]
+
+
+def test_restored_image_keeps_its_searchable_title_and_preview_filename(storage, descriptor, tmp_path, monkeypatch):
+    from knowledge_flow_worker.core.processors.input.image_processor.image_processor import ImageProcessor
+
+    descriptor.name = "network-topology.png"
+    descriptor.stage = "extraction"
+    storage.seed({"policy.json": b"{}"})
+    storage.worker().get_local_copy(SimpleNamespace(uid="writer"), metadata(descriptor), tmp_path)
+    source = next((tmp_path / "input").iterdir())
+    processor = ImageProcessor()
+    monkeypatch.setattr(processor._image_description, "describe", lambda *_args, **_kwargs: None)
+    result = processor.convert_file_to_markdown(source, tmp_path / "output", str(descriptor.work.document_id))
+    assert result["image_title"] == "network-topology"
+    assert processor.extract_file_metadata(source)["document_name"] == descriptor.name
+    markdown = (tmp_path / "output/output.md").read_text()
+    assert markdown.startswith("# network-topology\n")
+    assert "**Filename**: network-topology.png" in markdown

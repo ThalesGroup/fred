@@ -61,14 +61,12 @@ class LiteDocxToMdProcessor(BaseLiteMdProcessor):
         try:
             stat = file_path.stat()
             logger.info(
-                "extract start | name=%s size=%dB exists=%s suffix=%s",
-                file_path.name,
+                "extract start | file_type=docx size=%dB exists=%s",
                 stat.st_size,
                 file_path.exists(),
-                file_path.suffix,
             )
         except Exception as e:  # noqa: BLE001
-            logger.warning("Failed to stat input file %s: %s", file_path, e)
+            logger.warning("Failed to stat DOCX document: %s", type(e).__name__)
 
         # MarkItDown auto-detects file type and returns Markdown text.
         # Be defensive across versions: try common attributes, then fallback.
@@ -123,7 +121,7 @@ class LiteDocxToMdProcessor(BaseLiteMdProcessor):
                     len(md),
                 )
             except Exception as e:  # noqa: BLE001
-                logger.error(f"DOCX fallback extraction failed: {e}")
+                logger.error("DOCX fallback extraction failed: %s", type(e).__name__)
                 md = ""
 
         # Fred post-processing guarantees -------------------------------------
@@ -148,11 +146,10 @@ class LiteDocxToMdProcessor(BaseLiteMdProcessor):
         # We don't have true "pages" for DOCX; preserve the API by returning one page if requested
         pages = [LitePageMarkdown(page_no=1, markdown=md, char_count=len(md))] if opts.return_per_page else []
         logger.info(
-            "extract end | engine=%s final_len=%d pages=%d sample=%r",
+            "extract end | engine=%s final_len=%d pages=%d",
             engine,
             len(md),
             len(pages),
-            (md[:120].replace("\n", " ") if md else ""),
         )
 
         return LiteMarkdownResult(
@@ -174,7 +171,7 @@ class LiteDocxToMdProcessor(BaseLiteMdProcessor):
         try:
             from docx import Document  # type: ignore
         except Exception as e:  # noqa: BLE001
-            logger.error(f"python-docx not available for fallback: {e}")
+            logger.error("python-docx not available for fallback: %s", type(e).__name__)
             return ""
 
         doc = Document(str(file_path))
@@ -203,12 +200,11 @@ class LiteDocxToMdProcessor(BaseLiteMdProcessor):
 
         md = "\n\n".join(lines).strip()
         logger.info(
-            "fallback summary | paragraphs=%d tables=%d non_empty_rows=%d md_len=%d sample=%r",
+            "fallback summary | paragraphs=%d tables=%d non_empty_rows=%d md_len=%d",
             non_empty_paras,
             tbl_count,
             non_empty_rows,
             len(md),
-            (md[:120].replace("\n", " ") if md else ""),
         )
         return md
 
@@ -229,11 +225,11 @@ class LiteDocxMarkdownProcessor(BaseMarkdownProcessor):
         try:
             stat = file_path.stat()
             if stat.st_size <= 0:
-                logger.warning("LiteDocxMarkdownProcessor: DOCX %s is empty.", file_path)
+                logger.warning("LiteDocxMarkdownProcessor: DOCX document is empty.")
                 return False
             return True
         except Exception as e:  # noqa: BLE001
-            logger.error("LiteDocxMarkdownProcessor: invalid DOCX %s: %s", file_path, e)
+            logger.error("LiteDocxMarkdownProcessor: invalid DOCX document: %s", type(e).__name__)
             return False
 
     def extract_file_metadata(self, file_path: Path) -> dict:
@@ -248,7 +244,7 @@ class LiteDocxMarkdownProcessor(BaseMarkdownProcessor):
                 "title": file_path.stem,
             }
         except Exception as e:  # noqa: BLE001
-            logger.error("LiteDocxMarkdownProcessor: error extracting metadata from %s: %s", file_path, e)
+            logger.error("LiteDocxMarkdownProcessor: error extracting metadata from document: %s", type(e).__name__)
             return {"document_name": file_path.name, "error": str(e)}
 
     def convert_file_to_markdown(self, file_path: Path, output_dir: Path, document_uid: str | None) -> dict:
@@ -266,8 +262,8 @@ class LiteDocxMarkdownProcessor(BaseMarkdownProcessor):
             engine = (result.extras or {}).get("engine") if isinstance(result.extras, dict) else None
             message = f"Lite DOCX conversion succeeded (engine={engine})" if engine else "Lite DOCX conversion succeeded."
         except Exception as exc:  # noqa: BLE001
-            logger.exception("LiteDocxMarkdownProcessor: conversion failed for %s", file_path)
-            raise InputConversionError(f"LiteDocxMarkdownProcessor failed for '{file_path.name}': {exc}") from exc
+            logger.error("LiteDocxMarkdownProcessor: conversion failed: %s", type(exc).__name__)
+            raise InputConversionError("LiteDocxMarkdownProcessor conversion failed") from None
 
         return {
             "doc_dir": str(output_dir),

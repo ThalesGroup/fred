@@ -10,7 +10,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { promptFixture, promptSummaryFixture } from "../../rework/components/pages/PromptsPage/weaverPromptFixtures";
 import { INSTANCE } from "../../rework/components/pages/TeamAgentsPage/weaverAgentFixtures";
 import { configureStore } from "@reduxjs/toolkit";
-import type { ImportBlueprintApiResponse, MeApiResponse, MySpacesApiResponse } from "./controlPlaneOpenApi";
+import type {
+  ImportBlueprintApiResponse,
+  MeApiResponse,
+  MySpacesApiResponse,
+  Space,
+  TeamDirectoryPage,
+} from "./controlPlaneOpenApi";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -1041,3 +1047,87 @@ it.each([
   expect(refetches.map(([request]) => new URL(request.url).pathname)).toEqual([refetched]);
   store.dispatch(api.util.resetApiState());
 });
+
+it.each(["operator", "other-owner"])(
+  "refreshes the team directory and memberships after creation for %s",
+  async (owner) => {
+    const { store, fetch } = setup([]);
+    const team: Space = {
+      id: "new-team",
+      kind: "team",
+      name: "New team",
+      parent_id: "org-a",
+      path: ["org-a", "new-team"],
+      description: "Automate the drafting of our reports.",
+      personal_owner: null,
+    };
+    const ownTeam = owner === "operator";
+    const memberships: MySpacesApiResponse = [
+      { ...team, organization_id: "org-a", roles: ["member", "owner"], has_process: false },
+    ];
+    const directory: TeamDirectoryPage = {
+      items: [
+        {
+          id: team.id,
+          name: team.name,
+          description: team.description,
+          is_member: ownTeam,
+          can_join: false,
+          joining_mode: "invite_only",
+          visibility: "visible",
+          member_count: 1,
+          owner_count: 1,
+          owners: [{ id: owner, display_name: owner }],
+        },
+      ],
+      total: 1,
+    };
+    let created = false;
+    const teamsPath = "/control-plane/v1/organizations/org-a/teams";
+    const spacesPath = "/control-plane/v1/me/spaces";
+    fetch.mockImplementation(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      let body: unknown;
+      if (path === "/control-plane/v1/spaces" && request.method === "POST") {
+        created = true;
+        body = team;
+      } else if (path === teamsPath) {
+        body = created ? directory : { items: [], total: 0 };
+      } else {
+        body = created && ownTeam ? memberships : [];
+      }
+      return new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } });
+    });
+    const teams = store.dispatch(api.endpoints.organizationTeams.initiate({ organizationId: "org-a" }));
+    const spaces = store.dispatch(api.endpoints.mySpaces.initiate());
+    const callsTo = (path: string) =>
+      fetch.mock.calls.filter(([request]) => new URL(request.url).pathname === path).length;
+    try {
+      await Promise.all([teams.unwrap(), spaces.unwrap()]);
+      const createSpace = {
+        kind: "team" as const,
+        parent_id: "org-a",
+        name: team.name,
+        description: team.description,
+        members: [{ user: owner, roles: ["owner" as const] }],
+      };
+      await store.dispatch(api.endpoints.createSpace.initiate({ createSpace })).unwrap();
+      await vi.waitFor(() => {
+        expect(callsTo(teamsPath)).toBe(2);
+        expect(callsTo(spacesPath)).toBe(2);
+        expect(api.endpoints.organizationTeams.select({ organizationId: "org-a" })(store.getState()).data).toEqual(
+          directory,
+        );
+        // A creator choosing someone else must not acquire implicit membership from the cache refresh.
+        expect(api.endpoints.mySpaces.select()(store.getState()).data).toEqual(ownTeam ? memberships : []);
+      });
+      const request = fetch.mock.calls.find(([request]) => request.method === "POST")![0];
+      expect(await request.json()).toEqual(createSpace);
+      expect(callsTo("/control-plane/v1/teams")).toBe(0);
+    } finally {
+      teams.unsubscribe();
+      spaces.unsubscribe();
+      store.dispatch(api.util.resetApiState());
+    }
+  },
+);

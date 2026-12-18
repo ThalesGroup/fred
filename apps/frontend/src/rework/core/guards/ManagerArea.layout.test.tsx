@@ -54,6 +54,8 @@ vi.mock("@core/hooks/useWorkingOrganization", () => ({
   }),
 }));
 vi.mock("../../features/onboarding/TutorialHost", () => ({ default: () => null }));
+// Creation is covered by its dialog tests; this suite verifies shell identity and switcher focus.
+vi.mock("@components/pages/TeamSettingsPage/SpaceCreationDialog", () => ({ default: () => null }));
 import ManagerArea from "./ManagerArea";
 import MainLayout from "@shared/layouts/MainLayout/MainLayout";
 
