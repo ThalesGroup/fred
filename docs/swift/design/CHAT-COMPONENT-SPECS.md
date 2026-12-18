@@ -166,7 +166,8 @@ Hint text: `"Les agents Fred peuvent faire des erreurs · Shift+Entrée pour sau
 Progressive-disclosure component that renders the agent's internal reasoning
 and tool usage. It uses a vertical timeline within an `AssistantTurn`.
 Confirmed assistant progress messages divide the turn into activity sections.
-Each section starts collapsed, retains its own disclosure choice and shows its
+These messages convey user-relevant findings, explain decisions and acknowledge
+clarifications during ongoing work. Each section starts collapsed, retains its own disclosure choice and shows its
 static summary once the next progress message closes it. The active section
 shows its current status:
 

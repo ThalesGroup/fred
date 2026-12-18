@@ -81,8 +81,9 @@ started. Retries within the same activity keep its label. The line shows
 **Awaiting confirmation** during an approval pause. Select the line to open
 the activity's execution trace.
 
-During longer tasks, the agent can write short progress messages about what it
-has done and what it will do next. Each message closes the preceding activity
+During longer tasks, the agent can briefly explain its findings, decisions and
+how it takes a clarification into account while continuing to work. Each
+progress message closes the preceding activity
 with its duration summary. The next tool starts a new activity line, even when
 it uses the same tool. The messages remain in the chat after the reply.
 

@@ -17,9 +17,9 @@ Use the normal deployment prerequisites.
 
 ## Configuration
 
-The default platform instructions encourage concise updates during meaningful
-steps. Deployments with custom platform instruction files can keep their existing
-file. The runtime recognizes genuine assistant preambles whenever they occur.
+The default platform instructions encourage concise, conversational updates
+about findings, decisions and the effect of user clarifications. Deployments
+with custom platform instruction files can keep their existing file. The runtime recognizes genuine assistant preambles whenever they occur.
 
 ## Upgrade
 
@@ -32,7 +32,9 @@ Start a multi-step agent task. When an assistant progress message arrives before
 a tool round, verify that it appears between the previous and next compact activity
 sections. Open individual sections to inspect their reasoning and tools. Confirm
 that successive progress messages remain visible after the final answer, after
-reopening the conversation and in conversation search.
+reopening the conversation and in conversation search. Clarify a requirement
+during a longer task and verify that the agent acknowledges the change and
+explains its approach as it continues working.
 
 ## Rollback
 

@@ -5895,11 +5895,15 @@ rank, `thought_id`, text and metadata as before, and keeps one assistant final
 per exchange. Earlier saved preambles remain in the reasoning trace because
 their records do not distinguish them from native reasoning.
 
-The shipped platform instructions encourage short, factual updates in the user's
-language before meaningful tool rounds. The main model produces them as ordinary
-assistant text, and ordinary retries need no repeated narration. No additional
-model invocation is needed. A pod with custom instructions can continue to
-produce progress whenever it emits a genuine preamble.
+The shipped platform instructions encourage a natural, concise synthesis of
+user-relevant findings, their implications and the rationale for significant
+decisions. They also guide the model to acknowledge corrections or clarifications
+during ongoing work and explain how they affect its approach. Updates are
+typically one or two sentences in the user's language, without a recurring
+status formula. The main model produces them as ordinary assistant text before
+meaningful tool rounds and continues the task. No additional model invocation
+is needed. A pod with custom instructions can continue to produce progress
+whenever it emits a genuine preamble.
 
 Managed chat commits a marked preamble when its thought block closes and
 removes the provisional assistant text from the same exchange in that update.

@@ -86,8 +86,9 @@ lancé. Le nom reste affiché pendant les relances au sein d'une même activité
 La ligne indique **En attente de confirmation** lors d'une demande de validation.
 Sélectionnez-la pour déplier le détail de cette activité.
 
-Pendant une tâche longue, l'agent peut publier de brefs messages d'avancement
-pour expliquer ce qu'il a fait et ce qu'il prépare. Chaque message clôt
+Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,
+ses décisions et la prise en compte d'une précision, tout en poursuivant le
+travail. Chaque message d'avancement clôt
 l'activité précédente avec son récapitulatif de durée. Le prochain outil démarre
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Les messages
 restent dans le chat après la réponse.
