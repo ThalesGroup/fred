@@ -5960,3 +5960,76 @@ percentiles can differ between engines because OpenSearch uses estimates.
 The KPI backfill command writes to OpenSearch only. Keep both connections
 configured across a cutover or rollback while both retain identifiable events.
 Session erasure covers the retained history as well as the active store.
+
+## 79. Contract Notes - compliance inventory export (2026-12-15)
+
+`GET /control-plane/v1/admin/compliance/export` requires
+`organization.can_export_compliance` and the caller's own credential.
+OpenFGA grants that permission to `compliance_officer` and `platform_admin`.
+Platform administrators can grant and revoke the delegated role through the
+existing platform-role endpoints (see Section 43).
+
+The route returns a non-cacheable ZIP with three XLSX workbooks. The agent
+workbook takes its filename from `agents_nickname_plural` in lowercase.
+The default filename `agents.xlsx` is used when the label yields an unusable
+name or collides with another archive entry. The authenticated bootstrap
+projects `compliance_officer` in `platform_roles`
+and reports `compliance_export_available` when ReBAC is enforced. The
+administration page uses both signals. Each replica admits two concurrent
+exports from assembly through delivery. Further requests receive 429 until
+a slot frees up. A successful assembly emits `compliance.inventory.exported`
+with the actor and aggregate counts.
+
+- Teams use the collaborative team registry. The member count is the union
+  of effective membership roles. Accepted administrators and editors are
+  listed independently, so a person with both roles appears in both columns.
+  Other members are the people who hold neither role. Details come from the
+  configured directory. The teams workbook contains one filterable row per
+  team with the team name first and one column for each roster or agent list.
+  Lists use pipe-delimited CSV when they exceed Excel's line break limit.
+  If a list exceeds the cell text limit or administrator contacts cannot be
+  displayed in aligned lines, the cell refers to **List details**, which
+  contains the complete list with a filter by team and list. Both
+  inventories place administrator names beside their email addresses. The
+  agent workbook uses paired continuation columns for overflowing contacts.
+  [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits).
+  Agent creators and editors use the same directory for `Creator name` and
+  `Last editor name`.
+- Agents use the registered managed instances. `Agent enabled` reflects the
+  stored enablement flag. `Agent status` gives precedence to suspension. A
+  deleted instance leaves the inventory. One filterable row per instance starts
+  with the agent name and includes creation and modification timestamps and
+  usage totals for the selected period. Assigned capabilities come from the
+  saved selection or the template defaults. Active tools are the advertised
+  catalog tools activated by that selection or inherited platform defaults,
+  subject to the team's capability grants and the agent's current status.
+  The export reads one catalog per used runtime and checks each distinct
+  team and tool pair with bounded concurrency. A missing catalog or failed
+  check marks the affected tool data as unavailable. All workbooks omit
+  internal inventory and account IDs.
+- `usage.xlsx` has filterable **Period** and **By month** sheets. Each lists
+  one row per managed instance with its name and owning team. The active KPI
+  store aggregates `agent.turn_completed` for the exported instances, by
+  instance for the full period and separately by instance and month. Each
+  month contributes five columns to
+  **By month**, for example `2026-10 Tokens used`. Use `months` for
+  1 through 12 completed calendar months, or pass `since` and `until` together
+  for a custom period. With no parameters the period has 12 completed months.
+  Custom dates follow Europe/Paris and include both selected days. Use `until=now`
+  for the server time at export. A custom period ending today also stops at
+  the export time. The usage workbook's **About** worksheet records the
+  generation time, the exact inclusive start and exclusive end, and the
+  availability of both aggregations. An export above 100,000 agent-month
+  combinations or Excel's column limit
+  returns 413.
+  `Conversations` counts distinct observed sessions at the worksheet's grain.
+  `Unique users` counts an account once per agent and month. On **Period**,
+  `Unique users over the period` counts each account once per agent across all
+  selected dates. `Conversation turns` counts recorded KPI
+  events, including the segments of a resumed exchange. `Tokens used` sums
+  input and output tokens. `Compute time (minutes)` sums the recorded duration
+  of the KPI events. All workbooks use English data headers. Missing coverage remains
+  blank. OpenSearch estimates distinct counts and PostgreSQL counts known IDs
+  exactly. Period and monthly usage use independent reads of the same bounds,
+  so recently ingested events can appear in one view first. If one aggregation
+  fails, its cells stay blank and the other aggregation remains available.

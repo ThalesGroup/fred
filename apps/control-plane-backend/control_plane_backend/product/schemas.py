@@ -95,6 +95,10 @@ class FrontendBootstrap(BaseModel):
             "When false they answer 503, so the frontend hides KPI surfaces."
         ),
     )
+    compliance_export_available: bool = Field(
+        default=False,
+        description="Whether the deployment supports the compliance inventory export.",
+    )
     feature_flags: FrontendFeatureFlags
     permissions: PermissionSummary
     upload_warning: UploadWarning | None = Field(

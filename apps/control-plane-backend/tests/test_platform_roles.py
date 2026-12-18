@@ -586,6 +586,7 @@ async def test_list_reports_every_role_from_its_own_direct_tuples():
         holders={
             PlatformRoleRelation.TEAM_MANAGER: {OTHER_UID},
             PlatformRoleRelation.PROMPT_EDITOR: {OTHER_UID},
+            PlatformRoleRelation.COMPLIANCE_OFFICER: {OTHER_UID},
         }
     )
     response = await list_platform_roles(
@@ -595,6 +596,7 @@ async def test_list_reports_every_role_from_its_own_direct_tuples():
     assert set(by_uid[OTHER_UID].relations) == {
         PlatformRoleRelation.TEAM_MANAGER,
         PlatformRoleRelation.PROMPT_EDITOR,
+        PlatformRoleRelation.COMPLIANCE_OFFICER,
     }
 
 

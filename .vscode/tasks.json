@@ -17,8 +17,8 @@
       "label": "Database migrations [env local]",
       "hide": true,
       "type": "process",
-      "command": "env",
-      "args": ["-u", "CONFIG_FILE", "-u", "DATABASE_URL", "-u", "ALEMBIC_CONFIG_FILE", "make", "db-upgrade"],
+      "command": "/bin/bash",
+      "args": ["-c", "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make db-upgrade"],
       "options": { "cwd": "${workspaceFolder}" },
       "group": "build",
       "problemMatcher": []
@@ -144,10 +144,10 @@
       "label": "Database migrations [env prod]",
       "hide": true,
       "type": "process",
-      "command": "env",
+      "command": "/bin/bash",
       "args": [
-        "-u", "CONFIG_FILE", "-u", "DATABASE_URL", "-u", "ALEMBIC_CONFIG_FILE",
-        "make", "db-upgrade", "ALEMBIC_CONFIG_FILE=./config/configuration_prod.yaml"
+        "-c",
+        "unset CONFIG_FILE DATABASE_URL ALEMBIC_CONFIG_FILE; exec make db-upgrade ALEMBIC_CONFIG_FILE=./config/configuration_prod.yaml"
       ],
       "options": { "cwd": "${workspaceFolder}" },
       "group": "build",

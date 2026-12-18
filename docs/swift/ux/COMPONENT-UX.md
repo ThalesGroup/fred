@@ -6954,3 +6954,27 @@ title, and description. Choosing a card starts the export. Full export includes
 original evidence where consent covers it and masked evidence elsewhere. For
 a single unshared conversation, the Full export card is disabled and explains
 why. The dialog reports a changed selection or grant and prompts for a retry.
+
+## Admin Compliance (2026-12-15)
+
+Platform administrators and holders of **Compliance officer** see
+**Compliance** in Administration. Compliance is the landing page for a user
+whose only platform role is Compliance officer. Platform administrators manage
+the role from **Platform roles**.
+
+Compliance uses the Analytics `TimeRangeSelector` with Europe/Paris calendar
+dates. It offers the last completed month, the last 12 completed months, a
+month timeline and a custom period with an inclusive end date or **Until now**
+for usage through the download time.
+**Download ZIP export** retrieves three workbooks with English data headers.
+The teams inventory starts with the team name and uses one column for each
+list. People who hold both administrator and editor roles appear in both
+columns. Cells that exceed Excel's text or contact display capacity refer to
+**List details**.
+The agent inventory starts with the agent name and includes assigned
+capabilities, active catalog tools and period totals. Its filename uses the
+configured plural label in lowercase. Both inventories place administrator
+names and emails in adjacent columns. `usage.xlsx` contains **Period** and
+**By month** worksheets with one row per agent, plus **About** with generation
+details. **Period** counts each user once per agent across the selected dates.
+**By month** counts each user once per agent in each month of use.

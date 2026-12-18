@@ -123,16 +123,17 @@ If it is unavailable, contact your administrator. See
 
 ## Platform roles
 
-Five roles exist outside teams. They carry cross-cutting responsibilities and
-**give no access to a team's data**:
+Platform roles grant permissions for shared administrative tasks. Team roles
+govern membership and permissions within each team.
 
-| Role                       | Responsibility                                                                                 |
-| -------------------------- | ---------------------------------------------------------------------------------------------- |
-| **Platform admin**         | Everything below, plus deleting a team, managing users, and rescuing a team left with no Admin |
-| **Team manager**           | Creating teams and seeing the list of all teams                                                |
-| **Feature manager**        | Opening or closing the functions available to each team                                        |
-| **Platform prompt editor** | Editing the shared instructions added to every agent                                           |
-| **Platform observer**      | Reading platform-wide usage indicators                                                         |
+| Role                       | Responsibility                                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| **Platform admin**         | Everything below, plus deleting a team, managing users, and rescuing a team left with no Admin               |
+| **Team manager**           | Creating teams and seeing the list of all teams                                                              |
+| **Feature manager**        | Opening or closing the functions available to each team                                                      |
+| **Platform prompt editor** | Editing the shared instructions added to every agent                                                         |
+| **Platform observer**      | Reading platform-wide usage indicators                                                                       |
+| **Compliance officer**     | Downloading team and agent inventories and usage reports from [Compliance](/help/en/features/administration) |
 
 > **A platform role never replaces a team role.** A platform admin with no role
 > in your team cannot touch its agents. And nobody, whatever their role, reads

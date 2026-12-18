@@ -5,6 +5,11 @@ description: Add or update a guided tutorial in Fred's frontend. Use for tours s
 
 # Add or update a guided tour
 
+Follow the [guided tutorial workflow](../../../AGENTS.md#guided-tutorials).
+Ask the developer once per branch whether they want a new tour if they have
+yet to decide. Create a new tour only when they opt in. Continue feature work
+and maintain affected tours while the decision is pending.
+
 Check which tours already cover the user's goal or touch the changed UI, including
 shared navigation. Extend the existing tour when the goal stays the same.
 
