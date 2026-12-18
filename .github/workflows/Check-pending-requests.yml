@@ -149,6 +149,8 @@ jobs:
               - 'scripts/makefiles/node.mk'
               - '.github/workflows/Check-pending-requests.yml'
               - '.github/workflows/Publish-frontend-packages.yml'
+              - '.github/workflows/Publish-packages.yml'
+              - '.github/workflows/Release-frontend-package.yml'
               - '.github/scripts/frontend-release-workflow.mjs'
             agentic:
               - 'agentic-backend/**'

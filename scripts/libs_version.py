@@ -136,6 +136,20 @@ def candidates(root: Path, base: str) -> dict[str, list[str]]:
     return result
 
 
+def dependency_floor(specifier: str) -> str:
+    """Setuptools can reorder the bounds of a Weaver dependency."""
+    parts = sorted(specifier.replace(" ", "").split(","))
+    floor = parts[-1].removeprefix(">=")
+    expected = [f">={floor}"]
+    if floor.startswith("5."):
+        expected.insert(0, "<6")
+    if parts != expected or not PATCH.fullmatch(floor):
+        raise ValueError(
+            f"{specifier}: expected only a single stable floor and <6 for 5.x"
+        )
+    return floor
+
+
 def rewrite(text: str, version: str, floors: dict[str, str]) -> str:
     """Set one project's version and only selected internal dependency floors."""
     table = PROJECT_TABLE.search(text)
@@ -152,20 +166,15 @@ def rewrite(text: str, version: str, floors: dict[str, str]) -> str:
 
     def floor(match: re.Match[str]) -> str:
         name, extras, specifier = match.group(1), match.group(2) or "", match.group(3)
-        if not re.fullmatch(r">=\s*[^,;\s]+", specifier):
-            raise ValueError(
-                f"{name}{extras}{specifier}: only a single `>=` floor is rewritten"
-            )
-        old_floor = specifier[2:].strip()
-        if PATCH.fullmatch(old_floor) is None:
-            raise ValueError(f"{name}{extras}{specifier}: expected a stable floor")
+        old_floor = dependency_floor(specifier)
         if tuple(map(int, old_floor.split("."))) > tuple(
             map(int, floors[name].split("."))
         ):
             raise ValueError(
                 f"{name}{extras}{specifier}: floor exceeds prepared {floors[name]}"
             )
-        return f'"{name}{extras}>={floors[name]}"'
+        upper = ",<6" if floors[name].startswith("5.") else ""
+        return f'"{name}{extras}>={floors[name]}{upper}"'
 
     return requirement.sub(floor, text)
 

@@ -1,0 +1,238 @@
+name: Publish release packages
+
+on:
+  push:
+    tags: ['code/v5.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  migration-guide:
+    if: >-
+      github.event_name == 'push' && github.event.created &&
+      !github.event.deleted && !github.event.forced &&
+      github.repository == 'ThalesGroup/fred'
+    uses: ./.github/workflows/Validate-release-migration.yml
+
+  baseline:
+    needs: migration-guide
+    if: >-
+      !cancelled() && (needs.migration-guide.result == 'success' ||
+      github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.base.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+      - name: Resolve the previous stable Weaver package release
+        id: base
+        run: |
+          args=()
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^code/v5\.[0-9]+\.[0-9]+$ ]]
+            git merge-base --is-ancestor HEAD refs/remotes/origin/weaver
+            args=(--version "${GITHUB_REF_NAME#code/v}")
+          else
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          fi
+          base=$(uv run --project libs/fred-pod --locked --no-dev \
+            python scripts/migration_guides.py baseline "${args[@]}")
+          [[ "$base" == initial || "$base" =~ ^code/v5\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$base" >> "$GITHUB_OUTPUT"
+          echo "Weaver package baseline: $base" >> "$GITHUB_STEP_SUMMARY"
+
+  python-archives:
+    needs: baseline
+    if: "!cancelled() && needs.baseline.result == 'success'"
+    runs-on: ubuntu-24.04
+    outputs:
+      attempt: ${{ github.run_attempt }}
+      tags: ${{ steps.capabilities.outputs.tags }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+      - name: Check capability tags before uploading
+        id: capabilities
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+        run: |
+          tags=$(make --no-print-directory plan-capability-tags)
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "New capability tags: ${tags:-none}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build and compare all distributions with PyPI
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+        run: make publish-libs-dry-run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions-${{ github.run_attempt }}
+          path: libs/**/target/dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  pypi:
+    needs: [baseline, python-archives]
+    if: github.event_name == 'push'
+    environment: pypi
+    concurrency:
+      group: fred-pypi-publish
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.13.5'
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions-${{ needs.python-archives.outputs.attempt }}
+          path: libs
+      - name: Publish pending Python distributions in dependency order
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+          PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: make publish-built-libs
+
+  capability-tags:
+    needs: [python-archives, pypi]
+    if: github.event_name == 'push' && needs.python-archives.outputs.tags != ''
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Tag published capability versions on the release commit
+        env:
+          TAGS: ${{ needs.python-archives.outputs.tags }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          read -ra tags <<< "$TAGS"
+          refs=()
+          for tag in "${tags[@]}"; do
+            [[ "$tag" =~ ^fred-capability-[a-z0-9-]+/v5\.[0-9]+\.[0-9]+$ ]]
+            ref="refs/tags/$tag"
+            if git show-ref --verify --quiet "$ref"; then
+              [[ "$(git cat-file -t "$ref")" == tag ]] || {
+                echo "::error::$tag must be an annotated tag"
+                exit 1
+              }
+              [[ "$(git rev-parse "$ref^{commit}")" == "$GITHUB_SHA" ]] || {
+                echo "::error::$tag already points to another commit"
+                exit 1
+              }
+              continue
+            fi
+            git tag -a "$tag" -m "$tag" "$GITHUB_SHA"
+            refs+=("$ref:$ref")
+          done
+          if (( ${#refs[@]} )); then
+            git push --atomic origin "${refs[@]}"
+          fi
+
+  npm-plan:
+    needs: baseline
+    if: "!cancelled() && needs.baseline.result == 'success'"
+    runs-on: ubuntu-24.04
+    outputs:
+      packages: ${{ steps.select.outputs.packages }}
+      ui-preview: ${{ steps.preview.outputs.checked }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --global npm@11.19.0
+      - run: npm ci --ignore-scripts
+        working-directory: libs/frontend
+      - name: Select increased npm versions
+        id: select
+        working-directory: libs/frontend
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+        run: |
+          packages=$(node scripts/release-selection.mjs "$BASE_TAG")
+          echo "packages=$packages" >> "$GITHUB_OUTPUT"
+          echo "Selected npm packages: $packages" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preview the first UI archive before its token peer is public
+        id: preview
+        if: github.event_name == 'workflow_dispatch' && needs.baseline.outputs.tag == 'initial'
+        working-directory: libs/frontend
+        run: |
+          node --input-type=module <<'JS'
+          import { packUi } from "./scripts/pack-ui.mjs";
+          import { inspectExactVersion } from "./scripts/npm-release.mjs";
+          const { evidence } = await packUi({ validate: true });
+          const { name, version, integrity } = evidence.packResult;
+          if (!integrity) throw new Error("Missing UI archive integrity");
+          const { state } = await inspectExactVersion({ name, version, integrity });
+          if (!["absent", "matching"].includes(state)) throw new Error(`${name}@${version}: ${state}`);
+          console.log(`${name}@${version}: ${state}`);
+          JS
+          echo "checked=true" >> "$GITHUB_OUTPUT"
+          echo "UI archive checked. Published peer and browser checks run after design-tokens ships." >> "$GITHUB_STEP_SUMMARY"
+
+  design-tokens:
+    needs: npm-plan
+    if: >-
+      !cancelled() && needs.npm-plan.result == 'success' &&
+      contains(fromJSON(needs.npm-plan.outputs.packages), 'design-tokens')
+    uses: ./.github/workflows/Release-frontend-package.yml
+    with:
+      release: true
+      package: design-tokens
+
+  iframe-sdk:
+    needs: npm-plan
+    if: >-
+      !cancelled() && needs.npm-plan.result == 'success' &&
+      contains(fromJSON(needs.npm-plan.outputs.packages), 'iframe-sdk')
+    uses: ./.github/workflows/Release-frontend-package.yml
+    with:
+      release: true
+      package: iframe-sdk
+
+  ui:
+    needs: [npm-plan, design-tokens]
+    if: >-
+      !cancelled() && needs.npm-plan.result == 'success' &&
+      needs.npm-plan.outputs.ui-preview != 'true' &&
+      (needs.design-tokens.result == 'success' || needs.design-tokens.result == 'skipped') &&
+      contains(fromJSON(needs.npm-plan.outputs.packages), 'ui')
+    uses: ./.github/workflows/Release-frontend-package.yml
+    with:
+      release: true
+      package: ui

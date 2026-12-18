@@ -403,12 +403,13 @@ class Repo:
                     tags[tag] = commit
         return tags
 
-    def baseline(self, explicit=None, target=None):
+    def baseline(self, explicit=None, target=None, *, packages=False):
         boundary = self.policy["activation_base"]
         releases = {
             tag: commit
             for tag, commit in self.release_tags().items()
             if tag[6:] != target
+            and (not packages or (tag.startswith("code/v5.") and "-" not in tag))
         }
         if explicit:
             if explicit == boundary:
@@ -433,7 +434,8 @@ class Repo:
                     "Multiple release tags on baseline commit; supply --base",
                 )
                 return tags[commit][0]
-        return boundary
+        # The policy boundary and prereleases already carry 5.0.0 manifests.
+        return "initial" if packages else boundary
 
     def notes(self, baseline=None):
         old = self.note_paths(baseline) if baseline else set()
@@ -724,7 +726,9 @@ def verify_pair(repo, target, attempts=1, delay=5):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check-pr", "plan", "generate", "verify"))
+    parser.add_argument(
+        "command", choices=("check-pr", "plan", "generate", "verify", "baseline")
+    )
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--worktree", action="store_true")
@@ -743,13 +747,21 @@ def main(argv=None):
         if args.command in ("generate", "verify"):
             require(args.version, "generate/verify requires --version")
         base = args.base
-        if args.command == "verify" and base is None:
+        if args.command in ("verify", "baseline") and args.version and base is None:
             saved = repo.read(f"{repo.releases_dir}/v{args.version}/migration.md")
             match = re.search(
                 r"^Report baseline: `(code/v[^`]+|[0-9a-f]{40})`$", saved, re.M
             )
             require(match is not None, "Guide is missing its release baseline")
             base = match[1]
+        if args.command == "baseline":
+            if args.version:
+                require(
+                    base == repo.baseline(target=args.version),
+                    "Report baseline must match the preceding Weaver release",
+                )
+            print(repo.baseline(target=args.version, packages=True))
+            return 0
         plan, notes = release_plan(repo, base, args.version)
         print(json.dumps(plan, indent=2))
         require(

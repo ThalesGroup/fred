@@ -15,7 +15,11 @@ RELEASE_VALIDATOR ?= $(shell git rev-parse --show-toplevel)/scripts/validate_pyt
 ##@ Publish
 
 .PHONY: build
-build: dev ## Build sdist and wheel into target/dist/
+# A supplied uv builds in isolation without installing every project's dev extras.
+ifeq ($(UV),$(VENV)/bin/uv)
+build: dev
+endif
+build: ## Build sdist and wheel into target/dist/
 	@echo "🔨 Building $(PROJECT_NAME) $(VERSION)..."
 	@rm -rf $(TARGET)/dist
 	$(UV) build --out-dir $(TARGET)/dist

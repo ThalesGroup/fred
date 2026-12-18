@@ -137,6 +137,16 @@ source = { editable = "../../libs/capabilities/fred-capability-documents" }
 
 
 class RewriteTest(unittest.TestCase):
+    def test_weaver_floor_preserves_major_bound_and_extras(self) -> None:
+        source = (
+            '[project]\nname = "fred-capability-x"\nversion = "5.0.0"\n'
+            'dependencies = ["fred-sdk[agents]>=5.0.0,<6"]\n'
+        )
+        result = rewrite(source, "5.0.1", {"fred-sdk": "5.0.1"})
+        self.assertIn('"fred-sdk[agents]>=5.0.1,<6"', result)
+        with self.assertRaisesRegex(ValueError, "expected only a single"):
+            rewrite(source.replace(",<6", ""), "5.0.1", {"fred-sdk": "5.0.1"})
+
     def test_selected_floors_and_project_version_only(self) -> None:
         source = """[project]
 name = "fred-capability-x"
@@ -312,7 +322,7 @@ class PrepareTest(unittest.TestCase):
         runtime.write_text(
             runtime.read_text()
             .replace("fred-core>=4.5.0", "fred-core>=2.0.4")
-            .replace("fred-sdk[agents]>=4.5.0", "fred-sdk[agents]>=5.6.7")
+            .replace("fred-sdk[agents]>=4.5.0", "fred-sdk[agents]>=5.6.7,<6")
         )
         run_git(self.root, "add", ".")
         run_git(self.root, "commit", "-qm", "independent baselines")
