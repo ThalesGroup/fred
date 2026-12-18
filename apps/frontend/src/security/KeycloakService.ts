@@ -258,7 +258,9 @@ const GetUserFullName = (): string | null => {
 
 const GetUserGivenName = (): string | null => {
   if (!isSecurityEnabled) return DEV_USERNAME;
-  return GetTokenParsed()?.given_name || null;
+  const givenName: string | undefined = GetTokenParsed()?.given_name;
+  // Directories mix "DANIEL" and "Daniel": show "Daniel", "Jean-Pierre".
+  return givenName ? givenName.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (c) => c.toUpperCase()) : null;
 };
 
 const GetUserMail = (): string | null => {
