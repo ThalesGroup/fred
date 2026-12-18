@@ -19,10 +19,42 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import validate_python_release as release_validator  # noqa: E402
+from capability_tags import plan as plan_tags  # noqa: E402
+from libs_version import git  # noqa: E402
 from validate_python_release import check_floors, validate  # noqa: E402
 
 
 class PublishLibsTest(unittest.TestCase):
+    def test_capability_tag_plan_preserves_the_original_release(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            git(root, "init", "-q")
+            git(root, "config", "user.name", "Test")
+            git(root, "config", "user.email", "test@example.invalid")
+            package = Path("libs/capabilities/fred-capability-example")
+            (root / package).mkdir(parents=True)
+            manifest = root / package / "pyproject.toml"
+            manifest.write_text(
+                '[project]\nname = "fred-capability-example"\nversion = "1.2.3"\n'
+            )
+            git(root, "add", ".")
+            git(root, "commit", "-qm", "base")
+            base = "code/v1.0.0"
+            git(root, "tag", base)
+            original = "fred-capability-example/v1.2.3"
+            self.assertEqual(plan_tags(root, base, [package]), [original])
+            self.assertEqual(git(root, "tag"), base)
+            git(root, "tag", original)
+            self.assertEqual(plan_tags(root, base, [package]), [])
+            git(root, "commit", "--allow-empty", "-qm", "next release")
+            self.assertEqual(plan_tags(root, base, [package]), [])
+            manifest.write_text(manifest.read_text().replace("1.2.3", "1.2.4"))
+            bumped = "fred-capability-example/v1.2.4"
+            self.assertEqual(plan_tags(root, base, [package]), [bumped])
+            git(root, "tag", bumped, base)
+            with self.assertRaisesRegex(ValueError, "conflicts"):
+                plan_tags(root, base, [package])
+
     def test_directory_announcements_never_become_package_names(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             project = Path(temporary) / "project"
@@ -338,10 +370,11 @@ class ValidatePythonReleaseTest(unittest.TestCase):
                 return None
             releases = {
                 version: [
+                    {"packagetype": "sdist"},
                     {
                         "packagetype": "bdist_wheel",
                         "url": f"{release_validator.PYPI}/wheel/{name}/{version}",
-                    }
+                    },
                 ]
                 for version in published[name]
             }
@@ -406,6 +439,26 @@ class ValidatePythonReleaseTest(unittest.TestCase):
         self.assertEqual(pending, [])
         self.assertIn("below 4.5.7", errors[0])
         self.assertIn("4.5.7 is the latest", errors[1])
+
+    def test_pypi_plan_keeps_maintenance_majors_independent(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            package = self._package(Path(temporary), "fred-core", version="4.6.1")
+            with self._pypi({"fred-core": {"4.6.0": b"", "5.0.0": b""}}):
+                self.assertEqual(
+                    release_validator.release_plan([package]), ([package], [])
+                )
+
+    def test_incomplete_pypi_release_blocks_tagging(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            package = self._package(Path(temporary), "fred-capability-x")
+            version = release_validator.project(package)["version"]
+            data = {"releases": {version: [{"packagetype": "bdist_wheel"}]}}
+            with patch.object(
+                release_validator, "fetch", return_value=json.dumps(data).encode()
+            ):
+                pending, errors = release_validator.release_plan([package])
+            self.assertEqual(pending, [])
+            self.assertIn("missing source archive", errors[0])
 
     def test_pypi_plan_resumes_after_a_partial_upload(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

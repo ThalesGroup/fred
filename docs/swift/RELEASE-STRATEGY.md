@@ -175,8 +175,10 @@ or expected.
 
 ## Publishing packages from CI
 
-Approving the stable tag pair authorizes public package uploads without a second
-approval. [Publish release packages](../../.github/workflows/Publish-packages.yml)
+Before creating any tags, the release skill asks the developer to approve the
+exact code, chart and capability tag names and the proposed package versions
+on the reviewed commit. This single approval authorizes automatic uploads.
+[Publish release packages](../../.github/workflows/Publish-packages.yml)
 runs on creation of `code/vX.Y.Z` in `ThalesGroup/fred`. It checks the paired
 tags, migration guide, Alembic inventory and commit ancestry on `swift`.
 The guide must point to the nearest stable release on the first-parent history.
@@ -228,6 +230,7 @@ make prepare-python-release BASE_TAG=code/vX.Y.Z \
   CAPABILITY_PACKAGES="fred-capability-documents" \
   CAPABILITY_MANIFESTS="libs/capabilities/fred-capability-documents/fred_capability_documents/document_summarize/capability.py"
 make publish-libs-dry-run BASE_TAG=code/vX.Y.Z
+make plan-capability-tags BASE_TAG=code/vX.Y.Z
 # Inspect the target/dist artifacts and the PyPI comparison before tag approval.
 ```
 
@@ -252,8 +255,10 @@ in `PYPI_PACKAGES`. CI builds the wheels and source archives once with
 `make publish-libs-dry-run`. A separate job downloads that run's artifacts
 and uses `make publish-built-libs` to recheck them against PyPI before upload.
 
-Pending packages include earlier versions still missing from PyPI. A version
-above PyPI's latest is eligible for upload. A version equal to PyPI's latest
+Pending packages include earlier versions still missing from PyPI. Compare
+against the latest stable PyPI version of the same major so Swift maintenance
+can continue after Weaver 5.x ships. A higher version is eligible for upload.
+An equal version must have both its source archive and wheel on PyPI and
 must build the published wheel, entry for entry (only `WHEEL` and `RECORD`,
 which stamp the build tool, may differ), or the release stops because a change
 shipped without a version bump. A version below PyPI's latest, a version that is
@@ -271,6 +276,20 @@ Wait for every
 consumer resolves the new package coordinates because the index is not immediate.
 Before publication, inspect each wheel's `METADATA` and contents under
 `target/dist/`.
+
+### Capability tags
+
+`make plan-capability-tags BASE_TAG=code/vX.Y.Z` previews all missing tags
+from the capability entries in `PYPI_PACKAGES`. Each tag uses the distribution
+version from `pyproject.toml`, for example `fred-capability-documents/v4.5.7`.
+Several capability manifests can share that distribution.
+
+After the full PyPI job succeeds, only the tag job gets `contents: write`.
+It creates annotated tags on the release commit and pushes them atomically.
+Previously tagged versions stay on their original commits. A conflicting tag
+blocks publication at preflight or fails the final push if it appeared during
+the run. Check the remote targets before rerunning a failed job. Never force
+an existing tag. Simulations show the planned names without writing any refs.
 
 External consumers such as `fred-samples`, DT Agents and Aegis may install with
 local sources disabled, so every referenced FRED coordinate must exist on PyPI

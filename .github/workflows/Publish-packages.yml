@@ -58,6 +58,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       attempt: ${{ github.run_attempt }}
+      tags: ${{ steps.capabilities.outputs.tags }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -69,6 +70,14 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.13.5'
+      - name: Check capability tags before uploading
+        id: capabilities
+        env:
+          BASE_TAG: ${{ needs.baseline.outputs.tag }}
+        run: |
+          tags=$(make --no-print-directory plan-capability-tags)
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+          echo "New capability tags: ${tags:-none}" >> "$GITHUB_STEP_SUMMARY"
       - name: Build and compare all distributions with PyPI
         env:
           BASE_TAG: ${{ needs.baseline.outputs.tag }}
@@ -108,6 +117,44 @@ jobs:
           BASE_TAG: ${{ needs.baseline.outputs.tag }}
           PYPI_TOKEN: ${{ secrets.PYPI_TOKEN }}
         run: make publish-built-libs
+
+  capability-tags:
+    needs: [python-archives, pypi]
+    if: github.event_name == 'push' && needs.python-archives.outputs.tags != ''
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Tag published capability versions on the release commit
+        env:
+          TAGS: ${{ needs.python-archives.outputs.tags }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          read -ra tags <<< "$TAGS"
+          refs=()
+          for tag in "${tags[@]}"; do
+            [[ "$tag" =~ ^fred-capability-[a-z0-9-]+/v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            ref="refs/tags/$tag"
+            if git show-ref --verify --quiet "$ref"; then
+              [[ "$(git rev-parse "$ref^{commit}")" == "$GITHUB_SHA" ]] || {
+                echo "::error::$tag already points to another commit"
+                exit 1
+              }
+              continue
+            fi
+            git tag -a "$tag" -m "$tag" "$GITHUB_SHA"
+            refs+=("$ref:$ref")
+          done
+          if (( ${#refs[@]} )); then
+            git push --atomic origin "${refs[@]}"
+          fi
 
   npm-plan:
     needs: baseline

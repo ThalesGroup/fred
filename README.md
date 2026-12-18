@@ -709,7 +709,9 @@ Select only changed capability packages and affected manifests; leave those
 arguments empty when none changed. `fred-pod` requires `POD_CHANGED=true` if its
 package changed. Review the version and lockfile diff before release approval.
 Stable `code/vX.Y.Z` tags automatically publish pending Python packages to PyPI
-and increased npm versions to `next` after validation. See the
+and increased npm versions to `next` after validation. CI tags each published
+capability distribution as `fred-capability-<name>/vX.Y.Z` using its own version.
+See the
 [release strategy](docs/swift/RELEASE-STRATEGY.md#publishing-packages-from-ci)
 for credentials, manual simulation and recovery.
 

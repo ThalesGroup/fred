@@ -253,8 +253,12 @@ libs-version-tests: ## Test independent Python release preparation offline
 publish-libs-tests: ## Test bulk publishing offline with fake packages
 	python3 -m unittest discover -s scripts/tests -p 'test_publish_libs.py'
 
+.PHONY: plan-capability-tags
+plan-capability-tags: ## List missing Git tags for the capability distributions
+	@python3 scripts/capability_tags.py --base "$(BASE_TAG)" $(filter libs/capabilities/%,$(PYPI_PACKAGES))
+
 # PyPI is the reference, not a tag: releases may skip a publication. A package
-# whose version is above PyPI's latest is uploaded; one at PyPI's latest must
+# whose version is above its major's latest is uploaded; a matching one must
 # build the published wheel, or its version was not raised and nothing is
 # uploaded. The check needs every package built, so each target builds them all.
 .PHONY: _build-libs

@@ -27,8 +27,9 @@ reviewed package versions. Installing those versions remains a consumer choice.
 
 ## Validation
 
-Check the package workflow summary, PyPI results and selected npm versions on
-`next`. A manual simulation must leave the registries unchanged.
+Check PyPI, the selected npm versions on `next` and the approved capability
+tags against the release commit. A manual simulation must leave both registries
+and all Git references unchanged.
 
 ## Rollback
 

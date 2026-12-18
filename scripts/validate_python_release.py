@@ -266,8 +266,8 @@ def compare_with_pypi(
 ) -> tuple[bool, list[str]]:
     """Decide whether one built package is to upload, against PyPI's releases.
 
-    A version above PyPI's latest is to upload, whatever releases were skipped.
-    PyPI's latest version is to skip, provided the built wheel is the published
+    Compare within the distribution's major so Weaver cannot block Swift patches.
+    Skip the latest matching version if the built wheel is the published
     one: a change shipped under an unchanged version is a forgotten bump.
     """
     if STABLE.fullmatch(version) is None:
@@ -276,8 +276,13 @@ def compare_with_pypi(
     if body is None:
         return True, []
     releases: dict[str, list[dict[str, str]]] = json.loads(body)["releases"]
+    major = version_key(version)[0]
     latest = max(
-        (value for value in releases if STABLE.fullmatch(value)),
+        (
+            value
+            for value in releases
+            if STABLE.fullmatch(value) and version_key(value)[0] == major
+        ),
         key=version_key,
         default=None,
     )
@@ -287,6 +292,8 @@ def compare_with_pypi(
         return True, []
     if version != latest:
         return False, [f"{name}: {version} is on PyPI but {latest} is the latest"]
+    if not any(file["packagetype"] == "sdist" for file in releases[version]):
+        return False, [f"{name}: missing source archive for {version} on PyPI"]
     stem = name.replace("-", "_")
     wheel = package_dir / "target" / "dist" / f"{stem}-{version}-py3-none-any.whl"
     published = next(

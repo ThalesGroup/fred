@@ -1,6 +1,6 @@
 ---
 name: push-release
-description: Prepare a Fred release in a PR targeting swift, validate Python versions and uv.lock files in PR CI, then tag the merged release after explicit approval.
+description: Prepare a Fred release targeting swift, validate packages and locks, then request approval of the exact release and capability versions before tagging.
 ---
 
 # Push Release Skill
@@ -9,7 +9,8 @@ Prepare a release on a topic branch targeting `swift`, then tag the merged commi
 on `swift`. A Fred release is **two annotated Git tags on the same commit** —
 `code/vX.Y.Z` and `chart/vX.Y.Z` — each
 driving its own CI workflow. This skill opens a PR ready for review with the release inputs and
-**waits for explicit developer approval before placing or pushing any tag.**
+**waits for explicit developer approval of every version to tag.** After
+successful PyPI publication, CI creates the approved capability tags separately.
 
 Ground truth for the mechanics: `docs/swift/RELEASE-STRATEGY.md`. Read it if anything below
 is ambiguous.
@@ -54,9 +55,9 @@ tags or publication.
   source migration notes, generated operator guide, prepared Python
   versions, affected capability manifest versions and synchronized locks. Order: edit,
   commit on topic branch, PR CI and review, merge, verify, approve tags, push tags.
-- **Stable tags also publish packages.** Before requesting tag approval, show
-  pending PyPI uploads and increased npm versions for `next`. The stable tag
-  triggers these uploads automatically. Release candidates skip them.
+- **Stable tags also publish packages.** Approval must cover the code and chart
+  tags, pending PyPI versions, proposed capability tags and npm versions for
+  `next`. Release candidates skip package publication and capability tagging.
 - **No pre-release Trivy scan.** Do not run `vulnerability-scan` as part of release
   preparation. Run it separately only when explicitly requested.
 - Tags are **annotated** (`git tag -a`), created on `HEAD` of the release branch. No promotion to
@@ -169,11 +170,12 @@ Build and validate the package artifacts without uploading:
 
 ```bash
 make publish-libs-dry-run BASE_TAG=code/vX.Y.Z
+make plan-capability-tags BASE_TAG=code/vX.Y.Z
 make -C libs/frontend node_modules
 node libs/frontend/scripts/release-selection.mjs code/vX.Y.Z
 ```
 
-Use the previous stable tag in both commands. Review the PyPI comparison and
+Use the previous stable tag throughout. Review the PyPI comparison and
 the selected npm packages with their independent versions. Check the
 [CI prerequisites](../../../docs/swift/RELEASE-STRATEGY.md#github-environment-setup)
 without printing credentials. Do not publish during tag preparation.
@@ -285,8 +287,7 @@ Show the developer the PR link and **full new `release.md` entry** verbatim, plu
   values, lockfile diff and Python artifact validation result,
 - the PR CI status, including locked dependency installation for affected Python
   modules and any changed `uv.lock` file not exercised by CI,
-- the two tags that will later be created (`code/vX.Y.Z`, `chart/vX.Y.Z`) and what
-  each publishes.
+- the two release tags, the planned capability tags and what each will publish.
 
 Wait for relevant PR checks to pass and for developer review before merge. The
 local `publish-libs-dry-run` validates package artifacts; do not claim PR CI ran
@@ -305,9 +306,20 @@ approved release inputs are present. Rerun `make release-plan` and the committed
 guide verification for the proposed version. Regenerate and review the Alembic
 head section from this merged commit. If the merge result or release range
 changed the version, guide, Python versions or locks, update through a follow-up
-PR and repeat review and CI. Present the merged commit, exact version and
-automatic public package uploads triggered by the stable code tag, then
-**stop for explicit go / no-go on the two tags**.
+PR and repeat review and CI.
+
+Fetch the current tags. For a stable release, repeat the Step 3 package dry run,
+`make plan-capability-tags BASE_TAG="$LAST"` and npm selection on the merged SHA.
+Show the commit, the full `code/v...` and `chart/v...` names, then a table with
+each package, previous version, proposed version, registry action and exact Git
+tag to create or retain. Use each capability's distribution version from
+`pyproject.toml`. List any `CapabilityManifest.version` changes separately.
+For a prerelease, show only the two release tags and state that packages are skipped.
+
+**Stop and ask the developer to approve the exact versions and tag names shown,
+including all automatic capability tags.** PR approval or permission to merge
+alone is insufficient. If the SHA, version list or tag plan changes, recompute
+it, present the differences and obtain fresh approval before creating any tag.
 
 ## Step 7 — tag and push (only after tag approval)
 
@@ -320,7 +332,8 @@ uv run --project libs/fred-pod --locked --no-dev python scripts/migration_guides
 git push origin "code/v$V" "chart/v$V"
 ```
 
-Both tags land on the reviewed merge commit on `swift`. Push the two tags **by name** —
+Leave the capability tags to CI after PyPI succeeds. Both release tags land on
+the reviewed merge commit on `swift`. Push the two tags **by name** -
 **never `git push --tags`**: it pushes every local tag missing on the remote, and GitHub
 **silently skips push events when more than three tags arrive in one push**, so neither release
 workflow fires (this bit the v2.1.11 cut — ~17 stale local tags rode along and both workflows
@@ -342,7 +355,10 @@ Check the tag names and the reviewed commit in the following runs.
 - `code/vX.Y.Z` → `.github/workflows/Build-and-push-docker.yml` (images to
   `ghcr.io/thalesgroup/fred-agent/*`).
 - Stable `code/vX.Y.Z` also triggers `.github/workflows/Publish-packages.yml`
-  for PyPI and npm. Check the selected and skipped packages in the run.
+  for PyPI and npm. Check the selected and skipped packages. Use
+  `git ls-remote --tags origin 'refs/tags/fred-capability-*/v*^{}'` to verify
+  that each newly approved annotated tag resolves to the same release commit.
+  Previously tagged versions must retain their original targets.
 - `chart/vX.Y.Z` → `.github/workflows/Package-and-push-charts.yml` (chart to
   `oci://ghcr.io/thalesgroup/fred-helm/fred`).
 

@@ -3,6 +3,7 @@
 import importlib.util
 import copy
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -463,6 +464,40 @@ class GitTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("previous stable release", result.stderr)
 
+    def test_capability_tags_are_annotated_atomic_and_retryable(self):
+        workflow = SCRIPT.parents[1] / ".github/workflows/Publish-packages.yml"
+        jobs = m.yaml.load(workflow.read_text(), Loader=m.yaml.BaseLoader)["jobs"]
+        command = jobs["capability-tags"]["steps"][-1]["run"]
+        head = self.git("rev-parse", "HEAD")
+        first = "fred-capability-documents/v4.5.7"
+        second = "fred-capability-mcp/v4.5.5"
+
+        def push(tags):
+            return subprocess.run(
+                ["bash", "-c", command],
+                cwd=self.root,
+                env={**os.environ, "GITHUB_SHA": head, "TAGS": tags},
+                text=True,
+                capture_output=True,
+            )
+
+        with tempfile.TemporaryDirectory() as remote:
+            self.git("init", "--bare", remote)
+            self.git("remote", "add", "origin", remote)
+            for other in ("code/v9.0.0", "fred-core/v4.6.1", "fred-capability-x/v1"):
+                self.assertNotEqual(push(other).returncode, 0)
+            self.assertEqual(self.git("ls-remote", "--tags", "origin"), "")
+            result = push(f"{first} {second}")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            published = self.git("ls-remote", "--tags", "origin")
+            for tag in (first, second):
+                self.assertIn(f"{head}\trefs/tags/{tag}^{{}}", published)
+            self.assertEqual(push(f"{first} {second}").returncode, 0)
+            self.git("tag", "fred-capability-other/v1.0.1", self.base)
+            result = push("fred-capability-new/v1.0.0 fred-capability-other/v1.0.1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.git("ls-remote", "--tags", "origin"), published)
+
     def test_prerelease_cannot_go_backwards(self):
         self.add_note("feature", "minor")
         self.commit("candidate")
@@ -525,6 +560,13 @@ class WorkflowTests(unittest.TestCase):
             [step["run"] for step in mutations], ["make publish-built-libs"]
         )
         self.assertEqual(mutations[0]["env"]["PYPI_TOKEN"], "${{ secrets.PYPI_TOKEN }}")
+        tags = jobs.pop("capability-tags")
+        self.assertEqual(tags["needs"], ["python-archives", "pypi"])
+        self.assertIn("github.event_name == 'push'", tags["if"])
+        self.assertEqual(tags["permissions"], {"contents": "write"})
+        self.assertNotIn("environment", tags)
+        self.assertNotIn("contents: write", m.yaml.safe_dump(jobs))
+        self.assertNotIn("permissions", upload)
 
     def test_publication_gates_and_attachments(self):
         root = SCRIPT.parents[1]
