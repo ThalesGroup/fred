@@ -12,14 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Picks the agents this agent may ask (#3799): those of its space and, for a
-// project agent, of its team. The card shows a short summary; the picker,
-// grouped by space, opens in a dialog whose choice applies on confirm.
-// Each pick is asked autonomously, or only when the user mentions it with `@`.
+// Which agents this agent may ask (#3799). By default, every agent at its
+// disposal where it is called, so an agent added to the space is callable at
+// once. "Specific agents" opens the picker, grouped by space, in a dialog whose
+// choice applies on confirm; each pick is asked autonomously, or only when the
+// user mentions it with `@`.
 
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { useListCallableAgentsQuery } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { CapabilityConfigWidgetProps } from "../types";
@@ -28,6 +30,8 @@ import { CallableAgentsPicker } from "./CallableAgentsPicker";
 import styles from "./CallableAgentsField.module.css";
 
 const FIELD_KEY = "callable_agents";
+const SCOPE_KEY = "scope";
+const SCOPES = ["all", "selected"] as const;
 const KEY = "capability.agent_delegation";
 
 export function CallableAgentsField({
@@ -51,6 +55,7 @@ export function CallableAgentsField({
   );
   const groups = useMemo(() => groupBySpace(candidates, teamId), [candidates, teamId]);
   const selected = readCallableAgents(configValues[FIELD_KEY]);
+  const scope = configValues[SCOPE_KEY] === "selected" ? "selected" : "all";
   const editing = draft ?? selected;
   // Which picks are no longer callable is known only once the list answered.
   const listed = currentData !== undefined;
@@ -75,30 +80,49 @@ export function CallableAgentsField({
   const title = t(`${KEY}.fields.callable_agents.title`);
 
   const apply = () => {
-    if (draft) onConfigChange(FIELD_KEY, draft);
+    if (draft) {
+      onConfigChange(FIELD_KEY, draft);
+      onConfigChange(SCOPE_KEY, "selected");
+    }
     setDraft(null);
+  };
+  const choose = (index: number) => {
+    if (SCOPES[index] === "all") onConfigChange(SCOPE_KEY, "all");
+    // Specific agents apply once picked: a cancelled dialog keeps the scope.
+    else setDraft(selected);
   };
 
   return (
     <div className={styles.field}>
       <span className={styles.label}>{title}</span>
-      <div className={styles.summary}>
-        <div className={styles.summaryText}>
-          <span className={styles.count}>{summary}</span>
-          {names && <span className={styles.names}>{names}</span>}
+      <ButtonGroup
+        size="small"
+        color="primary"
+        variant="radio"
+        aria-label={title}
+        selectedIndex={SCOPES.indexOf(scope)}
+        items={SCOPES.map((value) => ({ label: t(`${KEY}.scope.${value}`), disabled }))}
+        onSelectedIndexChange={choose}
+      />
+      {scope === "selected" && (
+        <div className={styles.summary}>
+          <div className={styles.summaryText}>
+            <span className={styles.count}>{summary}</span>
+            {names && <span className={styles.names}>{names}</span>}
+          </div>
+          <Button
+            type="button"
+            color="primary"
+            variant="outlined"
+            size="small"
+            disabled={disabled}
+            aria-haspopup="dialog"
+            onClick={() => setDraft(selected)}
+          >
+            {t(`${KEY}.edit`)}
+          </Button>
         </div>
-        <Button
-          type="button"
-          color="primary"
-          variant="outlined"
-          size="small"
-          disabled={disabled}
-          aria-haspopup="dialog"
-          onClick={() => setDraft(selected)}
-        >
-          {t(selected.length === 0 ? `${KEY}.choose` : `${KEY}.edit`)}
-        </Button>
-      </div>
+      )}
       <Dialog
         open={draft !== null}
         title={title}

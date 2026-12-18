@@ -18,7 +18,7 @@ import json
 import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 from uuid import UUID
 
 from fred_core.documents.selection import DocumentScope
@@ -66,6 +66,9 @@ TOOL_NAME = "delegate"
 MAX_CALLABLE_AGENTS = 20
 
 InvocationMode = Literal["autonomous", "on_request"]
+# `all`: every agent at the caller's disposal where it is called, so an agent
+# added to the space is callable at once. `selected`: only the listed ones.
+CallableScope = Literal["all", "selected"]
 
 
 class CallableAgent(BaseModel):
@@ -83,6 +86,8 @@ class CallableAgent(BaseModel):
 
 class AgentDelegationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    scope: CallableScope = "all"
 
     # Agents of this scope: a copy to another scope starts with none.
     callable_agents: ScopePrivate[list[CallableAgent]] = Field(
@@ -109,9 +114,13 @@ class AgentDelegationConfig(BaseModel):
     def split(
         self, available: Sequence[CallableAgentProfile], mentioned: Iterable[str]
     ) -> tuple[list[CallableAgentProfile], list[CallableAgentProfile]]:
-        """Every agent at the caller's disposal where it is called: callable this
-        turn (autonomous, or mentioned), or reachable only by a mention. The listed
-        agents only set their mode; an unlisted one is autonomous."""
+        """The agents at the caller's disposal where it is called, all of them or
+        the listed ones: callable this turn (autonomous, or mentioned), or
+        reachable only by a mention. With `all`, each one is autonomous."""
+        if self.scope == "all":
+            return list(available), []
+        listed = {agent.agent_instance_id for agent in self.callable_agents}
+        available = [p for p in available if p.agent_instance_id in listed]
         on_request = {
             agent.agent_instance_id
             for agent in self.callable_agents
@@ -524,6 +533,14 @@ class AgentDelegationCapability(
         description="capability.agent_delegation.description",
         icon="support_agent",
         config_fields=[
+            FieldSpec(
+                key="scope",
+                type="select",
+                enum=list(get_args(CallableScope)),
+                default="all",
+                title="capability.agent_delegation.fields.callable_agents.title",
+                ui=UIHints(widget="callable_agents"),
+            ),
             FieldSpec(
                 key="callable_agents",
                 type="array",

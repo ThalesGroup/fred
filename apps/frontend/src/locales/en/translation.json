@@ -950,6 +950,10 @@
         "project": "Project · {{name}}",
         "personal": "Personal space",
         "unavailable": "No longer available"
+      },
+      "scope": {
+        "all": "All agents in this space",
+        "selected": "Specific agents…"
       }
     },
     "memory": {

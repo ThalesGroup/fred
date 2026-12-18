@@ -68,9 +68,22 @@ export function mentionableAgents(
   defaultIcon = "smart_toy",
 ): MentionableAgent[] {
   if (!agent?.selected_capability_ids?.includes(CAPABILITY_ID)) return [];
-  // Every agent at its disposal where it is called, itself excluded.
+  // Saved capability config is an envelope: `{schema_version, config}`.
+  const envelope = agent.capability_config?.[CAPABILITY_ID] as
+    | { config?: { scope?: unknown; callable_agents?: unknown } }
+    | undefined;
+  // By default every agent at its disposal where it is called; else the listed ones.
+  const listed =
+    envelope?.config?.scope === "selected"
+      ? new Set(
+          (Array.isArray(envelope.config.callable_agents) ? envelope.config.callable_agents : []).map(
+            (item: unknown) => (item as { agent_instance_id?: unknown } | null)?.agent_instance_id,
+          ),
+        )
+      : null;
   const agents: MentionableAgent[] = (callable ?? [])
     .filter((profile) => profile.agent_instance_id !== agent.agent_instance_id)
+    .filter((profile) => listed === null || listed.has(profile.agent_instance_id))
     .map((profile) => ({
       id: profile.agent_instance_id,
       name: profile.display_name,
