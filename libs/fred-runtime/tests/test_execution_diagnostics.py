@@ -3,8 +3,13 @@
 import logging
 import uuid
 
-from fred_runtime.app.execution_diagnostics import report_execution_error
+from fred_core.history.history_schema import TraceFailureCategory
+from fred_runtime.app.execution_diagnostics import (
+    classify_terminal_failure,
+    report_execution_error,
+)
 from fred_runtime.execution_errors import UserFacingExecutionError, sanitize_identifier
+from fred_runtime.support.tool_loop import ChatTurnTooLargeError
 
 
 class _Named(UserFacingExecutionError):
@@ -127,3 +132,16 @@ def test_sanitize_identifier_bounds_an_untrusted_id():
     )
     assert sanitize_identifier("   ") == "(unnamed)"
     assert sanitize_identifier("x" * 200) == "x" * 64 + "…"
+
+
+def test_context_budget_error_surfaces_safe_token_counts():
+    exc = ChatTurnTooLargeError(limit=20_000, actual=31_566, unit="tokens")
+    message = report_execution_error(logging.getLogger(__name__), exc, "runtime_setup")
+    assert message.startswith(
+        "This turn needs 31,566 tokens. The model input budget is 20,000 tokens."
+    )
+    assert (
+        classify_terminal_failure(exc, "runtime_setup")
+        == TraceFailureCategory.CONTEXT_LIMIT
+    )
+    assert len(_reference(message)) == 32

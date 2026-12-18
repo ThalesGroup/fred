@@ -41,12 +41,14 @@ from typing import Any, Dict, List, Literal
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
+from fred_runtime.execution_errors import UserFacingExecutionError
+
 from .thinking import extract_thinking_text, is_thinking_block
 
 logger = logging.getLogger(__name__)
 
 
-class ChatTurnTooLargeError(RuntimeError):
+class ChatTurnTooLargeError(UserFacingExecutionError):
     """Report the size of an irreducible model request without echoing its content."""
 
     def __init__(
