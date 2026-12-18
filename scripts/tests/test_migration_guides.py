@@ -3,6 +3,7 @@
 import importlib.util
 import copy
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -448,6 +449,56 @@ class GitTests(unittest.TestCase):
         self.git("tag", "chart/v1.2.4")
         result = self.run_cli("verify", "--version", "1.2.4", "--require-tags")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.run_cli("baseline").stdout.strip(), "code/v1.2.4")
+        previous = self.run_cli("baseline", "--version", "1.2.4")
+        self.assertEqual(previous.stdout.strip(), "code/v1.2.3")
+
+    def test_package_comparison_rejects_a_guide_that_skips_a_stable_release(self):
+        self.add_note("prepare")
+        generated = self.run_cli("generate", "--worktree", "--version", "1.2.5")
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        self.commit("prepare release")
+        self.git("tag", "code/v1.2.4", self.installed)
+        self.git("tag", "code/v1.2.5")
+        result = self.run_cli("baseline", "--version", "1.2.5")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("previous stable release", result.stderr)
+
+    def test_capability_tags_are_annotated_atomic_and_retryable(self):
+        workflow = SCRIPT.parents[1] / ".github/workflows/Publish-packages.yml"
+        jobs = m.yaml.load(workflow.read_text(), Loader=m.yaml.BaseLoader)["jobs"]
+        command = jobs["capability-tags"]["steps"][-1]["run"]
+        head = self.git("rev-parse", "HEAD")
+        first = "fred-capability-documents/v4.5.7"
+        second = "fred-capability-mcp/v4.5.5"
+
+        def push(tags):
+            return subprocess.run(
+                ["bash", "-c", command],
+                cwd=self.root,
+                env={**os.environ, "GITHUB_SHA": head, "TAGS": tags},
+                text=True,
+                capture_output=True,
+            )
+
+        with tempfile.TemporaryDirectory() as remote:
+            self.git("init", "--bare", remote)
+            self.git("remote", "add", "origin", remote)
+            for other in ("code/v9.0.0", "fred-core/v4.6.1", "fred-capability-x/v1"):
+                self.assertNotEqual(push(other).returncode, 0)
+            self.assertEqual(self.git("ls-remote", "--tags", "origin"), "")
+            result = push(f"{first} {second}")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            published = self.git("ls-remote", "--tags", "origin")
+            for tag in (first, second):
+                self.assertIn(f"{head}\trefs/tags/{tag}^{{}}", published)
+            self.assertEqual(push(f"{first} {second}").returncode, 0)
+            self.git("tag", "fred-capability-light/v1.0.0")
+            self.assertNotEqual(push("fred-capability-light/v1.0.0").returncode, 0)
+            self.git("tag", "-a", "fred-capability-other/v1.0.1", "-m", "other", self.base)
+            result = push("fred-capability-new/v1.0.0 fred-capability-other/v1.0.1")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(self.git("ls-remote", "--tags", "origin"), published)
 
     def test_prerelease_cannot_go_backwards(self):
         self.add_note("feature", "minor")
@@ -481,6 +532,44 @@ class GitTests(unittest.TestCase):
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_only_new_stable_code_tags_can_publish_packages(self):
+        workflow = SCRIPT.parents[1] / ".github/workflows/Publish-packages.yml"
+        data = m.yaml.load(workflow.read_text(), Loader=m.yaml.BaseLoader)
+        self.assertEqual(set(data["on"]), {"push", "workflow_dispatch"})
+        self.assertEqual(data["on"]["push"], {"tags": ["code/v[0-9]+.[0-9]+.[0-9]+"]})
+        self.assertEqual(data["permissions"], {"contents": "read"})
+        jobs = data["jobs"]
+        gate = jobs["migration-guide"]
+        self.assertEqual(
+            gate["uses"], "./.github/workflows/Validate-release-migration.yml"
+        )
+        self.assertIn("github.event.created", gate["if"])
+        self.assertIn("!github.event.deleted", gate["if"])
+        self.assertIn("!github.event.forced", gate["if"])
+        self.assertEqual(jobs["baseline"]["needs"], "migration-guide")
+        self.assertIn(
+            "needs.migration-guide.result == 'success'", jobs["baseline"]["if"]
+        )
+        for job in ("python-archives", "npm-plan"):
+            self.assertEqual(jobs[job]["needs"], "baseline")
+        upload = jobs.pop("pypi")
+        self.assertNotIn("secrets.", str(jobs))
+        self.assertEqual(upload["needs"], ["baseline", "python-archives"])
+        self.assertEqual(upload["if"], "github.event_name == 'push'")
+        self.assertEqual(upload["environment"], "pypi")
+        mutations = [step for step in upload["steps"] if "secrets." in str(step)]
+        self.assertEqual(
+            [step["run"] for step in mutations], ["make publish-built-libs"]
+        )
+        self.assertEqual(mutations[0]["env"]["PYPI_TOKEN"], "${{ secrets.PYPI_TOKEN }}")
+        tags = jobs.pop("capability-tags")
+        self.assertEqual(tags["needs"], ["python-archives", "pypi"])
+        self.assertIn("github.event_name == 'push'", tags["if"])
+        self.assertEqual(tags["permissions"], {"contents": "write"})
+        self.assertNotIn("environment", tags)
+        self.assertNotIn("contents: write", m.yaml.safe_dump(jobs))
+        self.assertNotIn("permissions", upload)
+
     def test_publication_gates_and_attachments(self):
         root = SCRIPT.parents[1]
         for file, publish in [
