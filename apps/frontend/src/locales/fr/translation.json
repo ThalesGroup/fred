@@ -6780,8 +6780,7 @@
       },
       "close": "Fermer",
       "where": {
-        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
-        "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
+        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement."
       },
       "dialog": {
         "title": "Que voulez-vous explorer ?",
@@ -7084,22 +7083,6 @@
         "submit": {
           "title": "Créez votre prompt",
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
-        }
-      },
-      "conversation-traces": {
-        "label": "Traces de conversation",
-        "summary": "Parcourir les résultats et les erreurs par tour dans la console technique.",
-        "outcomes": {
-          "title": "Filtrer les résultats et lire les erreurs",
-          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur ou de blocage pour voir les événements par tour. Dernière erreur montre le début du dernier tour en échec, interrompu ou bloqué. Cliquez sur l'en-tête pour trier les conversations."
-        },
-        "open": {
-          "title": "Ouvrir une trace",
-          "body": "Cliquez sur une conversation pour ouvrir son inspecteur."
-        },
-        "inspect": {
-          "title": "Relire la conversation et examiner les appels",
-          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Dans Entrée / sortie, passez des arguments d'origine aux arguments envoyés lorsqu'une capture MCP est disponible. Dans le flux SSE, ouvrez Distribution à côté du P95 pour explorer les délais mesurés."
         }
       },
       "wiki": {
