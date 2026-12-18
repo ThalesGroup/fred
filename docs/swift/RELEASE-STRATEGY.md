@@ -193,6 +193,9 @@ the summary for [npm selection and recovery](../../libs/frontend/RELEASE.md#stab
 
 ### GitHub environment setup
 
+The public contact for both PyPI and npm is `maintainers@fredlab.dev`.
+GitHub Actions authenticates with the environment secrets below.
+
 Restrict both environments to selected **tags** matching `code/v*`, without
 required reviewers. Limit tag creation and changes to trusted release maintainers.
 Anyone able to push a workflow on a matching tag could otherwise use its secrets.
