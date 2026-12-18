@@ -39,6 +39,7 @@ from fred_core.model.sse_relay import (
 )
 from fred_runtime.react.react_message_codec import stringify_langchain_content
 from fred_runtime.react.react_runtime import (
+    ASSISTANT_PROGRESS_THOUGHT_TITLE,
     MAX_PREAMBLE_CHARS,
     _TransportBackedReActExecutor,
 )
@@ -626,50 +627,127 @@ async def test_stream_closes_the_reasoning_block_at_each_tool_round() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_keeps_a_tool_round_preamble_as_reasoning() -> None:
-    """
-    Text a round streams before calling tools is planning, not an answer.
-
-    Providers emit a turn's text before its tool-call tokens with nothing
-    declaring which is coming, so the runtime cannot tell them apart when it
-    streams the text. The frontend purges it from the answer bubble once the
-    tool call proves the turn was not final; without this it is simply lost.
-    """
+async def test_stream_distinguishes_confirmed_progress_from_native_reasoning() -> None:
+    """Only assistant prose in a completed tool round is user-facing progress."""
 
     tool_call = AIMessage(
         content="", tool_calls=[{"id": "call-1", "name": "read_query", "args": {}}]
     )
     tool_result = ToolMessage(content="ok", tool_call_id="call-1", name="read_query")
 
+    second_call = AIMessage(
+        content="", tool_calls=[{"id": "call-2", "name": "read_query", "args": {}}]
+    )
+    second_result = ToolMessage(content="ok", tool_call_id="call-2", name="read_query")
     events = [
+        _stream_frame(
+            [
+                {
+                    "type": "thinking",
+                    "thinking": [{"type": "text", "text": "Plan the lookup."}],
+                }
+            ]
+        ),
         _stream_frame("I will query "),
         _stream_frame("the parts table."),
         ("updates", {"agent": {"messages": [tool_call]}}),
         ("updates", {"tools": {"messages": [tool_result]}}),
-        ("updates", {"agent": {"messages": [AIMessage(content="done")]}}),
+        _stream_frame("I found the parts. I will check their prices."),
+        ("updates", {"agent": {"messages": [second_call]}}),
+        ("updates", {"tools": {"messages": [second_result]}}),
+        _stream_frame("Here is the result."),
+        (
+            "updates",
+            {"agent": {"messages": [AIMessage(content="Here is the result.")]}},
+        ),
     ]
 
     collected = await _run_stream(events)
-
-    # The runtime also opens a synthetic `tool_use` block around every call —
-    # bookkeeping the UI hides, not the preamble under test.
     starts = [
         e
         for e in collected
         if isinstance(e, ThoughtStartEvent) and e.source == "model_native"
     ]
-    assert len(starts) == 1
-    deltas = [
+    assert [start.title for start in starts] == [
+        "Model reasoning",
+        ASSISTANT_PROGRESS_THOUGHT_TITLE,
+        ASSISTANT_PROGRESS_THOUGHT_TITLE,
+    ]
+    calls = [e for e in collected if isinstance(e, ToolCallRuntimeEvent)]
+    for start, call, content in zip(
+        starts[1:],
+        calls,
+        (
+            "I will query the parts table.",
+            "I found the parts. I will check their prices.",
+        ),
+        strict=True,
+    ):
+        deltas = [
+            e.delta
+            for e in collected
+            if isinstance(e, ThoughtDeltaEvent) and e.thought_id == start.thought_id
+        ]
+        end = next(
+            e
+            for e in collected
+            if isinstance(e, ThoughtEndEvent) and e.thought_id == start.thought_id
+        )
+        assert "".join(deltas) == content
+        assert collected.index(start) < collected.index(end) < collected.index(call)
+    assert starts[1].thought_id != starts[2].thought_id
+    assert [e.content for e in collected if isinstance(e, FinalRuntimeEvent)] == [
+        "Here is the result."
+    ]
+
+
+@pytest.mark.parametrize("streamed_prefix", ["", "I found the document. "])
+@pytest.mark.asyncio
+async def test_stream_preserves_completed_native_tool_preamble(
+    streamed_prefix: str,
+) -> None:
+    prose = "I found the document. I will check its source."
+    tool_call = {"id": "call-1", "name": "read_query", "args": {}}
+    completed = AIMessage(content=prose, tool_calls=[tool_call])
+    coalesced = AIMessageChunk(
+        content=prose.removeprefix(streamed_prefix), tool_calls=[tool_call]
+    )
+    frames = [_stream_frame(streamed_prefix)] if streamed_prefix else []
+    events = [
+        *frames,
+        ("messages", (coalesced, {"langgraph_node": "agent"})),
+        ("updates", {"agent": {"messages": [completed]}}),
+        (
+            "updates",
+            {
+                "tools": {
+                    "messages": [
+                        ToolMessage(
+                            content="ok", tool_call_id="call-1", name="read_query"
+                        )
+                    ]
+                }
+            },
+        ),
+        ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+    ]
+    collected = await _run_stream(events)
+    progress = next(
+        e
+        for e in collected
+        if isinstance(e, ThoughtStartEvent)
+        and e.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    )
+    assert [
         e.delta
         for e in collected
-        if isinstance(e, ThoughtDeltaEvent) and e.thought_id == starts[0].thought_id
-    ]
-    assert "".join(deltas) == "I will query the parts table."
-
-    # It has to land BEFORE the tool call it announces, or the trace would read
-    # as if the model explained itself after the fact.
-    kinds = [type(e) for e in collected]
-    assert collected.index(starts[0]) < kinds.index(ToolCallRuntimeEvent)
+        if isinstance(e, ThoughtDeltaEvent) and e.thought_id == progress.thought_id
+    ] == [prose]
+    assert collected.index(progress) < next(
+        index
+        for index, event in enumerate(collected)
+        if isinstance(event, ToolCallRuntimeEvent)
+    )
 
 
 @pytest.mark.asyncio

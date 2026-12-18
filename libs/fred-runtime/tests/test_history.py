@@ -826,6 +826,72 @@ def test_write_turn_history_persists_reasoning_blocks() -> None:
     assert thought.rank < tool_call_rank
 
 
+def test_write_turn_history_retains_progress_between_tool_rounds() -> None:
+    from fred_core.history.history_schema import Channel
+    from fred_runtime.react.react_runtime import ASSISTANT_PROGRESS_THOUGHT_TITLE
+
+    store = AsyncMock()
+    store.next_rank = AsyncMock(return_value=0)
+    store.save = AsyncMock()
+    payloads = []
+    for index, content in enumerate(
+        ("I will read the file.", "The file is ready. I will check it.")
+    ):
+        thought_id = f"progress-{index}"
+        call_id = f"call-{index}"
+        payloads.extend(
+            [
+                {
+                    "kind": "thought_start",
+                    "thought_id": thought_id,
+                    "phase": "planning",
+                    "title": ASSISTANT_PROGRESS_THOUGHT_TITLE,
+                    "source": "model_native",
+                },
+                {"kind": "thought_delta", "thought_id": thought_id, "delta": content},
+                {"kind": "thought_end", "thought_id": thought_id},
+                {
+                    "kind": "tool_call",
+                    "call_id": call_id,
+                    "tool_name": "read_query",
+                    "arguments": {},
+                },
+                {"kind": "tool_result", "call_id": call_id, "content": "ok"},
+            ]
+        )
+    payloads.append({"kind": "final", "content": "Here is the answer."})
+
+    asyncio.run(
+        _write_turn_history(
+            session_id="s3",
+            user_id="carol",
+            request_message="Read it",
+            payloads=payloads,
+            history_store=store,
+        )
+    )
+
+    messages = store.save.call_args.kwargs["messages"]
+    progress = [message for message in messages if message.channel == Channel.thought]
+    calls = [message for message in messages if message.channel == Channel.tool_call]
+    finals = [
+        message
+        for message in messages
+        if message.channel == Channel.final and message.role.value == "assistant"
+    ]
+    assert [message.parts[0].text for message in progress] == [
+        "I will read the file.",
+        "The file is ready. I will check it.",
+    ]
+    assert all(
+        message.metadata.extras["title"] == ASSISTANT_PROGRESS_THOUGHT_TITLE
+        for message in progress
+    )
+    assert progress[0].rank < calls[0].rank < progress[1].rank < calls[1].rank
+    assert len({message.exchange_id for message in (*progress, *calls, *finals)}) == 1
+    assert [message.parts[0].text for message in finals] == ["Here is the answer."]
+
+
 def test_write_turn_history_reserves_directly_persisted_steering_rows() -> None:
     from fred_core.history.history_schema import Role
 

@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 
 import pytest
 from fred_core.history.history_models import SessionHistoryRow
+from fred_core.history.conversation_search import ASSISTANT_PROGRESS_THOUGHT_TITLE
 from fred_core.history.postgres_history_store import (
     PostgresHistoryStore,
     create_history_schema,
@@ -44,6 +45,7 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
             rank: int = 0,
             delivery: str | None = None,
             command: dict[str, str] | None = None,
+            extras: dict[str, str] | None = None,
         ) -> SessionHistoryRow:
             return SessionHistoryRow(
                 session_id=session_id,
@@ -54,7 +56,7 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
                 channel=channel,
                 timestamp=timestamp,
                 parts_json=parts,
-                metadata_json={"command": command, "text": "needle"},
+                metadata_json={"command": command, "text": "needle", "extras": extras},
                 delivery_state=delivery,
             )
 
@@ -95,6 +97,46 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
                 rank=1,
             ),
             row("legacy", "user", "final", text, team=None),
+            row(
+                "progress",
+                "assistant",
+                "thought",
+                [
+                    {
+                        "type": "text",
+                        "text": "I found the needle. I will check the result.",
+                    }
+                ],
+                rank=1,
+                extras={
+                    "title": ASSISTANT_PROGRESS_THOUGHT_TITLE,
+                    "source": "model_native",
+                    "phase": "planning",
+                },
+            ),
+            row(
+                "progress",
+                "assistant",
+                "thought",
+                text,
+                rank=2,
+                extras={
+                    "title": "Model reasoning",
+                    "source": "model_native",
+                    "phase": "planning",
+                },
+            ),
+            row(
+                "authored-same-title",
+                "assistant",
+                "thought",
+                text,
+                extras={
+                    "title": ASSISTANT_PROGRESS_THOUGHT_TITLE,
+                    "source": "authored",
+                    "phase": "planning",
+                },
+            ),
             row(
                 "human-reply",
                 "user",
@@ -186,7 +228,19 @@ async def test_search_reads_only_visible_message_parts_from_the_requested_scope(
             "needle",
         )
         result = {match.session_id: match for match in matches}
-        assert set(result) == {"question", "answer", "legacy", "human-reply"}
+        assert set(result) == {
+            "question",
+            "answer",
+            "legacy",
+            "human-reply",
+            "progress",
+        }
+        assert result["progress"].role == "assistant"
+        assert result["progress"].message_rank == 1
+        assert result["progress"].matching_messages == 1
+        assert (
+            result["progress"].excerpt == "I found the needle. I will check the result."
+        )
         assert result["question"].role == "user"
         assert result["question"].message_rank == 0
         assert result["question"].matching_messages == 1

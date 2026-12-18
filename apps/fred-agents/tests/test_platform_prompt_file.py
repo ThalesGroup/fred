@@ -98,6 +98,9 @@ def test_instructions_tell_the_model_to_actually_use_its_tools(
 
     assert "Never invent a tool name" in flat
     assert "call it instead of answering from memory" in flat
+    assert "one or two factual sentences in the user's language" in flat
+    assert "ordinary assistant text before calling the tools" in flat
+    assert "Skip routine calls and retries" in flat
 
 
 def test_the_default_prompt_is_a_usable_starting_point(
