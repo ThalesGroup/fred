@@ -45,7 +45,7 @@ function ContextCompactionNotice({ manual = false, inProgress = false }: { manua
     <p className={styles.contextNotice} data-in-progress={inProgress} role="status">
       <span className={styles.contextNoticeLabel}>
         <span aria-hidden="true">
-          {inProgress ? <Spinner size={16} decorative /> : <Icon category="outlined" type="summarize" />}
+          {inProgress ? <Spinner size={12} decorative /> : <Icon category="outlined" type="summarize" />}
         </span>
         {t(`chatbot.contextUsage.${kind}${inProgress ? "Progress" : "Notice"}`)}
       </span>
