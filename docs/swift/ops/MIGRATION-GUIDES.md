@@ -120,8 +120,9 @@ release choices or operational details that cannot be established from the notes
    and developer review before merge.
 4. **Approve, then publish:** after merge, verify the committed guide and release
    inputs on `swift`. Obtain explicit approval for the version and paired code/chart
-   tags, then push the tags. Confirm both publication workflows succeed and attach
-   the same guide.
+   tags, including the [automatic public package uploads](../RELEASE-STRATEGY.md#publishing-packages-from-ci)
+   on stable releases, then push the tags. Check the package run and confirm the
+   image and chart workflows attach the same guide.
 
 **Developer: one short note per PR. Integrator: one reviewed guide before tagging.
 DevOps: one document to follow.** The common note format makes collection automatic;

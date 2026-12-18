@@ -50,8 +50,8 @@ test("accepts the actual packed UI archive", async () => {
     ),
   );
   assert.equal(evidence.package, `${manifest.name}@${manifest.version}`);
-  const sourceGlyphs = await inspectMaterialSymbols();
-  assert.equal(evidence.glyphCount, sourceGlyphs.glyphCount);
+  const source = await inspectMaterialSymbols();
+  assert.equal(evidence.glyphCount, source.glyphCount);
   assert.deepEqual(evidence.externalModules, [
     "react",
     "react-dom",

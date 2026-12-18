@@ -1,0 +1,114 @@
+name: Release one frontend package
+
+on:
+  workflow_call:
+    inputs:
+      package:
+        type: string
+        required: true
+      release:
+        description: Check registry state and publish only on a stable release push
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    outputs:
+      state: ${{ steps.preflight.outputs.state }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --global npm@11.19.0
+      - run: npm ci
+        working-directory: libs/frontend
+      - name: Provision the selected consumer cache
+        if: inputs.package == 'ui' || inputs.package == 'iframe-sdk'
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          case "${PACKAGE}" in
+            ui) make consumer-provision-react ;;
+            iframe-sdk) make consumer-provision-iframe-sdk ;;
+            *) exit 1 ;;
+          esac
+        working-directory: libs/frontend
+      - name: Provision Chromium separately
+        run: make browser-install
+        working-directory: libs/frontend
+      - name: Prepare the selected package
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: make prepare-release
+        working-directory: libs/frontend
+      - name: Check the prepared version without credentials
+        if: inputs.release
+        id: preflight
+        working-directory: libs/frontend
+        env:
+          PACKAGE: ${{ inputs.package }}
+          AUTH_MODE: token
+          DRY_RUN: "1"
+        run: |
+          make publish
+          state=$(jq -er .state "target/releases/$PACKAGE/"*/publish-result.json)
+          [[ "$state" == dry-run || "$state" == already-published ]]
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+      - name: Retain the portable release directory
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-npm-release-${{ inputs.package }}
+          path: libs/frontend/target/releases/${{ inputs.package }}
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: ${{ inputs.release }}
+
+  publish:
+    needs: prepare
+    if: >-
+      inputs.release && github.event_name == 'push' && github.ref_type == 'tag' &&
+      github.repository == 'ThalesGroup/fred' && needs.prepare.outputs.state == 'dry-run'
+    environment: npm-release
+    concurrency:
+      group: frontend-npm-publish-${{ inputs.package }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --global npm@11.19.0
+      - run: npm ci --ignore-scripts
+        working-directory: libs/frontend
+      - uses: actions/download-artifact@v4
+        with:
+          name: frontend-npm-release-${{ inputs.package }}
+          path: libs/frontend/target/releases/${{ inputs.package }}
+      - name: Verify the source of the same-run archive
+        env:
+          PACKAGE: ${{ inputs.package }}
+          EXPECTED_REPOSITORY: ${{ github.repository }}
+          EXPECTED_WORKFLOW: ${{ github.workflow_ref }}
+          EXPECTED_RUN_ID: ${{ github.run_id }}
+          EXPECTED_SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          node .github/scripts/frontend-release-workflow.mjs validate-release-origin \
+            "libs/frontend/target/releases/$PACKAGE/"*/release.json
+      - name: Publish the prepared archive to next
+        working-directory: libs/frontend
+        env:
+          PACKAGE: ${{ inputs.package }}
+          AUTH_MODE: token
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: make publish
