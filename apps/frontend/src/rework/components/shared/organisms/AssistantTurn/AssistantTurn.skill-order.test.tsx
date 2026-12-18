@@ -121,8 +121,8 @@ describe("AssistantTurn skill load placement", () => {
       skill("graph")!.compareDocumentPosition(skill("meeting-minutes")!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(skill("meeting-minutes")!.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(skill("graph")!.getAttribute("aria-label")).toMatch(/^1\. /);
-    expect(skill("meeting-minutes")!.getAttribute("aria-label")).toMatch(/^2\. /);
+    expect(skill("graph")!.getAttribute("aria-label")).not.toMatch(/^\d+\. /);
+    expect(skill("meeting-minutes")!.getAttribute("aria-label")).not.toMatch(/^\d+\. /);
 
     await act(async () => skill("graph")!.click());
     expect(openTrace).toHaveBeenCalledWith(
@@ -134,8 +134,9 @@ describe("AssistantTurn skill load placement", () => {
     expect(
       reasoning.compareDocumentPosition(skill("compare-options")!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(skill("compare-options")!.getAttribute("aria-label")).toMatch(/^3\. /);
-    const tool = host.querySelector<HTMLElement>('[role="button"][aria-label^="4. "]')!;
+    expect(skill("compare-options")!.getAttribute("aria-label")).not.toMatch(/^\d+\. /);
+    const tool = host.querySelector<HTMLElement>('[role="button"][data-trace-entry-key="tool:read"]')!;
+    expect(tool.getAttribute("aria-label")).not.toMatch(/^\d+\. /);
     expect(skill("compare-options")!.compareDocumentPosition(tool) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     await act(async () => toggle.click());
