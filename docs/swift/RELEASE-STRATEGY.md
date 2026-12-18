@@ -143,20 +143,19 @@ listed when it has not changed since earlier releases.
 
 ## Tagging a release
 
-A release is **two Git tags on the same commit**, not one — each drives its own CI
-workflow:
+A release uses **two Git tags on the same commit**. Each triggers its own CI jobs.
 
 - `code/vX.Y.Z` — triggers `.github/workflows/Build-and-push-docker.yml`, which
   builds and pushes `fred-agents`, `knowledge-flow-backend`, `control-plane-backend`,
   and `frontend` images to `ghcr.io/thalesgroup/fred-agent/*`, tagged `vX.Y.Z`.
+  Stable code tags also trigger the independent package workflow below.
 - `chart/vX.Y.Z` — triggers `.github/workflows/Package-and-push-charts.yml`, which
   injects `version`/`appVersion: vX.Y.Z` into `deploy/charts/fred/Chart.yaml` at
   build time (the value committed in `Chart.yaml` itself is not used and does not
   need to be bumped by hand), packages the chart, and pushes it to
   `oci://ghcr.io/thalesgroup/fred-helm/fred`.
 
-A tag with neither prefix (a bare `vX.Y.Z`) matches neither workflow's trigger and
-publishes nothing.
+A bare `vX.Y.Z` publishes nothing.
 
 After the release-preparation PR is reviewed and merged, verify its contents on
 `swift` and obtain explicit tag approval:
@@ -174,10 +173,44 @@ or expected.
 
 ---
 
+## Publishing packages from CI
+
+Approving the stable tag pair authorizes public package uploads without a second
+approval. [Publish release packages](../../.github/workflows/Publish-packages.yml)
+runs on creation of `code/vX.Y.Z` in `ThalesGroup/fred`. It checks the paired
+tags, migration guide, Alembic inventory and commit ancestry on `swift`.
+The guide must point to the nearest stable release on the first-parent history.
+If another stable release landed during preparation, refresh the guide before
+tagging. Branch pushes, PRs, chart tags,
+tag updates and release candidates cannot start an upload.
+
+Before tagging, use **Actions > Publish release packages > Run workflow** on
+the release preparation branch. This simulates the selection, build and registry
+checks against the latest stable ancestor without publishing credentials. On
+a stable tag it reads the baseline recorded in the guide. A manual run never
+uploads to either registry. Check the logs for pending PyPI distributions and
+the summary for [npm selection and recovery](../../libs/frontend/RELEASE.md#stable-fred-releases).
+
+### GitHub environment setup
+
+Restrict both environments to selected **tags** matching `code/v*`, without
+required reviewers. Limit tag creation and changes to trusted release maintainers.
+Anyone able to push a workflow on a matching tag could otherwise use its secrets.
+Keep these keys out of repository-wide secrets, builds and application settings.
+
+| Environment | Environment secret | Required access |
+| --- | --- | --- |
+| `pypi` | `PYPI_TOKEN` | Upload all distributions in `PYPI_PACKAGES` and create any missing PyPI projects. |
+| `npm-release` | `NPM_TOKEN` | [Granular CI token](https://docs.npmjs.com/using-private-packages-in-a-ci-cd-workflow/) with write access to the three public `@fred-oss` packages and Bypass 2FA enabled. |
+
+Rotate expiring tokens before a release. Keep the existing `npm-publish`
+environment and its review policy for manual operations on `swift`.
+The two registries, Docker and Helm can each succeed or fail independently.
+Check all runs for the tagged commit before declaring the release complete.
+
 ## Publishing the Python libraries
 
-Release tags build the images and the chart only. The shared libraries and
-first-party capability packages reach PyPI **by hand**, with versions independent
+Shared libraries and first-party capability packages use versions independent
 of the Fred code/chart tag. Before every Fred release, prepare one patch increment
 for `fred-core`, `fred-sdk` and `fred-runtime`. Bump a capability distribution
 only when it changed since the previous stable code tag; bump each affected
@@ -192,10 +225,7 @@ make prepare-python-release BASE_TAG=code/vX.Y.Z \
   CAPABILITY_PACKAGES="fred-capability-documents" \
   CAPABILITY_MANIFESTS="libs/capabilities/fred-capability-documents/fred_capability_documents/document_summarize/capability.py"
 make publish-libs-dry-run BASE_TAG=code/vX.Y.Z
-# Inspect the target/dist artifacts and the PyPI comparison.
-
-export PYPI_TOKEN=...
-make publish-libs BASE_TAG=code/vX.Y.Z
+# Inspect the target/dist artifacts and the PyPI comparison before tag approval.
 ```
 
 Prepare these versions and synchronized locks in the release-preparation PR.
@@ -211,45 +241,29 @@ changed package is omitted. It increments selected versions at most once for
 that release, updates the shared-library dependency floors of selected packages,
 and relocks projects resolving the new local versions. Review the `uv.lock` diff
 for unrelated dependency churn. The agent-pod chart `appVersion` follows
-`fred-runtime`; the knowledge-base chart `appVersion` follows `fred-sdk`.
-Neither chart `version` is the Python package version. Python package publication
-needs separate explicit approval after the Fred tag approval.
+`fred-runtime` and the knowledge-base chart `appVersion` follows `fred-sdk`.
+Neither chart `version` is the Python package version.
 
-The order is **mandatory** and is defined by `PYPI_PACKAGES` in the root
-`Makefile`:
+The root [Makefile](../../Makefile) defines the inventory and dependency order
+in `PYPI_PACKAGES`. CI builds the wheels and source archives once with
+`make publish-libs-dry-run`. A separate job downloads that run's artifacts
+and uses `make publish-built-libs` to recheck them against PyPI before upload.
 
-1. `fred-pod`
-2. `fred-core`
-3. `fred-sdk`
-4. `fred-runtime`
-5. `fred-capability-document-access`
-6. `fred-capability-documents`
-7. `fred-capability-html-artifact`
-8. `fred-capability-mcp`
-9. `fred-capability-platform-ops`
-10. `fred-capability-ppt-filler`
-11. `fred-capability-spreadsheet`
-12. `fred-capability-team-wiki`
-13. `fred-capability-web-research`
-14. `fred-capability-writable-document`
-
-Selected packages floor newly prepared FRED dependencies at their corresponding
-versions; unchanged packages retain compatible older floors. Publishing out of
-order can therefore resolve against a release that does not exist yet.
-Publication takes PyPI, not a tag, as its reference, so a skipped publication
-is harmless. Both targets build every package, then compare each one with PyPI:
-a version above PyPI's latest is to upload; a version equal to PyPI's latest
+Pending packages include earlier versions still missing from PyPI. A version
+above PyPI's latest is eligible for upload. A version equal to PyPI's latest
 must build the published wheel, entry for entry (only `WHEEL` and `RECORD`,
 which stamp the build tool, may differ), or the release stops because a change
 shipped without a version bump. A version below PyPI's latest, a version that is
-not X.Y.Z, or any PyPI answer other than 200 or 404 also stops it. Rerunning `make publish-libs` after a partial upload resumes it: the
-packages already uploaded now compare equal. Before running it, confirm that the release
-credential can create every package name that does not yet exist on PyPI; do
-not discover missing project-creation authority after existing packages have
-been updated. The target validates the independent version map, internal floors and
-artifact metadata for pending packages before the first upload. It then uploads each pending
-package in the order above;
-after it completes, wait for every
+not X.Y.Z, or any PyPI answer other than 200 or 404 also stops it. The target
+validates internal dependency floors and archive metadata before uploading.
+
+After a failure, check which files reached PyPI. If a version is incomplete,
+reconcile its missing file with the exact retained archive before retrying.
+Once the index is consistent, rerun the failed job. Already published matching
+wheels are skipped. For authorized local recovery on the tagged checkout,
+`make publish-libs BASE_TAG=code/vX.Y.Z` rebuilds and publishes with `PYPI_TOKEN`.
+Use the guide's previous tag and avoid overlapping the CI upload.
+Wait for every
 `https://pypi.org/pypi/<name>/<version>/json` endpoint to return 200 before any
 consumer resolves the new package coordinates because the index is not immediate.
 Before publication, inspect each wheel's `METADATA` and contents under

@@ -54,7 +54,9 @@ tags or publication.
   source migration notes, generated operator guide, prepared Python
   versions, affected capability manifest versions and synchronized locks. Order: edit,
   commit on topic branch, PR CI and review, merge, verify, approve tags, push tags.
-- **Python package publication is separate.** Tag approval does not authorize PyPI uploads.
+- **Stable tags also publish packages.** Before requesting tag approval, show
+  pending PyPI uploads and increased npm versions for `next`. The stable tag
+  triggers these uploads automatically. Release candidates skip them.
 - **No pre-release Trivy scan.** Do not run `vulnerability-scan` as part of release
   preparation. Run it separately only when explicitly requested.
 - Tags are **annotated** (`git tag -a`), created on `HEAD` of the release branch. No promotion to
@@ -167,12 +169,14 @@ Build and validate the package artifacts without uploading:
 
 ```bash
 make publish-libs-dry-run BASE_TAG=code/vX.Y.Z
+make -C libs/frontend node_modules
+node libs/frontend/scripts/release-selection.mjs code/vX.Y.Z
 ```
 
-The dry run builds every package, including unchanged ones.
-`make publish-libs BASE_TAG=code/vX.Y.Z`
-later validates and uploads only coordinates absent from PyPI, in dependency order,
-after a separate publication authorization. Do not publish during tag preparation.
+Use the previous stable tag in both commands. Review the PyPI comparison and
+the selected npm packages with their independent versions. Check the
+[CI prerequisites](../../../docs/swift/RELEASE-STRATEGY.md#github-environment-setup)
+without printing credentials. Do not publish during tag preparation.
 
 ## Step 4 — write the release notes
 
@@ -301,7 +305,8 @@ approved release inputs are present. Rerun `make release-plan` and the committed
 guide verification for the proposed version. Regenerate and review the Alembic
 head section from this merged commit. If the merge result or release range
 changed the version, guide, Python versions or locks, update through a follow-up
-PR and repeat review and CI. Present the merged commit and exact version, then
+PR and repeat review and CI. Present the merged commit, exact version and
+automatic public package uploads triggered by the stable code tag, then
 **stop for explicit go / no-go on the two tags**.
 
 ## Step 7 — tag and push (only after tag approval)
@@ -311,6 +316,7 @@ V=X.Y.Z                                          # approved version
 git tag -a "code/v$V"  -m "Release v$V"
 git tag -a "chart/v$V" -m "Helm Charts Release $V"
 uv run --project libs/fred-pod --locked --no-dev python scripts/migration_guides.py verify --version "$V" --require-tags
+uv run --project libs/fred-pod --locked --no-dev python scripts/migration_guides.py baseline --version "$V"
 git push origin "code/v$V" "chart/v$V"
 ```
 
@@ -325,17 +331,18 @@ Tag-title convention (deliberate — do not "normalize"): the **code** tag reads
 
 ## Step 8 — confirm the release is building (mandatory)
 
-Verify that **both tag-triggered runs actually started** — do not report success on the push
-alone:
+Verify that all expected tag-triggered runs started before reporting success.
 
 ```bash
 gh run list --limit 8
 ```
 
-You must see two runs whose ref column shows the **tag names**:
+Check the tag names and the reviewed commit in the following runs.
 
 - `code/vX.Y.Z` → `.github/workflows/Build-and-push-docker.yml` (images to
   `ghcr.io/thalesgroup/fred-agent/*`).
+- Stable `code/vX.Y.Z` also triggers `.github/workflows/Publish-packages.yml`
+  for PyPI and npm. Check the selected and skipped packages in the run.
 - `chart/vX.Y.Z` → `.github/workflows/Package-and-push-charts.yml` (chart to
   `oci://ghcr.io/thalesgroup/fred-helm/fred`).
 
@@ -346,7 +353,7 @@ concluding they are missing.
 Do **not** touch `deploy/charts/fred/Chart.yaml` — the chart workflow injects `version`/`appVersion`
 at build time; the value committed in the file is not used.
 
-Wait for both full tag-triggered publication workflows to finish successfully,
+Wait for all expected tag-triggered publication workflows to finish successfully,
 including migration validation, before reporting publication complete. Verify
 each GitHub release contains `migration.md` and the same Alembic head section in
 its description. A missing/stale guide, insufficient version or missing paired
