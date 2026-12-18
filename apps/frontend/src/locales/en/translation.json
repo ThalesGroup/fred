@@ -6776,8 +6776,7 @@
       },
       "close": "Close",
       "where": {
-        "chat": "Open a conversation with an agent: this part will start automatically.",
-        "conversationTraces": "Open conversation traces in the technical console."
+        "chat": "Open a conversation with an agent: this part will start automatically."
       },
       "dialog": {
         "title": "What would you like to explore?",
@@ -7080,22 +7079,6 @@
         "submit": {
           "title": "Create your prompt",
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
-        }
-      },
-      "conversation-traces": {
-        "label": "Conversation traces",
-        "summary": "Browse outcomes and errors by turn in the technical console.",
-        "outcomes": {
-          "title": "Filter outcomes and read errors",
-          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error or block badge to see events by turn. Last error shows the start of the latest failed, interrupted, or blocked turn. Select its heading to sort the conversations."
-        },
-        "open": {
-          "title": "Open a conversation trace",
-          "body": "Select a conversation to open its inspector."
-        },
-        "inspect": {
-          "title": "Replay a conversation or inspect a call",
-          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads. Under Input / output, switch from original to sent arguments when an MCP capture is available. In the SSE stream, open Distribution next to P95 to explore the measured delays."
         }
       },
       "wiki": {

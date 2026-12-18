@@ -14,8 +14,8 @@ Check which tours already cover the user's goal or touch the changed UI, includi
 shared navigation. Extend the existing tour when the goal stays the same.
 
 Read the current UX guidance and the live `TourDefinition` and `TourStep` types.
-Use `CONVERSATION_TRACES_TOUR` as the page-bound, permission-gated example,
-`WIKI_TOUR` as the cross-page example, and `ADVANCED_CHAT_TOUR` for composer focus.
+Use `ADVANCED_CHAT_TOUR` for a page-bound tour with composer focus and
+`WIKI_TOUR` for a cross-page tour that requires a feature.
 [Guided tutorial UX](../../../docs/swift/ux/COMPONENT-UX.md#guided-tutorial-featuresonboarding---functional) and [tours.ts](../../../apps/frontend/src/rework/features/onboarding/tours.ts)
 
 ## Register the tour and match its availability to the UI
