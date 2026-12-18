@@ -50,6 +50,9 @@ from fred_runtime.deep.conversation_backend import ConversationNamespaceBackend
 from fred_runtime.react.middleware.context_compaction import ContextSummaryUsage
 from fred_runtime.react.middleware.tracing_kpi import TracingKpiMiddleware
 from fred_runtime.runtime_support.checkpoints import CONTEXT_COMPACTION_PROGRESS
+from fred_runtime.runtime_support.context_summary_prompt import (
+    CONTEXT_SUMMARY_INSTRUCTIONS,
+)
 from fred_runtime.runtime_support.llm_diagnostics import REACT_INPUT_LIMIT_METADATA
 from fred_runtime.runtime_support.model_metadata import runtime_metadata_from_message
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
@@ -100,7 +103,11 @@ class DeepContextSummarizationMiddleware(SummarizationMiddleware):
                 truncate_args_settings={"trigger": None},
             )
         super().__init__(
-            model=model, backend=backend, trim_tokens_to_summarize=None, **defaults
+            model=model,
+            backend=backend,
+            summary_prompt=f"{CONTEXT_SUMMARY_INSTRUCTIONS}\n\n<messages>\n{{messages}}\n</messages>",
+            trim_tokens_to_summarize=None,
+            **defaults,
         )
 
     @property

@@ -8112,3 +8112,12 @@ rejected checkpoint update discards the new file. Fork inherits the native
 summary at its selected checkpoint and drops the link to the source archive,
 which may include later exchanges. The copied transcript retains the original
 messages available at that reply.
+
+The conversation summary calls in root ReAct and Deep use shared context extraction
+instructions with the native Deep sections for session intent, summary,
+artifacts and next steps. The instructions preserve confirmed artifact and
+workbook references, exact facts needed for continuation, and outstanding data
+retrieval. A summary can carry excerpts and scoped tool-result references, so
+the instructions require an explicit record of missing data and available
+recovery references. ReAct reserves the instructions' token cost in the summary
+input budget and requests an output within its checkpoint size bound.

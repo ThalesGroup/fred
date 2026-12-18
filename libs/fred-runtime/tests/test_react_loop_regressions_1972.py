@@ -49,10 +49,18 @@ from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult
 from fred_core.kpi.kpi_writer import KPIWriter
 from fred_core.kpi.kpi_writer_structures import KPIEvent
-from fred_runtime.react.middleware.context_compaction import UNKNOWN_INPUT_TOKENS
+from fred_runtime.react.middleware.context_compaction import (
+    _SUMMARY_PROMPT,
+    UNKNOWN_INPUT_TOKENS,
+    _message_tokens,
+    _summary_input,
+)
 from fred_runtime.react.react_stream_adapter import extract_interrupt_request
 from fred_runtime.react.react_tool_loop import (
     build_tool_loop_compiled_react_agent,
+)
+from fred_runtime.runtime_support.context_summary_prompt import (
+    CONTEXT_SUMMARY_INSTRUCTIONS,
 )
 from fred_runtime.runtime_support.trace_payloads import serialize_model_output
 from fred_runtime.runtime_support.turn_steering import steered_human_message
@@ -749,6 +757,51 @@ async def test_summary_covers_a_bounded_prefix_of_a_large_history() -> None:
     assert "Continue the audit" in model.calls[-1][-1].text
 
 
+def test_summary_reserves_context_for_extraction_instructions() -> None:
+    budget = 4_000
+    history = [
+        message
+        for i in range(5)
+        for message in (
+            HumanMessage("Question " + "x" * 460, id=f"question-{i}"),
+            AIMessage("Answer " + "y" * 460, id=f"answer-{i}"),
+        )
+    ]
+    turns = [(i, i + 2) for i in range(0, len(history), 2)]
+    summary_input = _summary_input(history, turns, None, budget)
+    assert summary_input is not None
+    assert (
+        _message_tokens([_SUMMARY_PROMPT, HumanMessage(summary_input.text)]) <= budget
+    )
+
+
+@pytest.mark.asyncio
+async def test_auto_summary_reserves_context_for_downstream_system_instructions() -> (
+    None
+):
+    budget = 4_000
+    model = RecordingModel(
+        profile={"max_input_tokens": budget},
+        script=[AIMessage("Rolling summary"), AIMessage("Answer")],
+    )
+    agent = _compile_agent(model, tools=[], approval_enabled=False)
+    history = [
+        message
+        for i in range(200)
+        for message in (
+            HumanMessage("x" * 10, id=f"question-{i}"),
+            AIMessage("y" * 10, id=f"answer-{i}"),
+        )
+    ]
+    history.append(HumanMessage("Continue the audit"))
+
+    await _drive(agent, {"messages": history}, "t-small-summary-budget")
+
+    assert len(model.calls) == 2
+    assert CONTEXT_SUMMARY_INSTRUCTIONS in model.calls[0][0].text
+    assert _message_tokens(model.calls[0]) <= budget
+
+
 @pytest.mark.asyncio
 async def test_compaction_keeps_selected_skills_and_pending_opening_on_a_smaller_model() -> (
     None
@@ -1009,6 +1062,7 @@ async def test_tool_result_crosses_budget_before_automatic_compaction() -> None:
     assert executions == 1
     assert progress == [("started", 1), ("finished", 1)]
     assert len(model.calls) == 3
+    assert CONTEXT_SUMMARY_INSTRUCTIONS in model.calls[1][0].text
     preview = next(m for m in model.calls[-1] if isinstance(m, ToolMessage))
     assert preview.tool_call_id == "large-result"
     assert "read_context_tool_result" in preview.text

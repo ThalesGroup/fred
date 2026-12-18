@@ -15,6 +15,9 @@ from fred_runtime.react.context_operations import (
     ContextReplyUnavailable,
     operate_conversation_context,
 )
+from fred_runtime.runtime_support.context_summary_prompt import (
+    CONTEXT_SUMMARY_INSTRUCTIONS,
+)
 from fred_runtime.runtime_support.conversation_fork import copy_managed_runtime_fork
 from fred_runtime.runtime_support.sql_checkpointer import (
     CheckpointHeadChanged,
@@ -155,6 +158,8 @@ async def test_manual_compaction_updates_context_below_the_automatic_threshold(
     )
     assert repeated.outcome == "already_compact"
     assert len(summary_model.calls) == 2
+    assert CONTEXT_SUMMARY_INSTRUCTIONS in summary_model.calls[-1][0].text
+    assert "2400 characters" in summary_model.calls[-1][0].text
 
     continuation = Model(script=[AIMessage("done")])
     next_turn = _compile_agent(continuation, checkpointer=writer)

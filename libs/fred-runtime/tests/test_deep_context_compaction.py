@@ -30,6 +30,9 @@ from fred_runtime.runtime_support.checkpoints import (
     CheckpointWriteObservation,
     active_managed_checkpoint_session,
 )
+from fred_runtime.runtime_support.context_summary_prompt import (
+    CONTEXT_SUMMARY_INSTRUCTIONS,
+)
 from fred_runtime.runtime_support.conversation_fork import copy_managed_runtime_fork
 from fred_runtime.runtime_support.llm_diagnostics import REACT_INPUT_LIMIT_METADATA
 from fred_runtime.runtime_support.sql_checkpointer import (
@@ -234,6 +237,9 @@ async def test_manual_deep_compaction_preserves_the_latest_exchange_and_fork_anc
     )
     assert repeated.outcome == "already_compact"
     assert len(summary_model.calls) == 3
+    assert CONTEXT_SUMMARY_INSTRUCTIONS in summary_model.calls[-1][0].text
+    assert "<messages>" in summary_model.calls[-1][0].text
+    assert "old evidence" in summary_model.calls[-1][0].text
 
     await graph.ainvoke(
         {"messages": [HumanMessage("next question")]},
@@ -386,6 +392,7 @@ async def test_native_auto_compaction_after_a_tool_reports_progress_and_committe
     ]
     final = next(event for event in events if isinstance(event, FinalRuntimeEvent))
     assert final.token_usage is not None and final.token_usage["total_tokens"] == 130
+    assert CONTEXT_SUMMARY_INSTRUCTIONS in model.calls[1][0].text
     assert not any(
         "INTERNAL SUMMARY" in event.model_dump_json()
         for event in events
