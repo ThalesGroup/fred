@@ -29,10 +29,16 @@ const dialectOptions = [
   { key: "openai", value: "openai", label: "OpenAI" },
   { key: "mistral", value: "mistral", label: "Mistral" },
 ];
-const wireOptions = [
-  { key: "openai_chat", value: "openai_chat", label: "Chat Completions" },
-  { key: "openai_responses", value: "openai_responses", label: "Responses" },
-];
+export const wireLabels: Record<ModelWire, string> = {
+  openai_chat: "Chat Completions",
+  openai_responses: "Responses",
+  rerank: "Rerank",
+};
+export const generationOptions = (["openai_chat", "openai_responses"] as const).map((value) => ({
+  key: value,
+  value,
+  label: wireLabels[value],
+}));
 const modelUsages: SingleModelUse[] = ["chat", "embedding", "audio_transcription"];
 
 export function ModelCatalogForm({
@@ -72,8 +78,20 @@ export function ModelCatalogForm({
   const [metadataProvider, setMetadataProvider] = useState(source?.metadata_provider ?? "");
   const [modelsDevEnabled, setModelsDevEnabled] = useState(source?.models_dev_enabled ?? true);
   const modelsDevSwitchId = useId();
-  const [dialect, setDialect] = useState<ModelDialect>(source?.dialect ?? "openai_compatible");
-  const [wire, setWire] = useState<ModelWire>(source?.wire ?? "openai_chat");
+  const [chosenDialect, setDialect] = useState<ModelDialect>();
+  const [chosenWire, setWire] = useState<ModelWire>();
+  const [applyAll, setApplyAll] = useState(false);
+  const applyAllId = useId();
+  const officialOpenAi = root.trim() === "https://api.openai.com/v1";
+  const dialect = chosenDialect ?? source?.dialect ?? (officialOpenAi ? "openai" : "openai_compatible");
+  const declaredOffer = declared ? source?.offers?.[0] : undefined;
+  const initialWire = declaredOffer?.wire ?? source?.wire;
+  const wire = chosenWire ?? initialWire ?? (officialOpenAi ? "openai_responses" : "openai_chat");
+  const hasGeneration = declaredOffer
+    ? (declaredOffer.uses?.chat ?? declaredOffer.metadata.chat !== false)
+    : modelUse === "chat";
+  const hasOverrides = !declared && source?.offers?.some((offer) => offer.wire !== source.wire);
+  const wireChanged = source && chosenWire !== undefined && chosenWire !== initialWire;
   const key = "rework.admin.capabilities.organizationModels.catalogs";
   const missingConnection = !source && (!root.trim() || !token || !(declared ? modelId.trim() : url.trim()));
   const refreshError =
@@ -106,6 +124,7 @@ export function ModelCatalogForm({
             token: token || undefined,
             metadata_provider: providerChanged ? provider : undefined,
             models_dev_enabled: syncChanged ? modelsDevEnabled : undefined,
+            wire: wireChanged || applyAll ? wire : undefined,
           },
         }).unwrap();
       } else {
@@ -279,42 +298,55 @@ export function ModelCatalogForm({
           readOnly={readOnly}
           icon={readOnly ? lockIcon : undefined}
         />
-        {[
-          {
-            field: "dialect",
-            value: dialect,
-            options: dialectOptions,
-            onChange: (value: string) => setDialect(value as ModelDialect),
-          },
-          {
-            field: "wire",
-            value: wire,
-            options: wireOptions,
-            onChange: (value: string) => setWire(value as ModelWire),
-          },
-        ].map(({ field, value, options, onChange }) =>
-          source ? (
-            <TextInput
-              key={field}
-              size="xs"
-              compact
-              label={t(`${key}.${field}`)}
-              value={options.find((option) => option.value === value)?.label ?? value}
-              readOnly
-              icon={lockIcon}
-            />
-          ) : (
-            <Select
-              key={field}
-              size="xs"
-              compact
-              label={t(`${key}.${field}`)}
-              value={value}
-              options={options}
-              onChange={onChange}
+        {source ? (
+          <TextInput
+            size="xs"
+            compact
+            label={t(`${key}.dialect`)}
+            value={dialectOptions.find((option) => option.value === dialect)?.label ?? dialect}
+            readOnly
+            icon={lockIcon}
+          />
+        ) : (
+          <Select
+            size="xs"
+            compact
+            label={t(`${key}.dialect`)}
+            value={dialect}
+            options={dialectOptions}
+            onChange={(value) => setDialect(value as ModelDialect)}
+            disabled={isLoading}
+          />
+        )}
+        {(!declared || hasGeneration) && (
+          <Select<ModelWire>
+            size="xs"
+            compact
+            label={t(`${key}.wire`)}
+            help={t(`${key}.wireHelp`)}
+            helpIcon="info"
+            value={wire}
+            options={wire === "rerank" ? [{ key: wire, value: wire, label: wireLabels[wire] }] : generationOptions}
+            onChange={setWire}
+            disabled={isLoading || readOnly || wire === "rerank"}
+          />
+        )}
+        {hasOverrides && !readOnly && !wireChanged && (
+          <div className={styles.toolbar}>
+            <Switch
+              id={applyAllId}
+              size="small"
+              checked={applyAll}
+              onChange={(event) => setApplyAll(event.target.checked)}
               disabled={isLoading}
             />
-          ),
+            <label htmlFor={applyAllId}>{t(`${key}.applyWireToAll`)}</label>
+          </div>
+        )}
+        {!declared && source && (wireChanged || applyAll) && (
+          <p role="note" className={styles.hint}>
+            {t(`${key}.bulkWireHint`)}
+          </p>
         )}
         <div className={styles.toolbar}>
           <Switch

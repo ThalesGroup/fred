@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Result, ensure};
 use fred_rust_sdk::inference::ModelWire;
@@ -23,6 +23,10 @@ pub struct ModelSource {
     pub enabled: bool,
     pub inventory: SourceInventory,
     pub inference: ModelConnection,
+    /// Organization overrides of the generation protocol, keyed by exact provider model ID.
+    #[schema(ignore)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) model_wires: BTreeMap<String, ModelWire>,
     /// Optional models.dev provider ID. When omitted, derive it from the catalogue hostname.
     #[schema(min_length = 1, max_length = 64)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -164,13 +168,14 @@ pub fn validate_sources(sources: &[ModelSource]) -> Result<()> {
     for source in sources {
         source.validate()?;
         ensure!(
-            !matches!(
-                &source.inventory,
-                SourceInventory::Discovered {
-                    authentication: DiscoveryAuthentication::Managed,
-                    ..
-                }
-            ),
+            source.model_wires.is_empty()
+                && !matches!(
+                    &source.inventory,
+                    SourceInventory::Discovered {
+                        authentication: DiscoveryAuthentication::Managed,
+                        ..
+                    }
+                ),
             "managed model sources are registered through organization administration"
         );
         ensure!(ids.insert(&source.source_id), "duplicate model source_id");

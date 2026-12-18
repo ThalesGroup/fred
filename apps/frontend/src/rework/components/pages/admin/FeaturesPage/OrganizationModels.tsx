@@ -26,12 +26,14 @@ import {
   useOrganizationModelsQuery,
   useReplaceOrganizationModelPolicyMutation,
   useDeleteModelCatalogMutation,
+  useUpdateModelCatalogMutation,
   useStartVectorReindexMutation,
   useVectorReindexStatusQuery,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
   ModelInventory,
   ModelOfferKey,
+  ModelWire,
   ReplaceModelPolicy,
   StoredModelOffer,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
@@ -44,7 +46,7 @@ import {
 import { safeHttpUrl } from "../../../../utils/externalUrl";
 import styles from "./FeaturesPage.module.css";
 import panelStyles from "./PlatformModelBindingsPanel/PlatformModelBindingsPanel.module.css";
-import { ModelCatalogForm } from "./ModelCatalogForm";
+import { ModelCatalogForm, generationOptions, wireLabels } from "./ModelCatalogForm";
 import { LicenseBadge, ModelMetadataDialog } from "./ModelMetadataDialog";
 import { ModelAccessDialog } from "./ModelAccessDialog";
 import catalogStyles from "./ModelCatalog.module.css";
@@ -92,9 +94,15 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
   const [addingSource, setAddingSource] = useState<"catalog" | "model" | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ModelInventory | null>(null);
   const [modelEditor, setModelEditor] = useState<{ offer: StoredModelOffer; usageOnly?: boolean } | null>(null);
+  const [generationEditor, setGenerationEditor] = useState<{
+    source: ModelInventory;
+    offer: StoredModelOffer;
+    wire: ModelWire | "inherit";
+  } | null>(null);
   const [accessOffer, setAccessOffer] = useState<StoredModelOffer | null>(null);
   const [defaultsOpen, setDefaultsOpen] = useState(false);
   const [deleteCatalog, deleting] = useDeleteModelCatalogMutation();
+  const [updateCatalog, updatingCatalog] = useUpdateModelCatalogMutation();
   const [startReindex, startingReindex] = useStartVectorReindexMutation();
   const { currentData: reindex, refetch: refetchReindex } = useVectorReindexStatusQuery(
     { organizationId },
@@ -126,6 +134,27 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
       setPendingDelete(null);
     } catch (error) {
       showError({ summary: t(`${catalogKey}.deleteFailed`), detail: normalizeApiError(error).detail });
+    }
+  };
+  const saveGenerationWire = async () => {
+    if (!generationEditor || updatingCatalog.isLoading) return;
+    const { source, offer, wire } = generationEditor;
+    try {
+      await updateCatalog({
+        organizationId,
+        sourceId: offer.source_id,
+        updateModelCatalog: {
+          expected_revision: source.observation.source_revision,
+          name: source.name,
+          model_wire: {
+            upstream_model_id: offer.upstream_model_id,
+            wire: wire === "inherit" ? null : wire,
+          },
+        },
+      }).unwrap();
+      setGenerationEditor(null);
+    } catch (error) {
+      showError({ summary: t(`${catalogKey}.saveModelFailed`), detail: normalizeApiError(error).detail });
     }
   };
   const rebuild = async () => {
@@ -350,6 +379,43 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
           </div>
         );
       },
+    },
+    {
+      label: t(`${catalogKey}.wire`),
+      size: "minmax(10rem, 1fr)",
+      sortable: true,
+      sortValue: (offer) => (fits("default", offer) ? wireLabels[offer.wire] : ""),
+      cellRenderer: (offer) =>
+        fits("default", offer) && offer.wire !== "rerank" ? (
+          <div className={catalogStyles.usageCell}>
+            <span>{wireLabels[offer.wire]}</span>
+            {selectedSource?.managed && (
+              <IconButton
+                variant="icon"
+                size="2xs"
+                icon={{ category: "outlined", type: "edit" }}
+                title={t(`${catalogKey}.editWire`)}
+                aria-label={t(`${catalogKey}.editWireForModel`, {
+                  name: offer.metadata.display_name ?? offer.upstream_model_id,
+                })}
+                disabled={busy || updatingCatalog.isLoading}
+                onClick={() => {
+                  if (!selectedSource.url) {
+                    setCatalogActionsOpen(true);
+                    return;
+                  }
+                  setGenerationEditor({
+                    source: selectedSource,
+                    offer,
+                    wire: offer.wire === selectedSource.wire ? "inherit" : offer.wire,
+                  });
+                }}
+              />
+            )}
+          </div>
+        ) : (
+          <span aria-label={t(`${catalogKey}.wireNotApplicable`)}>—</span>
+        ),
     },
     {
       label: t("rework.admin.capabilities.organizationModels.metadata.details"),
@@ -726,6 +792,43 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
           {...modelEditor}
           onClose={() => setModelEditor(null)}
         />
+      )}
+      {generationEditor && (
+        <Dialog
+          open
+          dense
+          maxWidth={480}
+          title={t(`${catalogKey}.editWireForModel`, {
+            name: generationEditor.offer.metadata.display_name ?? generationEditor.offer.upstream_model_id,
+          })}
+          confirmLabel={t("common.save")}
+          confirmDisabled={
+            updatingCatalog.isLoading ||
+            generationEditor.offer.wire ===
+              (generationEditor.wire === "inherit" ? generationEditor.source.wire : generationEditor.wire)
+          }
+          onConfirm={() => void saveGenerationWire()}
+          onCancel={() => setGenerationEditor(null)}
+        >
+          <Select<ModelWire | "inherit">
+            size="xs"
+            compact
+            label={t(`${catalogKey}.wire`)}
+            help={t(`${catalogKey}.wireHelp`)}
+            helpIcon="info"
+            value={generationEditor.wire}
+            options={[
+              {
+                key: "inherit",
+                value: "inherit",
+                label: t(`${catalogKey}.inheritWire`, { api: wireLabels[generationEditor.source.wire] }),
+              },
+              ...generationOptions.filter(({ value }) => value !== generationEditor.source.wire),
+            ]}
+            onChange={(wire) => setGenerationEditor({ ...generationEditor, wire })}
+            disabled={updatingCatalog.isLoading}
+          />
+        </Dialog>
       )}
       {accessOffer && (
         <ModelAccessDialog

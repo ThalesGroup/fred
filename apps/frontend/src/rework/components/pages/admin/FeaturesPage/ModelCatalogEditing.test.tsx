@@ -182,6 +182,28 @@ it("registers a single model without a catalogue URL", async () => {
   expect(h.refresh).toHaveBeenCalledExactlyOnceWith({ organizationId: "org", sourceId: "new-source" });
 });
 
+it("defaults to Responses for the official OpenAI API and lets the user choose Chat Completions", async () => {
+  await render(<ModelCatalogForm organizationId="org" singleModel onCreated={() => {}} onClose={() => {}} />);
+  await input("name", "OpenAI");
+  await input("modelId", "gpt");
+  await input("apiRoot", "https://api.openai.com/v1");
+  await input("token", "synthetic-token");
+  const wire = host.querySelector<HTMLSelectElement>('select[aria-label$=".wire"]')!;
+  expect(wire.value).toBe("openai_responses");
+  await act(async () => {
+    wire.value = "openai_chat";
+    wire.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () =>
+    [...host.querySelectorAll("button")].find((button) => button.textContent === "common.save")!.click(),
+  );
+  expect(h.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      createModelCatalog: expect.objectContaining({ dialect: "openai", wire: "openai_chat" }),
+    }),
+  );
+});
+
 it.each(["", "synthetic-replacement"])(
   "saves with the original revision and refreshes on token rotation (%j)",
   async (token) => {
@@ -200,7 +222,6 @@ it.each(["", "synthetic-replacement"])(
       ["url", source.url],
       ["apiRoot", source.api_root],
       ["dialect", "OpenAI"],
-      ["wire", "Responses"],
     ]) {
       const control = host.querySelector<HTMLInputElement>(`input[aria-label$=".${field}"]`);
       expect(control?.value).toBe(value);
@@ -208,6 +229,9 @@ it.each(["", "synthetic-replacement"])(
       expect(control?.disabled).toBe(false);
       expect(control?.dataset.icon).toBe("lock");
     }
+    const wire = host.querySelector<HTMLSelectElement>('select[aria-label$=".wire"]');
+    expect(wire?.value).toBe("openai_responses");
+    expect(wire?.disabled).toBe(false);
     await input("name", "Renamed");
     if (token) await input("token", token);
     await act(async () =>
@@ -306,6 +330,7 @@ it("places the read-only provider name and editable platform name first", async 
   const detected: ModelMetadata = { display_name: "Provider name", provenance: { display_name: "provider" } };
   const offer: StoredModelOffer = {
     source_id: "s",
+    wire: "openai_chat",
     upstream_model_id: "provider/model",
     advertised: true,
     selectable: true,
@@ -349,6 +374,7 @@ it("places the read-only provider name and editable platform name first", async 
 it("resets persisted complements in place and saves subsequent edits against the new revision", async () => {
   const offer: StoredModelOffer = {
     source_id: "s",
+    wire: "openai_chat",
     upstream_model_id: "model",
     advertised: true,
     selectable: true,
@@ -411,6 +437,7 @@ it("resets persisted complements in place and saves subsequent edits against the
 it("closes the properties dialog from the header button", async () => {
   const offer: StoredModelOffer = {
     source_id: "s",
+    wire: "openai_chat",
     upstream_model_id: "model",
     advertised: true,
     selectable: true,
@@ -437,6 +464,7 @@ it("shows the model license and platform terms next to the properties title", as
   const platformTermsUrl = "https://example.org/terms";
   const offer: StoredModelOffer = {
     source_id: "s",
+    wire: "openai_chat",
     upstream_model_id: "model",
     advertised: true,
     selectable: true,
@@ -463,6 +491,7 @@ it("displays the detected name-only license and preserves stored complements", a
   const license = { name: "Apache-2.0" };
   const offer: StoredModelOffer = {
     source_id: "s",
+    wire: "openai_chat",
     upstream_model_id: "model",
     advertised: true,
     selectable: true,
@@ -498,6 +527,7 @@ it("displays the detected name-only license and preserves stored complements", a
 it("shows automatic and saved manual values in their fields and restores detection when the override is cleared", async () => {
   const offer: StoredModelOffer = {
     source_id: "s",
+    wire: "openai_chat",
     upstream_model_id: "gpt-6.1-sol",
     advertised: true,
     selectable: true,
@@ -545,6 +575,7 @@ it("shows automatic and saved manual values in their fields and restores detecti
 it("edits a single control per property, validates numeric limits and persists cleared values as unknown", async () => {
   const offer: StoredModelOffer = {
     source_id: "s",
+    wire: "openai_chat",
     upstream_model_id: "model",
     advertised: true,
     selectable: true,

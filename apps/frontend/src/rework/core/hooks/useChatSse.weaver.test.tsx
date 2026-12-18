@@ -315,7 +315,7 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
     expect(body.runtime_context).toMatchObject({ space_id: spaceId, language: "fr" });
     expect(body.runtime_context.team_id).toBeUndefined();
-    if (turn !== "hitl") expect(body.attachment_ids).toEqual([]);
+    expect(body).not.toHaveProperty("attachment_ids");
     if (turn !== "first") expect(body.session_id).toBe("saved-session");
     if (turn === "hitl") {
       expect(body.interrupt_id).toBe("interrupt-1");

@@ -1484,6 +1484,8 @@ export function useChatSse(
       // awaits triggered would have been discarded.
       const token = KeyCloakService.GetToken() ?? "";
 
+      const attachmentIds =
+        continuing || pendingMessageId ? [] : attachments.flatMap((a) => (a.documentUid ? [a.documentUid] : []));
       let accepted = false;
       try {
         await streamToMessages(
@@ -1500,8 +1502,7 @@ export function useChatSse(
             promptUses?.length
               ? { prompt_uses: promptUses }
               : {}),
-            attachment_ids:
-              continuing || pendingMessageId ? [] : attachments.flatMap((a) => (a.documentUid ? [a.documentUid] : [])),
+            ...(attachmentIds.length ? { attachment_ids: attachmentIds } : {}),
             ...(turnOptions ? { turn_options: turnOptions } : {}),
             ...(choice ? { interrupted_action: choice.action, interruption_id: choice.interruptionId ?? null } : {}),
           },

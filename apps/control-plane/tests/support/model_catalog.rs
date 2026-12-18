@@ -3209,14 +3209,83 @@ async fn managed_catalogues_preserve_credentials_ownership_metadata_and_file_sou
         assert_eq!(choice["uses"]["unverified"], unverified);
         assert_eq!(choice["uses"]["embedding"], unverified);
     }
-    let available: bool = sqlx::query_scalar(
-        "select available from cp_read.organization_model where space_id=$1 and use='chat'",
-    )
-    .bind(team.id)
-    .fetch_one(&e.pool)
-    .await
-    .unwrap();
-    assert!(available);
+    let update_wire = |revision: i64, changes: Value| {
+        let mut body = json!({"expected_revision":revision,"name":"Renamed"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(changes.as_object().unwrap().clone());
+        request(&app, &identity, Some("alice"), "PUT", &source_path, body)
+    };
+    assert_eq!(
+        update_wire(
+            3,
+            json!({"model_wire":{"upstream_model_id":"embed","wire":"openai_responses"}})
+        )
+        .await
+        .0,
+        422
+    );
+    for (revision, changes, default_wire, model_wire) in [
+        (
+            3,
+            json!({"model_wire":{"upstream_model_id":"unclassified","wire":"openai_responses"}}),
+            "openai_chat",
+            "openai_responses",
+        ),
+        (
+            4,
+            json!({"model_wire":{"upstream_model_id":"unclassified","wire":null}}),
+            "openai_chat",
+            "openai_chat",
+        ),
+        (
+            5,
+            json!({"wire":"openai_responses"}),
+            "openai_responses",
+            "openai_responses",
+        ),
+        (
+            6,
+            json!({"model_wire":{"upstream_model_id":"unclassified","wire":"openai_chat"}}),
+            "openai_responses",
+            "openai_chat",
+        ),
+        (
+            7,
+            json!({"wire":"openai_responses"}),
+            "openai_responses",
+            "openai_responses",
+        ),
+    ] {
+        let result = update_wire(revision, changes).await;
+        assert_eq!(result.0, 204, "{result:?}");
+        let view = inventory(&app, &identity, org.id).await;
+        let catalogue = view["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["observation"]["source_id"] == source)
+            .unwrap();
+        assert_eq!(catalogue["wire"], default_wire);
+        for (id, wire) in [("chat", default_wire), ("unclassified", model_wire)] {
+            let offer = catalogue["offers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["upstream_model_id"] == id)
+                .unwrap();
+            assert_eq!(offer["wire"], wire);
+            assert_eq!(offer["selectable"], true);
+        }
+        let projected: (String, bool) = sqlx::query_as(
+            "select connection->>'wire', available from cp_read.organization_model where space_id=$1 and use='chat'",
+        )
+        .bind(team.id)
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+        assert_eq!(projected, (model_wire.into(), true));
+    }
     sqlx::query("update organization_model_policy set embedding_locked_at=clock_timestamp() where organization_id=$1").bind(org.id).execute(&e.pool).await.unwrap();
     // Withdrawal remains withdrawal despite an organization complement.
     provider.response.lock().await.1 = json!({"data":[]});

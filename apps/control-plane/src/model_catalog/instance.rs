@@ -685,12 +685,13 @@ pub(crate) async fn admit(
 ) -> AppResult<InferenceAdmission> {
     // Read only the selected connection, within the same organization snapshot.
     let connection: Option<Json<ModelConnection>> = sqlx::query_scalar(
-        "select s.configuration->'inference' from model_source s
+        "select effective_model_connection(s.configuration,$3) from model_source s
          join organization_model_source a using (source_id)
          where a.organization_id=$1 and s.source_id=$2",
     )
     .bind(organization)
     .bind(&selection.key.source_id)
+    .bind(&selection.key.upstream_model_id)
     .fetch_optional(&mut *conn)
     .await?;
     let connection = connection

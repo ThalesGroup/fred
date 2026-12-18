@@ -40,6 +40,9 @@ pub struct ModelObservation {
 pub struct StoredModelOffer {
     pub source_id: String,
     pub upstream_model_id: String,
+    /// Effective generation API, including any organization override.
+    #[sqlx(json)]
+    pub wire: ModelWire,
     #[schema(value_type = ModelMetadata)]
     pub metadata: Json<ModelMetadata>,
     #[schema(value_type = ModelUseOptions, required = false)]
@@ -328,7 +331,9 @@ pub(super) async fn read_inventory(
     .await?;
     let offers: Vec<StoredModelOffer> = sqlx::query_as(
         "select o.source_id, o.upstream_model_id, effective.metadata, model_use_options(effective.metadata) as uses, first_seen_at, last_seen_at,
+             effective_model_connection(s.configuration,o.upstream_model_id)->'wire' as wire,
              advertised, withdrawn_at,o.metadata as detected_metadata,coalesce(m.complements,'{}') as metadata_complements,coalesce(m.revision,0) as metadata_revision from model_offer o
+         join model_source s using (source_id)
          left join organization_model_metadata m on m.organization_id=$2 and m.source_id=o.source_id and m.upstream_model_id=o.upstream_model_id
          cross join lateral (select effective_model_metadata($2,o.source_id,o.upstream_model_id) as metadata) effective
          where o.source_id=any($1)
