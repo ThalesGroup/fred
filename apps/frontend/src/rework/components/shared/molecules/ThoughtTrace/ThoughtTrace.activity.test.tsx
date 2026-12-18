@@ -389,19 +389,25 @@ describe("chat activity trace", () => {
     expect(toolRow("first")?.querySelector(glyphs)).toBeNull();
     show([...messages, result("retry", true)], { alwaysExpanded: false });
     expect(running.querySelector(glyphs)).toBeNull();
+    expect(header().querySelector(glyphs)).not.toBeNull();
+    show([...messages, result("retry", true)], { alwaysExpanded: false, replyTextVisible: true });
     expect(header().querySelector(glyphs)).toBeNull();
   });
 
-  it("stops the activity wave on the last result and resumes it on a new call", () => {
+  it("keeps the activity wave between calls and stops it when prose follows the last result", () => {
     const active = { alwaysExpanded: false };
     const first = call("first", "read_document");
     const parallel = call("parallel", "read_document");
     const messages = [first, parallel, result("parallel", true)];
     show(messages, active);
-    expect(header().querySelector(glyphs)).not.toBeNull();
+    const firstLetter = header().querySelector(glyphs);
+    expect(firstLetter).not.toBeNull();
 
     const completed = [...messages, result("first", false)];
     show(completed, active);
+    expect(header().querySelector(glyphs)).toBe(firstLetter);
+    expect(header().textContent).toContain("Reading a document");
+    show(completed, { ...active, replyTextVisible: true });
     expect(header().querySelector(glyphs)).toBeNull();
     expect(header().textContent).toContain("Reading a document");
 
@@ -410,13 +416,16 @@ describe("chat activity trace", () => {
     expect(header().querySelector(glyphs)).not.toBeNull();
 
     const other = call("other", "summarize_document");
-    show([...completed, retry, other, result("other", true)], active);
+    show([...completed, retry, other, result("other", true)], { ...active, replyTextVisible: true });
     expect(header().querySelector(glyphs)).not.toBeNull();
     expect(header().textContent).toContain("Reading a document");
     act(() => header().click());
     expect(toolRow("retry")?.querySelector(glyphs)).not.toBeNull();
     expect(toolRow("other")?.querySelector(glyphs)).toBeNull();
-    show([...completed, retry, other, result("other", true), result("retry", true)], active);
+    show([...completed, retry, other, result("other", true), result("retry", true)], {
+      ...active,
+      replyTextVisible: true,
+    });
     expect(header().querySelector(glyphs)).toBeNull();
     expect(header().textContent).toContain("Summarizing a document");
   });
@@ -535,6 +544,8 @@ describe("chat activity trace", () => {
     expect(label).not.toBe(en.rework.chatTrace.thinking);
     show([...messages, result("todo", true)], { alwaysExpanded: false });
     expect(status.textContent).toBe(label);
+    expect(host.querySelector(glyphs)).not.toBeNull();
+    show([...messages, result("todo", true)], { alwaysExpanded: false, replyTextVisible: true });
     expect(host.querySelector(glyphs)).toBeNull();
   });
 });

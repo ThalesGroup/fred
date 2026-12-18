@@ -95,9 +95,9 @@ panel. The preview returns when the panel closes, while the activity is still
 live and collapsed. Progress messages then take over.
 
 A subtle colour wave moves across Thinking and the current tool's label,
-continuing through the running calls in the expanded activity. It continues
-until all the activity's calls finish, including overlapping calls. The label
-becomes static while the reply is being written after the last result.
+continuing through the running calls in the expanded activity. It stays active
+between calls and while any overlapping call is still running. The label
+becomes static when the reply starts arriving after the last result.
 
 The completed title shows the number of calls and the recorded duration in
 smaller text beside it. Expand an activity to see all its tool calls in order.

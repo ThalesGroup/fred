@@ -740,9 +740,11 @@ and rose stops travel across the text. Each accent mixes into the normal
 text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
 Opening the activity shows the same wave on its running tool calls, staggered
 from the header to the call. Retries keep the current activity label and join
-the same animation phase. Parallel calls and late results keep their activity
-animated until every call has settled, even across a progress-message boundary.
-The label stays static while the assistant follows up after the last result. Reduced motion
+the same animation phase. An open activity keeps its wave between tool calls
+until visible reply prose arrives. Parallel calls and late results keep their
+activity animated until every call has settled, even across a progress-message
+boundary. The header becomes static while the assistant writes the reply after
+the last result. Individual completed tool rows become static immediately. Reduced motion
 displays the full label immediately.
 
 Each activity section starts collapsed. Its disclosure keeps its state while

@@ -103,8 +103,8 @@ le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
 nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Elle continue
-tant qu'un appel de l'activité est en cours, y compris en parallèle. Le libellé
-devient statique pendant la rédaction de la réponse après le dernier résultat.
+entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
+devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
 
 Le nombre d'appels et la durée enregistrée figurent en petit à côté du libellé
 de l'activité terminée. Dépliez une activité pour voir tous ses appels d'outils

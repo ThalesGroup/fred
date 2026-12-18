@@ -208,6 +208,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                 done={!running}
                 activityMode
                 turnOpen={turnOpen}
+                replyTextVisible={running && text.trim().length > 0}
                 showCollapsedReasoningPreview={activitySections.length === 1}
                 showInitialSkillPins={index === 0}
                 getDocumentReadSteps={getDocumentReadSteps}

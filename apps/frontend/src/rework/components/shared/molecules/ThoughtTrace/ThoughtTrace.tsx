@@ -62,6 +62,7 @@ interface ThoughtTraceProps {
   /** The managed chat presents tools in a flat list, with reasoning in its side panel. */
   activityMode?: boolean;
   turnOpen?: boolean;
+  replyTextVisible?: boolean;
   showCollapsedReasoningPreview?: boolean;
   showInitialSkillPins?: boolean;
   getDocumentReadSteps?: () => ReadonlyMap<string, DocumentReadTraceStep>;
@@ -100,6 +101,7 @@ export function ThoughtTrace({
   partialHistory = false,
   activityMode = false,
   turnOpen,
+  replyTextVisible = false,
   showCollapsedReasoningPreview = true,
   showInitialSkillPins = true,
   getDocumentReadSteps,
@@ -130,7 +132,10 @@ export function ThoughtTrace({
   const running = activityMode ? !done || activeToolRun?.running === true : summary.running;
   const showLiveActivity = activityMode && activeTurn && running && !summary.awaitingConfirmation;
   const activeTool = showLiveActivity ? activeToolRun?.firstCall : undefined;
-  const animateActivity = showLiveActivity && !pendingToolCallIds?.length && (activeToolRun?.running ?? true);
+  const animateActivity =
+    showLiveActivity &&
+    !pendingToolCallIds?.length &&
+    (activeToolRun?.running === true || (!done && !replyTextVisible));
   const [thinkingStartedAt] = useState(() => new Date(Date.now()).toISOString());
   const metrics = formatTraceMetrics(summary, t);
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";

@@ -176,6 +176,7 @@ shows its current status:
 | --- | --- |
 | Before a tool starts | Thinking... |
 | Tool running | Latest still-running tool |
+| Between calls in an open activity | Latest tool name, animated |
 | Calls settled, reply streaming | Latest tool name, static |
 | Approval pause | Awaiting confirmation |
 | Finished | Compact action title with secondary tool count and recorded duration |
@@ -223,11 +224,13 @@ in a 2.2-second loop. The same wave travels from the activity header to
 visible running calls with a delay at each level. Focus, hover and
 increased contrast preferences use a stronger ink blend. The first call of each tool run sets the phase, including when details
 open mid-call or a retry joins a later pass.
-The wave continues while any tool call in the activity is running. When parallel
+The wave continues while any tool call in the activity is running and between
+calls in an open activity before visible assistant prose arrives. When parallel
 calls finish out of order, the label follows the latest still-running tool. A
 section closed by a progress message retains its animation until its pending
-calls settle. After the last result, the tool label remains static while the
-assistant writes its response. A new call resumes the wave. Completed calls and approval pauses use static labels. Reduced motion
+calls settle. After the last result, the tool label becomes static when the
+assistant starts writing its response. The individual call rows become static
+on their own result. A new call resumes the wave. Approval pauses use static labels. Reduced motion
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.
 

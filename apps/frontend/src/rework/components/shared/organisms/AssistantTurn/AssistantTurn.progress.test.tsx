@@ -177,14 +177,11 @@ describe("assistant progress messages", () => {
     const secondText = "The check is complete. I will summarize the findings.";
     const progress2 = thought(9, "progress-2", secondText, true);
     const third = call(10, "third", "summarize_document");
-    messages = [
-      ...messages,
-      result(8, "second"),
-      progress2,
-      third,
-      result(11, "third"),
-      message(12, { parts: [{ type: "text", text: "Final reply." }] }),
-    ];
+    messages = [...messages, result(8, "second"), progress2, third, result(11, "third")];
+    await render(messages, true);
+    expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText]);
+    expect(headers()[2].querySelector('[class*="activityLetter"]')).not.toBeNull();
+    messages = [...messages, message(12, { parts: [{ type: "text", text: "Final reply." }] })];
     await render(messages, true);
     expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText, "Final reply."]);
     expect(headers()).toHaveLength(3);
