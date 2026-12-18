@@ -163,7 +163,7 @@ Set `POD_CHANGED=true` when `fred-pod` changed. For every bumped manifest,
 exercise config saved under its previous version through `resolve_stored_config`.
 The default `upgrade_config` validates compatible shapes; a breaking shape needs
 a tested upgrade path before release. Review the resulting package/manifest map,
-dependency floors, chart `appVersion` values and all changed `uv.lock` files.
+dependency floors and `<5` ceilings, chart `appVersion` values and all changed `uv.lock` files.
 Unexpected lock dependency churn needs an explanation or correction.
 
 Build and validate the package artifacts without uploading:

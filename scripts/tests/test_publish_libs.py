@@ -312,7 +312,7 @@ class ValidatePythonReleaseTest(unittest.TestCase):
 
     def test_rejects_a_stale_internal_floor(self) -> None:
         errors = check_floors(
-            ["fred-core>=4.4.3", "fred-sdk[agents]>=4.5.0"],
+            ["fred-core>=4.4.3,<5", "fred-sdk[agents]>=4.5.0,<5"],
             owner="fred-runtime",
             versions={
                 "fred-core": "4.5.1",
@@ -324,6 +324,27 @@ class ValidatePythonReleaseTest(unittest.TestCase):
 
         self.assertEqual(len(errors), 2)
         self.assertIn("fred-core", errors[0])
+
+    def test_swift_wheels_require_the_ceiling_in_either_order(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sdk = self._package(root, "fred-sdk")
+            capability = self._package(
+                root,
+                "fred-capability-x",
+                project_requirement="fred-sdk[agents]>=4.5.0,<5",
+                wheel_requirement="fred-sdk[agents]<5,>=4.5.0",
+                sdist_requirement="fred-sdk[agents]>=4.5.0,<5",
+            )
+            self.assertEqual(validate([sdk, capability]), [])
+            for requirement in ("fred-sdk>=4.5.0", "fred-sdk>=4.5.0,<6"):
+                errors = check_floors(
+                    [requirement],
+                    owner="fred-capability-x",
+                    versions={"fred-sdk": "4.5.0"},
+                    prepared=set(),
+                )
+                self.assertTrue(errors)
 
     def test_accepts_mixed_project_versions_and_skips_unchanged_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -342,9 +363,9 @@ class ValidatePythonReleaseTest(unittest.TestCase):
             first = self._package(
                 root,
                 "fred-first",
-                project_requirement="fred-second>=4.5.0",
-                wheel_requirement="fred-second>=4.5.0",
-                sdist_requirement="fred-second>=4.4.3",
+                project_requirement="fred-second>=4.5.0,<5",
+                wheel_requirement="fred-second>=4.5.0,<5",
+                sdist_requirement="fred-second>=4.4.3,<5",
             )
             second = self._package(root, "fred-second")
 
@@ -472,9 +493,9 @@ class ValidatePythonReleaseTest(unittest.TestCase):
                 root,
                 "fred-sdk",
                 version="4.5.8",
-                project_requirement="fred-core>=4.5.8",
-                wheel_requirement="fred-core>=4.5.8",
-                sdist_requirement="fred-core>=4.5.8",
+                project_requirement="fred-core>=4.5.8,<5",
+                wheel_requirement="fred-core>=4.5.8,<5",
+                sdist_requirement="fred-core>=4.5.8,<5",
             )
             published = {
                 "fred-core": {
@@ -498,9 +519,9 @@ class ValidatePythonReleaseTest(unittest.TestCase):
                 root,
                 "fred-capability-x",
                 version="4.5.3",
-                project_requirement="fred-core>=4.6.1",
-                wheel_requirement="fred-core>=4.6.1",
-                sdist_requirement="fred-core>=4.6.1",
+                project_requirement="fred-core>=4.6.1,<5",
+                wheel_requirement="fred-core>=4.6.1,<5",
+                sdist_requirement="fred-core>=4.6.1,<5",
             )
             published = {
                 "fred-core": {"4.6.1": b""},
@@ -540,9 +561,9 @@ class ValidatePythonReleaseTest(unittest.TestCase):
                 root,
                 "fred-sdk",
                 version="4.6.2",
-                project_requirement="fred-core>=4.6.1",
-                wheel_requirement="fred-core>=4.6.1",
-                sdist_requirement="fred-core>=4.6.1",
+                project_requirement="fred-core>=4.6.1,<5",
+                wheel_requirement="fred-core>=4.6.1,<5",
+                sdist_requirement="fred-core>=4.6.1,<5",
             )
             published = {"fred-core": {"4.6.1": b""}, "fred-sdk": {"4.6.1": b""}}
             with self._pypi(published), patch.object(release_validator, "ROOT", root):
@@ -576,9 +597,9 @@ class ValidatePythonReleaseTest(unittest.TestCase):
                 root,
                 "fred-sdk",
                 version="4.6.2",
-                project_requirement="fred-core>=4.6.1",
-                wheel_requirement="fred-core>=4.6.1",
-                sdist_requirement="fred-core>=4.6.1",
+                project_requirement="fred-core>=4.6.1,<5",
+                wheel_requirement="fred-core>=4.6.1,<5",
+                sdist_requirement="fred-core>=4.6.1,<5",
             )
             published = {
                 "fred-core": {"4.6.2": self._published_wheel("fred-core", "4.6.2")},
@@ -615,9 +636,9 @@ class ValidatePythonReleaseTest(unittest.TestCase):
                 root,
                 "fred-capability-x",
                 version="4.5.3",
-                project_requirement="fred-core>=4.6.1",
-                wheel_requirement="fred-core>=4.6.1",
-                sdist_requirement="fred-core>=4.6.1",
+                project_requirement="fred-core>=4.6.1,<5",
+                wheel_requirement="fred-core>=4.6.1,<5",
+                sdist_requirement="fred-core>=4.6.1,<5",
             )
             errors = validate(
                 [core, capability],

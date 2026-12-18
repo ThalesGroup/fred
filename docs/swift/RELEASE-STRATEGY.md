@@ -257,7 +257,10 @@ and uses `make publish-built-libs` to recheck them against PyPI before upload.
 
 Pending packages include earlier versions still missing from PyPI. Compare
 against the latest stable PyPI version of the same major so Swift maintenance
-can continue after Weaver 5.x ships. A higher version is eligible for upload.
+can continue after Weaver 5.x ships. Swift's Fred dependencies require an
+upper bound of `<5` in the project, wheel and source archive. When installing
+older releases without this bound, keep all Fred dependencies constrained
+below 5 in the consumer's lockfile. A higher version is eligible for upload.
 An equal version must have both its source archive and wheel on PyPI and
 must build the published wheel, entry for entry (only `WHEEL` and `RECORD`,
 which stamp the build tool, may differ), or the release stops because a change
