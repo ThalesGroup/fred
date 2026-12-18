@@ -94,16 +94,18 @@ export function CallableAgentsField({
 
   return (
     <div className={styles.field}>
-      <span className={styles.label}>{title}</span>
-      <ButtonGroup
-        size="small"
-        color="primary"
-        variant="radio"
-        aria-label={title}
-        selectedIndex={SCOPES.indexOf(scope)}
-        items={SCOPES.map((value) => ({ label: t(`${KEY}.scope.${value}`), disabled }))}
-        onSelectedIndexChange={choose}
-      />
+      <div className={styles.header}>
+        <span className={styles.label}>{title}</span>
+        <ButtonGroup
+          size="small"
+          color="primary"
+          variant="radio"
+          aria-label={title}
+          selectedIndex={SCOPES.indexOf(scope)}
+          items={SCOPES.map((value) => ({ label: t(`${KEY}.scope.${value}`), disabled }))}
+          onSelectedIndexChange={choose}
+        />
+      </div>
       {scope === "selected" && (
         <div className={styles.summary}>
           <div className={styles.summaryText}>
