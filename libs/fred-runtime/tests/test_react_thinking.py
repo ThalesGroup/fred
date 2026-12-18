@@ -72,6 +72,7 @@ from fred_sdk.contracts.runtime import (
     ToolResultRuntimeEvent,
 )
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.messages.tool import ToolCall
 
 # ---------------------------------------------------------------------------
 # support.thinking — block predicates and text extraction
@@ -724,7 +725,7 @@ async def test_stream_preserves_completed_native_tool_preamble(
     streamed_prefix: str,
 ) -> None:
     prose = "I found the document. I will check its source."
-    tool_call = {"id": "call-1", "name": "read_query", "args": {}}
+    tool_call: ToolCall = {"id": "call-1", "name": "read_query", "args": {}}
     completed = AIMessage(content=prose, tool_calls=[tool_call])
     coalesced = AIMessageChunk(
         content=prose.removeprefix(streamed_prefix), tool_calls=[tool_call]
@@ -772,8 +773,12 @@ async def test_stream_preserves_completed_native_tool_preamble(
 async def test_progress_excludes_responses_api_function_call_payloads(
     prose: str,
 ) -> None:
-    native_call = {"id": "call-1", "name": "read_query", "args": {"sql": "SELECT 1"}}
-    content = ([{"type": "text", "text": prose}] if prose else []) + [
+    native_call: ToolCall = {
+        "id": "call-1",
+        "name": "read_query",
+        "args": {"sql": "SELECT 1"},
+    }
+    content: list[str | dict[Any, Any]] = [
         {
             "type": "function_call",
             "name": "read_query",
@@ -782,6 +787,8 @@ async def test_progress_excludes_responses_api_function_call_payloads(
             "id": "fc-1",
         },
     ]
+    if prose:
+        content.insert(0, {"type": "text", "text": prose})
     collected = await _run_stream(
         [
             (

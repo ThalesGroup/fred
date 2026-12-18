@@ -344,6 +344,30 @@ def _completed_progress_text(content: object) -> str:
     )
 
 
+def _confirmed_progress_preamble(
+    message: AIMessage, streamed_preamble: list[str], streamed_chars: int
+) -> str:
+    if message.response_metadata.get(RECOVERED_TOOL_CALL_TEXT_METADATA_KEY):
+        # The normalized response retains only the safe prose before the recovered call.
+        preamble = content_to_text(message.content)
+        return preamble if len(preamble) <= MAX_PREAMBLE_CHARS else ""
+    if streamed_chars > MAX_PREAMBLE_CHARS:
+        return ""
+    preamble = "".join(streamed_preamble)
+    if isinstance(message.content, list) and any(
+        is_tool_call_recovery_reference_block(block) for block in message.content
+    ):
+        return preamble
+
+    # Some models deliver ordinary prose only with the completed tool call.
+    completed_preamble = _completed_progress_text(message.content)
+    if completed_preamble.startswith(preamble):
+        return (
+            completed_preamble if len(completed_preamble) <= MAX_PREAMBLE_CHARS else ""
+        )
+    return preamble
+
+
 def _tool_thought_title(tool_name: str) -> str:
     """Return a human-readable thought title for a tool call."""
     readable = tool_name.replace("_", " ").replace("-", " ")
@@ -1087,34 +1111,10 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                         # The completed tool round confirms that the streamed prose
                         # is an intermediate update. Reuse the thought protocol and
                         # reserved title so existing clients still retain the text.
-                        recovered_text_call = bool(
-                            message.response_metadata.get(
-                                RECOVERED_TOOL_CALL_TEXT_METADATA_KEY
-                            )
+                        preamble = _confirmed_progress_preamble(
+                            message, round_preamble, round_preamble_chars
                         )
-                        # Recovery happens only after the completed response. Its
-                        # streamed syntax was transient answer text, so persist
-                        # only the safe preamble retained on the normalized message.
-                        preamble = "".join(round_preamble)
-                        preamble_chars = round_preamble_chars
-                        if recovered_text_call:
-                            preamble = content_to_text(message.content)
-                            preamble_chars = len(preamble)
-                        elif preamble_chars <= MAX_PREAMBLE_CHARS and not (
-                            isinstance(message.content, list)
-                            and any(
-                                is_tool_call_recovery_reference_block(block)
-                                for block in message.content
-                            )
-                        ):
-                            # Some models deliver ordinary prose only with the completed tool call.
-                            completed_preamble = _completed_progress_text(
-                                message.content
-                            )
-                            if completed_preamble.startswith(preamble):
-                                preamble = completed_preamble
-                                preamble_chars = len(preamble)
-                        if preamble and preamble_chars <= MAX_PREAMBLE_CHARS:
+                        if preamble:
                             preamble_id = uuid.uuid4().hex
                             yield ThoughtStartEvent(
                                 sequence=sequence,
