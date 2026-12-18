@@ -29,13 +29,12 @@ import {
   groupTraceEntries,
   latestReasoningPreview,
   isReasoningEntry,
-  latestToolRun,
+  toolActivityRuns,
   skillLoadOf,
   traceEntryKey,
   traceRows,
   traceSummary,
   toolCallId,
-  toolName,
   toolStatusKey,
 } from "../../../../utils/traceUtils";
 import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
@@ -65,6 +64,7 @@ interface ThoughtTraceProps {
   replyTextVisible?: boolean;
   showCollapsedReasoningPreview?: boolean;
   showInitialSkillPins?: boolean;
+  showActivityTourAnchor?: boolean;
   getDocumentReadSteps?: () => ReadonlyMap<string, DocumentReadTraceStep>;
 }
 
@@ -104,6 +104,7 @@ export function ThoughtTrace({
   replyTextVisible = false,
   showCollapsedReasoningPreview = true,
   showInitialSkillPins = true,
+  showActivityTourAnchor = true,
   getDocumentReadSteps,
 }: ThoughtTraceProps) {
   const { t, i18n } = useTranslation();
@@ -125,27 +126,29 @@ export function ThoughtTrace({
   const firstReasoning = activityMode ? entries.find(isReasoningEntry) : undefined;
   const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
   const activeTurn = turnOpen ?? (!done || summary.awaitingConfirmation);
-  const activeToolRun = useMemo(
-    () => (activityMode && activeTurn ? latestToolRun(messages, pendingToolCallIds) : undefined),
+  const toolRuns = useMemo(
+    () => (activityMode && activeTurn ? toolActivityRuns(messages, pendingToolCallIds) : undefined),
     [messages, pendingToolCallIds, activityMode, activeTurn],
   );
-  const running = activityMode ? !done || activeToolRun?.running === true : summary.running;
+  const hasRunningCalls = Boolean(toolRuns?.running.length);
+  const running = activityMode ? !done || hasRunningCalls : summary.running;
   const showLiveActivity = activityMode && activeTurn && running && !summary.awaitingConfirmation;
-  const activeTool = showLiveActivity ? activeToolRun?.firstCall : undefined;
+  const liveLabels = useMemo(() => {
+    const calls = showLiveActivity && toolRuns ? (hasRunningCalls ? toolRuns.running : [toolRuns.latest]) : [];
+    return calls.map((call) => ({ call, label: entryLabel({ kind: "combo", call }, (key) => t(key)) }));
+  }, [showLiveActivity, toolRuns, hasRunningCalls, t]);
   const animateActivity =
-    showLiveActivity &&
-    !pendingToolCallIds?.length &&
-    (activeToolRun?.running === true || (!done && !replyTextVisible));
+    showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
   const [thinkingStartedAt] = useState(() => new Date(Date.now()).toISOString());
   const metrics = formatTraceMetrics(summary, t);
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
   const label = useMemo(() => {
     if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
-    if (activeTool) return entryLabel({ kind: "combo", call: activeTool }, (key) => t(key));
+    if (liveLabels.length) return liveLabels.map(({ label }) => label).join(", ");
     if (running) return t("rework.chatTrace.thinking");
     if (activityMode) return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
     return metrics || t("rework.chatTrace.details");
-  }, [summary.awaitingConfirmation, activeTool, running, activityMode, entries, initialSkillCount, locale, metrics, t]);
+  }, [summary.awaitingConfirmation, liveLabels, running, activityMode, entries, initialSkillCount, locale, metrics, t]);
   const traceId = useId();
   const labelId = `${traceId}-label`;
   const metricsId = `${traceId}-metrics`;
@@ -204,10 +207,7 @@ export function ThoughtTrace({
       !pendingToolCallIds?.length &&
       toolStatusKey(entry, activeTurn, pendingToolCallIds) === "running"
         ? {
-            runStartedAt:
-              activeTool && entry.call.rank >= activeTool.rank && toolName(entry.call) === toolName(activeTool)
-                ? activeTool.timestamp
-                : entry.call.timestamp,
+            runStartedAt: toolRuns?.runningCallStarts.get(toolCallId(entry.call)) ?? entry.call.timestamp,
             attemptStartedAt: entry.call.timestamp,
             depth: 1 as const,
           }
@@ -231,32 +231,45 @@ export function ThoughtTrace({
     );
   };
 
-  const summaryText = animateActivity ? (
-    <ToolActivityLabel
-      key={activeTool ? `tool:${toolCallId(activeTool)}` : "thinking"}
-      label={label}
-      className={styles.summary}
-      runStartedAt={activeTool?.timestamp ?? thinkingStartedAt}
-      depth={0}
-    />
-  ) : (
-    <span
-      className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}
-      aria-hidden={activityMode || undefined}
-    >
-      {label}
-    </span>
-  );
+  const summaryText =
+    liveLabels.length > 0 ? (
+      <span className={styles.liveTools}>
+        {liveLabels.map(({ call, label }) => (
+          <span key={toolCallId(call)} className={styles.liveTool} data-tool-run-id={toolCallId(call)}>
+            <span className={styles.toolIcon}>
+              <ToolTraceIcon entry={{ kind: "combo", call }} />
+            </span>
+            {animateActivity ? (
+              <ToolActivityLabel label={label} className={styles.summary} runStartedAt={call.timestamp} depth={0} />
+            ) : (
+              <span className={styles.summary} aria-hidden="true">
+                {label}
+              </span>
+            )}
+          </span>
+        ))}
+      </span>
+    ) : animateActivity ? (
+      <ToolActivityLabel
+        key="thinking"
+        label={label}
+        className={styles.summary}
+        runStartedAt={thinkingStartedAt}
+        depth={0}
+      />
+    ) : (
+      <span
+        className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}
+        aria-hidden={activityMode || undefined}
+      >
+        {label}
+      </span>
+    );
   const headerContent = (
     <>
       {(canExpand || (activityMode && !alwaysExpanded)) && (
         <span className={styles.chevron} aria-hidden="true">
           {canExpand && <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />}
-        </span>
-      )}
-      {activeTool && (
-        <span className={styles.toolIcon}>
-          <ToolTraceIcon entry={{ kind: "combo", call: activeTool }} />
         </span>
       )}
       {summaryText}
@@ -273,7 +286,7 @@ export function ThoughtTrace({
     <div
       className={styles.root}
       aria-label={t("rework.chatTrace.ariaLabel")}
-      data-tour={canExpand || firstReasoning ? TOUR_ANCHORS.chatTraceActivity : undefined}
+      data-tour={showActivityTourAnchor && (canExpand || firstReasoning) ? TOUR_ANCHORS.chatTraceActivity : undefined}
     >
       {initialSkills.length > 0 && (
         <div className={styles.body}>

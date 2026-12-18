@@ -169,13 +169,20 @@ for calls and, when reasoning was recorded, a brain action for the reasoning pan
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
 clarifications during ongoing work. Each section starts collapsed, retains its own disclosure choice and shows its
-short action summary once the section closes and its calls settle. The active section
+short action summary once the section closes and its calls settle. When the
+exchange has a confirmed final reply and is no longer running, one **Work
+steps** disclosure folds the activities and progress prose across all its display
+segments, including those preceding user clarifications. Its contents retain
+their chronological position and their individual disclosure choices.
+The clarifications, final answer and its outputs remain visible. Incomplete and paused exchanges keep
+their work accessible, and a search hit opens the fold containing the match.
+The active section
 shows its current status:
 
 | State | Label |
 | --- | --- |
 | Before a tool starts | Thinking... |
-| Tool running | Latest still-running tool |
+| Tool running | All still-running tool sequences |
 | Between calls in an open activity | Latest tool name, animated |
 | Calls settled, reply streaming | Latest tool name, static |
 | Approval pause | Awaiting confirmation |
@@ -214,9 +221,10 @@ expanded. The timing tooltip identifies the recorded duration.
 
 ### 1.4 Activity line
 
-The chat uses the localized label for the most recently started tool with an
-outstanding call, including calls shown elsewhere in the chat. The label stays the
-same across consecutive starts of the same tool. Thinking and each newly
+The chat uses the localized labels for each tool sequence with an outstanding
+call, including calls shown elsewhere in the chat. Consecutive starts of the
+same tool keep one header label, and distinct overlapping sequences have their
+own label and animation phase. Thinking and each newly
 started tool's label appear letter by letter within half a second. A subtle wave
 blends an apricot reflection and the chat gradient's cyan, indigo, peach and
 rose stops into the normal text colour, with a maximum accent mix of 35%
@@ -226,7 +234,8 @@ increased contrast preferences use a stronger ink blend. The first call of each 
 open mid-call or a retry joins a later pass.
 The wave continues while any tool call in the activity is running and between
 calls in an open activity before visible assistant prose arrives. When parallel
-calls finish out of order, the label follows the latest still-running tool. A
+calls finish out of order, each settled sequence leaves the active labels while
+the other sequences keep their animation. A
 section closed by a progress message retains its animation until its pending
 calls settle. After the last result, the tool label becomes static when the
 assistant starts writing its response. The individual call rows become static

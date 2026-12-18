@@ -175,14 +175,16 @@ describe("chat activity trace", () => {
     expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
   });
 
-  it("reveals the last tool started and keeps the same letters through retries and late results", () => {
+  it("reveals every active tool and keeps the same letters through retries and late results", () => {
     const first = call("read-1", "read_document");
     const retry = call("read-2", "read_document");
     const overlap = call("summarize", "summarize_document");
     const active = { alwaysExpanded: false };
     const status = () => host.querySelector('[aria-live="polite"]')!;
     const disclosure = () => host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
-    const letters = () => [...disclosure().querySelectorAll<HTMLSpanElement>('[class*="activityLetter"]')];
+    const letters = (id: string) => [
+      ...disclosure().querySelectorAll<HTMLSpanElement>(`[data-tool-run-id="${id}"] ${glyphs}`),
+    ];
 
     show([first], active);
     const toggle = disclosure();
@@ -190,30 +192,61 @@ describe("chat activity trace", () => {
     expect(toggle.getAttribute("aria-labelledby")).toBe(status().id);
     expect(document.getElementById(toggle.getAttribute("aria-controls")!)?.hidden).toBe(true);
     expect(status().textContent).toBe("Reading a document");
-    const firstLetters = letters();
+    const firstLetters = letters("read-1");
     expect(firstLetters.map((letter) => letter.textContent)).toEqual(Array.from("Reading a document"));
     toggle.focus();
 
     const calls = [first, result("read-1", false), reasoning("retry", "Read the next page."), retry];
     show(calls, active);
-    expect(letters()[0]).toBe(firstLetters[0]);
+    expect(letters("read-1")[0]).toBe(firstLetters[0]);
     expect(status().textContent).toBe("Reading a document");
 
     show([...calls, overlap], active);
-    const nextLetters = letters();
-    expect(nextLetters[0]).not.toBe(firstLetters[0]);
-    expect(status().textContent).toBe("Summarizing a document");
+    const nextLetters = letters("summarize");
+    expect(letters("read-1")[0]).toBe(firstLetters[0]);
+    expect(nextLetters).not.toHaveLength(0);
+    expect(status().textContent).toBe("Reading a document, Summarizing a document");
     expect(document.activeElement).toBe(toggle);
 
     show([...calls, overlap, result("read-2", true), first], active);
-    expect(letters()[0]).toBe(nextLetters[0]);
+    expect(letters("read-1")).toHaveLength(0);
+    expect(letters("summarize")[0]).toBe(nextLetters[0]);
     expect(status().textContent).toBe("Summarizing a document");
 
     show([...calls, overlap, call("extract", "extract_from_document")], active);
-    const longLabel = letters();
+    const longLabel = letters("extract");
     expect(longLabel.map((letter) => letter.textContent)).toEqual(Array.from("Extracting information from a document"));
     const revealDelay = (letter: HTMLSpanElement) => Number.parseFloat(letter.style.animationDelay);
     expect(revealDelay(longLabel[longLabel.length - 1]) - revealDelay(longLabel[0])).toBeLessThanOrEqual(432);
+  });
+
+  it("animates every parallel run and its pending calls with their own cascade timing", () => {
+    const read = call("read", "read_document");
+    const start = Date.parse(read.timestamp);
+    const now = vi.spyOn(Date, "now").mockReturnValue(start + 300);
+    const summarize = { ...call("summary", "summarize_document"), timestamp: new Date(start + 300).toISOString() };
+    const messages = [read, summarize];
+    const active = { alwaysExpanded: false, replyTextVisible: true };
+    const waveDelay = (row: ParentNode) =>
+      Number.parseFloat(row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",")[1]);
+    show(messages, active);
+    const run = (id: string) => header().querySelector<HTMLElement>(`[data-tool-run-id="${id}"]`)!;
+    expect(run("read").querySelector(glyphs)).not.toBeNull();
+    expect(run("summary").querySelector(glyphs)).not.toBeNull();
+    const readWave = waveDelay(run("read"));
+    const summaryWave = waveDelay(run("summary"));
+    const summaryLetter = run("summary").querySelector(glyphs);
+    now.mockReturnValue(start + 800);
+    act(() => header().click());
+    expect(waveDelay(toolRow("read")!) + 500 - readWave).toBe(155);
+    expect(waveDelay(toolRow("summary")!) + 500 - summaryWave).toBe(155);
+    show([...messages, result("read", true)], active);
+    expect(run("read")).toBeNull();
+    expect(toolRow("read")?.querySelector(glyphs)).toBeNull();
+    expect(run("summary").querySelector(glyphs)).toBe(summaryLetter);
+    expect(toolRow("summary")?.querySelector(glyphs)).not.toBeNull();
+    show([...messages, result("read", true), result("summary", true)], active);
+    expect(host.querySelector(glyphs)).toBeNull();
   });
 
   it("shows a stable live preview before progress, and opens the complete activity from its brain", () => {

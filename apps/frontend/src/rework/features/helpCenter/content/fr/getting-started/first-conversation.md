@@ -32,7 +32,8 @@ Une réponse peut contenir plusieurs choses :
   l'étape de lecture et dans le détail de la requête. Si un document est lu en
   plusieurs fois, les étapes indiquent si l'agent commence la lecture, lit un
   autre passage ou revient sur un passage déjà lu. L'agent peut publier des
-  messages d'avancement entre les lignes d'activité. Dépliez une
+  messages d'avancement entre les lignes d'activité. Une fois la réponse
+  terminée, dépliez **Étapes de travail** pour les retrouver. Dépliez une
   [ligne d'activité](/help/fr/features/chat) pour voir ses appels d'outils et leurs résultats.
   Une activité terminée affiche un libellé court, accompagné du nombre d'appels et de la durée.
 - **Les documents produits** : certains agents génèrent un fichier, que vous

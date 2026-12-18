@@ -27,12 +27,13 @@ import type {
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import type { RawUiPart } from "@rework/types/parts";
 import type { ThreadMessage } from "@rework/types/thread";
-import { isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
+import { hasStreamingDeltaFlag, isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
 import type { TokenUsage } from "@rework/types/conversation";
 import type { SessionAttachment } from "@rework/types/attachments";
 import {
   canonicalPart,
   humanizeToolName,
+  isToolCall,
   isTraceChannel,
   skillLoadOf,
   textOf,
@@ -300,6 +301,38 @@ function dialogueText(message: ChatMessage): string {
     .join("");
 }
 
+function isIntermediateAssistantReply(message: ChatMessage): boolean {
+  return (
+    message.role === "assistant" &&
+    message.channel === "final" &&
+    Array.isArray(message.metadata?.extras?.steered_reply_for)
+  );
+}
+
+function completedExchangeReplyRank(messages: ChatMessage[]): number | null {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.metadata?.extras?.steering_state === "pending") continue;
+    if (message.role === "assistant" && message.channel === "final") {
+      return !hasStreamingDeltaFlag(message) &&
+        !isIntermediateAssistantReply(message) &&
+        !["error", "length", "content_filter", "tool_calls"].includes(message.metadata?.finish_reason ?? "") &&
+        (dialogueText(message).trim() || message.metadata?.sources?.length || uiPartsOf(message).length)
+        ? message.rank
+        : null;
+    }
+    if (
+      (message.role === "user" && message.channel === "final") ||
+      message.channel === "hitl_request" ||
+      message.channel === "error" ||
+      isToolCall(message) ||
+      isCompletedAssistantProgress(message)
+    )
+      return null;
+  }
+  return null;
+}
+
 export function toThreadMessages(
   messages: ChatMessage[],
   isStreaming: boolean,
@@ -349,7 +382,7 @@ export function toThreadMessages(
         segmentOrigins.set(segmentId, eid);
       }
       groups.get(segmentId)!.push(message);
-      if (Array.isArray(message.metadata?.extras?.steered_reply_for)) splitAfterReplyRank = message.rank;
+      if (isIntermediateAssistantReply(message)) splitAfterReplyRank = message.rank;
     }
   }
 
@@ -357,6 +390,18 @@ export function toThreadMessages(
   const lastEid = [...order]
     .reverse()
     .find((eid) => groups.get(eid)!.some((message) => message.metadata?.extras?.steering_state !== "pending"));
+  const activeExchange = isStreaming
+    ? streamingExchangeId === undefined && lastEid !== undefined
+      ? segmentOrigins.get(lastEid)
+      : streamingExchangeId
+    : undefined;
+  // Steering splits the display, while completion belongs to the entire persisted exchange.
+  const completedReplies = new Map(
+    exchanges.order.map((eid) => [
+      eid,
+      eid === activeExchange ? null : completedExchangeReplyRank(exchanges.groups.get(eid)!),
+    ]),
+  );
   // Rolling anchor for the marginal computation above. Exchanges are walked
   // in order, so each turn sees the context the previous one ended on.
   //
@@ -370,9 +415,11 @@ export function toThreadMessages(
 
   for (const [segmentIndex, eid] of order.entries()) {
     const msgs = groups.get(eid)!;
+    const origin = segmentOrigins.get(eid)!;
+    const workGroupId = origin || eid;
     const isLast = eid === lastEid;
     const streamingHere =
-      isStreaming && isLast && (streamingExchangeId === undefined || streamingExchangeId === segmentOrigins.get(eid));
+      isStreaming && isLast && (streamingExchangeId === undefined || streamingExchangeId === origin);
 
     const userMsg = msgs.find((m) => m.role === "user" && (m.channel as string) !== "hitl_response");
     if (userMsg) {
@@ -397,6 +444,7 @@ export function toThreadMessages(
           : [];
       result.push({
         id: `${eid}:user`,
+        workGroupId,
         historyRanks: userMsg.channel === "final" ? [userMsg.rank] : undefined,
         role: "user",
         text: dialogueText(userMsg),
@@ -474,6 +522,7 @@ export function toThreadMessages(
       if (!(isLast && !hitlRespMsg && !inactive) && !(requestPart?.stage === "agent_question" && hitlRespMsg)) {
         result.push({
           id: `${eid}:hitl_req:${pairId}`,
+          workGroupId,
           ...activityAnchor(hitlReqMsg.rank),
           role: "hitl_request",
           text: requestPart?.question ?? "",
@@ -506,6 +555,7 @@ export function toThreadMessages(
         }
         result.push({
           id: `${eid}:hitl_resp:${pairId}`,
+          workGroupId,
           ...activityAnchor(hitlRespMsg.rank),
           historyRanks: [hitlRespMsg.rank],
           role: "hitl_response",
@@ -545,6 +595,7 @@ export function toThreadMessages(
       if (!response?.text || response.skipped) continue;
       result.push({
         id: `${eid}:hitl_resp_rank:${message.rank}`,
+        workGroupId,
         ...activityAnchor(message.rank),
         historyRanks: [message.rank],
         role: "hitl_response",
@@ -614,8 +665,14 @@ export function toThreadMessages(
       // and kinds this build does not know — survives into the view model.
       const lastFinal = finalMessages[finalMessages.length - 1];
       const forkExchangeId = lastFinal?.metadata?.extras?.fork_exchange_id;
+      const completedReplyRank = origin
+        ? (completedReplies.get(origin) ?? null)
+        : streamingHere
+          ? null
+          : completedExchangeReplyRank(msgs);
       result.push({
         id: `${eid}:assistant`,
+        workGroupId,
         historyRanks: finalMessages.flatMap((message) =>
           message.role === "assistant" && message.channel === "final" ? [message.rank] : [],
         ),
@@ -625,7 +682,9 @@ export function toThreadMessages(
           ? { inheritedLocalDocuments }
           : {}),
         text: finalMessages.map(dialogueText).join(""),
-        isStreaming: streamingHere && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
+        isStreaming: streamingHere && !finalMessages.some(isIntermediateAssistantReply),
+        isIntermediateReply: lastFinal ? isIntermediateAssistantReply(lastFinal) : false,
+        completedReplyRank,
         traceMessages,
         hitlAnswerSummariesByCallId,
         sources,
@@ -642,8 +701,10 @@ export function toThreadMessages(
     const pendingIndex = result.findIndex((row) => row.steeringState === "pending");
     result.splice(pendingIndex === -1 ? result.length : pendingIndex, 0, {
       id: `${streamingExchangeId}:assistant`,
+      workGroupId: streamingExchangeId,
       role: "assistant",
       isStreaming: true,
+      completedReplyRank: null,
       text: "",
       traceMessages: [],
       sources: [],

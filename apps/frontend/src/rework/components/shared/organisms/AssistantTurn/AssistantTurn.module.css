@@ -27,9 +27,20 @@
   user-select: text;
 }
 
-.traceSummary {
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
+.workStepsContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+}
+
+.turn[hidden],
+.workStepsContent[hidden] {
+  display: none;
+}
+
+.workStepsContent[data-work-foldable="true"] {
+  padding-inline-start: var(--spacing-xs);
 }
 
 .sources {

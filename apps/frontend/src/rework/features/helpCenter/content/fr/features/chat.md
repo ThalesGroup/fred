@@ -81,8 +81,8 @@ Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
 
 ## Suivre l'activité d'une réponse
 
-La ligne d'activité affiche **Réflexion en cours...**, puis le dernier outil
-encore en cours. Le nom reste affiché pendant les relances au sein d'une même activité.
+La ligne d'activité affiche **Réflexion en cours...**, puis les outils
+encore en cours. Leur nom reste affiché pendant les relances au sein d'une même activité.
 La ligne indique **En attente de confirmation** lors d'une demande de validation.
 Sélectionnez-la pour déplier le détail de cette activité.
 
@@ -91,8 +91,11 @@ ses décisions et la prise en compte d'une précision, tout en poursuivant le
 travail. Chaque message d'avancement clôt l'activité précédente. Lorsque ses
 appels se terminent, un libellé court présente ses actions principales, par
 exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
-une nouvelle ligne d'activité, même s'il s'agit du même outil. Les messages
-restent dans le chat après la réponse.
+une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
+réponse finale est prête, un seul volet **Étapes de travail** replie les activités
+et leurs messages d'avancement, y compris le travail effectué avant une
+clarification. Vos précisions restent visibles. Dépliez **Étapes de travail**
+pour retrouver l'historique des activités.
 
 Jusqu'au premier message d'avancement, l'activité repliée affiche le début du
 dernier raisonnement disponible. Les trois premières lignes restent lisibles
@@ -102,7 +105,7 @@ l'activité reste en cours et repliée. Ensuite, les messages d'avancement prenn
 le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Elle continue
+nom de chaque outil en cours, jusqu'aux appels actifs dans le détail déplié. Elle continue
 entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
 devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
 

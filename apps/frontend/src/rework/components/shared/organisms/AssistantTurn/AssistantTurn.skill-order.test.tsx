@@ -114,7 +114,7 @@ describe("AssistantTurn skill load placement", () => {
       ],
       streaming,
     );
-    const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    const toggle = host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
     expect(skill("graph")).toBeDefined();
     expect(skill("meeting-minutes")).toBeDefined();
     expect(

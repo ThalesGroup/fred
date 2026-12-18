@@ -170,6 +170,26 @@ it("keeps a pending message separate from a legacy exchange with an empty ID", (
   expect(rows[2]).toMatchObject({ role: "user", steeringState: "pending" });
 });
 
+it("keeps completion local to display segments when legacy history lacks exchange IDs", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ exchange_id: "", role: "user", rank: 0, parts: [{ type: "text", text: "First request" }] }),
+      msg({ exchange_id: "", rank: 1, parts: [{ type: "text", text: "First answer" }] }),
+      msg({ exchange_id: "", role: "user", rank: 2, parts: [{ type: "text", text: "Interrupted request" }] }),
+      msg({
+        exchange_id: "",
+        channel: "tool_call",
+        rank: 3,
+        parts: [{ type: "tool_call", call_id: "interrupted", name: "search", args: {} }],
+      }),
+      msg({ exchange_id: "", role: "user", rank: 4, parts: [{ type: "text", text: "Last request" }] }),
+      msg({ exchange_id: "", rank: 5, parts: [{ type: "text", text: "Last answer" }] }),
+    ],
+    false,
+  );
+  expect(rows.filter((row) => row.role === "assistant").map((row) => row.completedReplyRank)).toEqual([1, null, 5]);
+});
+
 it("shows a steered user message in the current exchange", () => {
   const rows = toThreadMessages(
     [
@@ -211,7 +231,32 @@ it("shows a steered user message in the current exchange", () => {
   expect(rows[2].skillName).toBeNull();
   expect(rows[2].id).toBe("e1:steer:4:user");
   expect(rows[3].text).toBe("October notes");
+  expect(rows.filter((row) => row.role === "assistant").map((row) => row.completedReplyRank)).toEqual([5, 5]);
 });
+
+it.each(["error", "length", "content_filter", "tool_calls"] as const)(
+  "keeps exchange activity available after a persisted %s reply",
+  (finish_reason) => {
+    const rows = toThreadMessages(
+      [
+        msg({ role: "user", rank: 0, parts: [{ type: "text", text: "Find notes" }] }),
+        msg({
+          channel: "tool_call",
+          rank: 1,
+          parts: [{ type: "tool_call", call_id: "find", name: "search", args: {} }],
+        }),
+        msg({
+          role: "assistant",
+          rank: 2,
+          parts: [{ type: "text", text: "Incomplete reply" }],
+          metadata: { finish_reason },
+        }),
+      ],
+      false,
+    );
+    expect(rows.find((row) => row.role === "assistant")?.completedReplyRank).toBeNull();
+  },
+);
 
 it("keeps an in-progress assistant reply separate from later tool work and final answer", () => {
   const rows = toThreadMessages(

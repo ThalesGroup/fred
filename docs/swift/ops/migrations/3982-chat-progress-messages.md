@@ -32,15 +32,19 @@ Start a multi-step agent task. When an assistant progress message arrives before
 a tool round, verify that it appears between the previous and next compact activity
 sections. Confirm the completed activity title is short, with the tool count
 and recorded duration beside it. Expand a section to inspect its individual
-calls, action icons and outcomes. Verify that the wave continues between calls
+calls, action icons and outcomes. Verify that each overlapping tool sequence
+and its running rows have a wave, that the wave continues between calls
 and while an overlapping call is outstanding, then stops during reply prose
 after the last result. On a section containing reasoning, open the brain icon on the right and check that all of its reasoning
 appears in the right-hand panel with the associated tool rows, including retries
-and late results. Confirm
-that successive progress messages remain visible after the final answer, after
-reopening the conversation and in conversation search. Clarify a requirement
-during a longer task and verify that the agent acknowledges the change and
-explains its approach as it continues working.
+and late results. Confirm that the final answer stays visible while **Work
+steps** folds the preceding activities and progress messages. Expand the steps
+after reopening the conversation, and verify that conversation search reveals
+the matching progress message. Clarify a requirement during a longer task and
+verify that the agent acknowledges the change and explains its approach as it
+continues working. After the final reply, a single Work steps disclosure should
+fold all work segments of the exchange, including those preceding the clarification.
+The clarification stays visible in the conversation.
 
 ## Rollback
 

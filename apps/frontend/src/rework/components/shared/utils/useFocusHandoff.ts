@@ -119,6 +119,8 @@ export function useFocusHandoff(
     if (!trigger || isTextEntry(trigger) || isTextEntry(focused)) return;
     // A dynamic trigger can name an enduring control for focus restoration.
     const fallbackId = trigger.dataset.focusReturnId;
+    const ancestorFallbackId =
+      trigger.parentElement?.closest<HTMLElement>("[data-focus-return-id]")?.dataset.focusReturnId;
     const ring = keyboardModality;
     let surface: HTMLElement | null = null;
     let frame = 0;
@@ -142,7 +144,8 @@ export function useFocusHandoff(
       const lost = !current || current === document.body || !current.isConnected;
       // A pressed item of a parent menu may be gone: fall back to what held focus at open.
       const fallback = fallbackId ? document.getElementById(fallbackId) : null;
-      const back = [trigger, focused, fallback].find((node) => node?.isConnected && isShown(node));
+      const ancestorFallback = ancestorFallbackId ? document.getElementById(ancestorFallbackId) : null;
+      const back = [trigger, focused, fallback, ancestorFallback].find((node) => node?.isConnected && isShown(node));
       // Only reclaim focus that was in the surface; a click elsewhere keeps its own target.
       if (back && (lost || surface?.contains(current))) back.focus({ focusVisible: ring } as FocusOptions);
     };

@@ -45,6 +45,23 @@
   font-size: 1.125rem;
 }
 
+.liveTools,
+.liveTool {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.liveTools {
+  flex-wrap: wrap;
+  gap: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.liveTool {
+  gap: var(--spacing-2xs);
+}
+
 .header {
   display: flex;
   align-items: center;

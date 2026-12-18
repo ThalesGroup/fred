@@ -28,12 +28,13 @@ import { chatFailureMessages, isInlineHttpFailure } from "@rework/utils/traceUti
 import { HitlPrompt, type HitlQuestionState } from "@shared/molecules/HitlPrompt/HitlPrompt.tsx";
 import { HitlAnswerSummary } from "@shared/molecules/HitlAnswerSummary/HitlAnswerSummary";
 import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
-import { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
+import { AssistantTurn, type AssistantWorkDisclosure } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { hitlResponseKey, pendingHitlToolCallIds } from "../toThreadMessages";
 import { TraceIncidentShare } from "../TraceIncidentShare";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
+import { groupWorkSteps, WorkStepsGroup } from "./WorkStepsGroup";
 
 interface ConversationThreadProps {
   readOnly?: boolean;
@@ -149,8 +150,9 @@ export const ConversationThread = memo(function ConversationThread({
     for (const cards of byTurn.values()) cards.sort((a, b) => a.rank - b.rank);
     return byTurn;
   }, [messages]);
+  const workGroups = useMemo(() => groupWorkSteps(messages), [messages]);
 
-  const renderMessage = (msg: ThreadMessage): ReactNode => {
+  const renderMessage = (msg: ThreadMessage, workDisclosure?: AssistantWorkDisclosure): ReactNode => {
     const matched = searchMatch != null && msg.historyRanks?.includes(searchMatch.rank);
     if (msg.role === "hitl_response" && msg.hitlAnswerSummary) {
       return <HitlAnswerSummary key={msg.id} summary={msg.hitlAnswerSummary} searchMatch={matched} />;
@@ -220,19 +222,19 @@ export const ConversationThread = memo(function ConversationThread({
       Object.entries(msg.hitlAnswerSummariesByCallId ?? {}).find(
         ([, answer]) => answer.historyRank === searchMatch.rank,
       );
+    const matchedProgressRank =
+      searchMatch &&
+      msg.traceMessages.some((message) => message.rank === searchMatch.rank && isCompletedAssistantProgress(message))
+        ? searchMatch.rank
+        : undefined;
+    const activityCards = activityMessagesByTurn.get(msg.id);
     return (
       <Fragment key={msg.id}>
         <AssistantTurn
           searchMatch={matched}
-          searchMatchProgressRank={
-            searchMatch &&
-            msg.traceMessages.some(
-              (message) => message.rank === searchMatch.rank && isCompletedAssistantProgress(message),
-            )
-              ? searchMatch.rank
-              : undefined
-          }
+          searchMatchProgressRank={matchedProgressRank}
           searchMatchCall={searchMatch && matchedCall && { callId: matchedCall[0], key: searchMatch.key }}
+          workDisclosure={workDisclosure}
           inheritedLocalDocuments={msg.inheritedLocalDocuments}
           forkExchangeId={
             !readOnly && msg.forkExchangeId && forkAnchors?.has(msg.forkExchangeId) ? msg.forkExchangeId : undefined
@@ -249,10 +251,13 @@ export const ConversationThread = memo(function ConversationThread({
           tokenUsage={msg.tokenUsage}
           marginalTokenUsage={msg.marginalTokenUsage}
           isStreaming={msg.isStreaming}
+          isIntermediateReply={msg.isIntermediateReply}
           pendingToolCallIds={pendingToolCallIds}
-          activityCards={activityMessagesByTurn
-            .get(msg.id)
-            ?.map(({ rank, message }) => ({ rank, id: message.id, content: renderMessage(message) }))}
+          activityCards={activityCards?.map(({ rank, message }) => ({
+            rank,
+            id: message.id,
+            content: renderMessage(message),
+          }))}
         />
         {contentNotice && policyError && (
           <ContentPolicyNotice
@@ -281,9 +286,19 @@ export const ConversationThread = memo(function ConversationThread({
 
   return (
     <ChatMessagesArea isEmpty={messages.length === 0 && !isStreaming} isLoading={isLoading} emptyState={emptyState}>
-      {messages.map((msg) =>
-        msg.activityAnchor && activityMessagesByTurn.has(msg.activityAnchor.assistantId) ? null : renderMessage(msg),
-      )}
+      {workGroups.map((group) => (
+        <WorkStepsGroup
+          key={group.id}
+          rows={group.rows}
+          pendingToolCallIds={pendingToolCallIds}
+          searchMatch={searchMatch}
+          renderMessage={(msg, work) =>
+            msg.activityAnchor && activityMessagesByTurn.has(msg.activityAnchor.assistantId)
+              ? null
+              : renderMessage(msg, work)
+          }
+        />
+      ))}
       {pendingHitl &&
         readOnly &&
         (pendingHitlTabs.length ? pendingHitlTabs : [pendingHitl]).map((event) => (

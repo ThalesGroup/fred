@@ -180,7 +180,13 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
       key: "trace",
       anchor: TOUR_ANCHORS.chatTraceActivity,
       side: "bottom",
-      allowedAnchors: [TOUR_ANCHORS.chatTraceDetails, TOUR_ANCHORS.chatTraceReasoningDetails],
+      allowedAnchors: [
+        TOUR_ANCHORS.chatWorkSteps,
+        TOUR_ANCHORS.chatWorkContent,
+        TOUR_ANCHORS.chatTrace,
+        TOUR_ANCHORS.chatTraceDetails,
+        TOUR_ANCHORS.chatTraceReasoningDetails,
+      ],
       helpPage: "features/chat",
     },
     { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
@@ -657,7 +663,7 @@ export const RAG_TOUR: TourDefinition = {
     },
     {
       key: "trace",
-      anchor: TOUR_ANCHORS.chatTrace,
+      anchor: TOUR_ANCHORS.chatWorkSteps,
       side: "bottom",
       lazy: true,
       lookOnly: true,

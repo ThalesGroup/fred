@@ -3790,6 +3790,7 @@
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
       "details": "Détails",
+      "workSteps": "Étapes de travail",
       "documentReadStep": {
         "start": "Commence la lecture",
         "passage": "Lit un passage",
@@ -6865,7 +6866,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Cette ligne affiche l'outil en cours ou un libellé court de l'activité terminée, accompagné du nombre d'appels et de la durée. Pendant une réponse longue, des messages d'avancement peuvent apparaître entre les activités et restent dans la conversation. Dépliez une activité pour voir ses appels et leurs résultats. Si elle est disponible, sélectionnez l'icône cerveau à droite pour ouvrir le raisonnement complet."
+          "body": "Pendant une réponse, les outils en cours et les messages d'avancement permettent de suivre le travail. Lorsque la réponse finale est prête, dépliez Étapes de travail pour retrouver les activités. Dépliez une activité pour voir ses appels, leurs résultats, leur nombre et leur durée. Si elle est disponible, sélectionnez l'icône cerveau à droite pour ouvrir le raisonnement complet."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -7322,7 +7323,7 @@
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "Les lignes d'activité affichent le dernier outil en cours, puis un libellé court et ses mesures. L'agent peut séparer ses activités par des messages d'avancement. Après le parcours, dépliez les lignes concernées pour voir la recherche et les extraits retrouvés dans vos documents."
+          "body": "Après le parcours, dépliez Étapes de travail pour retrouver les activités et les messages d'avancement. Dépliez l'activité concernée pour voir la recherche et les extraits retrouvés dans vos documents."
         }
       }
     }

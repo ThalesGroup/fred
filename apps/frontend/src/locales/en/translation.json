@@ -3790,6 +3790,7 @@
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
       "details": "Details",
+      "workSteps": "Work steps",
       "documentReadStep": {
         "start": "Starts reading",
         "passage": "Reads a passage",
@@ -6865,7 +6866,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "This line shows the current tool or a short title for the completed activity, with its count and duration beside it. During longer replies, progress messages can appear between activities and stay in the conversation. Expand an activity to see its calls and outcomes. When available, select the brain icon on the right to open the full reasoning."
+          "body": "During a reply, the active tools and progress messages show how the work is advancing. Once the final reply is ready, expand Work steps to see these activities again. Expand an activity to see its calls, outcomes, count and duration. When available, select the brain icon on the right to open the full reasoning."
         },
         "title": {
           "title": "Rename the conversation",
@@ -7322,7 +7323,7 @@
         },
         "trace": {
           "title": "The agent's search",
-          "body": "Activity lines show the latest running tool, then a short action title and its metrics. The agent may separate activities with progress messages. After the tour, expand the relevant lines to see the search and the passages found in your documents."
+          "body": "Expand Work steps after the tour to revisit the activities and progress messages. Expand the relevant activity to see the search and the passages found in your documents."
         }
       }
     }

@@ -37,6 +37,7 @@ vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({
     pendingToolCallIds,
     searchMatch,
     searchMatchProgressRank,
+    workDisclosure,
     activityCards,
   }: ComponentProps<typeof AssistantTurn>) => (
     <span
@@ -44,6 +45,7 @@ vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({
       data-pending-tools={pendingToolCallIds?.join(",")}
       data-final-search-match={searchMatch ? "true" : undefined}
       data-progress-search-rank={searchMatchProgressRank}
+      data-work-collapsed={workDisclosure?.collapsed}
       data-activity-card-ranks={activityCards?.map((card) => card.rank).join(",")}
     />
   ),
@@ -356,9 +358,12 @@ it("routes a progress search hit to its prose instead of the final answer", () =
       />,
     );
   expect(render(1)).toContain('data-progress-search-rank="1"');
+  expect(render(1)).toContain('data-work-collapsed="false"');
   expect(render(1)).not.toContain('data-final-search-match="true"');
   expect(render(4)).toContain('data-final-search-match="true"');
   expect(render(4)).not.toContain("data-progress-search-rank");
+  expect(render(3)).toContain('data-work-collapsed="false"');
+  expect(render(4)).toContain('data-work-collapsed="true"');
   expect(render(4)).toContain('data-activity-card-ranks="2,3"');
   expect(render(4)).not.toContain('data-question="Proceed?"');
 });

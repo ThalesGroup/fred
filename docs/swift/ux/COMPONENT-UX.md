@@ -730,8 +730,8 @@ _(none)_
 **Status:** `Functional`
 
 The chat shows compact activity lines between assistant progress messages and
-before the final answer. The current line starts with Thinking, shows the latest
-still-running tool, and switches to Awaiting confirmation for an approval pause. A
+before the final answer. The current line starts with Thinking, shows the
+still-running tool sequences, and switches to Awaiting confirmation for an approval pause. A
 progress message or the end of the turn closes the activity. Once its calls
 settle, it displays a concise action title with the tool count and recorded
 duration in smaller text beside it. Thinking and each newly started tool's name appear letter by letter,
@@ -740,7 +740,8 @@ and rose stops travel across the text. Each accent mixes into the normal
 text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
 Opening the activity shows the same wave on its running tool calls, staggered
 from the header to the call. Retries keep the current activity label and join
-the same animation phase. An open activity keeps its wave between tool calls
+the same animation phase. Each distinct overlapping sequence has its own
+animated header label, synchronized with its running rows. An open activity keeps its wave between tool calls
 until visible reply prose arrives. Parallel calls and late results keep their
 activity animated until every call has settled, even across a progress-message
 boundary. The header becomes static while the assistant writes the reply after
@@ -749,7 +750,7 @@ displays the full label immediately.
 
 Each activity section starts collapsed. Its disclosure keeps its state while
 the section streams, pauses or finishes. Explicit skill pins at the start of
-the turn stay visible. A search result can open its matching activity.
+the turn are visible within the work steps. A search result can open its matching activity.
 
 Before the first progress message in a running or paused turn, the collapsed
 activity line shows the first three lines of the most recent readable reasoning,
@@ -2181,9 +2182,14 @@ _(none)_
 
 One assistant turn interleaves independently collapsible activities with
 confirmed user-facing progress prose. The progress messages persist with the
-original trace and history ranks. Only the final answer owns the turn's copy
-and fork actions, sources, artifacts and usage footer. Search navigation targets
-the matching progress prose, and late tool results stay with the original call.
+original trace and history ranks. On confirmed completion, a single **Work steps**
+disclosure folds the activity lines and progress messages across all display
+segments of the same exchange, including those before a clarification. Expanded
+work is slightly inset and appears in its chronological position. Earlier user
+messages, the final answer, sources, artifacts and the usage footer stay visible.
+Expanding the steps restores the activity disclosure choices. Interrupted
+and paused exchanges keep their work visible, and search navigation opens the
+fold containing a match. Late tool results stay with the original call.
 
 #### Open UX issues
 

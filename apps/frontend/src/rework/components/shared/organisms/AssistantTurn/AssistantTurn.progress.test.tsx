@@ -6,6 +6,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import { toThreadMessages } from "@rework/components/pages/ManagedChatPage/toThreadMessages";
+import {
+  groupWorkSteps,
+  WorkStepsGroup,
+} from "@rework/components/pages/ManagedChatPage/ConversationThread/WorkStepsGroup";
 import { upsertOne } from "@rework/core/hooks/chatSseUtils";
 import { ASSISTANT_PROGRESS_THOUGHT_TITLE } from "@rework/utils/assistantProgress";
 import { TraceDrawerProvider } from "@shared/molecules/ThoughtTrace/traceDrawerContext";
@@ -84,38 +88,65 @@ afterEach(async () => {
 
 async function render(messages: ChatMessage[], streaming: boolean, searchMatchProgressRank?: number) {
   const rows = toThreadMessages(messages, streaming);
-  const turns = rows.filter((row) => row.role === "assistant");
-  expect(turns).toHaveLength(1);
-  const [turn] = turns;
   await act(async () =>
     root.render(
       <TraceDrawerProvider value={{ openTrace }}>
-        <AssistantTurn
-          key={turn.id}
-          text={turn.text}
-          traceMessages={turn.traceMessages}
-          sources={[]}
-          uiParts={[]}
-          isStreaming={turn.isStreaming}
-          searchMatchProgressRank={searchMatchProgressRank}
-          activityCards={rows.flatMap((row) =>
-            row.activityAnchor?.assistantId === turn.id
-              ? [
-                  {
-                    rank: row.activityAnchor.rank,
-                    id: row.id,
-                    content: <div data-historical-hitl={row.role}>{row.text}</div>,
-                  },
-                ]
-              : [],
-          )}
-        />
+        {groupWorkSteps(rows).map((group) => (
+          <WorkStepsGroup
+            key={group.id}
+            rows={group.rows}
+            searchMatch={
+              searchMatchProgressRank === undefined
+                ? undefined
+                : { rank: searchMatchProgressRank, key: `search:${searchMatchProgressRank}` }
+            }
+            renderMessage={(turn, workDisclosure) =>
+              turn.role === "user" ? (
+                <div data-user-message>{turn.text}</div>
+              ) : turn.role === "assistant" ? (
+                <AssistantTurn
+                  text={turn.text}
+                  traceMessages={turn.traceMessages}
+                  sources={turn.sources}
+                  uiParts={turn.uiParts}
+                  isStreaming={turn.isStreaming}
+                  workDisclosure={workDisclosure}
+                  isIntermediateReply={turn.isIntermediateReply}
+                  searchMatch={
+                    searchMatchProgressRank !== undefined && turn.historyRanks?.includes(searchMatchProgressRank)
+                  }
+                  searchMatchProgressRank={
+                    turn.traceMessages.some((message) => message.rank === searchMatchProgressRank)
+                      ? searchMatchProgressRank
+                      : undefined
+                  }
+                  activityCards={rows.flatMap((row) =>
+                    row.activityAnchor?.assistantId === turn.id
+                      ? [
+                          {
+                            rank: row.activityAnchor.rank,
+                            id: row.id,
+                            content: <div data-historical-hitl={row.role}>{row.text}</div>,
+                          },
+                        ]
+                      : [],
+                  )}
+                />
+              ) : null
+            }
+          />
+        ))}
       </TraceDrawerProvider>,
     ),
   );
 }
 
 const headers = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-tour="chat-trace"]')];
+const workToggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-tour="chat-work-steps"]')];
+const visibleProse = () =>
+  progressRows()
+    .filter((row) => !row.closest("[hidden]"))
+    .map((row) => row.textContent);
 const toolRow = (id: string) => host.querySelector<HTMLElement>(`[role="button"][data-trace-entry-key="tool:${id}"]`);
 const progressRows = () => [...host.querySelectorAll("p")];
 
@@ -186,12 +217,148 @@ describe("assistant progress messages", () => {
     expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText, "Final reply."]);
     expect(headers()).toHaveLength(3);
     expect(host.querySelector('[class*="activityLetter"]')).toBeNull();
+    expect(workToggles()).toHaveLength(0);
+    runningHeader.focus();
+    await render(messages, false);
+    const [work] = workToggles();
+    expect(work.getAttribute("aria-expanded")).toBe("false");
+    expect(visibleProse()).toEqual(["Final reply."]);
+    expect(document.activeElement).toBe(work);
+    await act(async () => work.click());
+    expect(visibleProse()).toEqual([text, secondText, "Final reply."]);
+    expect(firstHeader.getAttribute("aria-expanded")).toBe("true");
+    expect(runningHeader.getAttribute("aria-expanded")).toBe("true");
+    await act(async () => work.click());
     await render(messages, false, progress2.rank);
+    expect(work.getAttribute("aria-expanded")).toBe("true");
     expect(headers()).toHaveLength(3);
     expect(headers()[2].getAttribute("aria-expanded")).toBe("false");
     expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText, "Final reply."]);
     expect(host.querySelector("[data-chat-search-match]")?.textContent).toBe(secondText);
     expect(host.querySelector('[class*="activityLetter"]')).toBeNull();
+  });
+
+  it("folds every segment of a completed exchange after user clarifications", async () => {
+    const firstProgress = thought(3, "first-progress", "I found the notes.", true);
+    const secondProgress = thought(7, "second-progress", "I will focus on October.", true);
+    const clarification = message(4, {
+      role: "user",
+      parts: [{ type: "text", text: "Focus on October" }],
+      metadata: { extras: { steered_message_id: "steer-1", steering_state: "delivered" } },
+    });
+    const messages = [
+      user,
+      call(1, "first"),
+      result(2, "first"),
+      firstProgress,
+      clarification,
+      call(5, "second"),
+      result(6, "second"),
+      secondProgress,
+    ];
+    await render(messages, true);
+    expect(workToggles()).toHaveLength(0);
+    expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October."]);
+    const final = message(8, { parts: [{ type: "text", text: "Here are the October notes." }] });
+    await render([...messages, final], false);
+    const [work] = workToggles();
+    expect(workToggles()).toHaveLength(1);
+    expect(work.getAttribute("aria-expanded")).toBe("false");
+    const controls = work.getAttribute("aria-controls")!.split(" ");
+    expect(controls).toHaveLength(2);
+    expect(controls.every((id) => document.getElementById(id)?.hidden)).toBe(true);
+    expect(visibleProse()).toEqual(["Here are the October notes."]);
+    expect([...host.querySelectorAll("[data-user-message]")].map((row) => row.textContent)).toEqual([
+      "Read the file and summarize it.",
+      "Focus on October",
+    ]);
+    await act(async () => work.click());
+    expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October.", "Here are the October notes."]);
+    const [, clarificationRow] = host.querySelectorAll("[data-user-message]");
+    expect(progressRows()[0].compareDocumentPosition(clarificationRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(clarificationRow.compareDocumentPosition(progressRows()[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => work.click());
+    await render([...messages, final], false, secondProgress.rank);
+    expect(work.getAttribute("aria-expanded")).toBe("true");
+    expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October.", "Here are the October notes."]);
+  });
+
+  it("preserves an opened work group while folding a subsequent completed exchange", async () => {
+    const first = [
+      user,
+      thought(1, "progress", "I checked the notes.", true),
+      call(2, "first"),
+      result(3, "first"),
+      message(4, { parts: [{ type: "text", text: "First answer." }] }),
+    ];
+    await render(first, false);
+    const [work] = workToggles();
+    await act(async () => work.click());
+    const next = [
+      message(5, { role: "user", parts: [{ type: "text", text: "Check November too." }] }),
+      call(6, "next"),
+      result(7, "next"),
+      message(8, { parts: [{ type: "text", text: "November answer." }] }),
+    ].map((row) => ({ ...row, exchange_id: "next" }));
+    await render([...first, ...next], false);
+    const [previous, current] = workToggles();
+    expect(previous).toBe(work);
+    expect(previous.getAttribute("aria-expanded")).toBe("true");
+    expect(current.getAttribute("aria-expanded")).toBe("false");
+    expect(visibleProse()).toEqual(["I checked the notes.", "First answer.", "November answer."]);
+  });
+
+  it("leaves work visible when a provisional reply is interrupted", async () => {
+    const messages = [user, call(1, "first"), result(2, "first")];
+    const provisional = message(3, {
+      parts: [{ type: "text", text: "Still working." }],
+      metadata: { extras: { streaming_delta: true } },
+    });
+    await render([...messages, provisional], false);
+    expect(workToggles()).toHaveLength(0);
+    expect(headers()[0].closest("[hidden]")).toBeNull();
+    await render([...messages, thought(3, "update", "I need confirmation.", true)], false);
+    expect(workToggles()).toHaveLength(0);
+    expect(visibleProse()).toEqual(["I need confirmation."]);
+  });
+
+  it("folds a saved steering reply with the work and reveals it for search", async () => {
+    const clarification = message(3, { role: "user", parts: [{ type: "text", text: "Focus on October" }] });
+    const steeringReply = message(4, {
+      parts: [{ type: "text", text: "I will focus on October." }],
+      metadata: { extras: { steered_reply_for: ["clarification"] } },
+    });
+    const final = message(7, { parts: [{ type: "text", text: "Final reply." }] });
+    const messages = [
+      user,
+      call(1, "first"),
+      result(2, "first"),
+      clarification,
+      steeringReply,
+      call(5, "second"),
+      result(6, "second"),
+    ];
+    await render(messages, true);
+    expect(visibleProse()).toEqual(["I will focus on October."]);
+    await render([...messages, final], false);
+    expect(workToggles()).toHaveLength(1);
+    expect(visibleProse()).toEqual(["Final reply."]);
+    await render([...messages, final], false, steeringReply.rank);
+    expect(visibleProse()).toEqual(["I will focus on October.", "Final reply."]);
+  });
+
+  it("omits an empty work disclosure when a successful todo call is represented in the todo panel", async () => {
+    await render(
+      [
+        user,
+        call(1, "todo", "write_todos", { todos: [{ content: "Inspect the notes", status: "in_progress" }] }),
+        result(2, "todo"),
+        message(3, { parts: [{ type: "text", text: "Final reply." }] }),
+      ],
+      false,
+    );
+    expect(workToggles()).toHaveLength(0);
+    expect(visibleProse()).toEqual(["Final reply."]);
   });
 
   it("keeps saved confirmations between the progress messages that actually surround them", async () => {
@@ -232,6 +399,7 @@ describe("assistant progress messages", () => {
       ],
       false,
     );
+    await act(async () => workToggles()[0].click());
     const [requestRow, responseRow] = host.querySelectorAll("[data-historical-hitl]");
     expect(requestRow?.textContent).toBe("Proceed?");
     expect(responseRow).toBeDefined();
@@ -258,6 +426,7 @@ describe("assistant progress messages", () => {
       ],
       false,
     );
+    await act(async () => workToggles()[0].click());
     const [first, second] = headers();
     await act(async () => first.click());
     await act(async () => second.click());
