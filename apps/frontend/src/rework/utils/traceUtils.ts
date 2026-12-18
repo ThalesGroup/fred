@@ -839,20 +839,40 @@ export function toolStatusKey(
   return turnOpen ? "running" : "interrupted";
 }
 
-// Keep the activity label and its animation stable through successive calls of the same tool.
-export function latestToolRunCall(messages: readonly ChatMessage[]): ChatMessage | undefined {
+// Use raw calls and results because some tools are represented elsewhere in the chat.
+export function latestToolRun(
+  messages: readonly ChatMessage[],
+  pendingToolCallIds?: readonly string[] | null,
+): { firstCall: ChatMessage; running: boolean } | undefined {
   const seenCallIds = new Set<string>();
-  let latest: ChatMessage | undefined;
+  const results = new Map<string, ChatMessage>();
+  let firstCall: ChatMessage | undefined;
+  let calls: ChatMessage[] = [];
   for (const message of messages) {
+    if (isToolResult(message)) {
+      results.set(toolResultId(message), message);
+      continue;
+    }
     if (!isToolCall(message)) continue;
     const id = toolCallId(message);
     if (!id || seenCallIds.has(id)) continue;
     seenCallIds.add(id);
     const name = toolName(message);
-    if (name && latest && name === toolName(latest)) continue;
-    latest = message;
+    if (!firstCall || !name || name !== toolName(firstCall)) {
+      firstCall = message;
+      calls = [];
+    }
+    calls.push(message);
   }
-  return latest;
+  if (!firstCall) return undefined;
+  return {
+    firstCall,
+    running: calls.some(
+      (call) =>
+        toolStatusKey({ kind: "combo", call, result: results.get(toolCallId(call)) }, true, pendingToolCallIds) ===
+        "running",
+    ),
+  };
 }
 
 // A "tool_use" thought is a synthetic bookkeeping block the runtime opens/closes

@@ -739,7 +739,9 @@ and rose stops travel across the text. Each accent mixes into the normal
 text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
 Opening the activity shows the same wave on its running tool calls, staggered
 from the header to the call. Retries keep the current activity label and join
-the same animation phase. Reduced motion displays the full label immediately.
+the same animation phase. Once the latest tool's outstanding calls have settled,
+the activity label stays static while the assistant follows up. Reduced motion
+displays the full label immediately.
 
 Each activity section starts collapsed. Its disclosure keeps its state while
 the section streams, pauses or finishes. Explicit skill pins at the start of

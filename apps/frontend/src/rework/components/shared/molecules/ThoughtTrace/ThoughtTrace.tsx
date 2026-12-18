@@ -27,7 +27,7 @@ import {
   groupTraceEntries,
   latestReasoningPreview,
   isReasoningEntry,
-  latestToolRunCall,
+  latestToolRun,
   skillLoadOf,
   traceEntryKey,
   traceRows,
@@ -123,10 +123,12 @@ export function ThoughtTrace({
   const running = activityMode ? !done : summary.running;
   const activeTurn = turnOpen ?? (!done || summary.awaitingConfirmation);
   const showLiveActivity = activityMode && running && !summary.awaitingConfirmation;
-  const activeTool = useMemo(
-    () => (showLiveActivity ? latestToolRunCall(messages) : undefined),
-    [messages, showLiveActivity],
+  const activeToolRun = useMemo(
+    () => (showLiveActivity ? latestToolRun(messages, pendingToolCallIds) : undefined),
+    [messages, pendingToolCallIds, showLiveActivity],
   );
+  const activeTool = activeToolRun?.firstCall;
+  const animateActivity = showLiveActivity && (activeToolRun?.running ?? true);
   const [thinkingStartedAt] = useState(() => new Date(Date.now()).toISOString());
   const label = useSummaryLabel(summary, running, activeTool);
   const traceId = useId();
@@ -206,7 +208,7 @@ export function ThoughtTrace({
     );
   };
 
-  const summaryText = showLiveActivity ? (
+  const summaryText = animateActivity ? (
     <ToolActivityLabel
       key={activeTool ? `tool:${toolCallId(activeTool)}` : "thinking"}
       label={label}

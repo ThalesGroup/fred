@@ -219,7 +219,9 @@ in a 2.2-second loop. The same wave travels from the activity header to
 visible running calls with a delay at each level. Focus, hover and
 increased contrast preferences use a stronger ink blend. The first call of each tool run sets the phase, including when details
 open mid-call or a retry joins a later pass.
-Completed calls and approval pauses use static labels. Reduced motion
+The activity label becomes static as soon as the latest tool run has no
+outstanding calls, including while the assistant writes its response. A new
+call resumes the wave. Completed calls and approval pauses use static labels. Reduced motion
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.
 
@@ -236,7 +238,8 @@ order. The activity's summary remains visible when completed.
 ### 1.5 Expanded activity
 
 Each activity expands to a flat list of tool calls with action-specific
-outline SVG icons, localized names, neutral outcome text and execution time.
+outline icons, localized names, neutral outcome text and execution time.
+Image inspection uses Material Image and file creation and editing use a pencil.
 Each call is directly selectable. Explicit user-selected skill pins remain
 visible above the activity. Administrative replay uses the numbered trace
 with a timeline rail and status dots.

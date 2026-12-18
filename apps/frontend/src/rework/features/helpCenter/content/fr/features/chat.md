@@ -101,11 +101,13 @@ l'activité reste en cours et repliée. Ensuite, les messages d'avancement prenn
 le relais.
 
 Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Le résumé
-final est statique.
+nom de l'outil, jusqu'aux appels en cours dans le détail déplié. Le nom de
+l'outil devient statique dès que ses appels sont terminés, même pendant la
+rédaction de la réponse. Le résumé final est statique.
 
 Dépliez une activité pour voir tous ses appels d'outils dans l'ordre. Chaque
-appel a une icône liée à son action et un état à côté de son nom (succès,
+appel a une icône liée à son action (une image pour l'examen d'images, un
+crayon pour la création et l'édition de fichiers) et un état à côté de son nom (succès,
 échec, en cours ou en attente de confirmation, par exemple). Sélectionnez un
 appel pour ouvrir sa requête et son résultat.
 

@@ -184,6 +184,10 @@ describe("assistant progress messages", () => {
       result(11, "third"),
       message(12, { parts: [{ type: "text", text: "Final reply." }] }),
     ];
+    await render(messages, true);
+    expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText, "Final reply."]);
+    expect(headers()).toHaveLength(3);
+    expect(host.querySelector('[class*="activityLetter"]')).toBeNull();
     await render(messages, false, progress2.rank);
     expect(headers()).toHaveLength(3);
     expect(headers()[2].getAttribute("aria-expanded")).toBe("false");

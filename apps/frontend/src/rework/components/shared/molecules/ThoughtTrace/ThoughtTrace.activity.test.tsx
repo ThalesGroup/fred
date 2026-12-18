@@ -39,7 +39,7 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
-vi.mock("@shared/atoms/Icon/Icon", () => ({ default: () => null }));
+vi.mock("@shared/atoms/Icon/Icon", () => ({ default: ({ type }: { type: string }) => <span data-icon={type} /> }));
 
 function message(channel: ChatMessage["channel"], parts: ChatMessage["parts"]): ChatMessage {
   return {
@@ -287,15 +287,47 @@ describe("chat activity trace", () => {
     expect(rows[0].querySelector("svg path")?.getAttribute("d")).toBe(
       rows[1].querySelector("svg path")?.getAttribute("d"),
     );
-    expect(rows[0].querySelector("svg path")?.getAttribute("d")).not.toBe(
-      rows[2].querySelector("svg path")?.getAttribute("d"),
-    );
+    expect(rows[2].querySelector('[data-icon="image"]')).not.toBeNull();
     expect(host.querySelectorAll("button[aria-controls]")).toHaveLength(1);
     expect(host.querySelector('[class*="dot_"]')).toBeNull();
     expect(host.querySelector('[class*="index"]')).toBeNull();
     expect(host.textContent).not.toContain("Simplify the workbook.");
     rows.forEach((row) => act(() => row.click()));
     expect(openTrace.mock.calls.map(([entry]) => entry.call)).toEqual([failed, succeeded, image]);
+  });
+
+  it("uses the pencil for creating or editing files and Material Image for image tools", () => {
+    const writing = [
+      "write_file",
+      "edit_file",
+      "create_spreadsheet",
+      "build_presentation",
+      "fill_ppt_template",
+      "write_document",
+      "edit_document",
+      "open_writable_document",
+      "render_html_artifact",
+      "concat_files",
+      "create_technical_diagram",
+    ];
+    const images = [
+      "read_image",
+      "mcp__knowledge_flow__get_visual_evidence_artifact_2",
+      "list_images_in_folder",
+      "list_presentation_images",
+    ];
+    show(
+      [...writing, ...images].flatMap((name) => [call(name, name), result(name, true)]),
+      { done: true },
+    );
+    const pencil = toolRow("edit_file")?.querySelector("svg path")?.getAttribute("d");
+    expect(pencil).toBeTruthy();
+    for (const name of writing) {
+      expect(toolRow(name)?.querySelector("svg path")?.getAttribute("d")).toBe(pencil);
+    }
+    for (const name of images) {
+      expect(toolRow(name)?.querySelector('[data-icon="image"]')).not.toBeNull();
+    }
   });
 
   it("cascades the wave from the activity to the running call when details open late", () => {
@@ -318,7 +350,33 @@ describe("chat activity trace", () => {
     expect(toolRow("first")?.querySelector(glyphs)).toBeNull();
     show([...messages, result("retry", true)], { alwaysExpanded: false });
     expect(running.querySelector(glyphs)).toBeNull();
+    expect(header().querySelector(glyphs)).toBeNull();
+  });
+
+  it("stops the activity wave on the last result and resumes it on a new call", () => {
+    const active = { alwaysExpanded: false };
+    const first = call("first", "read_document");
+    const parallel = call("parallel", "read_document");
+    const messages = [first, parallel, result("parallel", true)];
+    show(messages, active);
     expect(header().querySelector(glyphs)).not.toBeNull();
+
+    const completed = [...messages, result("first", false)];
+    show(completed, active);
+    expect(header().querySelector(glyphs)).toBeNull();
+    expect(header().textContent).toContain("Reading a document");
+
+    const retry = call("retry", "read_document");
+    show([...completed, retry], active);
+    expect(header().querySelector(glyphs)).not.toBeNull();
+
+    const other = call("other", "summarize_document");
+    show([...completed, retry, other, result("other", true)], active);
+    expect(header().querySelector(glyphs)).toBeNull();
+    expect(header().textContent).toContain("Summarizing a document");
+    act(() => header().click());
+    expect(toolRow("retry")?.querySelector(glyphs)).not.toBeNull();
+    expect(toolRow("other")?.querySelector(glyphs)).toBeNull();
   });
 
   it("keeps each running call and late parallel result independent", () => {
@@ -435,5 +493,6 @@ describe("chat activity trace", () => {
     expect(label).not.toBe(en.rework.chatTrace.thinking);
     show([...messages, result("todo", true)], { alwaysExpanded: false });
     expect(status.textContent).toBe(label);
+    expect(host.querySelector(glyphs)).toBeNull();
   });
 });

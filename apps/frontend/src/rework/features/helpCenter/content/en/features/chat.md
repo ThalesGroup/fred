@@ -94,11 +94,13 @@ panel. The preview returns when the panel closes, while the activity is still
 live and collapsed. Progress messages then take over.
 
 A subtle colour wave moves across Thinking and the current tool's label,
-continuing through the running calls in the expanded activity. The completed
-summary is static.
+continuing through the running calls in the expanded activity. The tool label
+becomes static once its calls finish, even while the reply is being written.
+The completed summary is static.
 
 Expand an activity to see all its tool calls in order. Each call has an action
-icon and a status next to its name (such as success, failure, running or
+icon (a picture for image inspection, a pencil for file creation and editing)
+and a status next to its name (such as success, failure, running or
 awaiting confirmation). Select a call to open its request and result.
 
 When recorded reasoning is available, the brain icon next to the activity's
