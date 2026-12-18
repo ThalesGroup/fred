@@ -6692,7 +6692,6 @@ partial evidence on the affected turns.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
 statuses, and the outcome picker groups all three labels under that category.
-The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered

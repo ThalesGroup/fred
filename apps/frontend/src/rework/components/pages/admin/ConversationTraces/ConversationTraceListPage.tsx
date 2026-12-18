@@ -29,7 +29,6 @@ import SearchableCheckboxPicker from "@shared/molecules/SearchableCheckboxPicker
 import Select from "@shared/molecules/Select/Select";
 import TimeRangeSelector from "@shared/molecules/TimeRangeSelector/TimeRangeSelector";
 import { AnalyticsTeamSelector } from "../AnalyticsPage/AnalyticsScopeSelector";
-import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties";
 import { useLocalStorageState } from "../../../../../hooks/useLocalStorageState";
@@ -378,7 +377,6 @@ export default function ConversationTraceListPage() {
       cellRenderer: (row) => (
         <Link
           className={styles.conversationLink}
-          data-tour={row.session_id === rows[0]?.session_id ? TOUR_ANCHORS.conversationTraceOpen : undefined}
           to={`${TRACE_LIST_PATH}/${encodeURIComponent(row.session_id)}`}
           state={inspectorOrigin}
         >
@@ -437,7 +435,7 @@ export default function ConversationTraceListPage() {
   ];
 
   return (
-    <div className={`${styles.page} ${styles.catalogPage}`} data-tour={TOUR_ANCHORS.conversationTraces}>
+    <div className={`${styles.page} ${styles.catalogPage}`}>
       <PageHeader
         title={t("title")}
         actions={
@@ -643,7 +641,7 @@ export default function ConversationTraceListPage() {
           </div>
         </div>
       </div>
-      <div className={styles.tableSection} data-tour={TOUR_ANCHORS.conversationTraceResults}>
+      <div className={styles.tableSection}>
         {selectionChanged && <p role="status">{t("selectionChanged")}</p>}
         {selectionError && (
           <p role="alert" className={styles.error}>

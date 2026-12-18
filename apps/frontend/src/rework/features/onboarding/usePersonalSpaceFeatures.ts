@@ -18,8 +18,6 @@ import { useGetTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGetQuery
 import { useWikiAvailabilityQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { CAP_TEAM_WIKI } from "@components/pages/TeamAgentsPage/AgentFormModal/toolPacks";
 import { personalTeamId } from "@components/shared/utils/teamId";
-import { useUserCapabilities } from "@core/hooks/useUserCapabilities";
-import { CONVERSATION_TRACES_FEATURE } from "./tours";
 
 export interface PersonalSpaceFeatures {
   /** Features that the current user can follow in a guided tour. */
@@ -35,7 +33,6 @@ export interface PersonalSpaceFeatures {
  */
 export function usePersonalSpaceFeatures(skip = false): PersonalSpaceFeatures {
   const { bootstrap, isLoading } = useFrontendBootstrap();
-  const { canManageConversationTraces } = useUserCapabilities();
   const teamId = bootstrap ? personalTeamId(bootstrap.current_user.id) : "";
   const templates = useGetTeamAgentTemplatesControlPlaneV1TeamsTeamIdAgentTemplatesGetQuery(
     { teamId },
@@ -51,10 +48,9 @@ export function usePersonalSpaceFeatures(skip = false): PersonalSpaceFeatures {
     );
     if (wiki.data?.enabled === true) features.add(CAP_TEAM_WIKI);
     else features.delete(CAP_TEAM_WIKI);
-    if (canManageConversationTraces) features.add(CONVERSATION_TRACES_FEATURE);
     // A failed answer counts as an answer: the tours needing it stay hidden, the rest show.
     const settled = (query: { isLoading: boolean; isUninitialized: boolean }) =>
       !query.isLoading && !query.isUninitialized;
     return { features, loaded: !isLoading && (!teamId || (settled(templates) && settled(wiki))) };
-  }, [canManageConversationTraces, isLoading, teamId, templates, wiki]);
+  }, [isLoading, teamId, templates, wiki]);
 }
