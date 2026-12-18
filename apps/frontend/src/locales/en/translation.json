@@ -3283,6 +3283,13 @@
             "modelTokenHint": "Used for model calls. The token is hidden after saving.",
             "dialect": "API compatibility",
             "wire": "Generation API",
+            "wireHelp": "The generation API determines how Fred calls the model. Responses (/responses) is the API for OpenAI’s built-in tools. Both Responses and Chat Completions (/chat/completions) can call Fred’s tools when the model supports tool calling. Check the model documentation for a compatible API.",
+            "editWire": "Edit generation API",
+            "editWireForModel": "Edit generation API for {{name}}",
+            "inheritWire": "{{api}} (catalogue default)",
+            "wireNotApplicable": "No generation API",
+            "applyWireToAll": "Apply the catalogue API to all models",
+            "bulkWireHint": "Saving applies this API to all models in the catalogue and replaces their individual settings.",
             "metadataProvider": "Provider ID in models.dev",
             "metadataProviderAuto": "Automatic detection",
             "metadataProviderHint": "Leave blank to derive the ID from the source domain.",
@@ -3311,7 +3318,7 @@
             "configuredHint": "The project's YAML file controls changes to this catalogue, including removal.",
             "declaredInventory": "Model list declared in YAML",
             "manage": "Manage catalogue",
-            "immutableHint": "Add a catalogue to use a different address or API.",
+            "immutableHint": "Add a catalogue to use a different address or compatibility mode.",
             "configuredToken": "Token supplied by deployment"
           },
           "metadata": {

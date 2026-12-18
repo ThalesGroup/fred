@@ -365,6 +365,10 @@ disabled. That dialog exposes the URL and refresh, and confirms deletion with
 the effect on agents and document search. File-configured catalogues are read-only.
 A token rotation keeps the same provider account; register another catalogue to
 change accounts. URLs and connection identity stay fixed after creation.
+Changing the generation API applies to the whole catalogue and clears individual
+choices. The model table shows the effective API and allows an Owner to set an
+exception or restore the catalogue default for a generation model. The selection
+is used by subsequent inference admissions and is independent of model grants.
 
 These sources reuse `model_source`, `model_offer`, source assignment and model
 policy. They are private to their organization. Restarting with

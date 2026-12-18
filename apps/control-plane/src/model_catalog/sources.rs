@@ -6,7 +6,7 @@
 use super::{
     config::{
         DeclaredModel, DiscoveryAuthentication, ModelSource, Qualification, SourceInventory,
-        public_reference_url, valid_source_id,
+        bounded_text, public_reference_url, valid_source_id,
     },
     policy,
 };
@@ -84,6 +84,19 @@ pub struct UpdateModelCatalog {
     /// account/namespace; another account must be registered as another catalogue.
     #[schema(write_only)]
     pub token: Option<String>,
+    /// Applies this generation API to every model and clears individual overrides.
+    pub wire: Option<ModelWire>,
+    /// Updates one model. Mutually exclusive with the catalogue-wide wire.
+    pub model_wire: Option<ModelGenerationWire>,
+}
+
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ModelGenerationWire {
+    #[schema(min_length = 1, max_length = 256)]
+    pub upstream_model_id: String,
+    /// Null restores the catalogue's generation API.
+    pub wire: Option<ModelWire>,
 }
 
 #[utoipa::path(put,path="/organizations/{organization_id}/model-sources/{source_id}",params(("organization_id"=Uuid,Path),("source_id"=String,Path)),request_body=UpdateModelCatalog,
@@ -149,6 +162,16 @@ async fn update_model_catalog(
     if let Some(url) = input.platform_terms_url {
         source.platform_terms_url = url;
     }
+    if input.wire.is_some() || input.model_wire.is_some() {
+        update_generation_wire(
+            &mut tx,
+            organization,
+            &mut source,
+            input.wire,
+            input.model_wire,
+        )
+        .await?;
+    }
     source.revision = source
         .revision
         .checked_add(1)
@@ -181,12 +204,71 @@ async fn update_model_catalog(
     )
     .bind(&source_id)
     .bind(SqlJson(&source))
-    // Changing enrichment does not invalidate the provider's inventory.
+    // The generation protocol and enrichment do not affect provider discovery.
     .bind(token_changed)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn update_generation_wire(
+    conn: &mut PgConnection,
+    organization: Uuid,
+    source: &mut ModelSource,
+    wire: Option<ModelWire>,
+    model: Option<ModelGenerationWire>,
+) -> AppResult<()> {
+    if (wire.is_some() && model.is_some())
+        || [
+            Some(source.inference.wire),
+            wire,
+            model.as_ref().and_then(|model| model.wire),
+        ]
+        .contains(&Some(ModelWire::Rerank))
+    {
+        return Err(AppError::Unprocessable(
+            "Choose Chat Completions or Responses for either the catalogue or one model.".into(),
+        ));
+    }
+    if let Some(wire) = wire {
+        source.inference.wire = wire;
+        source.model_wires.clear();
+    }
+    if let Some(model) = model {
+        if !bounded_text(&model.upstream_model_id, 256) {
+            return Err(AppError::Unprocessable("Invalid provider model ID.".into()));
+        }
+        let can_generate: Option<bool> = sqlx::query_scalar(
+            "select model_use_options(effective_model_metadata($1,source_id,upstream_model_id))->'chat' = 'true'::jsonb
+             from model_offer where source_id=$2 and upstream_model_id=$3 and advertised",
+        )
+        .bind(organization)
+        .bind(&source.source_id)
+        .bind(&model.upstream_model_id)
+        .fetch_optional(conn)
+        .await?;
+        if can_generate != Some(true) {
+            return Err(AppError::Unprocessable(
+                "Only a listed model with a generation use can choose a generation API.".into(),
+            ));
+        }
+        if let Some(wire) = model.wire.filter(|wire| *wire != source.inference.wire) {
+            // Withdrawn offers can retain their settings when they reappear. Bound the total.
+            if source.model_wires.len() >= 4096
+                && !source.model_wires.contains_key(&model.upstream_model_id)
+            {
+                return Err(AppError::Unprocessable(
+                    "This catalogue has reached its limit of individual generation settings."
+                        .into(),
+                ));
+            }
+            source.model_wires.insert(model.upstream_model_id, wire);
+        } else {
+            source.model_wires.remove(&model.upstream_model_id);
+        }
+    }
+    Ok(())
 }
 
 fn credential_unavailable() -> AppError {
@@ -344,6 +426,7 @@ async fn create_model_catalog(
                 gateway_key_header: None,
             },
         },
+        model_wires: Default::default(),
         visibility_scope: source_id.clone(),
         allow_insecure_http: false,
         embedding_models,

@@ -58,6 +58,7 @@ export interface SelectProps<T> {
   placeholder?: string;
   label?: string;
   help?: string;
+  helpIcon?: "help" | "info";
   /** Accessible name for the trigger when no visible `label` is rendered —
    * without either, a screen reader announces only the current value. Takes
    * precedence over `label`, so pass one or the other. */
@@ -91,6 +92,7 @@ export default function Select<T>({
   placeholder,
   label,
   help,
+  helpIcon = "help",
   ariaLabel,
   disabled = false,
   error,
@@ -325,7 +327,7 @@ export default function Select<T>({
             <IconButton
               variant="icon"
               size="2xs"
-              icon={{ category: "outlined", type: "help" }}
+              icon={{ category: "outlined", type: helpIcon }}
               title={help}
               aria-label={label}
             />

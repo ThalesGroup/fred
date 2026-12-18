@@ -53,6 +53,7 @@ const h = vi.hoisted(() => ({
   },
   access: vi.fn(),
   remove: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
+  updateCatalog: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   rebuild: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   save: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   saveMetadata: vi.fn(),
@@ -153,6 +154,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
           ].map((id) => ({
             source_id: "a",
             upstream_model_id: id,
+            wire: id === "not-permitted" ? "openai_responses" : "openai_chat",
             selectable: id !== "withdrawn",
             advertised: id !== "withdrawn",
             uses:
@@ -208,7 +210,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   }),
   useDeleteModelCatalogMutation: () => [h.remove, { isLoading: false }],
   useCreateModelCatalogMutation: () => [vi.fn(), { isLoading: false }],
-  useUpdateModelCatalogMutation: () => [vi.fn(), { isLoading: false }],
+  useUpdateModelCatalogMutation: () => [h.updateCatalog, { isLoading: false }],
   useReplaceModelComplementsMutation: () => [h.saveMetadata, { isLoading: false }],
   useStartVectorReindexMutation: () => [h.rebuild, { isLoading: false }],
   useVectorReindexStatusQuery: () => ({ currentData: h.reindex, refetch: h.refetch }),
@@ -698,6 +700,35 @@ it("puts permitted unclassified models after reported uses with an information i
   });
 });
 
+it("shows the effective API and restores inheritance for a model from its table row", async () => {
+  container = document.createElement("div");
+  container.className = "fred-ui";
+  document.body.append(container);
+  root = createRoot(container);
+  await act(async () => root.render(<OrganizationModels organizationId="org" />));
+  const model = modelRows().find((row) => modelName(row) === "A named model")!;
+  expect(model.textContent).toContain("Responses");
+  await act(async () =>
+    model.querySelector<HTMLButtonElement>('button[aria-label*="catalogs.editWireForModel"]')!.click(),
+  );
+  const wire = catalogDialog().querySelector<HTMLSelectElement>('select[aria-label$=".wire"]')!;
+  expect(wire.value).toBe("openai_responses");
+  await act(async () => {
+    wire.value = "inherit";
+    wire.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await act(async () => catalogButton("common.save").click());
+  expect(h.updateCatalog).toHaveBeenCalledWith({
+    organizationId: "org",
+    sourceId: "a",
+    updateModelCatalog: {
+      expected_revision: 1,
+      name: "Catalogue A",
+      model_wire: { upstream_model_id: "not-permitted", wire: null },
+    },
+  });
+});
+
 it("assigns a use from the table and removes it while preserving other complements", async () => {
   h.unverifiedAllowed = true;
   h.saveMetadata.mockImplementation(({ replaceModelComplements: { values } }) => ({
@@ -862,16 +893,19 @@ it("shows the model name once and keeps properties and access in separate column
     "rework.admin.capabilities.organizationModels.permitted",
     "rework.admin.capabilities.col.capability",
     "rework.admin.capabilities.organizationModels.usages.label",
+    "rework.admin.capabilities.organizationModels.catalogs.wire",
     "rework.admin.capabilities.organizationModels.metadata.details",
     "rework.admin.capabilities.organizationModels.access.manage",
   ]);
   const cells = modelRows()[0].children;
   expect(cells[1].textContent).toBe("chat");
   expect(cells[3].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[3].textContent).toContain("metadata.details");
+  expect(cells[3].textContent).toContain("Chat Completions");
   expect(cells[4].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[4].textContent).toContain("access.manage");
-  await act(async () => cells[3].querySelector<HTMLButtonElement>("button")!.click());
+  expect(cells[4].textContent).toContain("metadata.details");
+  expect(cells[5].querySelectorAll("button")).toHaveLength(1);
+  expect(cells[5].textContent).toContain("access.manage");
+  await act(async () => cells[4].querySelector<HTMLButtonElement>("button")!.click());
   expect(catalogDialog().querySelector('a[href="https://models-a.invalid/terms"]')?.textContent).toMatch(
     /catalogs\.platformTermsBadge$/,
   );

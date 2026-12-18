@@ -3283,6 +3283,13 @@
             "modelTokenHint": "Sert aux appels au modèle. Il est masqué après enregistrement.",
             "dialect": "Compatibilité de l’API",
             "wire": "API de génération",
+            "wireHelp": "L’API de génération détermine comment Fred appelle le modèle. Responses (/responses) est l’API utilisée pour les outils intégrés d’OpenAI. Les deux API, Responses et Chat Completions (/chat/completions), permettent l’appel des outils de Fred si le modèle le prend en charge. Consultez la documentation du modèle pour choisir une API compatible.",
+            "editWire": "Modifier l’API de génération",
+            "editWireForModel": "Modifier l’API de génération de {{name}}",
+            "inheritWire": "{{api}} (comme le catalogue)",
+            "wireNotApplicable": "Sans API de génération",
+            "applyWireToAll": "Appliquer l’API du catalogue à tous les modèles",
+            "bulkWireHint": "En enregistrant, cette API s’appliquera à tous les modèles du catalogue et remplacera leurs réglages individuels.",
             "metadataProvider": "Identifiant dans models.dev",
             "metadataProviderAuto": "Détection automatique",
             "metadataProviderHint": "Laissez vide pour déduire l’identifiant du domaine de la source.",
@@ -3311,7 +3318,7 @@
             "configuredHint": "Le fichier YAML du projet gère la modification et la suppression de ce catalogue.",
             "declaredInventory": "Liste de modèles déclarée dans le YAML",
             "manage": "Gérer le catalogue",
-            "immutableHint": "Pour changer d’adresse ou d’API, ajoutez un catalogue.",
+            "immutableHint": "Pour changer l’adresse ou le mode de compatibilité, ajoutez un catalogue.",
             "configuredToken": "Token fourni par le déploiement"
           },
           "metadata": {

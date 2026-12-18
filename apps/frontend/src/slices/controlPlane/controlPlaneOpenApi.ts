@@ -6948,20 +6948,27 @@ export type CreateModelCatalogWrite = {
   url?: string | null;
   wire: ModelWire;
 };
+export type ModelGenerationWire = {
+  upstream_model_id: string;
+  wire?: ModelWire | null;
+};
 export type UpdateModelCatalog = {
   expected_revision: number;
   /** Omit to keep the value; null restores hostname-based detection. */
   metadata_provider?: string | null;
+  model_wire?: ModelGenerationWire | null;
   /** Omit to keep the synchronization setting. */
   models_dev_enabled?: boolean | null;
   name: string;
   /** Omit to keep the configured link. Null removes it. */
   platform_terms_url?: string | null;
+  wire?: ModelWire | null;
 };
 export type UpdateModelCatalogWrite = {
   expected_revision: number;
   /** Omit to keep the value; null restores hostname-based detection. */
   metadata_provider?: string | null;
+  model_wire?: ModelGenerationWire | null;
   /** Omit to keep the synchronization setting. */
   models_dev_enabled?: boolean | null;
   name: string;
@@ -6970,6 +6977,7 @@ export type UpdateModelCatalogWrite = {
   /** Omit to keep the existing token. A rotation retains the same provider
     account/namespace; another account must be registered as another catalogue. */
   token?: string | null;
+  wire?: ModelWire | null;
 };
 export type ModelScopeChoice = "disabled" | "default" | "enabled";
 export type ModelTeamAccess = {
@@ -7078,6 +7086,8 @@ export type StoredModelOffer = {
   source_id: string;
   upstream_model_id: string;
   uses?: ModelUseOptions;
+  /** Effective generation API, including any organization override. */
+  wire: ModelWire;
   withdrawn_at?: string | null;
 };
 export type ModelInventory = {
