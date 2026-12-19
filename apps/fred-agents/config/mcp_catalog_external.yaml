@@ -2,23 +2,17 @@ version: v1
 servers:
   - id: oauth-ping
     name: OAuth Ping
-    description: Verify a personal OAuth connection against the local mock MCP server.
+    description: Discover OAuth from the local MCP URL and connect with your own account.
     enabled: true
-    team_scope: default_on
+    team_scope: admin_gated
     transport: streamable_http
     url: http://localhost:8445/mcp
     auth_mode: oauth
-    settings:
-      oauth:
-        flow: authorization_code
-        issuer: http://localhost:8445/
-        client_id: fred-mock-mcp-oauth
-        scopes: [read]
   - id: oauth-ping-keycloak
     name: OAuth Ping (Keycloak)
     description: Verify a personal OAuth connection issued by the Keycloak mcp-dev realm.
     enabled: true
-    team_scope: default_on
+    team_scope: admin_gated
     transport: streamable_http
     url: http://localhost:8446/mcp
     auth_mode: oauth
