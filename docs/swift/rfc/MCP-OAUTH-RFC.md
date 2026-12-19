@@ -1,6 +1,6 @@
 # OAuth for external MCP servers
 
-**Status** - Accepted for implementation
+**Status** - Implemented on Swift. Weaver parity and enterprise gateway verification remain open.
 
 **Tracking** - [Fred #3869](https://github.com/ThalesGroup/fred/issues/3869)
 
@@ -13,7 +13,7 @@ OAuth gateway. Fred integrates first on Swift, then on Weaver.
 ## Catalog contract
 
 Add one `ClientAuthMode` value, `oauth`, next to `user_token`, `no_token` and
-`delegated`. Define the grant in the typed `settings.oauth` block on the MCP catalog entry.
+`delegated`. The typed `settings.oauth` block is optional for browser OAuth.
 `authorization_code` is the default OAuth flow. An operator selects `id_jag`
 on routes that require enterprise SSO. Two top-level values would put the grant
 choice directly in `auth_mode`. The single value gives both flows the same HTTP
@@ -37,16 +37,11 @@ servers:
     url: https://mcp.example.org/tickets/mcp
     transport: streamable_http
     auth_mode: oauth
-    settings:
-      oauth:
-        flow: authorization_code
-        issuer: https://mcp.example.org/auth
-        client_id: fred-tickets
 ```
 
-Each entry represents one protected resource. Its trusted authorization server
-and OAuth client registration come from deployment configuration and MCP
-discovery. Credentials for a confidential client come from deployment secrets.
+Each entry represents one protected resource. A configured client takes
+precedence over [automatic client registration](../ops/migrations/mcp-oauth-discovery.md).
+Credentials for a confidential client come from deployment secrets.
 Use the protected resource identifier to request and scope each access token.
 Restrict discovery to destinations trusted by the deployment for that entry.
 The operator can use the same gateway origin on more than one entry.

@@ -7,13 +7,14 @@ import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import httpx
 import httpx2
 import jwt
 import pytest
 import pytest_asyncio
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric import rsa
-from fred_runtime.app.mcp_oauth_api import _new_oauth_client
+from fred_runtime.app.mcp_oauth_api import _new_oauth_client, _PublicOAuthTransport
 from fred_runtime.common.mcp_http_auth import MCPOAuthHTTPAuth
 from fred_runtime.common.mcp_oauth import (
     MCPOAuthService,
@@ -28,6 +29,7 @@ from fred_runtime.common.mcp_oauth_protocol import (
     MCPOAuthProtocol,
     OAuthDenied,
     OAuthInvalidGrant,
+    OAuthRegistrationRequired,
     OAuthUnavailable,
 )
 from fred_runtime.common.mcp_oauth_store import MCPOAuthStore, records
@@ -96,6 +98,11 @@ class OAuthEndpoints:
         self.refresh_error: str | None = None
         self.issuer_scopes: list[str] | None = ["read", "write", "offline_access"]
         self.resource_scopes = ["read"]
+        self.issuers = [ISSUER + "/"]
+        self.metadata: dict[str, object] = {}
+        self.registrations: list[dict[str, object]] = []
+        self.client_ids: list[str] = []
+        self.registration_response: dict[str, object] = {}
         self.exchanges: list[tuple[str, str]] = []
         self.signing_key = rsa.generate_private_key(
             public_exponent=65537, key_size=2048
@@ -111,7 +118,7 @@ class OAuthEndpoints:
                 json={
                     "resource": GATEWAY
                     + path.removeprefix("/.well-known/oauth-protected-resource"),
-                    "authorization_servers": [ISSUER + "/"],
+                    "authorization_servers": self.issuers,
                     "scopes_supported": self.resource_scopes,
                 },
             )
@@ -124,7 +131,7 @@ class OAuthEndpoints:
                 headers={"WWW-Authenticate": f'Bearer resource_metadata="{metadata}"'},
             )
         if path == "/.well-known/oauth-authorization-server":
-            issuer = WORKFORCE if host == "enterprise.example" else ISSUER
+            issuer = f"https://{host}"
             return httpx2.Response(
                 200,
                 json={
@@ -134,12 +141,22 @@ class OAuthEndpoints:
                     "jwks_uri": issuer + "/jwks",
                     "code_challenge_methods_supported": ["S256"],
                     "authorization_grant_profiles_supported": [ID_JAG_PROFILE],
+                    **self.metadata,
                     **(
                         {"scopes_supported": self.issuer_scopes}
                         if self.issuer_scopes is not None
                         else {}
                     ),
                 },
+            )
+        if path == "/register":
+            assert request.method == "POST"
+            body = json.loads(request.content)
+            self.registrations.append(body)
+            client_id = f"dynamic-{len(self.registrations)}"
+            await asyncio.sleep(0.03)
+            return httpx2.Response(
+                201, json={**body, "client_id": client_id, **self.registration_response}
             )
         if path == "/jwks":
             pub = json.loads(RSAAlgorithm.to_jwk(self.signing_key.public_key()))
@@ -151,6 +168,8 @@ class OAuthEndpoints:
             for name, values in parse_qs(request.content.decode()).items()
         }
         grant = fields["grant_type"]
+        if "client_id" in fields:
+            self.client_ids.append(fields["client_id"])
         if grant == "authorization_code":
             assert fields["code_verifier"]
             if host == "enterprise.example":
@@ -265,12 +284,223 @@ async def oauth_pods(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cimd", [True, False])
+async def test_discovered_client_across_replicas_and_people(oauth_pods, cimd: bool):
+    first, second, endpoints = oauth_pods
+    server = _automatic_server(first, second)
+    endpoints.issuers = [GATEWAY]
+    endpoints.metadata = {
+        "registration_endpoint": GATEWAY + "/register",
+        "client_id_metadata_document_supported": cimd,
+        "authorization_response_iss_parameter_supported": True,
+        "token_endpoint_auth_methods_supported": ["none"],
+    }
+    client_id = first.public_urls()[0] if cimd else "dynamic-1"
+    async with asyncio.timeout(10):
+        attempts = await asyncio.gather(
+            *(
+                (first if i % 2 else second).start(
+                    f"person-{i}", WORKFORCE, server, "/chat"
+                )
+                for i in range(12)
+            )
+        )
+    assert len(endpoints.registrations) == (0 if cimd else 1)
+    if not cimd:
+        assert endpoints.registrations[0] == {
+            "redirect_uris": [first.callback_url],
+            "application_type": "web",
+            "client_name": "Fred",
+            "response_types": ["code"],
+            "grant_types": ["authorization_code", "refresh_token"],
+            "scope": "read offline_access",
+            "token_endpoint_auth_method": "none",
+        }
+    for redirect, _, _ in attempts:
+        assert parse_qs(urlsplit(redirect).query)["client_id"] == [client_id]
+    for i, (_, state, cookie) in enumerate(attempts[:2]):
+        await (first if i == 0 else second).finish(state, cookie, f"token-{i}", GATEWAY)
+        assert await second.token(f"person-{i}", server) == f"token-{i}"
+    assert not await first.connected("person-2", server)
+    await second.token("person-0", server, rejected="token-0")
+    assert endpoints.client_ids == [client_id] * 3
+    assert len(endpoints.registrations) == (0 if cimd else 1)
+    endpoints.refresh_error = "invalid_client"
+    with pytest.raises(OAuthInvalidGrant):
+        await first.token("person-0", server, rejected="alice-renewed")
+    assert not await second.connected("person-0", server)
+    assert await second.connected("person-1", server)
+    await first.start("person-0", WORKFORCE, server, "/chat")
+    assert len(endpoints.registrations) == (0 if cimd else 2)
+
+
+def _automatic_server(*pods: MCPOAuthService) -> MCPServerConfiguration:
+    server = MCPServerConfiguration.model_validate(
+        pods[0].servers["tickets"].model_dump(exclude={"settings"})
+    )
+    for pod in pods:
+        pod.servers[server.id] = server
+    return server
+
+
+@pytest.mark.asyncio
+async def test_discovered_public_issuer_must_stay_bound_on_refresh(oauth_pods):
+    first, second, endpoints = oauth_pods
+    server = _automatic_server(first, second)
+    requests = []
+
+    def public(request: httpx.Request) -> httpx.Response:
+        requests.append(request.url.path)
+        assert request.url.host == "auth.example"
+        if request.url.path == "/token":
+            assert parse_qs(request.content.decode())["client_id"] == [
+                first.public_urls()[0]
+            ]
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": "alice",
+                    "token_type": "Bearer",
+                    "refresh_token": "refresh",
+                },
+            )
+        return httpx.Response(
+            200,
+            json={
+                "issuer": ISSUER,
+                "authorization_endpoint": ISSUER + "/authorize",
+                "token_endpoint": ISSUER + "/token",
+                "client_id_metadata_document_supported": True,
+                "authorization_response_iss_parameter_supported": True,
+                "code_challenge_methods_supported": ["S256"],
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(public)) as client:
+        first.protocol.public_client = second.protocol.public_client = client
+        _, state, cookie = await first.start("alice", WORKFORCE, server, "/chat")
+        await second.finish(state, cookie, "alice", ISSUER)
+        endpoints.issuers = [GATEWAY]
+        with pytest.raises(OAuthInvalidGrant):
+            await first.token("alice", server, rejected="alice")
+        assert requests == ["/.well-known/oauth-authorization-server", "/token"]
+        assert not endpoints.client_ids
+        assert not await second.connected("alice", server)
+
+
+@pytest.mark.asyncio
+async def test_registration_expires_independently_of_grants(oauth_pods, monkeypatch):
+    first, second, endpoints = oauth_pods
+    server = _automatic_server(first, second)
+    endpoints.issuers = [GATEWAY]
+    endpoints.metadata = {
+        "registration_endpoint": GATEWAY + "/register",
+        "authorization_response_iss_parameter_supported": True,
+    }
+    monkeypatch.setattr("fred_runtime.common.mcp_oauth_store.REGISTRATION_LIFETIME", -1)
+    _, state, cookie = await first.start("alice", WORKFORCE, server, "/chat")
+    await second.finish(state, cookie, "alice", GATEWAY)
+    await first.start("bob", WORKFORCE, server, "/chat")
+    assert len(endpoints.registrations) == 2
+    assert await second.token("alice", server, rejected="alice") == "alice-renewed"
+    assert endpoints.client_ids == ["dynamic-1", "dynamic-1"]
+
+
+@pytest.mark.asyncio
+async def test_cimd_without_iss_binds_callback_and_runtime(oauth_pods):
+    first, second, endpoints = oauth_pods
+    server = _automatic_server(first, second)
+    endpoints.issuers = [GATEWAY]
+    endpoints.metadata = {"client_id_metadata_document_supported": True}
+    redirect, state, cookie = await first.start("alice", WORKFORCE, server, "/chat")
+    query = parse_qs(urlsplit(redirect).query)
+    key = query["redirect_uri"][0].removeprefix(first.callback_url + "/")
+    assert len(key) == 64
+    assert query["client_id"] == [first.public_urls(key)[0]]
+    with pytest.raises(OAuthDenied, match="callback"):
+        await second.finish(state, cookie, "alice", None)
+    assert not endpoints.client_ids
+    _, state, cookie = await first.start("alice", WORKFORCE, server, "/chat")
+    await second.finish(state, cookie, "alice", None, key)
+    other = MCPOAuthService(
+        first.settings.model_copy(
+            update={"public_runtime_url": "https://other.example/runtime"}
+        ),
+        [server],
+        first.store,
+        first.protocol.client,
+        uid_claim="sub",
+        generic_oidc=False,
+    )
+    assert not await other.connected("alice", server)
+    with pytest.raises(OAuthConnectionRequired):
+        await other.token("alice", server)
+    await other.disconnect("alice", server)
+    assert await first.connected("alice", server)
+
+
+@pytest.mark.asyncio
+async def test_automatic_discovery_rejects_private_and_ambiguous_issuers(oauth_pods):
+    first, second, endpoints = oauth_pods
+    server = _automatic_server(first, second)
+    async with httpx.AsyncClient(transport=_PublicOAuthTransport(1)) as public:
+        first.protocol.public_client = public
+        for issuers in (
+            [],
+            [ISSUER, GATEWAY],
+            ["https://127.0.0.1"],
+            ["https://[broken"],
+            ["http://localhost:9000"],
+        ):
+            endpoints.issuers = issuers
+            with pytest.raises(OAuthUnavailable):
+                await first.start("alice", WORKFORCE, server, "/chat")
+    assert not endpoints.registrations
+
+
+@pytest.mark.asyncio
+async def test_auto_requires_supported_registration_and_rejects_bad_metadata(
+    oauth_pods,
+):
+    first, second, endpoints = oauth_pods
+    server = _automatic_server(first, second)
+    endpoints.issuers = [GATEWAY]
+    with pytest.raises(OAuthRegistrationRequired):
+        await first.start("alice", WORKFORCE, server, "/chat")
+    for field in ("token_endpoint", "registration_endpoint", "authorization_endpoint"):
+        endpoints.metadata = {
+            "registration_endpoint": GATEWAY + "/register",
+            field: ISSUER + "/outside",
+        }
+        with pytest.raises(OAuthUnavailable):
+            await first.start("alice", WORKFORCE, server, "/chat")
+    assert not endpoints.registrations
+    endpoints.metadata = {"registration_endpoint": GATEWAY + "/register"}
+    for response in (
+        {"client_id": " "},
+        {"redirect_uris": [ISSUER + "/callback"]},
+        {"token_endpoint_auth_method": "client_secret_basic"},
+        {"scope": "other"},
+    ):
+        endpoints.registration_response = response
+        with pytest.raises(OAuthRegistrationRequired):
+            await first.start("alice", WORKFORCE, server, "/chat")
+    assert not await second.connected("alice", server)
+
+
+@pytest.mark.asyncio
 async def test_interactive_callback_and_refresh_cross_replicas(oauth_pods):
     first, second, endpoints = oauth_pods
+    endpoints.metadata = {
+        "client_id_metadata_document_supported": True,
+        "registration_endpoint": ISSUER + "/register",
+    }
     tickets = first.servers["tickets"]
     redirect, state, browser = await first.start("alice", WORKFORCE, tickets, "/chat")
     query = parse_qs(urlsplit(redirect).query)
     assert query["resource"] == [tickets.url]
+    assert query["client_id"] == ["fred-mcp"]
+    assert not endpoints.registrations
     assert query["scope"] == ["read offline_access"]
     assert query["prompt"] == ["consent"]
     with pytest.raises(OAuthDenied):

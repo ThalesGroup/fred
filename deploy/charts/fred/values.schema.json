@@ -2983,7 +2983,70 @@
                                     "anyOf": [
                                       {
                                         "additionalProperties": false,
-                                        "description": "The grant policy and pre-registered client for one MCP resource.",
+                                        "description": "Grant policy and optional issuer or client pin for one MCP resource.",
+                                        "else": {
+                                          "else": {
+                                            "if": {
+                                              "additionalProperties": true,
+                                              "properties": {
+                                                "client_id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "client_id"
+                                              ]
+                                            },
+                                            "then": {
+                                              "additionalProperties": true,
+                                              "properties": {
+                                                "issuer": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "issuer"
+                                              ]
+                                            }
+                                          },
+                                          "if": {
+                                            "additionalProperties": true,
+                                            "properties": {
+                                              "client_secret_env": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "client_secret_env"
+                                            ]
+                                          },
+                                          "then": {
+                                            "additionalProperties": true,
+                                            "properties": {
+                                              "issuer": {
+                                                "type": "string"
+                                              },
+                                              "client_id": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "issuer",
+                                              "client_id"
+                                            ]
+                                          }
+                                        },
+                                        "if": {
+                                          "additionalProperties": true,
+                                          "properties": {
+                                            "flow": {
+                                              "const": "id_jag"
+                                            }
+                                          },
+                                          "required": [
+                                            "flow"
+                                          ]
+                                        },
                                         "properties": {
                                           "flow": {
                                             "default": "authorization_code",
@@ -2995,15 +3058,31 @@
                                             "type": "string"
                                           },
                                           "issuer": {
-                                            "title": "Issuer",
-                                            "type": "string"
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null,
+                                            "title": "Issuer"
                                           },
                                           "client_id": {
-                                            "maxLength": 1024,
-                                            "minLength": 1,
-                                            "pattern": "\\S",
-                                            "title": "Client Id",
-                                            "type": "string"
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1024,
+                                                "minLength": 1,
+                                                "pattern": "\\S",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null,
+                                            "title": "Client Id"
                                           },
                                           "client_secret_env": {
                                             "anyOf": [
@@ -3026,10 +3105,25 @@
                                             "type": "array"
                                           }
                                         },
-                                        "required": [
-                                          "issuer",
-                                          "client_id"
-                                        ],
+                                        "then": {
+                                          "additionalProperties": true,
+                                          "properties": {
+                                            "issuer": {
+                                              "type": "string"
+                                            },
+                                            "client_id": {
+                                              "type": "string"
+                                            },
+                                            "client_secret_env": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "issuer",
+                                            "client_id",
+                                            "client_secret_env"
+                                          ]
+                                        },
                                         "title": "MCPOAuthConfiguration",
                                         "type": "object"
                                       },
@@ -3641,10 +3735,31 @@
                               }
                             },
                             "additionalProperties": false,
-                            "required": [
-                              "issuer",
-                              "client_id"
-                            ]
+                            "dependencies": {
+                              "client_id": [
+                                "issuer"
+                              ],
+                              "client_secret_env": [
+                                "client_id"
+                              ]
+                            },
+                            "if": {
+                              "properties": {
+                                "flow": {
+                                  "const": "id_jag"
+                                }
+                              },
+                              "required": [
+                                "flow"
+                              ]
+                            },
+                            "then": {
+                              "required": [
+                                "issuer",
+                                "client_id",
+                                "client_secret_env"
+                              ]
+                            }
                           }
                         },
                         "additionalProperties": false
@@ -6580,7 +6695,70 @@
                                     "anyOf": [
                                       {
                                         "additionalProperties": false,
-                                        "description": "The grant policy and pre-registered client for one MCP resource.",
+                                        "description": "Grant policy and optional issuer or client pin for one MCP resource.",
+                                        "else": {
+                                          "else": {
+                                            "if": {
+                                              "additionalProperties": true,
+                                              "properties": {
+                                                "client_id": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "client_id"
+                                              ]
+                                            },
+                                            "then": {
+                                              "additionalProperties": true,
+                                              "properties": {
+                                                "issuer": {
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "issuer"
+                                              ]
+                                            }
+                                          },
+                                          "if": {
+                                            "additionalProperties": true,
+                                            "properties": {
+                                              "client_secret_env": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "client_secret_env"
+                                            ]
+                                          },
+                                          "then": {
+                                            "additionalProperties": true,
+                                            "properties": {
+                                              "issuer": {
+                                                "type": "string"
+                                              },
+                                              "client_id": {
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "issuer",
+                                              "client_id"
+                                            ]
+                                          }
+                                        },
+                                        "if": {
+                                          "additionalProperties": true,
+                                          "properties": {
+                                            "flow": {
+                                              "const": "id_jag"
+                                            }
+                                          },
+                                          "required": [
+                                            "flow"
+                                          ]
+                                        },
                                         "properties": {
                                           "flow": {
                                             "default": "authorization_code",
@@ -6592,15 +6770,31 @@
                                             "type": "string"
                                           },
                                           "issuer": {
-                                            "title": "Issuer",
-                                            "type": "string"
+                                            "anyOf": [
+                                              {
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null,
+                                            "title": "Issuer"
                                           },
                                           "client_id": {
-                                            "maxLength": 1024,
-                                            "minLength": 1,
-                                            "pattern": "\\S",
-                                            "title": "Client Id",
-                                            "type": "string"
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1024,
+                                                "minLength": 1,
+                                                "pattern": "\\S",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ],
+                                            "default": null,
+                                            "title": "Client Id"
                                           },
                                           "client_secret_env": {
                                             "anyOf": [
@@ -6623,10 +6817,25 @@
                                             "type": "array"
                                           }
                                         },
-                                        "required": [
-                                          "issuer",
-                                          "client_id"
-                                        ],
+                                        "then": {
+                                          "additionalProperties": true,
+                                          "properties": {
+                                            "issuer": {
+                                              "type": "string"
+                                            },
+                                            "client_id": {
+                                              "type": "string"
+                                            },
+                                            "client_secret_env": {
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "issuer",
+                                            "client_id",
+                                            "client_secret_env"
+                                          ]
+                                        },
                                         "title": "MCPOAuthConfiguration",
                                         "type": "object"
                                       },
@@ -7238,10 +7447,31 @@
                               }
                             },
                             "additionalProperties": false,
-                            "required": [
-                              "issuer",
-                              "client_id"
-                            ]
+                            "dependencies": {
+                              "client_id": [
+                                "issuer"
+                              ],
+                              "client_secret_env": [
+                                "client_id"
+                              ]
+                            },
+                            "if": {
+                              "properties": {
+                                "flow": {
+                                  "const": "id_jag"
+                                }
+                              },
+                              "required": [
+                                "flow"
+                              ]
+                            },
+                            "then": {
+                              "required": [
+                                "issuer",
+                                "client_id",
+                                "client_secret_env"
+                              ]
+                            }
                           }
                         },
                         "additionalProperties": false

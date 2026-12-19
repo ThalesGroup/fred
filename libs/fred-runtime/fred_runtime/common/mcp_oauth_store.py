@@ -4,7 +4,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import secrets
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -13,6 +16,8 @@ from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
+
+REGISTRATION_LIFETIME = 24 * 60 * 60
 
 records = sa.Table(
     "runtime_mcp_oauth",
@@ -63,7 +68,9 @@ class MCPOAuthStore:
             row.lease_until,
         )
 
-    async def reserve(self, key: str) -> OAuthRecord:
+    async def reserve(
+        self, key: str, *, discard_at: float | None = None
+    ) -> OAuthRecord:
         """Create an empty credential slot if no replica has created it yet."""
         revision = uuid4().hex
         insert = sqlite_insert if self._engine.dialect.name == "sqlite" else pg_insert
@@ -71,10 +78,21 @@ class MCPOAuthStore:
             current = (
                 await conn.execute(sa.select(records).where(records.c.key == key))
             ).one_or_none()
+            if (
+                current
+                and current.discard_at is not None
+                and current.discard_at <= time.time()
+            ):
+                await conn.execute(
+                    sa.delete(records).where(
+                        records.c.key == key, records.c.revision == current.revision
+                    )
+                )
+                current = None
             if current is None:
                 await conn.execute(
                     insert(records)
-                    .values(key=key, revision=revision)
+                    .values(key=key, revision=revision, discard_at=discard_at)
                     .on_conflict_do_nothing()
                 )
                 current = (
@@ -104,6 +122,38 @@ class MCPOAuthStore:
                 )
             )
 
+    async def registration(
+        self, key: str, register: Callable[[], Awaitable[str]]
+    ) -> str:
+        """Share a public client across replicas without holding SQL open during DCR."""
+        delay = 0.25
+        while True:
+            # Some issuers reject a revoked client in the browser, without a callback.
+            row = await self.reserve(
+                key, discard_at=time.time() + REGISTRATION_LIFETIME
+            )
+            if row.payload:
+                return row.payload.decode()
+            lease = await self.claim(key, row, 20)
+            if lease is None:
+                await asyncio.sleep(delay + secrets.randbelow(100) / 1000)
+                delay = min(delay * 2, 1.0)
+                continue
+            try:
+                client_id = await register()
+                if await self.replace(
+                    key, row.revision, client_id.encode(), lease=lease
+                ):
+                    return client_id
+            finally:
+                await self.release(key, lease)
+
+    async def forget_registration(self, key: str, client_id: str) -> None:
+        """A late rejection must not remove a newer registration."""
+        row = await self.get(key)
+        if row and row.payload == client_id.encode():
+            await self.replace(key, row.revision, None)
+
     async def consume_state(self, key: str) -> bytes | None:
         """Atomically consume the callback so a duplicate cannot exchange its code."""
         async with self._engine.begin() as conn:
@@ -118,16 +168,20 @@ class MCPOAuthStore:
             payload = result.scalar_one_or_none()
         return self._decrypt(payload)
 
-    async def claim(self, key: str, revision: str, lease_seconds: float) -> str | None:
+    async def claim(
+        self, key: str, record: OAuthRecord, lease_seconds: float
+    ) -> str | None:
         """Claim a bounded refresh lease without holding a database connection during HTTP."""
-        lease = uuid4().hex
         now = time.time()
+        if record.lease_until is not None and record.lease_until > now:
+            return None
+        lease = uuid4().hex
         async with self._engine.begin() as conn:
             result = await conn.execute(
                 sa.update(records)
                 .where(
                     records.c.key == key,
-                    records.c.revision == revision,
+                    records.c.revision == record.revision,
                     sa.or_(
                         records.c.lease_until.is_(None), records.c.lease_until <= now
                     ),

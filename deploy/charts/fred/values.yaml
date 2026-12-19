@@ -1146,7 +1146,8 @@ applications:
 
     # ── mcp_catalog_external.yaml — additional deployment MCP servers ─────────
     # Add third-party servers here without replacing capability-provided MCPs.
-    # OAuth entries use auth_mode: oauth and settings.oauth. See the MCP OAuth migration note.
+    # Streamable HTTP entries can use auth_mode: oauth alone for discovery.
+    # Pin a registration or configure enterprise ID-JAG under settings.oauth.
     mcp_catalog_external:
       version: v1
       servers: []
