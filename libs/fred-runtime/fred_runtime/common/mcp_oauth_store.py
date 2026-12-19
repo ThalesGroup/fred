@@ -85,7 +85,9 @@ class MCPOAuthStore:
             ):
                 await conn.execute(
                     sa.delete(records).where(
-                        records.c.key == key, records.c.revision == current.revision
+                        records.c.key == key,
+                        records.c.revision == current.revision,
+                        records.c.discard_at == current.discard_at,
                     )
                 )
                 current = None
@@ -107,12 +109,11 @@ class MCPOAuthStore:
     async def save_state(self, key: str, payload: bytes, expires_at: float) -> None:
         """Persist a one-time callback before returning the authorization URL."""
         async with self._engine.begin() as conn:
-            old_states = (
-                sa.select(records.c.key)
-                .where(records.c.discard_at < time.time())
-                .limit(100)
+            expired = records.c.discard_at < time.time()
+            old_states = sa.select(records.c.key).where(expired).limit(100)
+            await conn.execute(
+                sa.delete(records).where(records.c.key.in_(old_states), expired)
             )
-            await conn.execute(sa.delete(records).where(records.c.key.in_(old_states)))
             await conn.execute(
                 sa.insert(records).values(
                     key=key,
@@ -129,12 +130,12 @@ class MCPOAuthStore:
         delay = 0.25
         while True:
             # Some issuers reject a revoked client in the browser, without a callback.
-            row = await self.reserve(
-                key, discard_at=time.time() + REGISTRATION_LIFETIME
-            )
+            deadline = time.time() + REGISTRATION_LIFETIME
+            row = await self.reserve(key, discard_at=deadline)
             if row.payload:
                 return row.payload.decode()
-            lease = await self.claim(key, row, 20)
+            # A replacement client needs its own lifetime, even in a reused slot.
+            lease = await self.claim(key, row, 20, discard_at=deadline)
             if lease is None:
                 await asyncio.sleep(delay + secrets.randbelow(100) / 1000)
                 delay = min(delay * 2, 1.0)
@@ -169,7 +170,12 @@ class MCPOAuthStore:
         return self._decrypt(payload)
 
     async def claim(
-        self, key: str, record: OAuthRecord, lease_seconds: float
+        self,
+        key: str,
+        record: OAuthRecord,
+        lease_seconds: float,
+        *,
+        discard_at: float | None = None,
     ) -> str | None:
         """Claim a bounded refresh lease without holding a database connection during HTTP."""
         now = time.time()
@@ -186,7 +192,9 @@ class MCPOAuthStore:
                         records.c.lease_until.is_(None), records.c.lease_until <= now
                     ),
                 )
-                .values(lease=lease, lease_until=now + lease_seconds)
+                .values(
+                    lease=lease, lease_until=now + lease_seconds, discard_at=discard_at
+                )
                 .returning(records.c.lease)
             )
             return result.scalar_one_or_none()

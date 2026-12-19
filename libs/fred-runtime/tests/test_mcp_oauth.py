@@ -5,6 +5,7 @@ import asyncio
 import json
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -404,6 +405,31 @@ async def test_registration_expires_independently_of_grants(oauth_pods, monkeypa
     assert len(endpoints.registrations) == 2
     assert await second.token("alice", server, rejected="alice") == "alice-renewed"
     assert endpoints.client_ids == ["dynamic-1", "dynamic-1"]
+
+
+@pytest.mark.asyncio
+async def test_replacement_registration_survives_old_expiry(oauth_pods, monkeypatch):
+    first, second, _ = oauth_pods
+    now = 100.0
+    clock = SimpleNamespace(time=lambda: now)
+    monkeypatch.setattr("fred_runtime.common.mcp_oauth_store.time", clock)
+    monkeypatch.setattr("fred_runtime.common.mcp_oauth_store.REGISTRATION_LIFETIME", 60)
+    attempts = 0
+
+    async def register() -> str:
+        nonlocal attempts, now
+        attempts += 1
+        now += 2
+        await first.store.save_state(f"state-{attempts}", b"pending", now + 60)
+        return f"client-{attempts}"
+
+    key = "test-registration"
+    assert await first.store.registration(key, register) == "client-1"
+    await second.store.forget_registration(key, "client-1")
+    now = 159.0
+    assert await second.store.registration(key, register) == "client-2"
+    assert await first.store.registration(key, register) == "client-2"
+    assert attempts == 2
 
 
 @pytest.mark.asyncio
