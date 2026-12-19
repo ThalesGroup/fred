@@ -1,4 +1,6 @@
 version: v1
+# Team access defaults to admin_gated. Set team_scope: default_on explicitly
+# to allow all teams to select a server. OAuth sign-in stays personal.
 servers:
   - id: oauth-ping
     name: OAuth Ping
