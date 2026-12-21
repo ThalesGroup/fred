@@ -259,6 +259,22 @@ profiles:
         temperature: null
         use_responses_api: true
 
+  - profile_id: chat.openai.gpt-6.3-astra
+    capability: chat
+    context_window_tokens: 1050000
+    max_input_tokens: 922000
+    max_output_tokens: 128000
+    model_display_name: "GPT-6.3 Astra"
+    supports_vision: true
+    supports_thinking: true
+    reasoning_efforts: [low, medium, high]
+    model:
+      provider: openai
+      name: gpt-6.3-astra
+      settings:
+        temperature: null
+        use_responses_api: true
+
   - profile_id: chat.ollama.mistral
     capability: chat
     context_window_tokens: 32768
