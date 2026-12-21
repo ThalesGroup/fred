@@ -163,15 +163,22 @@ const doc = (id: string, folderId: string | null) => ({
     created_by: "u1",
   },
 });
-const listing = (items: { kind: string; data: { id: string } }[], ancestors: unknown[] = []) => ({
+const listing = (
+  items: { kind: string; data: { id: string } }[],
+  ancestors: unknown[] = [],
+  total = items.length,
+  folder_paths?: Record<string, string>,
+) => ({
   items,
-  total: items.length,
+  total,
   ancestors,
+  folder_paths,
   uploaders: { u1: "Camille L." },
 });
 
 describe("LinkDeliverableDialog", () => {
   beforeEach(() => {
+    vi.useFakeTimers();
     pages.clear();
     pages.set("", listing([folder("phase-1")]));
     pages.set("phase-1", listing([folder("livrables", "phase-1"), doc("brief", "phase-1")], [folder("phase-1").data]));
@@ -180,9 +187,9 @@ describe("LinkDeliverableDialog", () => {
       listing([doc("synthese", "livrables")], [folder("phase-1").data, folder("livrables", "phase-1").data]),
     );
     browse.mockReset();
-    browse.mockImplementation(({ parentId = "" }: { parentId?: string }) => ({
+    browse.mockImplementation(({ id, parentId = "", search, searchAllDocuments, offset = 0 }) => ({
       unwrap: async () => {
-        const page = pages.get(parentId);
+        const page = pages.get(searchAllDocuments ? `${id}:${search}:${offset}` : parentId);
         if (!page) throw new Error("Unknown folder");
         // As the API says it: the listed folders that hold folders.
         const holders = page.items
@@ -194,12 +201,14 @@ describe("LinkDeliverableDialog", () => {
     }));
   });
 
-  async function renderDialog(onLink = vi.fn()) {
+  afterEach(() => vi.useRealTimers());
+
+  async function renderDialog(onLink = vi.fn(), spaceId = "project-1") {
     await act(async () =>
       root.render(
         <LinkDeliverableDialog
           open
-          spaceId="project-1"
+          spaceId={spaceId}
           deliverableName="Synthèse du DCE"
           folderId="livrables"
           onCancel={vi.fn()}
@@ -207,7 +216,7 @@ describe("LinkDeliverableDialog", () => {
         />,
       ),
     );
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
     return onLink;
   }
   const row = (name: string) =>
@@ -243,7 +252,7 @@ describe("LinkDeliverableDialog", () => {
   it("lists the current folder's subfolders before its documents, and opens one on a click", async () => {
     await renderDialog();
     await act(async () => crumbs()[1].click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(subfolderRows().map((item) => item.lastElementChild?.textContent)).toEqual(["livrables"]);
     const rows = [...document.body.querySelectorAll<HTMLButtonElement>("ul button")];
     expect(rows.findIndex((item) => item.textContent?.includes("brief.docx"))).toBeGreaterThan(
@@ -251,12 +260,12 @@ describe("LinkDeliverableDialog", () => {
     );
 
     await act(async () => subfolderRows()[0].click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(crumbs()[crumbs().length - 1]?.textContent).toBe("livrables");
     expect(row("synthese.docx")).toBeDefined();
 
     await act(async () => crumbs()[0].click());
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
     expect(subfolderRows().map((item) => item.lastElementChild?.textContent)).toEqual(["phase-1"]);
   });
 
@@ -281,20 +290,39 @@ describe("LinkDeliverableDialog", () => {
     expect(document.body.textContent).toContain("rework.processes.project.linkEmptyFolder");
   });
 
-  it("searches every folder of the project", async () => {
-    pages.set("phase-1", listing([doc("brief", "phase-1")], [folder("phase-1").data]));
-    pages.set("", listing([folder("phase-1"), folder("phase-2"), doc("synthese-racine", null)]));
-    pages.set("phase-2", listing([doc("synthese-2", "phase-2")], [folder("phase-2").data]));
-    const onLink = await renderDialog();
+  async function search(query: string) {
     const input = document.body.querySelector<HTMLInputElement>(
       'input[aria-label="rework.processes.project.linkSearch"]',
     )!;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-      setter.call(input, "SYNTH");
+      setter.call(input, query);
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+  }
+
+  it("searches every folder of the project", async () => {
+    pages.set(
+      "project-1:SYNTH:0",
+      listing([doc("synthese", "livrables"), doc("synthese-2", "phase-2"), doc("synthese-racine", null)], [], 3, {
+        livrables: "phase-1/livrables",
+        "phase-2": "phase-2",
+      }),
+    );
+    const onLink = await renderDialog();
+    const before = browse.mock.calls.length;
+    await search("SYNTH");
+    expect(browse.mock.calls.slice(before).map(([args]) => args)).toEqual([
+      expect.objectContaining({
+        id: "project-1",
+        search: "SYNTH",
+        searchAllDocuments: true,
+        parentId: undefined,
+        offset: 0,
+        limit: 200,
+      }),
+    ]);
     const text = document.body.textContent ?? "";
     expect(text).toContain("rework.processes.project.linkResults:3");
     expect(row("synthese-2.docx")?.textContent).toContain("phase-2");
@@ -304,5 +332,72 @@ describe("LinkDeliverableDialog", () => {
     await act(async () => row("synthese-2.docx")?.click());
     await act(async () => button("rework.processes.project.linkConfirm")?.click());
     expect(onLink).toHaveBeenCalledWith("synthese-2", expect.any(String));
+  });
+
+  it("loads and links result 201 with its path and uploader without crawling folders", async () => {
+    pages.set(
+      "project-1:report:0",
+      listing(
+        Array.from({ length: 200 }, (_, index) => doc(`report-${index}`, "nested")),
+        [],
+        201,
+        { nested: "Parent/Nested" },
+      ),
+    );
+    pages.set("project-1:report:200", listing([doc("last-report", "nested")], [], 201, { nested: "Parent/Nested" }));
+    const onLink = await renderDialog();
+    const before = browse.mock.calls.length;
+    await search("report");
+    expect(document.body.textContent).toContain("rework.processes.project.linkResults:201");
+    expect(row("report-0.docx")?.textContent).toContain("Parent / Nested");
+    expect(row("report-0.docx")?.textContent).toContain("Camille L.");
+    expect(row("last-report.docx")).toBeUndefined();
+    await act(async () => button("dataHub.loadMore")!.click());
+    expect(row("last-report.docx")?.textContent).toContain("Parent / Nested");
+    expect(button("dataHub.loadMore")).toBeUndefined();
+    expect(browse.mock.calls.slice(before).map(([args]) => args)).toEqual([
+      expect.objectContaining({
+        id: "project-1",
+        search: "report",
+        searchAllDocuments: true,
+        parentId: undefined,
+        offset: 0,
+        limit: 200,
+      }),
+      expect.objectContaining({
+        id: "project-1",
+        search: "report",
+        searchAllDocuments: true,
+        parentId: undefined,
+        offset: 200,
+        limit: 200,
+      }),
+    ]);
+    await act(async () => row("last-report.docx")!.click());
+    await act(async () => button("rework.processes.project.linkConfirm")!.click());
+    expect(onLink).toHaveBeenCalledWith("last-report", "last-report.docx");
+  });
+
+  it("clears old results and selection when the project changes", async () => {
+    pages.set(
+      "project-1:report:0",
+      listing([doc("first-project-report", "livrables")], [], 1, { livrables: "phase-1/livrables" }),
+    );
+    pages.set(
+      "project-2:report:0",
+      listing([doc("second-project-report", "nested")], [], 1, { nested: "Other/Nested" }),
+    );
+    const onLink = await renderDialog();
+    await search("report");
+    await act(async () => row("first-project-report.docx")!.click());
+    expect(button("rework.processes.project.linkConfirm")!.disabled).toBe(false);
+    await renderDialog(onLink, "project-2");
+    expect(row("first-project-report.docx")).toBeUndefined();
+    expect(button("rework.processes.project.linkConfirm")!.disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(250));
+    expect(row("second-project-report.docx")?.textContent).toContain("Other / Nested");
+    expect(browse).toHaveBeenLastCalledWith(
+      expect.objectContaining({ id: "project-2", search: "report", searchAllDocuments: true, offset: 0 }),
+    );
   });
 });
