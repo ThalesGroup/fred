@@ -74,6 +74,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before implementation. Explain what the
 change reuses, extends, replaces or removes, then its behavior and validation.
 Update the relevant architecture explanation when behavior changes. Record
 operator impact using the [release-note workflow](deploy/release-notes/README.md).
+Stable 5.x tags also trigger [Python and npm publication](deploy/release-notes/README.md#weaver-package-publication).
 Follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License

@@ -76,14 +76,16 @@ def check_floors(
         if dependency not in versions or dependency == canonical(owner):
             continue
         specifier = match.group(2).split(";", 1)[0].replace(" ", "")
-        floor = re.fullmatch(r">=(\d+\.\d+\.\d+)", specifier)
-        if floor is None:
-            errors.append(
-                f"{owner}: {requirement!r} must use a single stable >=X.Y.Z floor"
-            )
+        try:
+            floor = libs_version.dependency_floor(specifier)
+        except ValueError as error:
+            errors.append(f"{owner}: {requirement!r} {error}")
             continue
         current = tuple(int(part) for part in versions[dependency].split("."))
-        minimum = tuple(int(part) for part in floor[1].split("."))
+        minimum = tuple(int(part) for part in floor.split("."))
+        if current[0] == 5 and minimum[0] != 5:
+            errors.append(f"{owner}: {requirement!r} must stay within Weaver 5.x")
+            continue
         if minimum > current:
             errors.append(
                 f"{owner}: {requirement!r} exceeds {dependency} {versions[dependency]}"
@@ -91,7 +93,7 @@ def check_floors(
         elif (
             owner in prepared
             and dependency in prepared
-            and floor[1] != versions[dependency]
+            and floor != versions[dependency]
         ):
             errors.append(
                 f"{owner}: {requirement!r} must use the prepared {dependency} "
@@ -115,7 +117,7 @@ def internal_requirements(
         extras_match = re.match(r"\[([^]]+)\]", value[len(match.group(1)) :])
         extras = extras_match[1] if extras_match else ""
         specifier = match.group(2).split(";", 1)[0].replace(" ", "")
-        result.add((name, extras, specifier))
+        result.add((name, extras, ",".join(sorted(specifier.split(",")))))
     return result
 
 
@@ -266,8 +268,8 @@ def compare_with_pypi(
 ) -> tuple[bool, list[str]]:
     """Decide whether one built package is to upload, against PyPI's releases.
 
-    A version above PyPI's latest is to upload, whatever releases were skipped.
-    PyPI's latest version is to skip, provided the built wheel is the published
+    Compare within the distribution's major so Weaver cannot block Swift patches.
+    Skip the latest matching version if the built wheel is the published
     one: a change shipped under an unchanged version is a forgotten bump.
     """
     if STABLE.fullmatch(version) is None:
@@ -276,8 +278,13 @@ def compare_with_pypi(
     if body is None:
         return True, []
     releases: dict[str, list[dict[str, str]]] = json.loads(body)["releases"]
+    major = version_key(version)[0]
     latest = max(
-        (value for value in releases if STABLE.fullmatch(value)),
+        (
+            value
+            for value in releases
+            if STABLE.fullmatch(value) and version_key(value)[0] == major
+        ),
         key=version_key,
         default=None,
     )
@@ -287,6 +294,8 @@ def compare_with_pypi(
         return True, []
     if version != latest:
         return False, [f"{name}: {version} is on PyPI but {latest} is the latest"]
+    if not any(file["packagetype"] == "sdist" for file in releases[version]):
+        return False, [f"{name}: missing source archive for {version} on PyPI"]
     stem = name.replace("-", "_")
     wheel = package_dir / "target" / "dist" / f"{stem}-{version}-py3-none-any.whl"
     published = next(
@@ -389,9 +398,7 @@ def main() -> int:
         help="compare the built packages with PyPI and print, one per line, "
         "the directories to upload in order",
     )
-    parser.add_argument(
-        "--base-tag", help="previous stable code tag for prepared version checks"
-    )
+    parser.add_argument("--base-tag", help="previous stable Weaver tag or initial")
     parser.add_argument("packages", nargs="+", help="package directories")
     args = parser.parse_args()
     package_dirs = [Path(package).resolve() for package in args.packages]
@@ -399,10 +406,22 @@ def main() -> int:
         errors = validate(package_dirs)
     else:
         try:
+            if args.base_tag == "initial" or (args.base_tag or "").startswith(
+                "code/v5."
+            ):
+                for directory in package_dirs:
+                    if not str(project(directory)["version"]).startswith("5."):
+                        raise ValueError(
+                            f"{directory.name} must be a Weaver 5.x package"
+                        )
             pending, errors = release_plan(package_dirs)
-            if args.base_tag:
+            if args.base_tag and args.base_tag != "initial":
                 libs_version.baseline(ROOT, args.base_tag)
                 prepared = prepared_since(package_dirs, base=args.base_tag, root=ROOT)
+            elif args.base_tag == "initial":
+                prepared = {
+                    canonical(str(project(path)["name"])) for path in package_dirs
+                }
             else:
                 prepared = {canonical(str(project(path)["name"])) for path in pending}
         except (OSError, ValueError, KeyError) as error:
