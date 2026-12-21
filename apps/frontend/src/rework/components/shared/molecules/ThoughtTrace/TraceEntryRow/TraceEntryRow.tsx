@@ -98,7 +98,7 @@ export const TraceEntryRow = memo(function TraceEntryRow({
   const corpusName = useCorpusDocumentName(entry, compact || Boolean(recordedName), rowRef);
   const documentName = recordedName || corpusName;
   const primary = compact ? "" : primaryTextForEntry(entry);
-  const secondary = secondaryTextForEntry(entry);
+  const secondary = flat && entry.kind === "combo" ? "" : secondaryTextForEntry(entry);
   const rowClass = `${styles.row}${flat ? ` ${styles.flatRow}` : ""}${compact ? ` ${styles.compactRow}` : ""}`;
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
   const skillDisplay = skill ? skillPresentation(t, skill) : null;

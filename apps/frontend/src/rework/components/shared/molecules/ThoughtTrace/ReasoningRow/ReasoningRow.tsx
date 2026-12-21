@@ -44,7 +44,7 @@ export function ReasoningRow({
   restated,
   selected,
   focusReturnId,
-  showMarker = true,
+  preview = false,
   ref,
 }: {
   entry: TraceEntry;
@@ -52,7 +52,7 @@ export function ReasoningRow({
   restated: boolean;
   selected?: boolean;
   focusReturnId?: string;
-  showMarker?: boolean;
+  preview?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
@@ -72,21 +72,21 @@ export function ReasoningRow({
   const displayedText = truncatePreview(previewText, PREVIEW_MAX_CHARS);
   const labelText = truncatePreview(previewText, LABEL_MAX_CHARS);
   const spokenLabel = [title, labelText, extras.conclusion].filter(Boolean).join(". ");
-  const fallbackLabel = t(!showMarker && isStreaming ? "rework.chatTrace.thinking" : "rework.chatTrace.openReasoning");
-  const visiblePreview = displayedText || (!showMarker && !spokenLabel ? fallbackLabel : "");
+  const fallbackLabel = t(preview && isStreaming ? "rework.chatTrace.thinking" : "rework.chatTrace.openReasoning");
+  const visiblePreview = displayedText || (preview && !spokenLabel ? fallbackLabel : "");
 
   return (
     <button
       ref={ref}
       type="button"
-      className={showMarker ? styles.row : `${styles.row} ${styles.textOnly}`}
+      className={preview ? `${styles.row} ${styles.textOnly}` : styles.row}
       data-trace-entry-key={traceEntryKey(entry)}
       data-focus-return-id={focusReturnId}
       onClick={() => openTrace(entry)}
       aria-current={selected || undefined}
       aria-label={spokenLabel || fallbackLabel}
     >
-      {showMarker && (
+      {!preview && (
         <span className={`${styles.marker} ${isStreaming ? styles.markerLive : ""}`} aria-hidden="true">
           <Icon category="outlined" type="neurology" filled />
         </span>
@@ -103,7 +103,7 @@ export function ReasoningRow({
         {extras.conclusion && <span className={styles.conclusion}>{extras.conclusion}</span>}
       </span>
 
-      {durationMs != null && <span className={styles.duration}>{formatLatencyMs(durationMs)}</span>}
+      {!preview && durationMs != null && <span className={styles.duration}>{formatLatencyMs(durationMs)}</span>}
     </button>
   );
 }

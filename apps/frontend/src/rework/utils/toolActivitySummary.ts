@@ -62,6 +62,7 @@ interface ToolAction {
 type ToolIconKind =
   | Exclude<ActionKind, "write" | "load" | "extract" | "delete" | "upload" | "publish">
   | "language"
+  | "newsmode"
   | "menu_book"
   | "text_snippet";
 
@@ -173,7 +174,7 @@ const fileOutputSubjects = new Set<Subject>(["files", "documents", "diagrams", "
 
 export function toolActionIcon(name: string): ToolIconKind {
   const { kind, subject } = toolAction(name);
-  if (subject === "web") return "language";
+  if (subject === "web") return kind === "read" ? "newsmode" : "language";
   if (kind === "extract" || subject === "passages") return "text_snippet";
   if (kind === "read" && (subject === "documents" || subject === "files")) return "menu_book";
   if (kind === "load") return "read";

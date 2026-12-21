@@ -37,7 +37,7 @@ export function ToolTraceIcon({ entry }: { entry: TraceEntry }) {
 }
 
 export function ToolActionIcon({ type }: { type: ReturnType<typeof toolActionIcon> }) {
-  if (type === "image" || type === "language" || type === "menu_book" || type === "text_snippet")
+  if (type === "image" || type === "language" || type === "newsmode" || type === "menu_book" || type === "text_snippet")
     return <Icon category="outlined" type={type} />;
   return (
     <svg

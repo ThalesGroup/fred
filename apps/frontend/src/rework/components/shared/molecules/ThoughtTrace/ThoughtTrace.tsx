@@ -32,6 +32,7 @@ import {
   isReasoningEntry,
   toolActivityRuns,
   skillLoadOf,
+  statusForEntry,
   traceEntryKey,
   traceRows,
   traceSummary,
@@ -70,7 +71,7 @@ interface ThoughtTraceProps {
   getDocumentReadSteps?: () => ReadonlyMap<string, DocumentReadTraceStep>;
 }
 
-function formatTraceMetrics(summary: TraceSummary, t: TFunction): string {
+function formatReplayMetrics(summary: TraceSummary, t: TFunction): string {
   const parts: string[] = [];
   if (summary.reasoningMs !== null) {
     parts.push(t("rework.chatTrace.summaryReasoning", { duration: formatLatencyMs(summary.reasoningMs) }));
@@ -81,12 +82,6 @@ function formatTraceMetrics(summary: TraceSummary, t: TFunction): string {
   }
 
   return parts.join(" · ");
-}
-
-function formatActivityMetrics(summary: TraceSummary, t: TFunction): string {
-  const count = summary.toolCount > 0 ? t("rework.chatTrace.summaryTools", { count: summary.toolCount }) : "";
-  const duration = summary.reasoningMs ?? (summary.toolMs > 0 ? summary.toolMs : null);
-  return [count, duration === null ? "" : `(${formatLatencyMs(duration)})`].filter(Boolean).join(" ");
 }
 
 /** Stable empty identity, so the collapsed memo never yields a new array. */
@@ -127,23 +122,31 @@ export function ThoughtTrace({
     [entries, initialSkillCount, activityMode],
   );
   const firstReasoning = activityMode ? entries.find(isReasoningEntry) : undefined;
-  const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
-  const activeTurn = turnOpen ?? (!done || summary.awaitingConfirmation);
+  const replaySummary = useMemo(
+    () => (activityMode ? null : traceSummary(entries, pendingToolCallIds)),
+    [activityMode, entries, pendingToolCallIds],
+  );
+  const awaitingConfirmation =
+    replaySummary?.awaitingConfirmation ??
+    Boolean(
+      pendingToolCallIds?.length &&
+        entries.some((entry) => statusForEntry(entry, pendingToolCallIds) === "awaiting_confirmation"),
+    );
+  const activeTurn = turnOpen ?? (!done || awaitingConfirmation);
   const toolRuns = useMemo(
     () => (activityMode && activeTurn ? toolActivityRuns(messages, pendingToolCallIds) : undefined),
     [messages, pendingToolCallIds, activityMode, activeTurn],
   );
   const hasRunningCalls = Boolean(toolRuns?.runningCallStarts.size);
-  const running = activityMode ? !done || hasRunningCalls : summary.running;
-  const showLiveActivity = activityMode && activeTurn && running && !summary.awaitingConfirmation;
+  const running = replaySummary?.running ?? (!done || hasRunningCalls);
+  const showLiveActivity = activityMode && activeTurn && running && !awaitingConfirmation;
   const preparing = showLiveActivity && !hasRunningCalls && !pendingToolCallIds?.length ? preparingContent : undefined;
   const liveRun = showLiveActivity && !preparing ? toolRuns?.header : undefined;
   const animateActivity =
     showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
-  const metrics = formatTraceMetrics(summary, t);
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
   const label = useMemo(() => {
-    if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
+    if (awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
     if (preparing) {
       if (preparing.format === "diagram") return t("rework.chatTrace.preparingDiagram");
       return preparing.format
@@ -152,36 +155,27 @@ export function ThoughtTrace({
     }
     if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
     if (running && !replyTextVisible) return t("rework.chatTrace.thinking");
-    if (activityMode) return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
-    return metrics || t("rework.chatTrace.details");
+    if (replaySummary) return formatReplayMetrics(replaySummary, t) || t("rework.chatTrace.details");
+    return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
   }, [
-    summary.awaitingConfirmation,
+    awaitingConfirmation,
+    replaySummary,
     preparing,
     liveRun,
     running,
     replyTextVisible,
-    activityMode,
     entries,
     initialSkillCount,
     locale,
-    metrics,
     t,
   ]);
   const traceId = useId();
   const labelId = `${traceId}-label`;
-  const metricsId = `${traceId}-metrics`;
   const detailsId = `${traceId}-details`;
   const disclosureId = `${traceId}-disclosure`;
   const reasoningId = `${traceId}-reasoning`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
-  const activityMetrics = activityMode && (!running || expanded) ? formatActivityMetrics(summary, t) : "";
-  const timingLabel =
-    summary.reasoningMs !== null
-      ? t("rework.chatTrace.summaryReasoning", { duration: formatLatencyMs(summary.reasoningMs) })
-      : summary.toolMs > 0
-        ? t("rework.chatTrace.executionTime", { duration: formatLatencyMs(summary.toolMs) })
-        : undefined;
   const reasoningInPanel =
     reasoningScope &&
     (!reasoningScope.entryKey || entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
@@ -190,7 +184,7 @@ export function ThoughtTrace({
     !reasoningInPanel &&
     !expanded &&
     showCollapsedReasoningPreview &&
-    (running || summary.awaitingConfirmation);
+    (running || awaitingConfirmation);
   const latestReasoning = useMemo(
     () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
     [entries, initialSkillCount, showLiveReasoning],
@@ -206,6 +200,7 @@ export function ThoughtTrace({
   );
   const showHeader = entries.length > initialSkillCount || (activityMode && running && !replyTextVisible);
   const canExpand = activityEntries.length > 0 && !alwaysExpanded;
+  const standalonePreparation = preparing && !canExpand;
   const rememberFocus = useTraceRowFocusReturn(disclosureId, reasoningId);
   const trackPreviewFocus = useCallback(
     (row: HTMLButtonElement | null) => {
@@ -253,7 +248,7 @@ export function ThoughtTrace({
   const summaryText =
     liveRun || preparing ? (
       <span key={liveRunId ?? label} className={styles.liveTool} data-tool-run-id={liveRunId}>
-        <span className={styles.toolIcon}>
+        <span className={standalonePreparation ? styles.leadingIcon : styles.toolIcon}>
           {liveRun ? <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} /> : <ToolActionIcon type="edit" />}
         </span>
         {animateActivity ? (
@@ -273,7 +268,7 @@ export function ThoughtTrace({
       <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
     ) : (
       <span
-        className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}
+        className={`${styles.summary} ${replaySummary?.running ? styles.summaryStreaming : ""}`}
         aria-hidden={activityMode || undefined}
       >
         {label}
@@ -281,17 +276,12 @@ export function ThoughtTrace({
     );
   const headerContent = (
     <>
-      {(canExpand || (activityMode && !alwaysExpanded)) && (
-        <span className={styles.chevron} aria-hidden="true">
+      {(canExpand || (activityMode && !alwaysExpanded && !preparing)) && (
+        <span className={styles.leadingIcon} aria-hidden="true">
           {canExpand && <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />}
         </span>
       )}
       {summaryText}
-      {activityMetrics && (
-        <span id={metricsId} className={styles.activityMetrics} title={timingLabel}>
-          {activityMetrics}
-        </span>
-      )}
     </>
   );
   const reasoningLabel = t("rework.chatTrace.openActivityReasoning");
@@ -318,7 +308,6 @@ export function ThoughtTrace({
               aria-expanded={expanded}
               aria-controls={detailsId}
               aria-labelledby={activityMode ? labelId : undefined}
-              aria-describedby={activityMetrics ? metricsId : undefined}
               data-tour={TOUR_ANCHORS.chatTrace}
               title={t(
                 activityMode
@@ -363,7 +352,7 @@ export function ThoughtTrace({
           restated={false}
           focusReturnId={reasoningId}
           selected={traceEntryKey(latestReasoning.entry) === selectedEntryKey}
-          showMarker={false}
+          preview
         />
       )}
       {activityEntries.length > 0 && (

@@ -128,14 +128,13 @@ devient statique lorsque la réponse commence à s'afficher après le dernier r�
 Si vous avez activé la réduction des animations, les libellés restent fixes
 et le volet s'ouvre et se ferme immédiatement.
 
-Le nombre d'appels et la durée enregistrée figurent en petit à côté du libellé
-de l'activité terminée. Dépliez une activité pour voir tous ses appels d'outils
-dans l'ordre. Chaque appel a une icône liée à son action (un globe pour le web,
-un livre ouvert pour la lecture, un extrait de texte pour l'extraction ciblée,
-une image pour l'examen d'images et un crayon pour la création et l'édition de
-fichiers) et un état à côté de son nom (succès,
-échec, en cours ou en attente de confirmation, par exemple). Sélectionnez un
-appel pour ouvrir sa requête et son résultat.
+Dépliez une activité pour voir les appels dans l'ordre et l'état de chacun
+(succès, échec, en cours ou en attente de confirmation). Un globe signale une
+recherche sur le web. Un journal indique la lecture d'une page web et un livre
+ouvert celle d'un document. Les icônes de texte et d'image permettent de
+repérer les extractions ciblées et les analyses d'images. Le crayon signale la
+création ou la modification d'un fichier. Sélectionnez un appel pour consulter
+sa requête, son résultat et sa durée d'exécution si elle est disponible.
 
 Si un raisonnement a été enregistré, l'icône cerveau à droite de la ligne
 d'activité permet de l'ouvrir dans le panneau de droite. Les appels associés y apparaissent en petit, dans

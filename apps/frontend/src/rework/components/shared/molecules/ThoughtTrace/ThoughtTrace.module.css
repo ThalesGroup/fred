@@ -74,7 +74,7 @@
   color: var(--on-surface);
 }
 
-.chevron {
+.leadingIcon {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -148,14 +148,6 @@
 
 .body[hidden] {
   display: none;
-}
-
-.activityMetrics {
-  flex-shrink: 0;
-  color: var(--on-surface-retreat);
-  font: var(--font-label-small);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 
 /* The rail starts at the first marker and stops at the last, instead of

@@ -115,13 +115,12 @@ between calls and while any overlapping call is still running. The label
 becomes static when the reply starts arriving after the last result.
 With reduced motion enabled, labels stay still and the steps open and close immediately.
 
-The completed title shows the number of calls and the recorded duration in
-smaller text beside it. Expand an activity to see all its tool calls in order.
-Each call has an action icon (a globe for web access, an open book for reading,
-a text snippet for targeted extraction, a picture for image inspection, and a
-pencil for file creation and editing)
-and a status next to its name (such as success, failure, running or
-awaiting confirmation). Select a call to open its request and result.
+Expand an activity to see its calls in order and the status of each call
+(success, failure, running or awaiting confirmation). A globe marks a web search.
+A newspaper shows when a tool reads a web page, and an open book marks a document
+read. Look for a text snippet for targeted extraction, a picture for image
+analysis and a pencil for file creation or editing. Select a call to see its
+request, result and execution time when available.
 
 When recorded reasoning is available, the brain icon at the right of the
 activity line opens it in the right-hand panel. Compact tool rows show the corresponding calls and their

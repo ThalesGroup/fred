@@ -78,6 +78,7 @@ export const materialIcons = [
   "folder",
   "web",
   "language",
+  "newsmode",
   "menu_book",
   "text_snippet",
   "delete",

@@ -123,6 +123,15 @@ describe("chat activity trace", () => {
     }
     const pencil = host.querySelector("svg path")?.getAttribute("d");
     expect(pencil).toBeTruthy();
+    show([call("read", "read_document"), result("read", true)], {
+      ...active,
+      preparingContent: { kind: "preparing_content", format: "PowerPoint" },
+    });
+    expect(header().querySelector('[data-icon="expand_more"]')).not.toBeNull();
+    expect(header().querySelector("svg path")?.getAttribute("d")).toBe(pencil);
+    act(() => header().click());
+    expect(toolRow("read")).not.toBeNull();
+    expect(host.querySelectorAll("[data-trace-entry-key]")).toHaveLength(1);
     show([call("deck", "build_presentation")], active);
     expect(header().querySelector("svg path")?.getAttribute("d")).toBe(pencil);
   });
@@ -170,7 +179,7 @@ describe("chat activity trace", () => {
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading documents");
   });
 
-  it("keeps the activity title concise and shows tool count and latency beside it", () => {
+  it("keeps counts and timing out of the chat trace, including expanded calls", () => {
     const messages = [
       call("excel", "create_spreadsheet"),
       result("excel", false, 300),
@@ -180,13 +189,15 @@ describe("chat activity trace", () => {
       result("ppt", true, 200),
     ];
     show(messages, { done: true, alwaysExpanded: false });
-    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Creating Excel and PowerPoint files");
-    expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
+    const title = "Creating Excel and PowerPoint files";
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(title);
+    expect(header().textContent).toBe(title);
     act(() => header().click());
-    expect(header().textContent).toContain("Creating Excel and PowerPoint files");
-    expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
+    expect(header().textContent).toBe(title);
+    expect(host.querySelectorAll("[data-trace-entry-key]")).toHaveLength(3);
+    expect(host.textContent).not.toMatch(/\d+ms/);
     act(() => header().click());
-    expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
+    expect(header().textContent).toBe(title);
   });
 
   it("shows only the latest active tool and keeps its letters through retries and late results", () => {
@@ -281,10 +292,13 @@ describe("chat activity trace", () => {
 
   it("shows a stable live preview before progress, and opens the complete activity from its brain", () => {
     const active = { alwaysExpanded: false };
-    const intro = reasoning("intro", "Inspect the attached documents.");
+    const intro = {
+      ...reasoning("intro", "Inspect the attached documents."),
+      metadata: { extras: { thought_id: "intro", source: "model_native", duration_ms: 1250 } },
+    };
     show([intro], active);
     const preview = reasoningRow("intro")!;
-    expect(preview.textContent).toContain("Inspect the attached documents.");
+    expect(preview.textContent).toBe("Inspect the attached documents.");
     expect(preview.dataset.focusReturnId).toBe(brain().id);
     expect(header()).toBeNull();
     preview.focus();
@@ -401,7 +415,8 @@ describe("chat activity trace", () => {
         "list_images_in_folder",
         "list_presentation_images",
       ],
-      language: ["web_search", "fetch_url", "mcp__tavily__tavily_search_2"],
+      language: ["web_search", "mcp__tavily__tavily_search_2"],
+      newsmode: ["fetch_url", "mcp__web_research__fetch_url_2"],
       menu_book: [
         "read_document",
         "summarize_document",

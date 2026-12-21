@@ -734,8 +734,7 @@ before the final answer. The current line starts with Thinking, shows the
 most recently started tool that is still running, and switches to Awaiting confirmation for an approval pause. A
 progress message or the end of the turn closes the activity. A confirmed progress
 message appears above the activity it closes. Once its calls
-settle, it displays a concise action title with the tool count and recorded
-duration in smaller text beside it. Thinking and each newly started tool's name appear letter by letter,
+settle, it displays a concise action title. Thinking and each newly started tool's name appear letter by letter,
 then each pass briefly lowers letter opacity to 85% as an apricot reflection
 leads into the chat gradient's cyan, indigo, peach and rose stops. Each accent
 mixes into the normal text colour at a maximum of 35%, and the wave repeats
@@ -753,6 +752,8 @@ displays the full label immediately.
 With no outstanding call, a 1.5 second pause in provisional prose shows
 Thinking below the paragraph. A live `preparing_content` status switches
 that line to a pencil and a format label such as Preparing PowerPoint content.
+When there are no calls to expand, the pencil occupies the chevron's space
+so the label aligns with Thinking and completed activities.
 An absent or unknown format falls back to Preparing content. Without a paragraph
 the status uses the current activity header. Work steps, activity headers
 and expanded tool names use the large label token. Both waiting states use
@@ -773,7 +774,7 @@ reasoning is displayed in the panel. Once progress is available, the
 agent's short messages stay in the conversation. When reasoning is recorded, the brain icon at the right edge of the
 activity line opens its chronological reasoning in `FullReasoningPanel`, a
 resizable right-hand chat panel. Expanded activities show the tool steps below
-the title and metrics. The short completed title uses the existing call names
+the title. The short completed title uses the existing call names
 and action classification, with compact combinations for retrieval and
 artifact creation. The brain icon is the
 focus fallback for a live preview that disappears.
@@ -795,8 +796,9 @@ row.
 
 Managed chat displays each recorded call in chronological order, including
 repeated calls. The flat `TraceEntryRow` shows an action-specific outline icon,
-localized tool name, outcome text and available duration or result metadata.
-Every call opens its original detail directly. `toolStatusKey()` is shared with
+localized tool name, outcome text and available result metadata.
+Selecting a call opens its details, including execution time when available.
+`toolStatusKey()` is shared with
 the reasoning panel and tool details, including pending confirmation,
 cancellation, interrupted and unavailable historical calls. An outstanding
 call remains running while its turn can still receive a result. The replay

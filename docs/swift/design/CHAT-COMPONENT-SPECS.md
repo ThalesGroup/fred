@@ -196,7 +196,7 @@ shows its current status:
 | Between calls in an open activity | Latest tool name, animated |
 | Calls settled, reply streaming | Latest tool name, static |
 | Approval pause | Awaiting confirmation |
-| Finished | Compact action title with secondary tool count and recorded duration |
+| Finished | Compact action title |
 
 ### 1.2 Entry Model
 
@@ -221,13 +221,11 @@ activity. `splitAssistantActivity()` assigns late results to the activity that
 owns the call. The same `TraceEntry` model powers tool details and the compact
 rows in the full reasoning panel.
 
-### 1.3 Duration summary
+### 1.3 Call details
 
-`traceSummary` adds recorded reasoning durations and counts tool executions.
-When reasoning durations are unavailable, it may show the accumulated tool time.
-Managed chat shows these metrics alongside the completed title as secondary
-text, for example `3 tools (700ms)`. They remain visible when the activity is
-expanded. The timing tooltip identifies the recorded duration.
+Chat activity titles and tool rows omit call counts and execution times.
+Selecting a call opens its details, including the recorded latency when
+available. Administrative replay retains its duration summary and call count.
 
 ### 1.4 Activity line
 
@@ -275,9 +273,10 @@ of the activity line.
 ### 1.5 Expanded activity
 
 Each activity expands to a flat list of tool calls with action-specific
-outline icons, localized names, neutral outcome text and execution time.
-Material Symbols `language`, `menu_book`, `text_snippet` and `image` identify
-web access, document reading, targeted extraction and image inspection.
+outline icons, localized names and neutral outcome text. Web searches use
+Material Symbols `language` and page reads use `newsmode`. The `menu_book`,
+`text_snippet` and `image` icons identify document reading, targeted extraction
+and image inspection.
 File creation and editing use a pencil.
 Each call is directly selectable. Explicit user-selected skill pins remain
 visible above the activity. Administrative replay uses the numbered trace

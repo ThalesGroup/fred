@@ -6869,7 +6869,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Pendant une réponse, les outils en cours et les messages d'avancement permettent de suivre le travail. Lorsque la réponse finale est prête, dépliez Étapes de travail pour retrouver les activités. Dépliez une activité pour voir ses appels, leurs résultats, leur nombre et leur durée. Si elle est disponible, sélectionnez l'icône cerveau à droite pour ouvrir le raisonnement complet."
+          "body": "Pendant une réponse, les outils en cours et les messages d'avancement permettent de suivre le travail. Lorsque la réponse finale est prête, dépliez Étapes de travail pour retrouver les activités. Dépliez une activité pour voir les outils utilisés et l'état de chaque appel. Si elle est disponible, sélectionnez l'icône cerveau à droite pour ouvrir le raisonnement complet."
         },
         "title": {
           "title": "Renommer la conversation",
