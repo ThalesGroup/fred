@@ -58,6 +58,8 @@ interface LibraryProps {
   stagedName?: string;
   /** The ZIP upload limit, checked before sending and shown beside the button. */
   maxBytes?: number;
+  /** The limit also counts the agent's own template. */
+  sharedLimit?: boolean;
   onPick?: (file: File) => void;
   onRemove?: () => void;
 }
@@ -70,6 +72,7 @@ function ImageLibrary({
   removeLabel,
   stagedName,
   maxBytes,
+  sharedLimit,
   onPick,
   onRemove,
 }: LibraryProps) {
@@ -124,7 +127,9 @@ function ImageLibrary({
         />
       </div>
       {onPick && maxBytes ? (
-        <p className={styles.status}>{t(`${K}.limit`, { size: Math.round(maxBytes / MB) })}</p>
+        <p className={styles.status}>
+          {t(sharedLimit ? `${K}.limitShared` : `${K}.limit`, { size: Math.round(maxBytes / MB) })}
+        </p>
       ) : null}
       {stagedName ? (
         <p className={styles.status}>{t(`${K}.staged`, { name: stagedName })}</p>
@@ -155,7 +160,7 @@ function ImageLibrary({
           <ul>
             {rejected.map((item) => (
               <li key={item.name} title={item.reason}>
-                <code className={styles.imagePath}>{item.name}</code> —{" "}
+                <code className={styles.imagePath}>{item.name}</code> -{" "}
                 {item.code ? t(`${K}.reasons.${item.code}`) : item.reason}
               </li>
             ))}
@@ -310,6 +315,7 @@ export function PptBuilderAgentImages(props: AgentProps) {
         fallback={fallback}
         stagedName={staged instanceof File ? staged.name : undefined}
         maxBytes={availability?.max_upload_bytes}
+        sharedLimit
         onPick={(file) => props.onAssetFileChange(IMAGES_SLOT, file)}
         onRemove={
           staged

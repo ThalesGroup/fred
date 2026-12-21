@@ -165,6 +165,10 @@ class RejectedImage(BaseModel):
     reason: str = Field(description="The detail, in English.")
 
 
+class ImageLibraryUnavailable(LookupError):
+    """A library image whose pack could not be read: a load failure, not a bad id."""
+
+
 class UnreadableImageLibraryError(ValueError):
     """The ZIP could not be opened."""
 
@@ -655,7 +659,9 @@ class ImageLibrary:
                     run_in_thread = slot.run if slot is not None else asyncio.to_thread
                     return await run_in_thread(_unpack, pack, images)
                 except Exception as exc:  # noqa: BLE001 - surfaced per image by the caller
-                    return {value: exc for value in images}
+                    error = ImageLibraryUnavailable(str(exc) or type(exc).__name__)
+                    error.__cause__ = exc
+                    return {value: error for value in images}
 
         batches = await asyncio.gather(
             *(read_pack(name, images) for name, images in grouped.items())

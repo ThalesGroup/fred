@@ -313,6 +313,71 @@ async def test_platform_candidate_promotion_and_reset_are_fenced() -> None:
         changed = await start("b" * 64)
         assert await complete(changed, state="succeeded")
         assert (await selection()).settings_json == {}
+
+        # A failed candidate publishes its report without replacing the active result.
+        reported = await start("c" * 64)
+        async with sessions() as session:
+            async with session.begin():
+                current = await session.get(CapabilityPreparationRow, reported.id)
+                assert current is not None
+                current.state = "running"
+                current.attempts = 1
+                await session.flush()
+                assert await publish_worker_result(
+                    session,
+                    preparation_id=reported.id,
+                    completion=WorkerPreparationResult(
+                        input_revision=reported.input_revision,
+                        attempt=1,
+                        state="failed",
+                        result=PreparationResult(
+                            reference=f"capability-results/{reported.id}/1/result.json"
+                        ),
+                        error_code="no_usable_image",
+                    ),
+                )
+        async with sessions() as session:
+            stored = await session.get(CapabilityPreparationRow, reported.id)
+            assert stored is not None and stored.state == "failed"
+            assert stored.result_reference is not None
+        selected = await selection()
+        assert selected.active_preparation_id == changed.id
+        assert selected.candidate_preparation_id == reported.id
+
+        async with sessions() as session:
+            async with session.begin():
+                await set_platform_selection_settings(
+                    session,
+                    runtime_id="r",
+                    capability_id="example",
+                    slot_key="source",
+                    settings={"overrides": [{"pattern_id": "slide:2"}]},
+                )
+
+        async def reset(**fences: str) -> None:
+            async with sessions() as session:
+                async with session.begin():
+                    await reset_platform_selection(
+                        session,
+                        runtime_id="r",
+                        capability_id="example",
+                        slot_key="source",
+                        **fences,
+                    )
+
+        # The active result cannot be removed while a candidate is shown.
+        with pytest.raises(StalePlatformSelectionError):
+            await reset(
+                expected_active_preparation_id=changed.id,
+                expected_candidate_preparation_id="",
+            )
+        with pytest.raises(StalePlatformSelectionError):
+            await reset(expected_candidate_preparation_id=str(uuid4()))
+        await reset(expected_candidate_preparation_id=reported.id)
+        selected = await selection()
+        assert selected.active_preparation_id == changed.id
+        assert selected.candidate_preparation_id is None
+        assert selected.settings_json["overrides"]
         async with sessions() as session:
             async with session.begin():
                 await reset_platform_selection(

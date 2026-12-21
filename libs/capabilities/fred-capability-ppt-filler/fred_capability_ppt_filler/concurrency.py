@@ -58,11 +58,19 @@ def release_heavy_job_slot() -> None:
 
 
 class HeavyJobSlot:
-    """Keep an acquired slot until its caller and its worker threads have ended."""
+    """Keep a slot until its caller and its worker threads have ended. A slot
+    built with ``acquired=False`` is reserved by :meth:`acquire`, just before
+    the first heavy step, so the caller's network waits do not hold it."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, acquired: bool = True) -> None:
+        self._acquired = acquired
         self._closed = False
         self._pending: set[asyncio.Task[Any]] = set()
+
+    def acquire(self) -> bool:
+        if not self._acquired:
+            self._acquired = acquire_heavy_job_slot()
+        return self._acquired
 
     async def run(self, operation: Callable[..., T], *args: object) -> T:
         work = asyncio.create_task(asyncio.to_thread(operation, *args))
@@ -74,12 +82,12 @@ class HeavyJobSlot:
         if self._closed:
             return
         self._closed = True
-        if not self._pending:
+        if self._acquired and not self._pending:
             release_heavy_job_slot()
 
     def _finished(self, work: asyncio.Task[Any]) -> None:
         self._pending.remove(work)
-        if self._closed and not self._pending:
+        if self._closed and self._acquired and not self._pending:
             release_heavy_job_slot()
         if not work.cancelled():
             work.exception()

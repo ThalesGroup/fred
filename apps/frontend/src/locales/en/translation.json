@@ -952,7 +952,7 @@
         "uploadAria": "Choose a ZIP of images (JPEG, PNG, SVG, WebP, GIF)",
         "remove": "Remove the image library",
         "staged": "{{name}} will be prepared when you save.",
-        "preparing": "Preparing the images…",
+        "preparing": "Preparing the images...",
         "failed": "Preparing the images failed.",
         "errors": {
           "unreadable_zip": "The file is not a readable ZIP archive.",
@@ -972,6 +972,7 @@
         "removeError": "The image ZIP could not be removed",
         "loadError": "The image library could not be loaded.",
         "limit": "ZIP of JPEG, PNG, SVG, WebP or GIF images, {{size}} MB at most.",
+        "limitShared": "ZIP of JPEG, PNG, SVG, WebP or GIF images, {{size}} MB at most together with the agent's template.",
         "tooLarge": "This ZIP exceeds {{size}} MB.",
         "removeConfirm": {
           "title": "Remove the image library?",

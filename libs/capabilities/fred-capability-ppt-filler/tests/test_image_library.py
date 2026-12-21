@@ -435,6 +435,38 @@ async def test_build_places_a_library_image_by_its_id(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_an_unreadable_pack_leaves_its_image_out_without_asking_a_search(
+    monkeypatch,
+):
+    async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
+        return None
+
+    monkeypatch.setattr(tools_mod, "convert_office_bytes_to_pdf", _no_pdf)
+    template = build_showcase_template()
+    inventory = analyze_template(template).inventory
+    assert inventory is not None
+    workspace = FakeWorkspace()
+    bound = _Bound()
+    del bound.files[PACK_FILE]
+
+    async def load() -> bytes:
+        return template
+
+    tools = {
+        t.name: cast(Any, t)
+        for t in build_builder_tools(_ctx(bound, workspace=workspace), load, inventory)
+    }
+    text, _ = await tools[BUILD_TOOL_NAME].coroutine(
+        slides=[
+            {"title": "Kick-off", "subtitle": "Team"},
+            {"title": "Safety first", "image": image_id("pictos/securite")},
+        ]
+    )
+    assert "not an image id" not in text
+    assert workspace.writes, text
+
+
+@pytest.mark.asyncio
 async def test_words_in_place_of_an_image_id_ask_for_a_search_once(monkeypatch):
     async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
         return None

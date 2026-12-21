@@ -100,6 +100,7 @@ from fred_capability_ppt_filler.builder.image_library import (
     IMAGES_SLOT,
     MAX_IMAGE_BYTES,
     ImageLibrary,
+    ImageLibraryUnavailable,
     LibraryImage,
     image_library,
     unmatched_words,
@@ -131,10 +132,7 @@ from fred_capability_ppt_filler.builder.plan import (
     zone_summary,
 )
 from fred_capability_ppt_filler.builder.render import RenderError, render_deck
-from fred_capability_ppt_filler.concurrency import (
-    HeavyJobSlot,
-    acquire_heavy_job_slot,
-)
+from fred_capability_ppt_filler.concurrency import HeavyJobSlot
 from fred_capability_ppt_filler.fill import (
     _BYTES_OVER,
     MAX_PREFETCHED_IMAGE_BYTES,
@@ -821,7 +819,8 @@ def _unknown_images(prefetched: Mapping[str, object]) -> set[str]:
     return {
         value
         for value, raw in prefetched.items()
-        if isinstance(raw, Exception) and not isinstance(raw, ImageBudgetError)
+        if isinstance(raw, Exception)
+        and not isinstance(raw, (ImageBudgetError, ImageLibraryUnavailable))
     }
 
 
@@ -1542,7 +1541,8 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
             return (
                 "The image library is unavailable: build the deck without its images."
             )
-        found = search_library(images, query)
+        # Up to 2,000 entries are tokenised: about 0.1 s of CPU kept off the event loop.
+        found = await asyncio.to_thread(search_library, images, query)
         if not found:
             return (
                 f"No image matches '{query}'. Try other English words, or "
@@ -1955,9 +1955,7 @@ def build_builder_tools(
 
     async def _build(**kwargs: object) -> tuple[str, ToolInvocationResult]:
         async with build_lock:
-            if not acquire_heavy_job_slot():
-                return _error(_BUSY_MESSAGE)
-            slot = HeavyJobSlot()
+            slot = HeavyJobSlot(acquired=False)
             try:
                 return await _build_plan(slot, **kwargs)
             finally:
@@ -2067,6 +2065,8 @@ def build_builder_tools(
                 "No deck was built: every slide of the plan is empty. Write each slide's "
                 "content (title, bullets, items…) and call build_presentation again."
             )
+        if not slot.acquire():
+            return _error(_BUSY_MESSAGE)
         try:
             prefetched, library_hashes = await _prefetch_deck_images(
                 services, library, _image_ids(plan), base, identity.session_id, slot

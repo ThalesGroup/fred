@@ -952,7 +952,7 @@
         "uploadAria": "Choisir un ZIP d'images (JPEG, PNG, SVG, WebP, GIF)",
         "remove": "Retirer la bibliothèque d'images",
         "staged": "{{name}} sera préparé à l'enregistrement.",
-        "preparing": "Préparation des images en cours…",
+        "preparing": "Préparation des images en cours...",
         "failed": "La préparation des images a échoué.",
         "errors": {
           "unreadable_zip": "Le fichier n'est pas une archive ZIP lisible.",
@@ -972,6 +972,7 @@
         "removeError": "Le ZIP d'images n'a pas pu être retiré",
         "loadError": "La bibliothèque d'images n'a pas pu être chargée.",
         "limit": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mo maximum.",
+        "limitShared": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mo maximum avec le modèle de l'agent.",
         "tooLarge": "Ce ZIP dépasse {{size}} Mo.",
         "removeConfirm": {
           "title": "Retirer la bibliothèque d'images ?",
