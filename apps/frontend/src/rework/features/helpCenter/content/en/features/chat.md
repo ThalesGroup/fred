@@ -64,6 +64,48 @@ team's [resources](/help/en/features/resources).
 Attaching a file assumes the agent has the **Attachments** pack; without it the
 paperclip does not appear.
 
+## Connecting an external tool
+
+When an external tool needs your authorization, use the puzzle icon next to
+the input field to open **External tool connections**. Select the sign-in icon
+beside the server and authorize the connection in the separate window. The tool
+then becomes available in the conversation. Use the sign-out icon to disconnect
+the external account.
+
+Servers listed under **Enterprise SSO** share one sign-in session.
+
+## Following a reply's activity
+
+The activity line starts with **Thinking...**, then shows the latest tool
+started. Retries of that tool keep the same label. The line shows **Awaiting
+confirmation** during an approval pause and summarizes the duration after the
+reply. Select the line to open the execution trace for that reply.
+
+While a reply is in progress or awaiting confirmation, the collapsed line
+also shows the beginning of the latest available reasoning, starting before
+the first tool. The first three lines remain readable as the rest of the text
+arrives. Select the preview to read the complete reasoning, or open the
+activity line to see it in the timeline. A completed, collapsed reply shows
+its duration summary.
+
+A subtle colour wave moves across Thinking and the current tool's label, continuing through any open tool details to the attempts still
+running. The completed summary is static.
+
+Consecutive calls to the same tool share a row. Its indicator stays green
+while the group is in progress. When the agent moves to another tool or
+finishes the turn, the group can turn red once every attempt has reported a
+failure.
+
+A tool row shows its outcome next to its name. For a collapsed group, the
+beginning of its latest reasoning appears on the timeline below it. Expand
+the group to read each recorded reasoning block in order among its numbered
+attempts.
+Calls launched in the same batch can share one reasoning block. When the
+agent switches tools, the
+reasoning for the switch appears between the tool rows. Select an attempt or a
+reasoning block to open its details. A call shown on its own opens its request
+and result directly.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps

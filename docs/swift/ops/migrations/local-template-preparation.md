@@ -1,6 +1,7 @@
 ---
 schema: 1
 title: "Prepare PowerPoint and Word templates on a local workstation"
+after: [shared-development-sqlite]
 impact: minor
 configuration: local
 configuration_reason: "Development configuration.yaml enables the fred-agents preparation source and in-process Runtime hooks. Existing local templates may need re-upload. Production settings, Helm, API schemas and SQL schemas are unchanged."

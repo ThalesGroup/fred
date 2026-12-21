@@ -62,7 +62,7 @@ class DocumentVerbatimCapability(
         id="document_verbatim",
         supports_default_activation=True,
         # Pre-GA: version stays 0.1.0 while the platform has not shipped.
-        version="0.1.4",
+        version="0.1.5",
         name="capability.document_verbatim.name",
         description="capability.document_verbatim.description",
         icon="description",

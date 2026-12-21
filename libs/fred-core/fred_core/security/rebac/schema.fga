@@ -24,6 +24,7 @@ type organization
     define feature_manager: [user] or platform_admin
     define prompt_editor: [user] or platform_admin
     define trace_reader: [user] or platform_admin
+    define compliance_officer: [user] or platform_admin
 
     # Reverse index of team.organization (FGA cannot traverse relations
     # backwards). Never persisted: callers inject it as a CONTEXTUAL tuple when
@@ -87,6 +88,7 @@ type organization
   # superseded them.
   define can_observe_platform: platform_observer
   define can_manage_conversation_traces: trace_reader
+  define can_export_compliance: compliance_officer
 
   # Platform administration surfaces (global, no resource instance).
   define can_administer_users: platform_admin

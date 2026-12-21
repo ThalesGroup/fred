@@ -11,6 +11,7 @@ from uuid import UUID
 
 import httpx
 from fred_core.filesystem.structures import BaseFilesystem
+from fred_core.model.policy_decision import BlockedAsset, blocked_asset_detail
 from fred_sdk.contracts.capability.preparation import (
     PreparationAsset,
     PreparationContext,
@@ -20,10 +21,21 @@ from fred_sdk.contracts.capability.preparation import (
 
 from fred_runtime.app.config import AgentPodConfig
 from fred_runtime.capabilities.registry import CapabilityRegistry
-from fred_runtime.capabilities.text_client import KnowledgeFlowTextClient
+from fred_runtime.capabilities.text_client import (
+    KnowledgeFlowTextClient,
+    TextPolicyBlocked,
+)
 from fred_runtime.capabilities.vision_client import KnowledgeFlowVisionClient
 
 logger = logging.getLogger(__name__)
+
+
+class AssetPolicyBlocked(Exception):
+    """Keep the exact asset identity when parallel tasks finish out of order."""
+
+    def __init__(self, blocked: BlockedAsset) -> None:
+        super().__init__(blocked.notice.code)
+        self.blocked = blocked
 
 
 class RetryablePreparationError(Exception):
@@ -231,6 +243,15 @@ class PreparationService:
                 index,
             )
             return result.reference
+        except TextPolicyBlocked as exc:
+            # Both executors clean the entire failed attempt once sibling analyses finish.
+            raise AssetPolicyBlocked(
+                BlockedAsset(
+                    asset_id=asset.asset_id,
+                    notice=exc.decision.notice,
+                    reason=exc.decision.reason,
+                )
+            ) from None
         except Exception:
             await artifacts.cleanup_failed_attempt()
             raise
@@ -284,7 +305,11 @@ class PreparationService:
         await self._filesystem.delete(f"capability-results/{preparation_id}/{attempt}")
 
     async def fail_parallel_preparation(
-        self, preparation_id: str, attempt: int, worker_token: str
+        self,
+        preparation_id: str,
+        attempt: int,
+        worker_token: str,
+        blocked: list[BlockedAsset] | None = None,
     ) -> httpx.Response | None:
         """Return the publication receipt, or None for a stale attempt."""
         work = await self.get_work(preparation_id, worker_token)
@@ -296,7 +321,10 @@ class PreparationService:
                 "input_revision": work.input_revision,
                 "attempt": attempt,
                 "state": "failed",
-                "error_code": "preparation_failed",
+                "error_code": blocked[0].notice.code
+                if blocked
+                else "preparation_failed",
+                "error_detail": blocked_asset_detail(blocked) if blocked else None,
             },
             headers={"X-Preparation-Token": worker_token},
         )

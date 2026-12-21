@@ -85,7 +85,14 @@ and tells the user where to go. The dimmed page ignores clicks. Progress is
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
 The advanced chat tour highlights the conversation title and ends when the
-inline field opens with focus.
+inline field opens with focus. The external MCP connection step is included
+when the agent in the current chat shows at least one OAuth connection action.
+The puzzle icon in the composer opens external tool connections. The sign-in
+icon beside a server opens authorization in a separate browser window. After
+successful authorization, the window closes and the chat refreshes the
+connection status. The sign-out icon disconnects the external account.
+The menu shows each connection's status and lists servers that share an
+enterprise SSO session under one connection action.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
@@ -722,6 +729,31 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The chat shows a single activity line before the answer. It starts with
+Thinking, shows the latest tool started while the turn runs, and switches to
+Awaiting confirmation for an approval pause. The duration summary appears at
+completion. Thinking and each newly started tool's name appear letter by letter,
+then an apricot reflection and the chat gradient's cyan, indigo, peach
+and rose stops travel across the text. Each accent mixes into the normal
+text colour at a maximum of 35%, and the wave repeats every 2.2 seconds.
+Opening the timeline shows the same wave on the tool group and running
+attempts, staggered from one level to the next. Retries keep the current label
+and join the same sequence. Reduced motion displays the full label immediately.
+
+The timeline starts collapsed for each turn. The disclosure keeps its state
+while that turn streams, pauses or finishes. Explicit skill pins at the start
+of a turn stay visible. A search result can open its matching turn and group.
+
+During a running or paused managed chat turn, the collapsed activity line
+shows the first three lines of the most recent readable reasoning block,
+starting before any tool call. The beginning stays readable as the block
+streams. The preview retains the preceding readable block while a new one has
+no content. Selecting the preview opens the full reasoning detail. Expanding
+the activity places the latest block in the visible timeline. A completed
+collapsed turn presents its summary.
+If the live preview disappears while its details are open, closing the detail
+returns keyboard focus to the activity disclosure.
+
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
 inventory in chat and recorded sources or document search and tree results in
@@ -736,6 +768,22 @@ turn returned the same text at the same position in that file. The generic
 reading label covers calls launched in parallel and replay windows that lack
 enough history to distinguish the step. A complete single read uses the usual
 row.
+
+In chat, consecutive calls with the same tool name share a row at the first
+call's position. While the group is collapsed, its latest reasoning streams
+on the main timeline below it. Opening the group places every block once in
+order among its attempts. If the next call uses a different tool, the
+intervening reasoning appears between the groups. Calls emitted in a single
+tool round share the recorded model-native reasoning block. The current group is green
+until another tool starts or the turn ends. A closed group remains green while
+results are outstanding and turns red only if every attempt failed. Completed
+groups and attempts show their outcome next to the tool name. Approval pauses
+keep the turn open, and user cancellations have a distinct status.
+
+Groups and standalone calls appear without step numbers. Expand a group to
+see its numbered attempts and their statuses and open each original detail
+drawer. A call displayed on its own opens its details directly. Conversation
+search expands the group containing the selected result.
 
 #### Open UX issues
 
@@ -822,10 +870,11 @@ row.
   `traceMessages` array on each SSE frame, so an ungated memo re-flattened the markdown of the
   WHOLE conversation's collapsed history on every token (measured at ~0.036 ms per KB of
   reasoning text, so ~3.5 ms per frame on a long conversation — main-thread time competing with
-  React's own render). What survives that gate — a turn that streamed in this session stays
-  open, by design — is covered by a `WeakMap` cache of the flattened preview text keyed on the
-  message object: `upsertOne` rebuilds a streaming block as a new object each delta, so the live
-  block misses the cache and every settled one hits (measured 0.035 ms → 0.001 ms per block).
+  React's own render). A collapsed active turn scans backward for its latest
+  readable reasoning. Semantic segmentation is deferred until the expanded
+  trace or a code-only preview needs it. Expanded turns benefit from a `WeakMap` cache of the flattened
+  preview text keyed on the message object. `upsertOne` rebuilds a streaming block
+  on each delta, so settled blocks continue to use their cached text.
 
   Three consequences worth knowing. The grouping card behind the tool rows is gone: rows of
   both kinds now sit directly in `.body` as one flat timeline, so the rail's end trimming
@@ -857,22 +906,16 @@ row.
   because one model-native block bracketed the tool calls; since 2026-09-04 the blocks are
   disjoint and it is their sum.
 
-- **Collapse behaviour (2026-07-30, #2172)** — `expanded` was initialised `true` and never
-  collapsed; `done` only drove the pulse animation, despite a comment claiming otherwise. The
-  block is now open while streaming, auto-collapsed once the turn is done, and an explicit
-  toggle is persisted in `localStorage` (`useTraceExpansion`, precedence rule unit-tested via
-  the pure `resolveTraceExpanded()`). The stored preference is snapshotted at mount so
-  toggling one turn does not retroactively flip every other trace on screen. This also settles
-  the history-load question: past turns follow the stored preference, defaulting to collapsed.
+- **Collapse behaviour (2026-07-30, #2172).** The trace used to open as soon as the
+  turn started and persist the last disclosure choice. The current trace starts
+  collapsed and keeps each disclosure choice local to its turn.
 
 - **Chevron legibility (2026-07-30)** — the `›` character is replaced by the `Icon` atom
   (`expand_more` / `expand_less`).
 
-- **Timeline guideline alignment (2026-07-30)** — the guideline is positioned off the
-  step-number column width, and `TraceEntryRow` always renders the number slot (empty for
-  unnumbered notes) so every status dot sits on the same vertical line. It lived on the
-  `.entries` card until that card was dropped on 2026-09-04; it is now `.body`'s own
-  `--trace-rail-x`.
+- **Timeline guideline alignment (2026-07-30)** - all status dots sit on the same
+  vertical line at `.body`'s `--trace-rail-x`. The replay reserves the step-number
+  column. The managed chat uses that column inside expanded tool groups.
 
 - **i18n (2026-07-30)** — the trace surface was hardcoded English inside a translated app.
   Its static strings now live under `rework.chatTrace.*` (en + fr). The `phase.*` keys were
@@ -900,14 +943,17 @@ row.
 **Location:** `src/rework/components/shared/molecules/ThoughtTrace/ReasoningRow/ReasoningRow.tsx`
 **Status:** `Functional`
 
-One reasoning entry, sequenced in the trace where it happened (#2172, reordered #2565): a
-`settings` marker on the timeline rail, a 3-line clamp of the block's text, and the duration
-trailing right.
-Clicking opens `TraceDetailDrawer` for the rendered markdown.
+One reasoning entry, sequenced in the trace where it happened, with a 3-line
+clamp of the block's text and the duration trailing right. The managed chat
+uses an inset, text-only row. The replay shows a reasoning marker on the
+timeline rail. Clicking opens `TraceDetailDrawer` for the rendered markdown.
 
-The text is supplied by `traceRows()`, not derived here: it is trimmed of the sentences the
-previous reasoning row already showed, which only the caller walking the sequence can know.
-It is clamped to 3 lines — see the 2026-09-04 entry under `ThoughtTrace`.
+Chronological rows receive their preview text from `traceRows()`, with
+repeated leading sentences trimmed. The active preview uses the latest
+readable block from the same trace entries.
+Previews are clamped to the first three lines, including the latest readable
+block of an active turn. A bounded text prefix avoids moving the displayed
+text as new tokens arrive. The complete block stays available in the drawer.
 
 Deliberately not a `TraceEntryRow`: reasoning is not a tool step, so it gets no step number
 and no status dot. Successive rounds of weight-trimming, each from developer review:
@@ -926,15 +972,14 @@ and no status dot. Successive rounds of weight-trimming, each from developer rev
 The row is named by its own text (title, preview, conclusion) rather than a fixed "Open the
 full reasoning" label — a turn holds one row per ReAct round, so a static label would announce
 them all identically and the reasoning would never reach assistive tech. The generic label
-remains only for a block that has streamed nothing yet. The name is capped near the three
+remains only for a block that has streamed nothing yet. In managed chat an
+empty streaming row displays Thinking. The name is capped near the three
 clamped lines the row actually shows: the thread is an `aria-live` region, so an unbounded name
 would have a screen reader read a whole reasoning block aloud, re-announced on every delta.
 
-The marker rides the first line of text rather than the row's centre, so a two-line preview
-does not drag it off the rail. Two variables carry that geometry, both set by `ThoughtTrace`
-on `.body`: `--trace-rail-x` (where the rail runs) and `--trace-line-h` (one line of row
-text). The row publishes its resulting marker position back as `--trace-marker-y`, which is
-how `ThoughtTrace` trims the rail when a reasoning row opens or closes the sequence.
+The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
+`--trace-rail-x` on `.body` and shares `--trace-line-h` with the activity preview. Each row publishes
+`--trace-marker-y` to trim the rail at the ends of the sequence.
 
 ---
 
@@ -980,8 +1025,8 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
 
 - **Step numbers + curated discriminator (2026-07-30, #2172)** — two calls to the same tool
   rendered as byte-identical rows ("READING QUERY" ×2), because the redaction rule from
-  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Rows now carry a permanent
-  1-based step number (replacing the hover-reveal index, which was too subtle) and, when the
+  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Numbered attempts and
+  replay steps carry a permanent 1-based step number. When the
   result matches a recognised curated shape, a volume discriminator chip: `12 rows`
   (`SqlQueryResult`) or `5 sources` (`RagSearchResult`), from `traceUtils.toolDiscriminator()`.
   Only volume metadata is exposed — raw arguments and raw result content stay redacted.
@@ -1225,17 +1270,12 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/AssistantMessage/AssistantMessage.tsx`
 **Status:** `Functional`
 
-#### Open UX issues
-
-_(none — streaming indicator resolved 2026-05-18)_
+Before any reply text arrives, the turn's [activity line](#thoughttrace) shows
+the current status. The message bubble appears as the text starts streaming.
 
 #### Resolved
 
 - **Markdown** — Phase CHAT-02: `AssistantMessage` now renders via `MarkdownRenderer` (2026-05-04).
-
-- **Thinking indicator replaced with `ThinkingDots` (2026-05-18)** — the bare blinking cursor shown
-  before the first chunk arrived was removed. `ThinkingDots` (three animated wave dots) is shown
-  instead. It communicates processing without visual noise.
 
 - **Inline streaming cursor removed (2026-05-18)** — the `StreamingCursor` rendered after the last
   markdown paragraph during streaming was removed. Text appearing continuously is the signal;
@@ -2154,13 +2194,9 @@ _(none)_
   presentation only now. Two owners on one scroll container cannot be reasoned about, and the hook
   is the one that also has to decide when _not_ to move.
 
-- **Trace no longer collapses under the reader (2026-09-04, #2566)** — `ThoughtTrace` collapsed
-  itself on `done`, contracting the layout by tens of pixels at the exact moment the reader started
-  on the answer, every turn. `resolveTraceExpanded` takes a fourth input: a block that watched its
-  own turn stream stays open. Captured at mount rather than latched over time — `done` briefly goes
-  false on the _previous_ turn during the pre-flight between `waitResponse` flipping and the new user
-  message landing, and a running latch would pin that history block open for good. History blocks
-  still mount collapsed, so opening a long conversation is unchanged.
+- **Trace no longer collapses under the reader (2026-09-04, #2566).** Automatic
+  collapse when an answer finished shifted the text the reader had just started
+  reading. Today a turn's disclosure keeps its state when that turn finishes.
 
 - **Streaming auto-scroll with user override (2026-05-18 — removed since, superseded 2026-09-04)** —
   described a `useLayoutEffect` scrolling to bottom on every render during streaming, suspended
@@ -2690,6 +2726,11 @@ no hint that it is the sort control.
 
 ### `AgentCard`
 
+A policy-blocked Word template keeps chat unavailable. The card and form banner
+direct editors to Word templates. The editor expands the list, shows the
+reason under each blocked filename and asks for all flagged files to be
+removed in one save. Retry remains available for transient failures.
+
 **Location:** `src/rework/components/shared/organisms/AgentCard/AgentCard.tsx`
 **Status:** `Functional`
 
@@ -2713,7 +2754,13 @@ Displays one managed agent instance. Current layout (#2096, superseding the #207
 #### Open UX issues
 
 - Not yet design-reviewed against a live stack. First functional pass only.
-- **Gradient animation colours** — the spectrum stops (`#37c9e4`, `#6f78fc`, `#e4ae66`, `#db47ae` — saturated and moderately darkened 2026-08-21 from the original pastels, same hues: the pastels washed out on the light theme, a fully darkened pass sank into the dark one, so these sit halfway between; one gradient serves both themes) are intentional branding colours outside the semantic token system — confirm with designer whether they should be folded into it or kept as-is. Since 2026-08-27 they live once in `styles/gradients.css` as `--gradient-spectrum-stops` (full, for borders) and `--gradient-spectrum-stops-core` (saturated run only, for gradients clipped to text), with the rotating-border recipe in the `spectrum-border` SCSS mixin. Three consumers: this Chat button, the Home page's recently-used agent tiles (same "start a conversation with this agent" affordance), and the composer's `Boost` text.
+- **Gradient animation colours**. Confirm with design whether the shared branding
+  palette belongs in the semantic token system. Its individual color stops live
+  in `styles/gradients.css`. The Chat card button, recently used agent tiles
+  and New conversation button share the continuous spectrum through the
+  `spectrum-border` mixin. Chat activity labels use a subtle mix of the
+  same stops with the normal text colour, adapted to hover, keyboard focus
+  and increased contrast preferences.
 
 #### Resolved
 
@@ -6664,7 +6711,6 @@ partial evidence on the affected turns.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
 statuses, and the outcome picker groups all three labels under that category.
-The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered
@@ -6942,3 +6988,27 @@ title, and description. Choosing a card starts the export. Full export includes
 original evidence where consent covers it and masked evidence elsewhere. For
 a single unshared conversation, the Full export card is disabled and explains
 why. The dialog reports a changed selection or grant and prompts for a retry.
+
+## Admin Compliance (2026-12-15)
+
+Platform administrators and holders of **Compliance officer** see
+**Compliance** in Administration. Compliance is the landing page for a user
+whose only platform role is Compliance officer. Platform administrators manage
+the role from **Platform roles**.
+
+Compliance uses the Analytics `TimeRangeSelector` with Europe/Paris calendar
+dates. It offers the last completed month, the last 12 completed months, a
+month timeline and a custom period with an inclusive end date or **Until now**
+for usage through the download time.
+**Download ZIP export** retrieves three workbooks with English data headers.
+The teams inventory starts with the team name and uses one column for each
+list. People who hold both administrator and editor roles appear in both
+columns. Cells that exceed Excel's text or contact display capacity refer to
+**List details**.
+The agent inventory starts with the agent name and includes assigned
+capabilities, active catalog tools and period totals. Its filename uses the
+configured plural label in lowercase. Both inventories place administrator
+names and emails in adjacent columns. `usage.xlsx` contains **Period** and
+**By month** worksheets with one row per agent, plus **About** with generation
+details. **Period** counts each user once per agent across the selected dates.
+**By month** counts each user once per agent in each month of use.

@@ -17,7 +17,9 @@ import {
   addMonths,
   canShiftForward,
   refreshTimeRange,
+  resolveDatePreset,
   resolvePreset,
+  shiftDateRange,
   shiftTimeRange,
   startOfUnit,
 } from "./timeRange.types";
@@ -26,6 +28,23 @@ import {
 const NOW = new Date(2026, 8, 16, 15, 30);
 const DAY = 24 * 60 * 60 * 1000;
 const local = (y: number, m: number, d: number) => new Date(y, m, d).toISOString();
+
+it("keeps completed date bounds across a midnight DST change in the browser", () => {
+  // On this reporting day, local midnight is skipped in America/Santiago.
+  expect(resolveDatePreset("thisMonth", "2026-09-06", -1)).toMatchObject({
+    since: "2026-08-01",
+    until: "2026-08-31",
+  });
+});
+
+it("steps from a selected month even after the reporting month changes", () => {
+  const march = resolveDatePreset("thisMonth", "2026-04-15", -1);
+  expect(shiftDateRange(march, 1, "2026-05-01")).toMatchObject({
+    since: "2026-04-01",
+    until: "2026-04-30",
+    offset: -1,
+  });
+});
 
 describe("startOfUnit", () => {
   it("starts weeks on Monday, including when today is Sunday", () => {

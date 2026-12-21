@@ -489,15 +489,22 @@ export CONFIG_FILE=./config/configuration.yaml
 make run HOST=127.0.0.1
 ```
 
-In VS Code, both **All Services [env local]** and **All Services [env server]**
-use the backend profiles selected by their `config/.env` files. Use a shared
-PostgreSQL database with Temporal for these profiles. Both tasks start the APIs,
-workers and Vite without migrations. The local task binds the APIs and Vite to
-loopback. For a database that needs a schema upgrade, run `make db-upgrade`
-separately with the intended backend profiles.
+In VS Code, both **All Services [env local]** and **All Services [env prod]**
+run the database upgrades in order before starting the APIs, workers and Vite.
+If an upgrade fails, startup stops.
 
-Before starting services individually, run `make db-upgrade` at the root.
-Keep the same `CONFIG_FILE` export in each terminal for SQLite.
+- **All Services [env local]** uses the backend profiles selected by
+  `config/.env` and binds the APIs and Vite to loopback. Workers require a
+  profile with Temporal enabled.
+- **All Services [env prod]** runs the APIs with `make rrun-prod`. The
+  migrations and workers also use `config/configuration_prod.yaml`, the local
+  production-like profile that expects PostgreSQL and Temporal. The task
+  still reads credentials from the backend `config/.env` files. Backend
+  application logs use JSON so Grafana can filter their fields.
+
+Before starting services individually, run `make db-upgrade` at the root
+with the intended profile. Keep the same `CONFIG_FILE` export in each
+terminal for SQLite.
 
 Run a single backend API from repository root:
 
@@ -688,24 +695,25 @@ The [academy](./academy/README.md) contains sample MCP servers and standalone ap
 | fred-capability-* | `./libs/capabilities` | First-party capabilities, one package each — a pod installs those it offers |
 
 Each package has its own version. From the repository root, prepare the next
-release from the previous stable code tag, then publish against PyPI:
+release from the previous stable code tag and check the artifacts against PyPI.
 
 ```bash
 make python-release-plan BASE_TAG=code/vX.Y.Z
 make prepare-python-release BASE_TAG=code/vX.Y.Z \
   CAPABILITY_PACKAGES="fred-capability-documents" \
   CAPABILITY_MANIFESTS="libs/capabilities/fred-capability-documents/fred_capability_documents/document_summarize/capability.py"
-make publish-libs-dry-run
-PYPI_TOKEN=... make publish-libs
+make publish-libs-dry-run BASE_TAG=code/vX.Y.Z
 ```
 
 Select only changed capability packages and affected manifests; leave those
 arguments empty when none changed. `fred-pod` requires `POD_CHANGED=true` if its
 package changed. Review the version and lockfile diff before release approval.
-PyPI publication requires separate authorization. It uploads the packages whose
-version is above PyPI's latest and stops, before any upload, if a package at
-PyPI's latest version does not build the published wheel. See [the release strategy](docs/swift/RELEASE-STRATEGY.md) for the full
-sequence.
+Stable `code/vX.Y.Z` tags automatically publish pending Python packages to PyPI
+and increased npm versions to `next` after validation. CI tags each published
+capability distribution as `fred-capability-<name>/vX.Y.Z` using its own version.
+See the
+[release strategy](docs/swift/RELEASE-STRATEGY.md#publishing-packages-from-ci)
+for credentials, manual simulation and recovery.
 
 > `agentic-backend` (`./agentic-backend`) remains during migration. Do not add new features there.
 

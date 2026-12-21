@@ -14,6 +14,7 @@ import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 // limitations under the License.
 
 import { runtimeExecuteStreamPath } from "../utils/runtimeExecutionUrl";
+import { mcpOAuthRuntimeKey } from "../../../slices/runtime/runtimeApi";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
@@ -465,7 +466,6 @@ export function useChatSse(
       // #1979: publish the instance-bound capability route base URLs so each
       // capability's generated RTK slice can reach its pod routes directly.
       if (prep.capability_base_urls) {
-        dispatch(setCapabilityBaseUrls(prep.capability_base_urls));
         setCapabilityPreparation({
           teamId,
           agentInstanceId,
@@ -473,6 +473,16 @@ export function useChatSse(
           preparedAt: Date.now(),
         });
       }
+      const baseUrls = { ...prep.capability_base_urls };
+      try {
+        baseUrls[mcpOAuthRuntimeKey(teamId, agentInstanceId)] = runtimeExecuteStreamPath(prep.execute_stream_url).slice(
+          0,
+          -"/agents/execute/stream".length,
+        );
+      } catch {
+        // The execution path reports invalid preparation URLs when the user sends.
+      }
+      if (Object.keys(baseUrls).length) dispatch(setCapabilityBaseUrls(baseUrls));
     },
     [agentInstanceId, dispatch, teamId],
   );
@@ -490,9 +500,10 @@ export function useChatSse(
   }, [setAll, releaseCurrentTurn]);
 
   const startTurn = useCallback(
-    (sessionId: string, controller: AbortController): LiveTurn => {
+    (sessionId: string, exchangeId: string, controller: AbortController): LiveTurn => {
       const turn: LiveTurn = {
         sessionId,
+        exchangeId,
         teamId,
         agentInstanceId,
         controller,
@@ -1377,7 +1388,7 @@ export function useChatSse(
         preflightOwnerRef.current = null;
       }
       turnSessionRef.current = effectiveSessionId;
-      const turn = startTurn(effectiveSessionId, ac);
+      const turn = startTurn(effectiveSessionId, exchangeId, ac);
       // A continue sends no message: the composer keeps the user's draft.
       if (!continuing && !pendingMessageId) onTurnStarted?.();
 
@@ -1609,7 +1620,7 @@ export function useChatSse(
       const answersToMirror = batchAnswers ?? [{ event: pending, answer, freeText, skipped }];
 
       setWaitResponse(true);
-      const turn = startTurn(sessionId, ac);
+      const turn = startTurn(sessionId, exchangeId, ac);
 
       // Only flipped once the runtime answers 2xx. A fetch rejection or a
       // 401/502/503 means the resume never ran, so the caller must be told
@@ -1996,6 +2007,10 @@ export function useChatSse(
   return {
     messages,
     waitResponse,
+    streamingExchangeId:
+      waitResponse && liveTurnRef.current?.controller === abortRef.current
+        ? (liveTurnRef.current?.exchangeId ?? null)
+        : null,
     waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
     chatControls,
     capabilityPreparation:

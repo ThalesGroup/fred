@@ -313,6 +313,15 @@ describe("AgentCard capability readiness", () => {
     expect(container.textContent).not.toContain("preparingDetail");
   });
 
+  it("directs editors to Word templates without showing technical details", () => {
+    render(
+      { ...instance(), suspension_reason: "capability_pending", suspension_detail: "word_template_policy_blocked" },
+      false,
+    );
+    expect(container.textContent).toContain("rework.agentCard.wordTemplateBlocked");
+    expect(container.textContent).not.toContain("word_template_policy_blocked");
+  });
+
   it("shows the failure detail once the preparation failed", () => {
     render(
       { ...instance(), suspension_reason: "capability_pending", suspension_detail: "Template unreadable." },

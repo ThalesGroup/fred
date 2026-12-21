@@ -185,7 +185,12 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
         data-search-rank={props.searchMatch?.rank}
       >
         {props.messages.map((message) => (
-          <ThoughtTrace key={message.id} messages={message.traceMessages ?? []} />
+          <ThoughtTrace
+            key={message.id}
+            messages={message.traceMessages ?? []}
+            done={!message.isStreaming}
+            groupToolAttempts
+          />
         ))}
       </div>
     );
@@ -531,10 +536,24 @@ describe("ManagedChatPage conversation files", () => {
       waitResponse: true,
     };
 
-    const html = renderToStaticMarkup(<ManagedChatPage />);
-    expect(html).toContain("rework.chatTrace.toolLabels.capabilities.documents.read_document: Service charter.pdf.");
-    expect(html).toContain(">Service charter.pdf</span>");
-    expect(html).not.toContain("ingested-doc");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      const toggle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]');
+      expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+      act(() => toggle!.click());
+      const row = container.querySelector('[data-trace-entry-key="tool:read"]');
+      expect(row?.getAttribute("aria-label")).toContain(
+        "rework.chatTrace.toolLabels.capabilities.documents.read_document: Service charter.pdf",
+      );
+      expect(row?.textContent).toContain("Service charter.pdf");
+      expect(container.innerHTML).not.toContain("ingested-doc");
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
   });
 });
 
@@ -1570,9 +1589,12 @@ describe("ManagedChatPage skill preview", () => {
     const root = createRoot(container);
     try {
       act(() => root.render(<ManagedChatPage />));
-      const skill = container.querySelector<HTMLButtonElement>(
-        '[aria-label="1. chatbot.skills.loaded: meeting-minutes"]',
-      );
+      if (origin === "agent") {
+        const toggle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]');
+        expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+        act(() => toggle!.click());
+      }
+      const skill = container.querySelector<HTMLButtonElement>('[aria-label="chatbot.skills.loaded: meeting-minutes"]');
       expect(skill?.type).toBe("button");
       act(() => skill!.click());
       expect(skillPreviewQuery).toHaveBeenLastCalledWith(
@@ -1697,10 +1719,8 @@ describe("ManagedChatPage historical HITL detail", () => {
       act(() => root.render(<ManagedChatPage />));
       const toggle = container.querySelector<HTMLButtonElement>('button[title="rework.chatTrace.show"]');
       if (toggle) act(() => toggle.click());
-      const row = container.querySelector<HTMLElement>(
-        '[role="button"][aria-label="1. rework.chatTrace.toolLabels.platform.askUser"]',
-      );
-      expect(row).not.toBeNull();
+      const row = container.querySelector<HTMLElement>('[role="button"][data-trace-entry-key="tool:question"]');
+      expect(row?.getAttribute("aria-label")).toContain("rework.chatTrace.toolLabels.platform.askUser");
       act(() => row!.click());
       expect(container.querySelector('[data-testid="trace-detail-status"]')?.textContent).toBe(status);
     } finally {
@@ -1758,10 +1778,13 @@ describe("ManagedChatPage skill reference preview", () => {
         act(() => root.render(<ManagedChatPage />));
         act(() => container.querySelector<HTMLButtonElement>('[aria-label="chatbot.skills.open"]')!.click());
         expect(container.textContent).toContain("Current skill description");
-        const row = container.querySelector<HTMLElement>(
-          '[aria-label="1. rework.chatTrace.toolLabels.platform.readSkillFile: references/model.md"]',
+        const toggle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]');
+        expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+        act(() => toggle!.click());
+        const row = container.querySelector<HTMLElement>('[data-trace-entry-key="tool:ref"]');
+        expect(row?.getAttribute("aria-label")).toContain(
+          "rework.chatTrace.toolLabels.platform.readSkillFile: references/model.md",
         );
-        expect(row).not.toBeNull();
         act(() => row!.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })));
         expect(container.textContent).not.toContain("Current skill description");
         expect(container.querySelector('aside[data-open="true"]')?.textContent).toContain("Historical");

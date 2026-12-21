@@ -18,6 +18,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { inspectMaterialSymbols } from "../scripts/inspect-material-symbols.mjs";
 import { packUi } from "../scripts/pack-ui.mjs";
 import { run } from "../scripts/process.mjs";
 import { validateUiArchive } from "../scripts/validate-ui-archive.mjs";
@@ -49,7 +50,8 @@ test("accepts the actual packed UI archive", async () => {
     ),
   );
   assert.equal(evidence.package, `${manifest.name}@${manifest.version}`);
-  assert.equal(evidence.glyphCount, 162);
+  const source = await inspectMaterialSymbols();
+  assert.equal(evidence.glyphCount, source.glyphCount);
   assert.deepEqual(evidence.externalModules, [
     "react",
     "react-dom",

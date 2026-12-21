@@ -63,6 +63,7 @@ from control_plane_backend.capabilities.api import router as capabilities_router
 from control_plane_backend.capability_preparations.api import (
     router as capability_preparations_router,
 )
+from control_plane_backend.compliance.api import router as compliance_router
 from control_plane_backend.config.loader import (
     get_loaded_config_file_path,
     get_loaded_env_file_path,
@@ -478,6 +479,7 @@ def create_app() -> FastAPI:
     router.include_router(build_kpi_router())
     router.include_router(build_evaluations_router())
     router.include_router(build_import_export_router())
+    router.include_router(compliance_router)
 
     register_user_exception_handlers(app)
     register_team_exception_handlers(app)

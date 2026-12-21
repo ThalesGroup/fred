@@ -133,16 +133,18 @@ applicables. Si elle est indisponible, contactez votre administrateur. Voir
 
 ## Les rôles de plateforme
 
-Cinq rôles existent en dehors des équipes. Ils portent des responsabilités
-transverses et **ne donnent aucun accès aux données d'une équipe** :
+Les rôles de plateforme donnent accès aux fonctions d'administration
+transverses. Les rôles d'équipe régissent l'appartenance et les droits dans
+chaque équipe.
 
-| Rôle                                | Responsabilité                                                                                                               |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Admin plateforme**                | Tout ce qui suit, plus la suppression d'une équipe, la gestion des utilisateurs et le secours d'une équipe restée sans Admin |
-| **Gestionnaire d'équipes**          | Créer des équipes et voir la liste de toutes les équipes                                                                     |
-| **Gestionnaire de fonctionnalités** | Ouvrir ou fermer les fonctions disponibles pour chaque équipe                                                                |
-| **Éditeur de prompt plateforme**    | Modifier les instructions communes ajoutées à tous les agents                                                                |
-| **Observateur plateforme**          | Consulter les indicateurs d'usage à l'échelle de la plateforme                                                               |
+| Rôle                                | Responsabilité                                                                                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Admin plateforme**                | Tout ce qui suit, plus la suppression d'une équipe, la gestion des utilisateurs et le secours d'une équipe restée sans Admin                     |
+| **Gestionnaire d'équipes**          | Créer des équipes et voir la liste de toutes les équipes                                                                                         |
+| **Gestionnaire de fonctionnalités** | Ouvrir ou fermer les fonctions disponibles pour chaque équipe                                                                                    |
+| **Éditeur de prompt plateforme**    | Modifier les instructions communes ajoutées à tous les agents                                                                                    |
+| **Observateur plateforme**          | Consulter les indicateurs d'usage à l'échelle de la plateforme                                                                                   |
+| **Responsable conformité**          | Télécharger les inventaires des équipes et de leurs assistants ainsi que les mesures d'usage dans [Compliance](/help/fr/features/administration) |
 
 > **Un rôle de plateforme ne remplace jamais un rôle d'équipe.** Un Admin
 > plateforme sans rôle dans votre équipe ne peut pas toucher à ses agents. Et

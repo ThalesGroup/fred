@@ -25,6 +25,7 @@ export const TOUR_ANCHORS = {
   chatActions: "chat-actions",
   chatPanels: "chat-panels",
   chatNewConversation: "chat-new-conversation",
+  chatMcpOAuth: "chat-mcp-oauth",
   chatTools: "chat-tools",
   chatReasoning: "chat-reasoning",
   chatTrace: "chat-trace",
@@ -90,10 +91,6 @@ export const TOUR_ANCHORS = {
   wikiEdit: "wiki-edit",
   agentCapabilities: "agent-capabilities",
   agentTeamDocumentsRequired: "agent-team-documents-required",
-  conversationTraces: "conversation-traces",
-  conversationTraceResults: "conversation-trace-results",
-  conversationTraceOpen: "conversation-trace-open",
-  conversationTraceInspector: "conversation-trace-inspector",
 } as const;
 
 export type TourAnchor = (typeof TOUR_ANCHORS)[keyof typeof TOUR_ANCHORS];

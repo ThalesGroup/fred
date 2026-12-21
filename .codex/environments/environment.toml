@@ -1,0 +1,30 @@
+version = 1
+name = "Fred"
+
+[setup]
+script = """
+tool=./scripts/wtf
+if [ ! -f "$tool/src/wtf/task_runner.py" ]; then
+    tool="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/scripts/wtf"
+fi
+if [ -f "$tool/src/wtf/task_runner.py" ]; then
+    exec uv run --no-project --with-editable "$tool" wtf setup
+fi
+export PATH="$PATH:$HOME/.local/bin"
+exec wtf setup
+"""
+
+[[actions]]
+name = "Run Fred services"
+icon = "run"
+command = """
+tool=./scripts/wtf
+if [ ! -f "$tool/src/wtf/task_runner.py" ]; then
+    tool="$(git worktree list --porcelain | sed -n '1s/^worktree //p')/scripts/wtf"
+fi
+if [ -f "$tool/src/wtf/task_runner.py" ]; then
+    exec uv run --no-project --with-editable "$tool" wtf run
+fi
+export PATH="$PATH:$HOME/.local/bin"
+exec wtf run
+"""

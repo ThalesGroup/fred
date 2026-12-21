@@ -18,12 +18,24 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useFocusHandoff } from "./useFocusHandoff";
 
-function Harness({ open, autoFocus = false }: { open: boolean; autoFocus?: boolean }) {
+function Harness({
+  open,
+  autoFocus = false,
+  triggerVisible = true,
+}: {
+  open: boolean;
+  autoFocus?: boolean;
+  triggerVisible?: boolean;
+}) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   useFocusHandoff(open, surfaceRef);
   return (
     <>
-      <button id="trigger">open</button>
+      {triggerVisible && (
+        <button id="trigger" data-focus-return-id="elsewhere">
+          open
+        </button>
+      )}
       {open && (
         <div ref={surfaceRef}>
           <button id="first" autoFocus={autoFocus}>
@@ -42,8 +54,8 @@ function Harness({ open, autoFocus = false }: { open: boolean; autoFocus?: boole
 
 let container: HTMLDivElement;
 let root: Root;
-const render = (open: boolean, autoFocus = false) =>
-  act(() => root.render(<Harness open={open} autoFocus={autoFocus} />));
+const render = (open: boolean, autoFocus = false, triggerVisible = true) =>
+  act(() => root.render(<Harness open={open} autoFocus={autoFocus} triggerVisible={triggerVisible} />));
 const byId = (id: string) => container.querySelector<HTMLElement>(`#${id}`)!;
 // A keyboard open: the key press precedes the surface opening.
 const pressKey = () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
@@ -69,6 +81,17 @@ describe("useFocusHandoff", () => {
     expect(document.activeElement).toBe(byId("current"));
     render(false);
     expect(document.activeElement).toBe(byId("trigger"));
+  });
+
+  it("uses the declared fallback when the trigger disappears while the surface stays open", () => {
+    byId("trigger").focus();
+    pressKey();
+    render(true);
+    expect(document.activeElement).toBe(byId("current"));
+    render(true, false, false);
+    expect(document.activeElement).toBe(byId("current"));
+    render(false, false, false);
+    expect(document.activeElement).toBe(byId("elsewhere"));
   });
 
   it("leaves focus where the user moved it outside the surface", () => {

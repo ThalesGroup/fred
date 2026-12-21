@@ -73,6 +73,8 @@ export interface Conversation {
 }
 
 export interface UserCapabilities {
+  complianceExportAvailable?: boolean;
+  canExportCompliance: boolean;
   canDebug: boolean;
   canAdmin: boolean;
   canObservePlatform: boolean;
@@ -80,8 +82,7 @@ export interface UserCapabilities {
    * analytics presets. Without it every observer surface is empty, even for admins. */
   kpiAnalyticsAvailable: boolean;
   /** Delegated admin-tier roles, one per admin surface. A `platform_admin`
-   * holds all four (the backend resolves the schema union), so a narrower
-   * flag never takes a surface away from an admin. */
+   * inherits them in the OpenFGA model. */
   canManageTeams: boolean;
   canManagePlatformAccess: boolean;
   canManageFeatures: boolean;

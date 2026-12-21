@@ -10,6 +10,8 @@ import time
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fred_core import AssertedUser, KeycloakUser, get_current_user_or_service, get_principal_context, is_service_agent
+from fred_core.model.content_policy import classify_model_error, classify_model_message
+from fred_core.model.policy_decision import ModelPolicyDecision
 from fred_core.security.structure import LOCAL_DEV_CLIENT_ID, PrincipalContext
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel
@@ -64,16 +66,21 @@ class TextController:
             started = time.monotonic()
             try:
                 try:
+                    model = None
                     async with asyncio.timeout(_TIMEOUT_SECONDS):
                         model = await self._get_model()
                         answer = await model.ainvoke([SystemMessage(content=body.system), HumanMessage(content=body.user)])
                 except TimeoutError as exc:
                     raise HTTPException(status_code=504, detail="text_timeout") from exc
                 except Exception as exc:
-                    logger.warning("Internal text completion failed", exc_info=True)
+                    if model is not None and (decision := classify_model_error(model, exc)):
+                        raise HTTPException(status_code=422, detail=decision.model_dump(mode="json")) from None
+                    logger.warning("Internal text completion failed: %s", type(exc).__name__)
                     raise HTTPException(status_code=503, detail="text_model_error") from exc
             finally:
                 self._slots.release()
+            if notice := classify_model_message(model, answer):
+                raise HTTPException(status_code=422, detail=ModelPolicyDecision(notice=notice).model_dump(mode="json"))
             text = _stringify_content(getattr(answer, "content", "")).strip()
             if not text or len(text) > _MAX_ANSWER_CHARS:
                 raise HTTPException(status_code=502, detail="text_answer_invalid")

@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 import httpx
+from fred_core.model.policy_decision import BlockedAsset
 from fred_core.security.backend_to_backend_auth import (
     M2MAuthConfig,
     M2MBearerAuth,
@@ -29,6 +30,7 @@ from temporalio.worker.workflow_sandbox import (
 from fred_runtime.app.config import AgentPodConfig
 from fred_runtime.app.filesystem_factory import build_runtime_filesystem
 from fred_runtime.capabilities.preparation_service import (
+    AssetPolicyBlocked,
     PreparationService,
     RetryablePreparationError,
 )
@@ -91,9 +93,17 @@ class CapabilityPreparationActivities:
         self, preparation_id: str, attempt: int, index: int, worker_token: str
     ) -> str:
         async with _heartbeats():
-            return await self._service.prepare_capability_asset(
-                preparation_id, attempt, index, worker_token
-            )
+            try:
+                return await self._service.prepare_capability_asset(
+                    preparation_id, attempt, index, worker_token
+                )
+            except AssetPolicyBlocked as exc:
+                raise ApplicationError(
+                    "Asset analysis blocked",
+                    exc.blocked.model_dump_json(),
+                    type=exc.blocked.notice.code,
+                    non_retryable=True,
+                ) from None
 
     @activity.defn(name="complete_parallel_preparation")
     async def complete_parallel_preparation(
@@ -115,10 +125,21 @@ class CapabilityPreparationActivities:
 
     @activity.defn(name="fail_parallel_preparation")
     async def fail_parallel_preparation(
-        self, preparation_id: str, attempt: int, worker_token: str
+        self,
+        preparation_id: str,
+        attempt: int,
+        worker_token: str,
+        blocked: str | list[str] | None = None,
     ) -> None:
+        # Single-file histories carry the decision directly.
+        decisions = [blocked] if isinstance(blocked, str) else blocked
         await self._service.fail_parallel_preparation(
-            preparation_id, attempt, worker_token
+            preparation_id,
+            attempt,
+            worker_token,
+            [BlockedAsset.model_validate_json(item) for item in decisions]
+            if decisions
+            else None,
         )
 
     @activity.defn(name="prepare_capability")

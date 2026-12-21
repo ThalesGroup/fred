@@ -5406,7 +5406,19 @@ Both first check that the agent belongs to the target team:
 | Route | Response or effect |
 | --- | --- |
 | `GET /teams/{team_id}/agent-instances/{agent_instance_id}/preparations?limit=32&offset=0` | Current status per capability, ordered by capability ID. `limit` is 1-100; `has_more` indicates another page. No binary, configuration or object key is returned. |
-| `POST /teams/{team_id}/agent-instances/{agent_instance_id}/preparations/{capability_id}/retry` | A failed current intention becomes historical and a new pending intention reuses its config and immutable assets. A non-failed intention returns 409. |
+| `POST /teams/{team_id}/agent-instances/{agent_instance_id}/preparations/{capability_id}/retry` | A failed current intention becomes historical and a new pending intention reuses its config and immutable assets. A non-failed or policy-blocked intention returns 409. |
+
+For a confirmed policy block the worker reports `content_policy_blocked`.
+Control Plane validates each distinct asset ID against the current preparation
+and stores the decisions in upload order in the existing bounded error detail.
+For an eight-file Word library, optional categories may be omitted to stay
+within 2,000 characters. Every ID, notice kind and reason is retained.
+Editor status exposes `blocked_assets` and the first decision in `blocked_asset`
+for earlier clients. Historical single-file failures remain readable.
+The agent summary carries only `word_template_policy_blocked` as its suspension
+detail. The failed library gates readiness until all blocked files are removed.
+A changed library retaining any blocked original is rejected. Revised uploads
+undergo normal preparation.
 
 Platform capability managers use the platform preparation selection routes. A
 Word library candidate `PUT /platform/capability-preparations/{runtime_id}/word_template/word_template_library/candidate`
@@ -5420,11 +5432,16 @@ removes the specified candidate with `candidate=true`. With `candidate=false`,
 it removes the active library only if there is no candidate. Either mode
 returns 409 if the visible revision is no longer current. Only assets of the current active
 preparation may be retained; the candidate reuses their immutable originals.
+Only platform capability managers can read a policy-blocked candidate. A
+replacement must exclude all blocked originals.
 
 The following internal routes require a verified workload whose client ID is
 configured as `preparation_client_id` for the preparation's runtime source.
-Wrong-runtime callers receive 404. Temporal history carries only the
-preparation ID, never asset bytes or configuration:
+Wrong-runtime callers receive 404. Temporal history records coordination
+identifiers and references. For policy failures it also records the blocked
+asset IDs and normalized decisions. Document bytes, model input and raw
+provider responses stay out of the failure payload.
+
 
 | Route | Response or effect |
 | --- | --- |
@@ -5950,3 +5967,76 @@ percentiles can differ between engines because OpenSearch uses estimates.
 The KPI backfill command writes to OpenSearch only. Keep both connections
 configured across a cutover or rollback while both retain identifiable events.
 Session erasure covers the retained history as well as the active store.
+
+## 79. Contract Notes - compliance inventory export (2026-12-15)
+
+`GET /control-plane/v1/admin/compliance/export` requires
+`organization.can_export_compliance` and the caller's own credential.
+OpenFGA grants that permission to `compliance_officer` and `platform_admin`.
+Platform administrators can grant and revoke the delegated role through the
+existing platform-role endpoints (see Section 43).
+
+The route returns a non-cacheable ZIP with three XLSX workbooks. The agent
+workbook takes its filename from `agents_nickname_plural` in lowercase.
+The default filename `agents.xlsx` is used when the label yields an unusable
+name or collides with another archive entry. The authenticated bootstrap
+projects `compliance_officer` in `platform_roles`
+and reports `compliance_export_available` when ReBAC is enforced. The
+administration page uses both signals. Each replica admits two concurrent
+exports from assembly through delivery. Further requests receive 429 until
+a slot frees up. A successful assembly emits `compliance.inventory.exported`
+with the actor and aggregate counts.
+
+- Teams use the collaborative team registry. The member count is the union
+  of effective membership roles. Accepted administrators and editors are
+  listed independently, so a person with both roles appears in both columns.
+  Other members are the people who hold neither role. Details come from the
+  configured directory. The teams workbook contains one filterable row per
+  team with the team name first and one column for each roster or agent list.
+  Lists use pipe-delimited CSV when they exceed Excel's line break limit.
+  If a list exceeds the cell text limit or administrator contacts cannot be
+  displayed in aligned lines, the cell refers to **List details**, which
+  contains the complete list with a filter by team and list. Both
+  inventories place administrator names beside their email addresses. The
+  agent workbook uses paired continuation columns for overflowing contacts.
+  [Excel specifications and limits](https://support.microsoft.com/en-us/excel/excel-specifications-and-limits).
+  Agent creators and editors use the same directory for `Creator name` and
+  `Last editor name`.
+- Agents use the registered managed instances. `Agent enabled` reflects the
+  stored enablement flag. `Agent status` gives precedence to suspension. A
+  deleted instance leaves the inventory. One filterable row per instance starts
+  with the agent name and includes creation and modification timestamps and
+  usage totals for the selected period. Assigned capabilities come from the
+  saved selection or the template defaults. Active tools are the advertised
+  catalog tools activated by that selection or inherited platform defaults,
+  subject to the team's capability grants and the agent's current status.
+  The export reads one catalog per used runtime and checks each distinct
+  team and tool pair with bounded concurrency. A missing catalog or failed
+  check marks the affected tool data as unavailable. All workbooks omit
+  internal inventory and account IDs.
+- `usage.xlsx` has filterable **Period** and **By month** sheets. Each lists
+  one row per managed instance with its name and owning team. The active KPI
+  store aggregates `agent.turn_completed` for the exported instances, by
+  instance for the full period and separately by instance and month. Each
+  month contributes five columns to
+  **By month**, for example `2026-10 Tokens used`. Use `months` for
+  1 through 12 completed calendar months, or pass `since` and `until` together
+  for a custom period. With no parameters the period has 12 completed months.
+  Custom dates follow Europe/Paris and include both selected days. Use `until=now`
+  for the server time at export. A custom period ending today also stops at
+  the export time. The usage workbook's **About** worksheet records the
+  generation time, the exact inclusive start and exclusive end, and the
+  availability of both aggregations. An export above 100,000 agent-month
+  combinations or Excel's column limit
+  returns 413.
+  `Conversations` counts distinct observed sessions at the worksheet's grain.
+  `Unique users` counts an account once per agent and month. On **Period**,
+  `Unique users over the period` counts each account once per agent across all
+  selected dates. `Conversation turns` counts recorded KPI
+  events, including the segments of a resumed exchange. `Tokens used` sums
+  input and output tokens. `Compute time (minutes)` sums the recorded duration
+  of the KPI events. All workbooks use English data headers. Missing coverage remains
+  blank. OpenSearch estimates distinct counts and PostgreSQL counts known IDs
+  exactly. Period and monthly usage use independent reads of the same bounds,
+  so recently ingested events can appear in one view first. If one aggregation
+  fails, its cells stay blank and the other aggregation remains available.

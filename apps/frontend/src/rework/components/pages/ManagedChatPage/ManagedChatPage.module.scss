@@ -541,3 +541,62 @@
   color: var(--on-surface);
   font: var(--font-body-medium);
 }
+.mcpOAuthMenu {
+  width: min(22rem, calc(100vw - 7rem));
+  max-height: min(22rem, 45vh);
+  overflow: auto;
+}
+
+.mcpOAuthConnection {
+  display: grid;
+  grid-template-columns: 2rem minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: var(--spacing-s);
+  padding: var(--spacing-s);
+}
+
+.mcpOAuthGlyph {
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-s);
+  background: var(--surface-container);
+  height: 2rem;
+  color: var(--on-surface-retreat);
+  font-size: 1.125rem;
+}
+
+.mcpOAuthIdentity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--spacing-3xs);
+  min-width: 0;
+}
+
+.mcpOAuthService {
+  color: var(--on-surface);
+  font: var(--font-label-large-emphasized);
+  overflow-wrap: anywhere;
+}
+
+.mcpOAuthServers {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  overflow-wrap: anywhere;
+}
+
+.mcpOAuthStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  border-radius: var(--radius-full);
+  background: var(--surface-container);
+  padding: var(--spacing-3xs) var(--spacing-xs);
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+
+.mcpOAuthStatus[data-connected="true"] {
+  background: var(--success-container);
+  color: var(--on-success-container);
+}

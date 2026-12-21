@@ -713,8 +713,16 @@ Trace storage keeps the marker separate from the technical category so mixed
 versions can still write and read trace receipts. Previously classified catalog
 rows retain their original category until they have a trusted policy marker.
 
-`runtime_support/content_policy.py` owns the model rules for ReAct, native Deep
-and Graph. Recognized refusals require a provider-owned structured marker.
+`fred_core.model.content_policy` classifies provider errors and completed
+messages for managed chat and Knowledge Flow text completion. The runtime
+adds chat context for ReAct, native Deep and Graph. Knowledge Flow returns
+HTTP 422 with a structured `ModelPolicyDecision` in `detail` for confirmed
+decisions. Workers stop automatic retries for each blocked asset. Local and
+Temporal preparation wait for every template and report all confirmed blocks
+in upload order, even when a sibling exhausts its transient retries. Temporal
+runs at most four analyses per batch and replays older histories with their
+original cancellation behavior. Failed libraries publish no partial result.
+Recognized refusals require a provider-owned structured marker.
 Generic HTTP failures, token limits, and annotation-only filter results follow
 their existing paths. A blocked turn has no assistant-final history row.
 The browser removes provisional assistant output on receipt. Provider-side
@@ -6832,8 +6840,10 @@ future kinds of scope. `FieldSpec` gains the optional `scope_private`. Authoring
 `fred_sdk.contracts.capability.mcp`; runtime imports remain compatibility aliases.
 `fred_sdk.resources.mcp` owns YAML validation and instruction resource loading.
 Pods discover installed `fred.mcp_catalogs` providers when no whole-catalog
-replacement is selected. An optional `mcp_catalog_external.yaml` adds
-deployment-owned servers to those providers; duplicate IDs fail startup.
+replacement is selected. An explicit `FRED_MCP_EXTERNAL_CATALOG_FILE` supplies
+the external servers. Otherwise, the inline `mcp_catalog_external` block and
+the default `config/mcp_catalog_external.yaml` both contribute entries.
+Duplicate IDs fail startup.
 `fred-capability-mcp` supplies only Fred's internal servers and prompt files;
 transport and capability registration consume the same resolved server list.
 Server IDs, team policies, composer controls, prompt rendering and API payloads
@@ -8024,7 +8034,23 @@ publish. Local retry creates a new preparation ID with the original inputs.
 The Temporal dispatcher and worker retain their existing delivery and retry
 policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).
 
-### 8.129 PowerPoint image library preparation (2026-12-15)
+### 8.129 External MCP OAuth (2026-12-09)
+
+An external Streamable HTTP entry can use `auth_mode: oauth` with
+`settings.oauth.flow` set to `authorization_code` or `id_jag`. The chat shows
+the personal connection controls for the MCP servers selected by the managed
+agent. The same agent admission rules govern connection setup and execution.
+
+The runtime owns the HTTPS callback and stores encrypted credentials in the
+runtime database. A connection binds the verified person to the catalog entry,
+issuer, client and resource URL. Enterprise routes share a workforce assertion
+per person and client, then exchange ID-JAG for a distinct bearer for each
+resource. Tool discovery and calls use the same resource-bound HTTP auth.
+Unavailable OAuth servers are omitted from discovery while independently
+authorized tools stay available. First-party delegation remains the authority
+for the run lifetime.
+
+### 8.130 PowerPoint image library preparation (2026-12-15)
 
 The PowerPoint builder uses the existing preparation service. The platform
 template and image library have separate active and candidate selections.

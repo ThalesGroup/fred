@@ -7,24 +7,24 @@ requires-python = ">=3.12,<3.13"
 license = { text = "Apache-2.0" }
 authors = [{ name = "Fredlab", email = "contact@fredlab.com" }]
 dependencies = [
-  "fred-core>=4.5.3",
-  "fred-sdk[agents]>=4.5.3",
-  "fred-runtime[app]>=4.6.0",
+  "fred-core>=4.5.3,<5",
+  "fred-sdk[agents]>=4.5.3,<5",
+  "fred-runtime[app]>=4.6.0,<5",
   # First-party capabilities installed on this pod: installing the package IS
   # the registration (AGENT-CAPABILITY-RFC §4/§7, fred.capabilities entry point).
-  "fred-capability-writable-document>=4.5.1",
-  "fred-capability-ppt-filler>=4.5.1",
-  "fred-capability-word-template>=4.5.1",
-  "fred-capability-platform-ops>=4.5.1",
-  "fred-capability-html-artifact>=4.5.1",
-  "fred-capability-team-wiki>=4.5.1",
-  "fred-capability-documents>=4.5.2",
-  "fred-capability-document-access>=4.5.1",
+  "fred-capability-writable-document>=4.5.1,<5",
+  "fred-capability-ppt-filler>=4.5.1,<5",
+  "fred-capability-word-template>=4.5.1,<5",
+  "fred-capability-platform-ops>=4.5.1,<5",
+  "fred-capability-html-artifact>=4.5.1,<5",
+  "fred-capability-team-wiki>=4.5.1,<5",
+  "fred-capability-documents>=4.5.2,<5",
+  "fred-capability-document-access>=4.5.1,<5",
   # Default MCP catalog and instructions, discovered through fred.mcp_catalogs.
-  "fred-capability-mcp>=4.5.1",
-  "fred-capability-web-research>=4.5.1",
-  "fred-capability-spreadsheet>=4.5.1",
-  "fred-capability-technical-diagram>=0.1.0",
+  "fred-capability-mcp>=4.5.1,<5",
+  "fred-capability-web-research>=4.5.1,<5",
+  "fred-capability-spreadsheet>=4.5.1,<5",
+  "fred-capability-technical-diagram>=0.1.0,<5",
   "uvicorn>=0.35",
 ]
 

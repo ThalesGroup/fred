@@ -3128,6 +3128,19 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: () => ({ url: `/control-plane/v1/import-export/reset`, method: "POST" }),
     }),
+    exportComplianceInventory: build.query<ExportComplianceInventoryApiResponse, ExportComplianceInventoryApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/admin/compliance/export`,
+        params: {
+          months: queryArg.months,
+          since: queryArg.since,
+          until: queryArg.until,
+          lang: queryArg.lang,
+          agents_nickname_singular: queryArg.agentsNicknameSingular,
+          agents_nickname_plural: queryArg.agentsNicknamePlural,
+        },
+      }),
+    }),
   }),
   overrideExisting: false,
 });
@@ -5318,6 +5331,18 @@ export type PlatformStatsControlPlaneV1ImportExportStatsGetApiArg = void;
 export type ResetPlatformDataControlPlaneV1ImportExportResetPostApiResponse =
   /** status 202 Successful Response */ ResetLaunchResponse;
 export type ResetPlatformDataControlPlaneV1ImportExportResetPostApiArg = void;
+export type ExportComplianceInventoryApiResponse = /** status 200 Successful Response */ Blob;
+export type ExportComplianceInventoryApiArg = {
+  /** Closed calendar months. Defaults to 12 when dates are omitted. */
+  months?: number;
+  /** First day of a custom period in Europe/Paris. */
+  since?: string;
+  /** Inclusive last day in Europe/Paris, or now for the current time. */
+  until?: string | "now";
+  lang?: "fr" | "en";
+  agentsNicknameSingular?: string;
+  agentsNicknamePlural?: string;
+};
 export type HealthResponse = {
   status?: "ok";
   service?: "control-plane";
@@ -5603,7 +5628,8 @@ export type PlatformRoleRelation =
   | "platform_access_manager"
   | "feature_manager"
   | "prompt_editor"
-  | "trace_reader";
+  | "trace_reader"
+  | "compliance_officer";
 export type PlatformRoleHolder = {
   user: UserSummary;
   relations: PlatformRoleRelation[];
@@ -5846,6 +5872,8 @@ export type FrontendBootstrap = {
   team_admin_charter_enabled: boolean;
   /** True when an OpenSearch KPI store backs the `/kpi` read routes. When false they answer 503, so the frontend hides KPI surfaces. */
   kpi_analytics_available: boolean;
+  /** Whether the deployment supports the compliance inventory export. */
+  compliance_export_available?: boolean;
   feature_flags: FrontendFeatureFlags;
   permissions: PermissionSummary;
   /** Deployer-configured banner for upload surfaces (document upload drawer, chat attachments), from `platform.frontend.upload_warning` (MIGR-01.01). `None` when the deployment configures none — the frontend then renders nothing. Deliberately on the authenticated bootstrap, not the pre-auth `FrontendConfig`: upload surfaces only render post-auth, and `FrontendConfig` stays minimal. */
@@ -6759,6 +6787,33 @@ export type ExecutionPreparation = {
   /** kind="model" capability ids whose reasoning a platform admin has switched on (REASON-01, `MODEL-REASONING-ENABLEMENT-RFC.md` §5.5). Resolved once here at session prep and folded onto RuntimeContext by the frontend, exactly like chat_default_profile_id — the same three-hop channel, deliberately not a per-turn lookup. GLOBAL, not per team: an activation ('does this model run with reasoning'), not a permission — per-team model access is untouched (§5.1). **Empty means no model reasons** (§5.6, off by default); the runtime strips the reasoning settings for every model absent from this list at client construction (§5.6.2). */
   reasoning_enabled_model_ids?: string[];
 };
+export type ContentNotice = {
+  code?: "content_policy_blocked";
+  kind: "prompt_blocked" | "output_filtered" | "model_refusal" | "content_blocked";
+  categories?: (
+    | "hate"
+    | "harassment"
+    | "self_harm"
+    | "sexual"
+    | "violence"
+    | "dangerous"
+    | "protected_material_code"
+    | "protected_material_text"
+    | "privacy"
+    | "prompt_attack"
+    | "blocklist"
+    | "illicit"
+    | "health"
+    | "financial"
+    | "legal"
+  )[];
+  origin?: ("user_message" | "tool") | null;
+};
+export type BlockedAsset = {
+  notice: ContentNotice;
+  reason?: "thales_data_protection" | null;
+  asset_id: string;
+};
 export type PreparationAsset = {
   asset_id: string;
   slot_key: string;
@@ -6779,6 +6834,8 @@ export type PreparationStatus = {
   summary?: string | null;
   error_code?: string | null;
   error_detail?: string | null;
+  blocked_assets?: BlockedAsset[];
+  blocked_asset?: BlockedAsset | null;
   result_reference?: string | null;
   assets?: PreparationAsset[];
   public_config?: {
@@ -7795,28 +7852,6 @@ export type CommandDescriptor = {
   draft_command_offset?: number | null;
   prompts?: CommandPromptDescriptor[] | null;
   [key: string]: any;
-};
-export type ContentNotice = {
-  code?: "content_policy_blocked";
-  kind: "prompt_blocked" | "output_filtered" | "model_refusal" | "content_blocked";
-  categories?: (
-    | "hate"
-    | "harassment"
-    | "self_harm"
-    | "sexual"
-    | "violence"
-    | "dangerous"
-    | "protected_material_code"
-    | "protected_material_text"
-    | "privacy"
-    | "prompt_attack"
-    | "blocklist"
-    | "illicit"
-    | "health"
-    | "financial"
-    | "legal"
-  )[];
-  origin?: ("user_message" | "tool") | null;
 };
 export type ContentPolicyContext = {
   system_instructions_are_origin?: boolean;
@@ -9462,4 +9497,6 @@ export const {
   usePlatformStatsControlPlaneV1ImportExportStatsGetQuery,
   useLazyPlatformStatsControlPlaneV1ImportExportStatsGetQuery,
   useResetPlatformDataControlPlaneV1ImportExportResetPostMutation,
+  useExportComplianceInventoryQuery,
+  useLazyExportComplianceInventoryQuery,
 } = injectedRtkApi;

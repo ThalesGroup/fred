@@ -14,15 +14,19 @@
 
 // Agent template names travel as config; new files use the matching asset slot.
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
-import { useGetPlatformCapabilityPreparationControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyGetQuery as usePlatformSelection } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import {
+  useGetTeamAgentPreparationsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsGetQuery as usePreparations,
+  useGetPlatformCapabilityPreparationControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyGetQuery as usePlatformSelection,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import type { CapabilityConfigWidgetProps } from "../types";
 import { WordTemplateLibraryEditor, type LibraryItem } from "./WordTemplateLibraryEditor";
 import {
   addTemplateFiles,
+  blockedTemplates,
   platformTemplateLabels,
   readTemplateLibrary,
   removeTemplateEntry,
@@ -39,6 +43,7 @@ import { WordTemplatePreparationStatus } from "./WordTemplatePreparationStatus";
 export function WordTemplateLibraryForm({
   disabled,
   configValues,
+  savedConfigValues,
   onConfigChange,
   assetFiles,
   onAssetFileChange,
@@ -63,6 +68,30 @@ export function WordTemplateLibraryForm({
   }));
   const files = stagedLibraryFiles(assetFiles[TEMPLATE_LIBRARY_SLOT]);
   const rowProblems = templateLibraryRowProblems(entries);
+  const query = usePreparations(
+    { teamId: teamId ?? "", agentInstanceId: agentInstanceId ?? "" },
+    { skip: !teamId || !agentInstanceId || !entries.length, pollingInterval: 3000, refetchOnMountOrArgChange: true },
+  );
+  const status = query.currentData?.items.find((item) => item.capability_id === "word_template");
+  const blocked = blockedTemplates(status);
+  // Simple/advanced switches remount this widget after pending removals.
+  const [savedEntries] = useState(() =>
+    savedConfigValues ? readTemplateLibrary(savedConfigValues.template_library) : entries,
+  );
+  const reasons = new Map<string, string>();
+  for (const { asset, message, occurrence } of blocked) {
+    const matches = savedEntries.filter((entry) => entry.sha256 === asset.sha256);
+    // Older libraries could retain the other filename after removing a duplicate.
+    const original =
+      matches.length === 1 ? matches[0] : matches.filter((entry) => entry.filename === asset.filename)[occurrence];
+    if (original?.template_key) {
+      reasons.set(original.template_key, t("capability.word_template.preparation.blocked." + message));
+    }
+  }
+  const remaining = entries.filter((entry) => entry.template_key && reasons.has(entry.template_key));
+  const policyError = remaining.length
+    ? t("capability.word_template.preparation.removeBlocked", { count: remaining.length })
+    : null;
 
   const itemsFor = (library: TemplateLibraryState, problems: (string | null)[] = []): LibraryItem[] =>
     library.entries.map((entry, index) => {
@@ -73,7 +102,9 @@ export function WordTemplateLibraryForm({
         key: entry.template_key ?? (stagedFile ? stagedTemplateFileKey(stagedFile) : `missing-${index}`),
         name: entry.label,
         detail: stagedFile?.name ?? entry.filename ?? undefined,
-        error: problems[index] ? t(`capability.word_template.form.row.${problems[index]}`) : undefined,
+        error:
+          (entry.template_key && reasons.get(entry.template_key)) ??
+          (problems[index] ? t("capability.word_template.form.row." + problems[index]) : undefined),
       };
     });
   const commit = (next: TemplateLibraryState) => {
@@ -83,11 +114,12 @@ export function WordTemplateLibraryForm({
 
   const firstProblem = rowProblems.find((p) => p !== null) ?? null;
   const blockingError =
-    entries.length > 8
+    policyError ??
+    (entries.length > 8
       ? t("capability.word_template.form.tooMany", { agentsNicknameSingular })
       : firstProblem
         ? t(`capability.word_template.form.${firstProblem}`)
-        : null;
+        : null);
 
   useEffect(() => {
     onBlockingErrorChange(blockingError);
@@ -160,8 +192,9 @@ export function WordTemplateLibraryForm({
           <WordTemplatePreparationStatus
             teamId={teamId}
             agentInstanceId={agentInstanceId}
-            staged={files.length > 0}
-            hasLibrary={entries.length > 0}
+            staged={!policyError && (files.length > 0 || blocked.length > 0)}
+            status={status}
+            refetch={query.refetch}
           />
         </>
       }

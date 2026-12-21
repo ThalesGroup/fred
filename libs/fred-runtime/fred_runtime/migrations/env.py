@@ -32,6 +32,7 @@ from fred_runtime.app.web_research_activity import (
     WebResearchActivityRow,
 )
 from fred_runtime.app.web_research_settings import WebResearchSettingsRow
+from fred_runtime.common.mcp_oauth_store import records as mcp_oauth_records
 
 # Alembic Config object — provides access to values in alembic.ini.
 config = context.config
@@ -51,6 +52,7 @@ cast(Table, SessionTraceIncidentRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, ManagedSessionWriteFenceRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, WebResearchActivityRow.__table__).to_metadata(_runtime_metadata)
 cast(Table, WebResearchSettingsRow.__table__).to_metadata(_runtime_metadata)
+mcp_oauth_records.to_metadata(_runtime_metadata)
 
 run_migrations_offline, run_migrations_online = make_alembic_env(
     target_metadata=_runtime_metadata,

@@ -69,6 +69,49 @@ partager un document avec l'équipe, utilisez ses
 Joindre un fichier suppose que l'agent dispose du pack **Pièces jointes** ;
 sinon le trombone n'apparaît pas.
 
+## Connecter un outil externe
+
+Quand un outil externe demande votre autorisation, utilisez l'icône de puzzle
+près du champ de saisie pour ouvrir **Connexions aux outils externes**. Cliquez
+sur l'icône de connexion à droite du serveur et terminez l'autorisation dans la
+fenêtre qui s'ouvre. L'outil devient alors disponible dans la conversation.
+Utilisez l'icône de déconnexion pour retirer le compte externe.
+
+Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
+
+## Suivre l'activité d'une réponse
+
+La ligne d'activité affiche **Réflexion en cours...**, puis le dernier outil
+lancé. Le nom reste affiché pendant les relances du même outil. La ligne
+indique **En attente de confirmation** lors d'une demande de validation, puis
+résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la trace
+d'exécution de cette réponse.
+
+Pendant la réponse ou une attente de confirmation, la ligne repliée affiche
+juste en dessous le début du dernier raisonnement disponible, dès avant le
+premier outil. Les trois premières lignes restent lisibles au fil de l'arrivée
+du texte. Sélectionnez l'aperçu pour lire le raisonnement complet ou dépliez la
+ligne d'activité pour le retrouver dans la chronologie. À la fin, la ligne
+repliée résume la durée.
+
+Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
+nom de l'outil, jusqu'aux tentatives en cours dans
+le détail déplié. Le résumé final est statique.
+
+Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
+verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
+termine son tour, la pastille passe au rouge si toutes les tentatives ont
+échoué.
+
+Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, le
+début de son dernier raisonnement apparaît juste en dessous.
+Dépliez le groupe pour retrouver les raisonnements reçus entre ses tentatives,
+numérotées dans l'ordre. Des appels lancés ensemble peuvent partager un même bloc.
+Quand l'agent change d'outil, le raisonnement qui
+précède le changement apparaît entre les lignes d'outils. Sélectionnez une
+tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
+ouvre directement sa requête et son résultat.
+
 ## Choisir les sources de la réponse
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,

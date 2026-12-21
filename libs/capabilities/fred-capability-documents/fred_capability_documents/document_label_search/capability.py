@@ -135,7 +135,7 @@ class DocumentLabelSearchCapability(
     manifest = CapabilityManifest(
         id="document_label_search",
         supports_default_activation=True,
-        version="0.1.0",
+        version="0.1.1",
         name="capability.document_label_search.name",
         description="capability.document_label_search.description",
         icon="label",

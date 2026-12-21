@@ -92,6 +92,15 @@ you had already selected manually stay active.
 > shows is the authoritative one**: it moves with the platform, and not every
 > deployment opens the same capabilities.
 
+### If a Word template is blocked
+
+A content policy can stop the analysis of a Word template. The agent stays
+unavailable even if its other templates passed. In **Capabilities**, open
+**Word templates**. Each blocked file shows the reason under its name.
+Remove all blocked files and save once.
+Keep the other files. The agent becomes available when the remaining checks
+pass. You can upload a revised copy later for a new analysis.
+
 ### Enable only what the agent needs
 
 Turning on every pack "just in case" is a common reflex, and it is the setting

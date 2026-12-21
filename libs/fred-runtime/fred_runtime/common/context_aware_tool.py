@@ -41,6 +41,7 @@ from fred_runtime.common.kf_base_client import KfBaseClient, KnowledgeFlowAgentC
 from fred_runtime.common.mcp_utils import (
     MCP_DELEGATED_METADATA_KEY,
     MCP_KNOWLEDGE_FLOW_TABULAR_METADATA_KEY,
+    MCP_OAUTH_METADATA_KEY,
 )
 from fred_runtime.common.structures import AgentSettingsLike
 from fred_runtime.common.token_expiry import (
@@ -368,7 +369,7 @@ class ContextAwareTool(BaseTool):
             agent_context=agent_context,
         )
 
-        if "attachment_uids" in self._get_tool_properties():
+        if self._uses_fred_context and "attachment_uids" in self._get_tool_properties():
             if isinstance(base_tool.args_schema, dict):
                 schema = deepcopy(base_tool.args_schema)
             else:
@@ -393,6 +394,10 @@ class ContextAwareTool(BaseTool):
                 key for key in schema.get("required", []) if key not in private_fields
             ]
             self.args_schema = schema
+
+    @property
+    def _uses_fred_context(self) -> bool:
+        return not (self.base_tool.metadata or {}).get(MCP_OAUTH_METADATA_KEY, False)
 
     async def _inject_tabular_scope(self, kwargs: dict[str, Any]) -> dict[str, Any]:
         """Bind tabular calls to enabled sources and the persisted conversation."""
@@ -482,6 +487,8 @@ class ContextAwareTool(BaseTool):
         Keep injection conservative + schema-aware. For now we only add "tags" if the
         tool supports it and caller didn't pass it.
         """
+        if not self._uses_fred_context:
+            return kwargs
         context = self.context_provider()
         settings = self.agent_settings_provider()
         if not context:
@@ -640,6 +647,8 @@ class ContextAwareTool(BaseTool):
 
     def _sanitize_tool_kwargs(self, kwargs: Optional[dict[str, Any]]) -> dict[str, Any]:
         """Ensure mapping input and drop explicit null values."""
+        if not self._uses_fred_context:
+            return kwargs or {}
         return {k: v for k, v in (kwargs or {}).items() if v is not None}
 
     def _check_delegated_result(self, result: Any) -> None:
@@ -692,7 +701,10 @@ class ContextAwareTool(BaseTool):
         kwargs = self._inject_context_if_needed(kwargs)
         kwargs = self._sanitize_tool_kwargs(kwargs)
         try:
-            if "attachment_uids" in self._get_tool_properties():
+            if (
+                self._uses_fred_context
+                and "attachment_uids" in self._get_tool_properties()
+            ):
                 raise ValueError(
                     "Conversation-scoped tabular tools require async invocation"
                 )
@@ -737,7 +749,10 @@ class ContextAwareTool(BaseTool):
         kwargs = self._inject_context_if_needed(kwargs)
         kwargs = self._sanitize_tool_kwargs(kwargs)
         try:
-            if "attachment_uids" in self._get_tool_properties():
+            if (
+                self._uses_fred_context
+                and "attachment_uids" in self._get_tool_properties()
+            ):
                 kwargs = await self._inject_tabular_scope(kwargs)
                 kwargs = self._sanitize_tool_kwargs(kwargs)
             result = await self.base_tool._arun(config=config, **kwargs)

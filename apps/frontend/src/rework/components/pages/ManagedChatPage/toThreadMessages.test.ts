@@ -40,6 +40,44 @@ const GEO = { type: "geo", geojson: { type: "FeatureCollection", features: [] } 
 const DEMO_CARD = { type: "demo_card", title: "Demo echo", body: "HELLO" };
 const UNKNOWN = { type: "part_kind_from_the_future", payload: { x: 1 } };
 
+it("keeps the previous exchange settled during send preflight", () => {
+  const previous = msg({ exchange_id: "previous", parts: [{ type: "text", text: "Finished" }] });
+  const current = msg({ exchange_id: "current", rank: 1, parts: [{ type: "text", text: "In progress" }] });
+
+  const [beforeStream] = toThreadMessages([previous], true, null, [], null);
+  expect(beforeStream.isStreaming).toBe(false);
+  const duringStream = toThreadMessages([previous, current], true, null, [], "current");
+  expect(duringStream.map((row) => row.isStreaming)).toEqual([false, true]);
+});
+
+it("shows a continuation's activity before its first frame", () => {
+  const finished = msg({ exchange_id: "previous", parts: [{ type: "text", text: "Finished" }] });
+  const pending = msg({
+    role: "user",
+    exchange_id: "",
+    rank: -1,
+    parts: [{ type: "text", text: "Change direction" }],
+    metadata: { extras: { steered_message_id: "pending", steering_state: "pending" } },
+  });
+  const rows = toThreadMessages([finished, pending], true, null, [], "continuation");
+  expect(rows).toMatchObject([
+    { id: "previous:assistant", isStreaming: false },
+    { id: "continuation:assistant", isStreaming: true, text: "", traceMessages: [] },
+    { steeringState: "pending" },
+  ]);
+  const firstFrame = msg({ exchange_id: "continuation", rank: 1, parts: [{ type: "text", text: "Continuing" }] });
+  const streamed = toThreadMessages([finished, firstFrame, pending], true, null, [], "continuation");
+  expect(streamed).toMatchObject([
+    { id: "previous:assistant", isStreaming: false },
+    { id: rows[1].id, isStreaming: true, text: "Continuing" },
+    { id: rows[2].id, steeringState: "pending" },
+  ]);
+  expect(toThreadMessages([finished, pending], false, null, [], "continuation").map(({ id }) => id)).toEqual([
+    rows[0].id,
+    rows[2].id,
+  ]);
+});
+
 it("uses the server exchange ID for a freshly streamed fork candidate", () => {
   const rows = toThreadMessages(
     [
@@ -924,6 +962,27 @@ describe("persisted tool refusals", () => {
       false,
     ).find((row) => row.role === "assistant")!;
     expect(assistant.traceMessages).toEqual([result]);
+  });
+
+  it("preserves a cancelled approval when the runtime wrote a failed result", () => {
+    const call = msg({
+      channel: "tool_call",
+      parts: [{ type: "tool_call", call_id: "call-1", name: "test_tool", args: {} }],
+    });
+    const result = msg({
+      role: "tool",
+      channel: "tool_result",
+      rank: 3,
+      parts: [{ type: "tool_result", call_id: "call-1", ok: false, content: "Tool execution was not approved." }],
+    });
+    const assistant = toThreadMessages(
+      [call, hitlRequestMsg("e1", {}, 1), hitlResponseMsg("e1", { choice_id: "cancel" }, 2), result],
+      false,
+    ).find((row) => row.role === "assistant")!;
+    const [entry] = groupTraceEntries(assistant.traceMessages);
+    expect(isCancelledByUser(entry)).toBe(true);
+    expect(entry).toMatchObject({ result: { parts: result.parts } });
+    expect(result.metadata?.extras).toBeUndefined();
   });
 
   it("does not cancel approved or pending calls, or matching IDs in another exchange", () => {

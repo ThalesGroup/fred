@@ -8,27 +8,24 @@ import { Spinner } from "@shared/atoms/Spinner/Spinner.tsx";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { useAgentReadinessCheckMutation } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
-  useGetTeamAgentPreparationsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsGetQuery as usePreparations,
+  type PreparationStatus,
   usePostTeamAgentPreparationRetryControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsCapabilityIdRetryPostMutation as useRetry,
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import { policyBlocks } from "./templateLibrary";
 import styles from "./WordTemplateLibraryForm.module.css";
 
 interface Props {
   teamId?: string;
   agentInstanceId?: string;
   staged: boolean;
-  hasLibrary: boolean;
+  status?: PreparationStatus;
+  refetch: () => void;
 }
 
-export function WordTemplatePreparationStatus({ teamId, agentInstanceId, staged, hasLibrary }: Props) {
+export function WordTemplatePreparationStatus({ teamId, agentInstanceId, staged, status, refetch }: Props) {
   const { t } = useTranslation();
   const { agentsNicknameSingular } = useFrontendProperties();
   const args = { teamId: teamId ?? "", agentInstanceId: agentInstanceId ?? "" };
-  const query = usePreparations(args, {
-    skip: !teamId || !agentInstanceId || !hasLibrary,
-    pollingInterval: 3000,
-  });
-  const status = query.data?.items.find((item) => item.capability_id === "word_template");
   const [retry, retryState] = useRetry();
   const [retryError, setRetryError] = useState(false);
   const [checkReadiness] = useAgentReadinessCheckMutation();
@@ -47,7 +44,7 @@ export function WordTemplatePreparationStatus({ teamId, agentInstanceId, staged,
         {t("capability.word_template.preparation.staged", { agentsNicknameSingular })}
       </p>
     );
-  if (!hasLibrary || !status) return null;
+  if (!status || policyBlocks(status).length) return null;
   const busy = status.state === "pending" || status.state === "running";
   return (
     <div role={status.state === "failed" ? "alert" : "status"}>
@@ -65,7 +62,7 @@ export function WordTemplatePreparationStatus({ teamId, agentInstanceId, staged,
             setRetryError(false);
             void retry({ ...args, capabilityId: "word_template" })
               .unwrap()
-              .then(() => query.refetch())
+              .then(() => refetch())
               .catch(() => setRetryError(true));
           }}
         >

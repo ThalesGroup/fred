@@ -24,6 +24,7 @@ from fred_runtime.runtime_support.llm_diagnostics import (
     observed_failure_reason,
 )
 from fred_runtime.runtime_support.tool_execution import TOOL_FAILURE_MARKER
+from fred_runtime.support.tool_loop import ChatTurnTooLargeError
 
 
 def classify_terminal_failure(exc: Exception, phase: str) -> TraceFailureCategory:
@@ -41,6 +42,8 @@ def classify_terminal_failure(exc: Exception, phase: str) -> TraceFailureCategor
         for error in chain
     ):
         return TraceFailureCategory.TOOL_OR_CAPABILITY
+    if any(isinstance(error, ChatTurnTooLargeError) for error in chain):
+        return TraceFailureCategory.CONTEXT_LIMIT
     return invocation_failure_reason(classify_error(exc))
 
 

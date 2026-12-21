@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useRef } from "react";
+import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { TraceEntry, TraceStatus } from "../../../../../utils/traceUtils";
 import {
@@ -24,8 +24,11 @@ import {
   statusForEntry,
   skillLoadOf,
   toolDiscriminator,
+  traceEntryKey,
 } from "../../../../../utils/traceUtils";
 import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
+import { ToolActivityLabel } from "../ToolActivityLabel";
+import type { ToolActivityTiming } from "../ToolActivityLabel";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
 import type { HitlAnswerSummary as Summary } from "@rework/utils/hitlAnswerSummary";
 import { readDocumentTraceName, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
@@ -34,7 +37,7 @@ import { skillPresentation } from "@rework/utils/skillPresentation";
 
 interface TraceEntryRowProps {
   entry: TraceEntry;
-  /** 1-based activity step number. Null for ordinary notes/errors. */
+  /** 1-based step number. Null reserves the slot in replay; omit for unnumbered chat rows. */
   index?: number | null;
   documentReadStep?: DocumentReadTraceStep;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
@@ -42,24 +45,49 @@ interface TraceEntryRowProps {
   hitlAnswerSummary?: Summary;
   searchMatch?: boolean;
   selected?: boolean;
+  toolStatus?: ToolStatusPresentation;
+  toolActivity?: ToolActivityTiming;
+  onRowDetached?: (row: HTMLDivElement) => void;
 }
 
-function DotStatus({ status }: { status: TraceStatus }) {
-  return <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-label={status} />;
+type TraceDotStatus = TraceStatus | "active" | "muted";
+
+export interface ToolStatusPresentation {
+  label: string;
+  dot?: TraceDotStatus;
+  showInline: boolean;
+}
+
+export function DotStatus({ status, label = status }: { status: TraceDotStatus; label?: string }) {
+  return <span className={`${styles.dot} ${styles[`dot_${status}`]}`} aria-label={label} />;
 }
 
 export function TraceEntryRow({
   entry,
-  index = null,
+  index,
   documentReadStep,
   pendingToolCallIds,
   hitlAnswerSummary,
   searchMatch,
   selected,
+  toolStatus,
+  toolActivity,
+  onRowDetached,
 }: TraceEntryRowProps) {
   const { t } = useTranslation();
   const { openTrace, conversationMessages, attachmentNames } = useTraceDrawer();
   const rowRef = useRef<HTMLDivElement>(null);
+  const setRowRef = useCallback(
+    (row: HTMLDivElement | null) => {
+      rowRef.current = row;
+      if (!row || !onRowDetached) return;
+      return () => {
+        onRowDetached(row);
+        rowRef.current = null;
+      };
+    },
+    [onRowDetached],
+  );
   const status = statusForEntry(entry, pendingToolCallIds);
   const label = entryLabel(entry, (key) => t(key));
   const recordedName = readDocumentTraceName(entry, conversationMessages, attachmentNames);
@@ -69,21 +97,24 @@ export function TraceEntryRow({
   const secondary = secondaryTextForEntry(entry);
   const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
   const skillDisplay = skill ? skillPresentation(t, skill) : null;
+  const numberPrefix = typeof index === "number" ? `${index}. ` : "";
   if (skill)
     return (
       <button
         type="button"
-        className={`${styles.row} ${styles.skillRow}`}
+        className={`${styles.row} ${styles.rowButton}`}
         aria-current={selected || undefined}
-        aria-label={`${index !== null ? `${index}. ` : ""}${label}: ${skillDisplay.title}`}
+        aria-label={`${numberPrefix}${label}: ${skillDisplay.title}`}
         title={skillDisplay.description || skill.name}
         onClick={() => openTrace(entry)}
       >
         <span className={styles.marker}>
           <DotStatus status="ok" />
-          <span className={styles.index} aria-hidden="true">
-            {index ?? ""}
-          </span>
+          {index !== undefined && (
+            <span className={styles.index} aria-hidden="true">
+              {index ?? ""}
+            </span>
+          )}
         </span>
         <span className={styles.label}>{label}</span>
         <span className={styles.primary}>{skillDisplay.title}</span>
@@ -100,24 +131,25 @@ export function TraceEntryRow({
     );
   const isPending = status === "pending";
   const isAwaitingConfirmation = status === "awaiting_confirmation";
-  // The turn-crash line is a solo error-channel entry (execution_error). A
-  // failed or user-cancelled TOOL is a combo whose result is an error — those
-  // keep the red status dot but their own label/text, not the crash wording.
+  // Only solo errors use the turn failure wording.
   const isCrashLine = entry.kind === "solo" && status === "error";
   const isCancelled = isCancelledByUser(entry);
+  const isAttempt = toolStatus !== undefined && toolStatus.dot === undefined;
   const inactive = inactiveHitlStatus(entry);
   const rowText = inactive
     ? t(`rework.hitlPrompt.${inactive}`)
     : primary ||
-      (isCancelled
-        ? t("rework.chatTrace.cancelledByUser")
-        : isAwaitingConfirmation
-          ? t("rework.chatTrace.awaitingConfirmation")
-          : isPending
-            ? t("rework.chatTrace.running")
-            : isCrashLine
-              ? t("rework.chatTrace.turnFailed")
-              : "");
+      (isAttempt || toolStatus?.showInline
+        ? ""
+        : isCancelled
+          ? t("rework.chatTrace.cancelledByUser")
+          : isAwaitingConfirmation
+            ? t("rework.chatTrace.awaitingConfirmation")
+            : isPending
+              ? (toolStatus?.label ?? t("rework.chatTrace.running"))
+              : isCrashLine
+                ? t("rework.chatTrace.turnFailed")
+                : "");
   const readStepText = documentReadStep ? t(`rework.chatTrace.documentReadStep.${documentReadStep}`) : "";
   const accessibleText = [readStepText, documentName || primary, documentName ? rowText : ""]
     .filter(Boolean)
@@ -129,7 +161,14 @@ export function TraceEntryRow({
     ? `${t(`rework.chatTrace.${discriminator.kind}`, { count: discriminator.count })}${discriminator.partial ? ` · ${t("rework.chatTrace.tabular.partialResult")}` : ""}`
     : readStepText;
   const showDocumentNameBelow = Boolean(documentReadStep && documentName);
-  const toolLabel = <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>;
+  const toolLabel = toolActivity ? (
+    <ToolActivityLabel label={label} className={styles.label} {...toolActivity} />
+  ) : (
+    <span className={`${styles.label} ${isCrashLine ? styles.errorText : ""}`}>{label}</span>
+  );
+  const inlineStatus = toolStatus?.showInline && (
+    <span className={`${styles.discriminator} ${styles.toolStatus}`}>{toolStatus.label}</span>
+  );
   const toolDetail = discriminatorText && (
     <span
       className={`${styles.discriminator}${documentReadStep ? ` ${styles.documentDetail} ${styles.documentReadCue}` : ""}`}
@@ -146,15 +185,15 @@ export function TraceEntryRow({
       {documentName || rowText}
     </span>
   );
-
   return (
     <div
-      ref={rowRef}
-      className={`${styles.row} ${hitlAnswerSummary ? styles.hasAnswer : ""} ${showDocumentNameBelow ? styles.documentReadRow : ""}`}
+      ref={setRowRef}
+      data-trace-entry-key={traceEntryKey(entry)}
+      className={`${styles.row} ${isAttempt ? styles.attemptRow : ""} ${hitlAnswerSummary ? styles.hasAnswer : ""} ${showDocumentNameBelow ? styles.documentReadRow : ""}`}
       role="button"
       tabIndex={0}
       aria-current={selected || undefined}
-      aria-label={`${index !== null ? `${index}. ` : ""}${label}${accessibleText ? `: ${accessibleText}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
+      aria-label={`${numberPrefix}${label}${accessibleText ? `: ${accessibleText}` : ""}${toolStatus ? `. ${toolStatus.label}` : ""}${hitlAnswerSummary ? `. ${hitlAnswerSummary.question}: ${hitlAnswerSummary.skipped ? t("rework.hitlPrompt.skipped") : (hitlAnswerSummary.answer ?? "")}` : ""}`}
       onClick={() => openTrace(entry)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -166,19 +205,20 @@ export function TraceEntryRow({
       {/* Own gap from .row's, so the marker cluster (dot + number) can sit
           closer together than the wider spacing before the label. */}
       <div className={styles.marker}>
-        <DotStatus status={status} />
+        {!isAttempt && <DotStatus status={toolStatus?.dot ?? status} label={toolStatus?.label} />}
 
-        {/* Always rendered, empty for unnumbered notes, so the label of every
-            row starts at the same x whether or not it carries a step number. */}
-        <span className={styles.index} aria-hidden="true">
-          {index ?? ""}
-        </span>
+        {index !== undefined && (
+          <span className={styles.index} aria-hidden="true">
+            {index ?? ""}
+          </span>
+        )}
       </div>
 
       {showDocumentNameBelow ? (
         <span className={styles.documentReadLines}>
           <span className={styles.documentReadLine}>
             {toolLabel}
+            {inlineStatus}
             {toolDetail}
           </span>
           {primaryContent}
@@ -186,6 +226,7 @@ export function TraceEntryRow({
       ) : (
         <>
           {toolLabel}
+          {inlineStatus}
           {toolDetail}
           {primaryContent}
         </>
