@@ -211,6 +211,8 @@ created as ordinary project agents when a person associates or applies it; their
 references become `project/<logical name>`. A process never modifies or deletes
 an agent or a document. Team agents a process names join the project only when
 the applying person reads the team and the agent is enabled, as when added by hand.
+An agent enabled later must be added explicitly from the project's Agents page;
+reading a process never adds it.
 
 Any writer finishes, skips or reopens an activity, finishing included when
 deliverables are missing; a reopened done activity is in progress again, a

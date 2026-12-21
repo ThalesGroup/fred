@@ -156,8 +156,6 @@ erDiagram
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_instance" : "agent_instance_id, space_id"
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "result_note_id, agent_instance_id"
 "control_plane.agent_memory_proposal" }o--|| "control_plane.agent_memory_note" : "note_id, agent_instance_id"
-"control_plane.business_process_workspace" |o--|| "control_plane.space" : "space_id"
-"control_plane.business_process_workspace_decision" }o--|| "control_plane.business_process_workspace" : "space_id"
 "control_plane.session_fork_delivery" |o--|| "control_plane.session_metadata" : "session_id"
 "control_plane.session_fork_file" }o--|| "control_plane.session_metadata" : "target_session_id"
 "control_plane.prompt_usage" }o--|| "control_plane.space" : "organization_id"
@@ -249,6 +247,9 @@ erDiagram
   text parent_path
   uuid current_content_id FK
   timestamp_with_time_zone updated_at
+  bigint retrieval_revision
+  timestamp_with_time_zone retrieval_dispatch_at
+  integer retrieval_setbacks
 }
 "control_plane.document_content" {
   uuid id
@@ -1190,37 +1191,6 @@ erDiagram
   text decided_by
   timestamp_with_time_zone decided_at
   uuid result_note_id FK
-}
-"control_plane.business_process_workspace" {
-  uuid space_id FK
-  uuid request_id
-  jsonb request
-  jsonb definition
-  jsonb framework_source
-  text source_content_md
-  integer revision
-  jsonb state
-  jsonb folders
-  jsonb pages
-  text created_by
-  timestamp_with_time_zone created_at
-  timestamp_with_time_zone updated_at
-  uuid instance_id
-}
-"control_plane.business_process_workspace_decision" {
-  uuid id
-  uuid space_id FK
-  uuid request_id
-  jsonb request
-  text title
-  text outcome
-  text comment
-  text__ contexts
-  jsonb evidence
-  text actor_user_id
-  timestamp_with_time_zone decided_at
-  integer workspace_revision
-  jsonb snapshot
 }
 "cp_read.document_visibility" {
   uuid document_id
