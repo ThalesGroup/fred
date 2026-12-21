@@ -32,8 +32,9 @@ Start a multi-step agent task. When an assistant progress message arrives before
 a tool round, verify that the confirmed message appears above the compact activity
 it closes. Confirm the completed activity title is short, with the tool count
 and recorded duration beside it. Expand a section to inspect its individual
-calls, action icons and outcomes. Verify that each overlapping tool sequence
-and its running rows have a wave, that the wave continues between calls
+calls, action icons and outcomes. Verify that only the latest running tool
+appears in the header and each active tool row has a wave in the expanded
+list. Check that the wave continues between calls
 and while an overlapping call is outstanding, then stops during reply prose
 after the last result. On a section containing reasoning, open the brain icon on the right and check that all of its reasoning
 appears in the right-hand panel with the associated tool rows, including retries

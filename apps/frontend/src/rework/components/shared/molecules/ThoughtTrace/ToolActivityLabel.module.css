@@ -16,7 +16,7 @@
 
 .activity {
   --wave-strength: 0.35;
-  --wave-fade-strength: 1;
+  --wave-opacity: 0.85;
   --ink-reflection: color-mix(in srgb, var(--gradient-spectrum-peach), white 38%);
   color: var(--on-surface);
 }
@@ -24,13 +24,13 @@
 /* Hover and keyboard focus use a tinted row background. */
 :where(button, [role="button"]):is(:hover, :focus-visible) .activity {
   --wave-strength: 0.16;
-  --wave-fade-strength: 0.16;
+  --wave-opacity: 0.95;
 }
 
 @media (prefers-contrast: more) {
   .activity {
     --wave-strength: 0.16;
-    --wave-fade-strength: 0.16;
+    --wave-opacity: 0.95;
   }
 }
 
@@ -52,12 +52,11 @@
   0%,
   24%,
   100% {
+    opacity: 1;
     color: var(--on-surface);
   }
-  /* Match the chat surface before revealing the glyph through the spectrum. */
-  3.2%,
-  4.8% {
-    color: color-mix(in srgb, var(--on-surface), var(--surface-main) calc(100% * var(--wave-fade-strength)));
+  4% {
+    opacity: var(--wave-opacity);
   }
   7.5% {
     color: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(100% * var(--wave-strength)));

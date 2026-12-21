@@ -175,7 +175,11 @@ exchange has a confirmed final reply and is no longer running, one **Work
 steps** disclosure immediately before the final reply folds the activities and
 progress prose across all its display segments, including those preceding user
 clarifications. The display segments retain their position relative to user
-messages and their individual disclosure choices.
+messages and their individual disclosure choices. The work segments shrink
+and fade together on completion or manual collapse. They stop receiving
+input immediately. Manual expansion restores the segments with the reverse
+transition. Search reveals its match immediately. Reduced motion skips both
+transitions.
 The clarifications, final answer and its outputs remain visible. Incomplete and paused exchanges keep
 their work accessible, and a search hit opens the fold containing the match.
 The active section
@@ -184,7 +188,7 @@ shows its current status:
 | State | Label |
 | --- | --- |
 | Before a tool starts | Thinking... |
-| Tool running | All still-running tool sequences |
+| Tool running | Most recently started tool that is still running |
 | Between calls in an open activity | Latest tool name, animated |
 | Calls settled, reply streaming | Latest tool name, static |
 | Approval pause | Awaiting confirmation |
@@ -223,13 +227,13 @@ expanded. The timing tooltip identifies the recorded duration.
 
 ### 1.4 Activity line
 
-The chat uses the localized labels for each tool sequence with an outstanding
-call, including calls shown elsewhere in the chat. Consecutive starts of the
-same tool keep one header label, and distinct overlapping sequences have their
-own label and animation phase. Thinking and each newly
-started tool's label appear letter by letter within half a second. A subtle wave
-passes briefly through the actual chat surface colour in both light and dark
-themes, then reveals the glyph through an apricot reflection and the chat
+The header shows one localized tool name. If calls overlap, it follows the
+most recently started tool that is still running. The expanded list shows
+the individual calls on separate rows. Consecutive starts of the same tool
+keep one header label and animation phase. Thinking and each newly
+started tool's label appear letter by letter within half a second. Each wave
+briefly lowers glyph opacity to 85% in both light and dark themes. The
+colours move through an apricot reflection and the chat
 gradient's cyan, indigo, peach and rose stops. The accent colours mix into
 the normal text colour at a maximum of 35% in a 2.2-second loop. The same wave
 travels from the activity header to visible running calls with a delay at each
@@ -238,8 +242,8 @@ The first call of each tool run sets the phase, including when details
 open mid-call or a retry joins a later pass.
 The wave continues while any tool call in the activity is running and between
 calls in an open activity before visible assistant prose arrives. When parallel
-calls finish out of order, each settled sequence leaves the active labels while
-the other sequences keep their animation. A
+calls finish out of order, the header falls back to the latest outstanding
+sequence and each running row keeps its animation. A
 section closed by a progress message retains its animation until its pending
 calls settle. After the last result, the tool label becomes static when the
 assistant starts writing its response. The individual call rows become static

@@ -87,9 +87,9 @@ confirmed progress message appears above the activity it closes. Once its calls 
 title describes the main actions, such as **Searching and reading** or
 **Creating deliverables**. The next tool starts a new activity line, even when
 it uses the same tool. Once the final reply is ready, a single **Work steps**
-disclosure immediately above the reply folds the activities and their progress
-messages, including work before a clarification. Your clarifications stay visible. Select **Work steps** to
-revisit the activity history.
+disclosure immediately above the reply groups the activities and progress
+messages, including work before a clarification. It opens and closes smoothly.
+Your clarifications stay visible. Select **Work steps** to revisit the activity history.
 
 Until the first progress message, the collapsed activity shows the beginning
 of the latest available reasoning. The first three lines remain readable as
@@ -97,11 +97,14 @@ more text arrives. Select the preview to open the full reasoning in the side
 panel. The preview returns when the panel closes, while the activity is still
 live and collapsed. Progress messages then take over.
 
-A subtle colour wave moves across Thinking and each running tool's label,
-briefly blending letters into the chat background before they reappear. The
-wave continues through the running calls in the expanded activity. It stays active
+When calls overlap, the header shows only the most recently started tool
+that is still running. Expand the activity to see each call on its own row.
+
+A subtle colour wave moves across Thinking, the tool name and each running
+call in the expanded activity. Letters stay readable as the wave passes. It stays active
 between calls and while any overlapping call is still running. The label
 becomes static when the reply starts arriving after the last result.
+With reduced motion enabled, labels stay still and the steps open and close immediately.
 
 The completed title shows the number of calls and the recorded duration in
 smaller text beside it. Expand an activity to see all its tool calls in order.

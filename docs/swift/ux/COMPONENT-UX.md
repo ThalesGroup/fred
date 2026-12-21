@@ -731,20 +731,19 @@ _(none)_
 
 The chat shows compact activity lines between assistant progress messages and
 before the final answer. The current line starts with Thinking, shows the
-still-running tool sequences, and switches to Awaiting confirmation for an approval pause. A
+most recently started tool that is still running, and switches to Awaiting confirmation for an approval pause. A
 progress message or the end of the turn closes the activity. A confirmed progress
 message appears above the activity it closes. Once its calls
 settle, it displays a concise action title with the tool count and recorded
 duration in smaller text beside it. Thinking and each newly started tool's name appear letter by letter,
-then each pass briefly blends the text into the chat surface before an apricot
-reflection and the chat gradient's cyan, indigo, peach and rose stops reveal
-it again. The surface colour follows the light or dark theme. Each accent
+then each pass briefly lowers letter opacity to 85% as an apricot reflection
+leads into the chat gradient's cyan, indigo, peach and rose stops. Each accent
 mixes into the normal text colour at a maximum of 35%, and the wave repeats
 every 2.2 seconds.
 Opening the activity shows the same wave on its running tool calls, staggered
 from the header to the call. Retries keep the current activity label and join
-the same animation phase. Each distinct overlapping sequence has its own
-animated header label, synchronized with its running rows. An open activity keeps its wave between tool calls
+the same animation phase. The header shows one label, even when calls overlap.
+Each active row in the expanded list keeps its own wave. An open activity keeps its wave between tool calls
 until visible reply prose arrives. Parallel calls and late results keep their
 activity animated until every call has settled, even across a progress-message
 boundary. The header becomes static while the assistant writes the reply after
@@ -2189,8 +2188,11 @@ The progress messages persist with the
 original trace and history ranks. On confirmed completion, a single **Work steps**
 disclosure immediately before the final answer folds the activity lines and
 progress messages across all display segments of the same exchange, including
-those before a clarification. Expanded
-work is slightly inset and retains its position relative to user messages. Earlier user
+those before a clarification. On completion and manual collapse, the segments
+shrink together over 300 ms and fade out over 200 ms. Manual expansion reverses
+the transition. Reduced motion and search navigation skip the animation.
+Expanded work is slightly inset and retains its position
+relative to user messages. Earlier user
 messages, the final answer, sources, artifacts and the usage footer stay visible.
 Expanding the steps restores the activity disclosure choices. Interrupted
 and paused exchanges keep their work visible, and search navigation opens the

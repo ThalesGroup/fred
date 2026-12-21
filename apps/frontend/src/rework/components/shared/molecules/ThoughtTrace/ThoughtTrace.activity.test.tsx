@@ -32,9 +32,7 @@ beforeAll(async () => {
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
-      /^rework\.chatTrace\.(thinking|summary|activitySummary\.|toolLabels\.capabilities\.documents\.|toolStatus\.)/.test(
-        key,
-      )
+      /^rework\.chatTrace\.(thinking|summary|activitySummary\.|toolLabels\.|toolStatus\.)/.test(key)
         ? labels.t(key, options)
         : key,
     i18n: labels,
@@ -175,7 +173,7 @@ describe("chat activity trace", () => {
     expect(header().querySelector('[class*="activityMetrics"]')?.textContent).toBe("3 tools (700ms)");
   });
 
-  it("reveals every active tool and keeps the same letters through retries and late results", () => {
+  it("shows only the latest active tool and keeps its letters through retries and late results", () => {
     const first = call("read-1", "read_document");
     const retry = call("read-2", "read_document");
     const overlap = call("summarize", "summarize_document");
@@ -203,9 +201,9 @@ describe("chat activity trace", () => {
 
     show([...calls, overlap], active);
     const nextLetters = letters("summarize");
-    expect(letters("read-1")[0]).toBe(firstLetters[0]);
+    expect(letters("read-1")).toHaveLength(0);
     expect(nextLetters).not.toHaveLength(0);
-    expect(status().textContent).toBe("Reading a document, Summarizing a document");
+    expect(status().textContent).toBe("Summarizing a document");
     expect(document.activeElement).toBe(toggle);
 
     show([...calls, overlap, result("read-2", true), first], active);
@@ -220,7 +218,7 @@ describe("chat activity trace", () => {
     expect(revealDelay(longLabel[longLabel.length - 1]) - revealDelay(longLabel[0])).toBeLessThanOrEqual(432);
   });
 
-  it("animates every parallel run and its pending calls with their own cascade timing", () => {
+  it("shows one header and animates every parallel call in the open disclosure", () => {
     const read = call("read", "read_document");
     const start = Date.parse(read.timestamp);
     const now = vi.spyOn(Date, "now").mockReturnValue(start + 300);
@@ -229,15 +227,19 @@ describe("chat activity trace", () => {
     const active = { alwaysExpanded: false, replyTextVisible: true };
     const waveDelay = (row: ParentNode) =>
       Number.parseFloat(row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",")[1]);
-    show(messages, active);
     const run = (id: string) => header().querySelector<HTMLElement>(`[data-tool-run-id="${id}"]`)!;
-    expect(run("read").querySelector(glyphs)).not.toBeNull();
-    expect(run("summary").querySelector(glyphs)).not.toBeNull();
+    show([read], active);
     const readWave = waveDelay(run("read"));
+    show(messages, active);
+    expect(run("read")).toBeNull();
+    expect(header().querySelectorAll("[data-tool-run-id]")).toHaveLength(1);
+    expect(toolRow("read")).toBeNull();
+    expect(toolRow("summary")).toBeNull();
     const summaryWave = waveDelay(run("summary"));
     const summaryLetter = run("summary").querySelector(glyphs);
     now.mockReturnValue(start + 800);
     act(() => header().click());
+    expect(run("read")).toBeNull();
     expect(waveDelay(toolRow("read")!) + 500 - readWave).toBe(155);
     expect(waveDelay(toolRow("summary")!) + 500 - summaryWave).toBe(155);
     show([...messages, result("read", true)], active);
@@ -247,6 +249,18 @@ describe("chat activity trace", () => {
     expect(toolRow("summary")?.querySelector(glyphs)).not.toBeNull();
     show([...messages, result("read", true), result("summary", true)], active);
     expect(host.querySelector(glyphs)).toBeNull();
+  });
+
+  it("uses the current call's label when parallel file reads serve different purposes", () => {
+    const read = (id: string, path: string) =>
+      message("tool_call", [{ type: "tool_call", call_id: id, name: "read_file", args: { file_path: path } }]);
+    const instructions = read("skill", "/skills/meeting-minutes/references/model.md");
+    const file = read("file", "/workspace/report.csv");
+    const active = { alwaysExpanded: false };
+    show([instructions, file], active);
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading a file");
+    show([instructions, file, result("file", true)], active);
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading instructions");
   });
 
   it("shows a stable live preview before progress, and opens the complete activity from its brain", () => {

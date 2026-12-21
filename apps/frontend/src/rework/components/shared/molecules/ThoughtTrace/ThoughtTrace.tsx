@@ -130,13 +130,10 @@ export function ThoughtTrace({
     () => (activityMode && activeTurn ? toolActivityRuns(messages, pendingToolCallIds) : undefined),
     [messages, pendingToolCallIds, activityMode, activeTurn],
   );
-  const hasRunningCalls = Boolean(toolRuns?.running.length);
+  const hasRunningCalls = Boolean(toolRuns?.runningCallStarts.size);
   const running = activityMode ? !done || hasRunningCalls : summary.running;
   const showLiveActivity = activityMode && activeTurn && running && !summary.awaitingConfirmation;
-  const liveLabels = useMemo(() => {
-    const calls = showLiveActivity && toolRuns ? (hasRunningCalls ? toolRuns.running : [toolRuns.latest]) : [];
-    return calls.map((call) => ({ call, label: entryLabel({ kind: "combo", call }, (key) => t(key)) }));
-  }, [showLiveActivity, toolRuns, hasRunningCalls, t]);
+  const liveRun = showLiveActivity ? toolRuns?.header : undefined;
   const animateActivity =
     showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
   const [thinkingStartedAt] = useState(() => new Date(Date.now()).toISOString());
@@ -144,11 +141,11 @@ export function ThoughtTrace({
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
   const label = useMemo(() => {
     if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
-    if (liveLabels.length) return liveLabels.map(({ label }) => label).join(", ");
+    if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
     if (running) return t("rework.chatTrace.thinking");
     if (activityMode) return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
     return metrics || t("rework.chatTrace.details");
-  }, [summary.awaitingConfirmation, liveLabels, running, activityMode, entries, initialSkillCount, locale, metrics, t]);
+  }, [summary.awaitingConfirmation, liveRun, running, activityMode, entries, initialSkillCount, locale, metrics, t]);
   const traceId = useId();
   const labelId = `${traceId}-label`;
   const metricsId = `${traceId}-metrics`;
@@ -231,40 +228,44 @@ export function ThoughtTrace({
     );
   };
 
-  const summaryText =
-    liveLabels.length > 0 ? (
-      <span className={styles.liveTools}>
-        {liveLabels.map(({ call, label }) => (
-          <span key={toolCallId(call)} className={styles.liveTool} data-tool-run-id={toolCallId(call)}>
-            <span className={styles.toolIcon}>
-              <ToolTraceIcon entry={{ kind: "combo", call }} />
-            </span>
-            {animateActivity ? (
-              <ToolActivityLabel label={label} className={styles.summary} runStartedAt={call.timestamp} depth={0} />
-            ) : (
-              <span className={styles.summary} aria-hidden="true">
-                {label}
-              </span>
-            )}
-          </span>
-        ))}
+  const summaryText = liveRun ? (
+    <span
+      key={toolCallId(liveRun.firstCall)}
+      className={styles.liveTool}
+      data-tool-run-id={toolCallId(liveRun.firstCall)}
+    >
+      <span className={styles.toolIcon}>
+        <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} />
       </span>
-    ) : animateActivity ? (
-      <ToolActivityLabel
-        key="thinking"
-        label={label}
-        className={styles.summary}
-        runStartedAt={thinkingStartedAt}
-        depth={0}
-      />
-    ) : (
-      <span
-        className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}
-        aria-hidden={activityMode || undefined}
-      >
-        {label}
-      </span>
-    );
+      {animateActivity ? (
+        <ToolActivityLabel
+          label={label}
+          className={styles.summary}
+          runStartedAt={liveRun.firstCall.timestamp}
+          depth={0}
+        />
+      ) : (
+        <span className={styles.summary} aria-hidden="true">
+          {label}
+        </span>
+      )}
+    </span>
+  ) : animateActivity ? (
+    <ToolActivityLabel
+      key="thinking"
+      label={label}
+      className={styles.summary}
+      runStartedAt={thinkingStartedAt}
+      depth={0}
+    />
+  ) : (
+    <span
+      className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}
+      aria-hidden={activityMode || undefined}
+    >
+      {label}
+    </span>
+  );
   const headerContent = (
     <>
       {(canExpand || (activityMode && !alwaysExpanded)) && (

@@ -839,15 +839,17 @@ export function toolStatusKey(
   return turnOpen ? "running" : "interrupted";
 }
 
-// Keep the start of each running tool sequence, even when its calls overlap another sequence.
+type ToolRunCall = { call: ChatMessage; firstCall: ChatMessage };
+
+// Use the latest active call for the label, and the first call for stable timing across retries.
 export function toolActivityRuns(
   messages: readonly ChatMessage[],
   pendingToolCallIds?: readonly string[] | null,
-): { latest: ChatMessage; running: ChatMessage[]; runningCallStarts: ReadonlyMap<string, string> } | undefined {
+): { header: ToolRunCall; runningCallStarts: ReadonlyMap<string, string> } | undefined {
   const seenCallIds = new Set<string>();
   const results = new Map<string, ChatMessage>();
   let firstCall: ChatMessage | undefined;
-  const calls: { call: ChatMessage; firstCall: ChatMessage }[] = [];
+  const calls: ToolRunCall[] = [];
   for (const message of messages) {
     if (isToolResult(message)) {
       results.set(toolResultId(message), message);
@@ -863,18 +865,19 @@ export function toolActivityRuns(
     }
     calls.push({ call: message, firstCall });
   }
-  if (!firstCall) return undefined;
-  const runningRuns = new Map<string, ChatMessage>();
+  const latest = calls[calls.length - 1];
+  if (!latest) return undefined;
+  let latestRunning: ToolRunCall | undefined;
   const runningCallStarts = new Map<string, string>();
   for (const run of calls) {
     const callId = toolCallId(run.call);
     const entry: ToolEntry = { kind: "combo", call: run.call, result: results.get(callId) };
     if (toolStatusKey(entry, true, pendingToolCallIds) === "running") {
-      runningRuns.set(toolCallId(run.firstCall), run.firstCall);
+      latestRunning = run;
       runningCallStarts.set(callId, run.firstCall.timestamp);
     }
   }
-  return { latest: firstCall, running: [...runningRuns.values()], runningCallStarts };
+  return { header: latestRunning ?? latest, runningCallStarts };
 }
 
 // A "tool_use" thought is a synthetic bookkeeping block the runtime opens/closes

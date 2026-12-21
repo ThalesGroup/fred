@@ -94,8 +94,9 @@ appels se terminent, un libellé court présente ses actions principales, par
 exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
 réponse finale est prête, un seul volet **Étapes de travail** juste au-dessus
-de la réponse replie les activités et leurs messages d'avancement, y compris le travail effectué avant une
-clarification. Vos précisions restent visibles. Dépliez **Étapes de travail**
+de la réponse regroupe les activités et leurs messages d'avancement, y compris
+le travail effectué avant une clarification. Le volet s'ouvre et se ferme
+en douceur. Vos précisions restent visibles. Dépliez **Étapes de travail**
 pour retrouver l'historique des activités.
 
 Jusqu'au premier message d'avancement, l'activité repliée affiche le début du
@@ -105,11 +106,17 @@ complet dans le panneau latéral. L'aperçu revient à la fermeture du panneau s
 l'activité reste en cours et repliée. Ensuite, les messages d'avancement prennent
 le relais.
 
-Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de chaque outil en cours. Les lettres se fondent brièvement dans le fond du chat
-avant de réapparaître. La vague se poursuit jusqu'aux appels actifs dans le détail déplié. Elle continue
+Lorsque plusieurs outils travaillent en parallèle, l'en-tête affiche
+uniquement le dernier outil démarré encore actif. Dépliez l'activité pour
+voir chaque appel sur sa propre ligne.
+
+Une vague de couleurs discrète parcourt le libellé Réflexion en cours,
+le nom de l'outil et chaque appel actif dans le détail déplié. Les lettres
+restent lisibles au passage de la vague. Elle continue
 entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
 devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
+Si vous avez activé la réduction des animations, les libellés restent fixes
+et le volet s'ouvre et se ferme immédiatement.
 
 Le nombre d'appels et la durée enregistrée figurent en petit à côté du libellé
 de l'activité terminée. Dépliez une activité pour voir tous ses appels d'outils
