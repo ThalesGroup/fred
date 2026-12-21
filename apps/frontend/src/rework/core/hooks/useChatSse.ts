@@ -55,6 +55,7 @@ import type {
   TurnPersistedEvent,
 } from "../../../slices/runtime/runtimeOpenApi";
 import {
+  hasToolCall,
   isOptimisticCancelledToolResult,
   shouldClearStreamingDeltas,
   toolResultCallId,
@@ -404,10 +405,12 @@ export function useChatSse(
   callbacksRef.current = params;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [waitResponse, setWaitResponse] = useState(false);
+  const [preparingContent, setPreparingContent] = useState(false);
 
   const host = useMemo<TurnHost>(
     () => ({
       read: () => messagesRef.current,
+      setPreparingContent,
       write: (next) => {
         messagesRef.current = next;
         setMessages([...next]);
@@ -519,6 +522,7 @@ export function useChatSse(
         detachedCallbacks: {},
       };
       liveTurnRef.current = turn;
+      setPreparingContent(false);
       registerTurn(turn);
       return turn;
     },
@@ -536,6 +540,7 @@ export function useChatSse(
       abortRef.current = turn.controller;
       turnSessionRef.current = sessionId;
       setAll(turn.messages);
+      setPreparingContent(Boolean(turn.preparingContent));
       setWaitResponse(true);
       return true;
     },
@@ -594,6 +599,20 @@ export function useChatSse(
       const { onAwaitingHuman, onBindDraftAgentToSessionId, onTurnPersisted, onSessionTitle, onTurnRejected, onError } =
         turnCallbacks(turn);
       const ts = new Date().toISOString();
+
+      // This hint belongs to the stream, including when another view adopts it.
+      if (
+        turn.preparingContent &&
+        (turn.terminal ||
+          event.kind === "assistant_delta" ||
+          event.kind === "steered_user_message" ||
+          event.kind === "node_error" ||
+          ((event.kind === "tool_call" || event.kind === "tool_result") &&
+            !hasToolCall(readTurnMessages(turn), sessionId, exchangeId, event.call_id)))
+      ) {
+        turn.preparingContent = false;
+        turn.host?.setPreparingContent(false);
+      }
 
       const emit = (msg: ChatMessage) => {
         const messages = upsertOne(readTurnMessages(turn), msg);
@@ -1054,6 +1073,11 @@ export function useChatSse(
         }
 
         case "status":
+          if (event.status === "preparing_content" && !turn.terminal) {
+            turn.preparingContent = true;
+            turn.host?.setPreparingContent(true);
+            break;
+          }
           if (event.skill_load) {
             const alreadyLoaded = readTurnMessages(turn).some(
               (message) =>
@@ -1169,11 +1193,10 @@ export function useChatSse(
           readError = error;
         },
       );
-      let terminal = false;
       try {
         for await (const event of frames) {
           if (["final", "awaiting_human", "execution_interrupted", "execution_error"].includes(event.kind)) {
-            terminal = true;
+            turn.terminal = true;
             turn.traceStopTarget = undefined;
           }
           processEvent(event, { exchangeId, turn, rankRef, deltaRankRef });
@@ -1184,7 +1207,7 @@ export function useChatSse(
       } finally {
         turn.traceStopTarget = undefined;
       }
-      if (!terminal) reportInterruption(readError);
+      if (!turn.terminal) reportInterruption(readError);
     },
     [i18n, processEvent],
   );
@@ -2042,11 +2065,13 @@ export function useChatSse(
   return {
     messages,
     waitResponse,
+    // Stop the activity on the terminal frame. The composer stays locked until the stream drains.
     streamingExchangeId:
-      waitResponse && liveTurnRef.current?.controller === abortRef.current
+      waitResponse && !liveTurnRef.current?.terminal && liveTurnRef.current?.controller === abortRef.current
         ? (liveTurnRef.current?.exchangeId ?? null)
         : null,
     waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
+    preparingContent: waitResponse && preparingContent,
     chatControls,
     capabilityPreparation:
       capabilityPreparation?.teamId === teamId && capabilityPreparation?.agentInstanceId === agentInstanceId

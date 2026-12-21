@@ -82,12 +82,18 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  vi.useRealTimers();
   host.remove();
   vi.unstubAllGlobals();
 });
 
-async function render(messages: ChatMessage[], streaming: boolean, searchMatchProgressRank?: number) {
-  const rows = toThreadMessages(messages, streaming);
+async function render(
+  messages: ChatMessage[],
+  streaming: boolean,
+  searchMatchProgressRank?: number,
+  preparingContent = false,
+) {
+  const rows = toThreadMessages(messages, streaming, undefined, [], undefined, preparingContent);
   await act(async () =>
     root.render(
       <TraceDrawerProvider value={{ openTrace }}>
@@ -110,6 +116,7 @@ async function render(messages: ChatMessage[], streaming: boolean, searchMatchPr
                   sources={turn.sources}
                   uiParts={turn.uiParts}
                   isStreaming={turn.isStreaming}
+                  streamPhase={turn.streamPhase}
                   workDisclosure={workDisclosure}
                   isIntermediateReply={turn.isIntermediateReply}
                   searchMatch={
@@ -151,6 +158,85 @@ const toolRow = (id: string) => host.querySelector<HTMLElement>(`[role="button"]
 const progressRows = () => [...host.querySelectorAll("p")];
 
 describe("assistant progress messages", () => {
+  const provisional = (text: string) =>
+    message(4, {
+      parts: [{ type: "text", text }],
+      metadata: { extras: { streaming_delta: true } },
+    });
+  const statusLabels = () => [...host.querySelectorAll('[aria-live="polite"]')].map((node) => node.textContent);
+
+  it("shows a single wave below paused prose and replaces it with preparation and the actual tool", async () => {
+    vi.useFakeTimers();
+    const text = "I'll prepare a presentation.";
+    const previous = [user, call(1, "read"), result(2, "read")];
+    const messages = [...previous, provisional(text)];
+    await render(messages, true);
+    await act(async () => vi.advanceTimersByTime(1499));
+    expect(statusLabels()).not.toContain("rework.chatTrace.thinking");
+    await act(async () => vi.advanceTimersByTime(1));
+    expect(statusLabels().pop()).toBe("rework.chatTrace.thinking");
+    const waiting = progressRows()[0].nextElementSibling!;
+    expect(waiting.querySelector('[class*="activityLetter"]')).not.toBeNull();
+    await render(messages, true, undefined, true);
+    expect(progressRows()[0].nextElementSibling).toBe(waiting);
+    expect(statusLabels().pop()).toBe("rework.chatTrace.preparingContent");
+    expect(headers()).toHaveLength(1);
+    await render([...previous, thought(5, "progress", text, true), call(6, "deck", "build_presentation")], true);
+    expect(statusLabels()).not.toContain("rework.chatTrace.preparingContent");
+    expect(headers()).toHaveLength(2);
+    expect(headers()[1].querySelector('[data-tool-run-id="deck"]')).not.toBeNull();
+  });
+
+  it("cancels the silence timer on resumed text, a real parallel call or a confirmed answer", async () => {
+    vi.useFakeTimers();
+    const thinking = "rework.chatTrace.thinking";
+    await render([user, provisional("First")], true);
+    await act(async () => vi.advanceTimersByTime(1500));
+    expect(statusLabels()).toEqual([thinking]);
+    await render([user, provisional("First sentence.")], true);
+    expect(statusLabels()).not.toContain(thinking);
+    await render([user, call(1, "parallel"), call(2, "read"), result(3, "read"), provisional("First sentence.")], true);
+    await act(async () => vi.advanceTimersByTime(1500));
+    expect(statusLabels()).not.toContain(thinking);
+    await render(
+      [user, call(1, "parallel"), result(2, "parallel"), message(4, { parts: [{ type: "text", text: "Done." }] })],
+      true,
+    );
+    await act(async () => vi.advanceTimersByTime(1500));
+    expect(statusLabels()).not.toContain(thinking);
+  });
+
+  it("keeps the reasoning preview during prose and stops waiting when the turn ends", async () => {
+    vi.useFakeTimers();
+    const messages = [user, thought(1, "plan", "Check the facts."), provisional("Draft")];
+    await render(messages, true);
+    expect(host.textContent).toContain("Check the facts.");
+    await act(async () => vi.advanceTimersByTime(1500));
+    expect(statusLabels().filter((label) => label === "rework.chatTrace.thinking")).toHaveLength(1);
+    await render(
+      [...messages, message(3, { role: "system", channel: "error", parts: [{ type: "text", text: "Error" }] })],
+      false,
+    );
+    await act(async () => vi.advanceTimersByTime(1500));
+    expect(host.textContent).toContain("Draft");
+    expect(statusLabels()).not.toContain("rework.chatTrace.thinking");
+    await render([user, message(4, { parts: [{ type: "text", text: "Done." }] })], true);
+    expect(statusLabels()).toEqual([]);
+  });
+
+  it("reuses the current activity for preparation without creating a disclosure or a saved step", async () => {
+    await render([user], true, undefined, true);
+    expect(statusLabels()).toEqual(["rework.chatTrace.preparingContent"]);
+    expect(headers()).toHaveLength(0);
+    expect(host.querySelector('[class*="activityLetter"]')).not.toBeNull();
+    await render([user, call(1, "deck", "build_presentation")], true);
+    expect(statusLabels()).not.toContain("rework.chatTrace.preparingContent");
+    expect(headers()).toHaveLength(1);
+    await render([user, message(2, { parts: [{ type: "text", text: "Done." }] })], false, undefined, true);
+    expect(statusLabels()).toEqual([]);
+    expect(workToggles()).toHaveLength(0);
+  });
+
   it("places confirmed progress before its independently collapsible activity", async () => {
     const first = call(2, "first");
     const initial = [user, thought(1, "intro", "Plan the first read."), first];

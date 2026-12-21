@@ -29,7 +29,7 @@ const REVEAL_LEVEL_DELAY_MS = 55;
 const WAVE_LEVEL_DELAY_MS = 155;
 
 export interface ToolActivityTiming {
-  runStartedAt: string;
+  runStartedAt?: string;
   attemptStartedAt?: string;
   depth: 0 | 1;
 }
@@ -39,7 +39,8 @@ interface ToolActivityLabelProps extends ToolActivityTiming {
   className: string;
 }
 
-function animationStart(timestamp: string, mountedAt: number): number {
+function animationStart(timestamp: string | undefined, mountedAt: number): number {
+  if (!timestamp) return mountedAt;
   const parsed = Date.parse(timestamp);
   return Number.isFinite(parsed) ? Math.min(parsed, mountedAt) : mountedAt;
 }

@@ -339,6 +339,7 @@ export function toThreadMessages(
   forkFinalRank?: number | null,
   forkAttachments: readonly SessionAttachment[] = [],
   streamingExchangeId?: string | null,
+  preparingContent = false,
 ): ThreadMessage[] {
   const inheritedLocalDocuments = new Set<string>();
   const attachedIds = new Set(forkAttachments.map((file) => file.attachmentId));
@@ -664,6 +665,7 @@ export function toThreadMessages(
       // Raw retention (#1977): every ui_part — link, geo, capability kinds,
       // and kinds this build does not know — survives into the view model.
       const lastFinal = finalMessages[finalMessages.length - 1];
+      const live = streamingHere && !finalMessages.some(isIntermediateAssistantReply);
       const forkExchangeId = lastFinal?.metadata?.extras?.fork_exchange_id;
       const completedReplyRank = origin
         ? (completedReplies.get(origin) ?? null)
@@ -682,7 +684,13 @@ export function toThreadMessages(
           ? { inheritedLocalDocuments }
           : {}),
         text: finalMessages.map(dialogueText).join(""),
-        isStreaming: streamingHere && !finalMessages.some(isIntermediateAssistantReply),
+        isStreaming: live,
+        streamPhase:
+          live && preparingContent
+            ? "preparing_content"
+            : live && lastFinal && hasStreamingDeltaFlag(lastFinal)
+              ? "provisional_reply"
+              : undefined,
         isIntermediateReply: lastFinal ? isIntermediateAssistantReply(lastFinal) : false,
         completedReplyRank,
         traceMessages,
@@ -704,6 +712,7 @@ export function toThreadMessages(
       workGroupId: streamingExchangeId,
       role: "assistant",
       isStreaming: true,
+      streamPhase: preparingContent ? "preparing_content" : undefined,
       completedReplyRank: null,
       text: "",
       traceMessages: [],

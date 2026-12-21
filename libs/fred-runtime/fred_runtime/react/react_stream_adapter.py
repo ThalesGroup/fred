@@ -243,6 +243,7 @@ class StreamChunkDecode:
     text_before_reference: str = ""
     text_after_reference: str = ""
     relay_origin: RelayFrameOrigin | None = None
+    tool_call_names: tuple[str, ...] = ()
 
 
 def is_internal_summary_stream(raw_event: object) -> bool:
@@ -325,9 +326,15 @@ def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
     text = content_to_text(chunk.content, out_fragments=fragments)
     origin = get_relay_frame_origin(chunk)
     if chunk.tool_calls or chunk.tool_call_chunks:
-        # A single provider frame can carry both reasoning and a tool call.
+        # A named start can precede a long sequence of private argument fragments.
         return StreamChunkDecode(
-            thought_fragments=tuple(fragments), relay_origin=origin
+            thought_fragments=tuple(fragments),
+            relay_origin=origin,
+            tool_call_names=tuple(
+                name for call in chunk.tool_call_chunks if (name := call.get("name"))
+            )
+            if chunk.chunk_position != "last"
+            else (),
         )
     return StreamChunkDecode(
         thought_fragments=tuple(fragment for fragment in fragments if fragment),

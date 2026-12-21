@@ -195,8 +195,7 @@ it("keeps an opened turn open and starts the next turn collapsed", async () => {
 
   const preamble = message(4, { parts: [{ type: "text", text: "I'll read the document first." }] });
   await render([user, preamble], true);
-  expect(host.querySelector('[aria-live="polite"]')).toBe(status);
-  expect(status.textContent).toBe("rework.chatTrace.thinking");
+  expect(host.querySelector('[aria-live="polite"]')).toBeNull();
 
   const firstCall = message(7, {
     channel: "tool_call",

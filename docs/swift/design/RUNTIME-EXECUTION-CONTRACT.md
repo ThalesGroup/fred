@@ -5916,6 +5916,16 @@ answer, approval and model-context semantics are unchanged. Conversation search
 includes the explicitly marked assistant text. Technical replay and OpenAI
 compatibility retain the existing thought projection.
 
+**Live content preparation.** The shared ReAct and Deep executor emits one
+`status` event with `status="preparing_content"` per model round when a
+top-level streamed call names an available content tool. The allowlist in
+`react_runtime.py` covers presentation, spreadsheet, document, HTML and
+technical diagram creation. The signal carries no arguments or tool name.
+It reserves no history rank and has no effect on tool counts, timing, approval
+or execution. Providers that only emit completed messages can skip this phase.
+Clients can ignore the status. The completed model message remains the sole
+source of confirmed progress and actual tool calls.
+
 ### 8.74 ✅ ReAct tool-result classification and user-facing error text converge at one shared trust boundary (2026-09-07)
 
 **What.** `react_runtime.py`'s `is_error` derivation is a true OR of both

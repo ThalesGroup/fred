@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useId, useMemo, useState } from "react";
+import { useCallback, useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -62,6 +62,7 @@ interface ThoughtTraceProps {
   activityMode?: boolean;
   turnOpen?: boolean;
   replyTextVisible?: boolean;
+  preparingContent?: boolean;
   showCollapsedReasoningPreview?: boolean;
   showInitialSkillPins?: boolean;
   showActivityTourAnchor?: boolean;
@@ -102,6 +103,7 @@ export function ThoughtTrace({
   activityMode = false,
   turnOpen,
   replyTextVisible = false,
+  preparingContent = false,
   showCollapsedReasoningPreview = true,
   showInitialSkillPins = true,
   showActivityTourAnchor = true,
@@ -133,19 +135,32 @@ export function ThoughtTrace({
   const hasRunningCalls = Boolean(toolRuns?.runningCallStarts.size);
   const running = activityMode ? !done || hasRunningCalls : summary.running;
   const showLiveActivity = activityMode && activeTurn && running && !summary.awaitingConfirmation;
-  const liveRun = showLiveActivity ? toolRuns?.header : undefined;
+  const preparing = showLiveActivity && preparingContent && !hasRunningCalls && !pendingToolCallIds?.length;
+  const liveRun = showLiveActivity && !preparing ? toolRuns?.header : undefined;
   const animateActivity =
     showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
-  const [thinkingStartedAt] = useState(() => new Date(Date.now()).toISOString());
   const metrics = formatTraceMetrics(summary, t);
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
   const label = useMemo(() => {
     if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
+    if (preparing) return t("rework.chatTrace.preparingContent");
     if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
-    if (running) return t("rework.chatTrace.thinking");
+    if (running && !replyTextVisible) return t("rework.chatTrace.thinking");
     if (activityMode) return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
     return metrics || t("rework.chatTrace.details");
-  }, [summary.awaitingConfirmation, liveRun, running, activityMode, entries, initialSkillCount, locale, metrics, t]);
+  }, [
+    summary.awaitingConfirmation,
+    preparing,
+    liveRun,
+    running,
+    replyTextVisible,
+    activityMode,
+    entries,
+    initialSkillCount,
+    locale,
+    metrics,
+    t,
+  ]);
   const traceId = useId();
   const labelId = `${traceId}-label`;
   const metricsId = `${traceId}-metrics`;
@@ -183,7 +198,7 @@ export function ThoughtTrace({
     () => (expanded ? (getDocumentReadSteps?.() ?? documentReadTraceSteps(entries, partialHistory)) : undefined),
     [entries, expanded, partialHistory, getDocumentReadSteps],
   );
-  const showHeader = entries.length > initialSkillCount || (activityMode && running);
+  const showHeader = entries.length > initialSkillCount || (activityMode && running && !replyTextVisible);
   const canExpand = activityEntries.length > 0 && !alwaysExpanded;
   const rememberFocus = useTraceRowFocusReturn(disclosureId, reasoningId);
   const trackPreviewFocus = useCallback(
@@ -251,13 +266,7 @@ export function ThoughtTrace({
       )}
     </span>
   ) : animateActivity ? (
-    <ToolActivityLabel
-      key="thinking"
-      label={label}
-      className={styles.summary}
-      runStartedAt={thinkingStartedAt}
-      depth={0}
-    />
+    <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
   ) : (
     <span
       className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}

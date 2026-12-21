@@ -48,6 +48,12 @@ immediately above it should fold all work segments of the exchange, including
 those preceding the clarification.
 The clarification stays visible in the conversation.
 
+When streamed text pauses for 1.5 seconds without an active tool, check for
+**Thinking...** below it. On a provider that streams the presentation tool
+name early, check that **Preparing content** gives way to the real tool and
+leaves no extra call in history. When a reply has both web and document
+sources, the web links appear directly below it, before document cards and files.
+
 ## Rollback
 
 Use the normal rollback procedure. Previous clients display the same recorded

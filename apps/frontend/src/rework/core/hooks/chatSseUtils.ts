@@ -53,6 +53,16 @@ export const toolResultCallId = (m: ChatMessage): string => {
   return p?.type === "tool_result" ? (p.call_id ?? "") : "";
 };
 
+// A replay or a late result belongs to an earlier call, even if a new preamble is streaming.
+export const hasToolCall = (messages: ChatMessage[], sessionId: string, exchangeId: string, callId: string) =>
+  messages.some(
+    (message) =>
+      message.session_id === sessionId &&
+      message.exchange_id === exchangeId &&
+      message.channel === "tool_call" &&
+      message.parts.some((part) => part.type === "tool_call" && part.call_id === callId),
+  );
+
 export const shouldClearStreamingDeltas = (m: ChatMessage) =>
   exchangeKeyOf(m) &&
   (m.channel === "tool_call" ||
@@ -74,18 +84,10 @@ export const upsertOne = (all: ChatMessage[], m: ChatMessage): ChatMessage[] => 
   const exchangeKey = exchangeKeyOf(m);
   const k = keyOf(m);
   const incomingCallId = toolResultCallId(m);
-  // A known call already cleared its preamble. Its replay or later result preserves the next round's prose.
   const boundaryCallId =
     incomingCallId ||
     (m.channel === "tool_call" ? m.parts.find((part) => part.type === "tool_call")?.call_id : undefined);
-  const knownToolCall =
-    boundaryCallId &&
-    all.some(
-      (x) =>
-        exchangeKeyOf(x) === exchangeKey &&
-        x.channel === "tool_call" &&
-        x.parts.some((part) => part.type === "tool_call" && part.call_id === boundaryCallId),
-    );
+  const knownToolCall = boundaryCallId && hasToolCall(all, m.session_id, m.exchange_id, boundaryCallId);
   // Replaying an already committed progress update must not erase the next round's prose.
   const committedProgress =
     isAssistantProgressThought(m) && all.some((x) => keyOf(x) === k && isCompletedAssistantProgress(x));

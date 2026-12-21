@@ -750,6 +750,13 @@ boundary. The header becomes static while the assistant writes the reply after
 the last result. Individual completed tool rows become static immediately. Reduced motion
 displays the full label immediately.
 
+With no outstanding call, a 1.5 second pause in provisional prose shows
+Thinking below the paragraph. A live `preparing_content` status switches
+that line to Preparing content immediately. Without a paragraph it uses the
+current activity header. Both labels use the existing wave. Neither adds a
+tool, a history entry or a duration. Text, an actual call, a confirmation
+request or the end of the stream clears the temporary indication.
+
 Each activity section starts collapsed. Its disclosure keeps its state while
 the section streams, pauses or finishes. Explicit skill pins at the start of
 the turn are visible within the work steps. A search result can open its matching activity.

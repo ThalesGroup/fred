@@ -65,6 +65,7 @@ from fred_sdk.contracts.runtime import (
     AssistantDeltaRuntimeEvent,
     ExecutionConfig,
     FinalRuntimeEvent,
+    StatusRuntimeEvent,
     ThoughtDeltaEvent,
     ThoughtEndEvent,
     ThoughtStartEvent,
@@ -461,6 +462,82 @@ async def _run_stream(
     async for event in executor.stream(input_model, ExecutionConfig()):
         collected.append(event)
     return collected
+
+
+@pytest.mark.asyncio
+async def test_preparation_is_one_transient_signal_before_each_content_round() -> None:
+    events: list[object] = []
+    for index, name in enumerate(("build_presentation", "create_spreadsheet")):
+        call_id = f"call-{index}"
+        start = AIMessageChunk(
+            content="",
+            tool_call_chunks=[{"name": name, "args": "", "id": call_id, "index": 0}],
+        )
+        fragment = AIMessageChunk(
+            content="",
+            tool_call_chunks=[
+                {"name": None, "args": "private draft", "id": None, "index": 0}
+            ],
+        )
+        call = AIMessage(
+            content="", tool_calls=[{"id": call_id, "name": name, "args": {}}]
+        )
+        result = ToolMessage(content="ok", tool_call_id=call_id, name=name)
+        events.extend(
+            [
+                _stream_frame("I'll prepare the file."),
+                ("messages", _messages_frame(start)),
+                ("messages", _messages_frame(fragment)),
+                ("messages", _messages_frame(start)),
+                ("updates", {"agent": {"messages": [call]}}),
+                ("updates", {"tools": {"messages": [result]}}),
+            ]
+        )
+    events.append(("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}))
+    collected = await _run_stream(
+        events, available_tool_names=("build_presentation", "create_spreadsheet")
+    )
+    assert "private draft" not in str(collected)
+    assert [
+        event.status if isinstance(event, StatusRuntimeEvent) else event.tool_name
+        for event in collected
+        if isinstance(event, (StatusRuntimeEvent, ToolCallRuntimeEvent))
+    ] == [
+        "preparing_content",
+        "build_presentation",
+        "preparing_content",
+        "create_spreadsheet",
+    ]
+    assert all(
+        event.detail is None
+        for event in collected
+        if isinstance(event, StatusRuntimeEvent)
+    )
+
+
+@pytest.mark.asyncio
+async def test_preparation_ignores_unavailable_tools_reads_and_private_streams() -> (
+    None
+):
+    def chunk(name: str) -> AIMessageChunk:
+        return AIMessageChunk(
+            content="",
+            tool_call_chunks=[{"name": name, "args": "", "id": "id", "index": 0}],
+        )
+
+    creation = chunk("write_document")
+    collected = await _run_stream(
+        [
+            ("messages", _messages_frame(chunk("read_document"))),
+            ("messages", _messages_frame(chunk("build_presentation"))),
+            ("messages", (creation, {"langgraph_node": "tools"})),
+            ("messages", (creation, {"lc_source": "summarization"})),
+            (("child",), "messages", _messages_frame(creation)),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ],
+        available_tool_names=("write_document", "read_document"),
+    )
+    assert not any(isinstance(event, StatusRuntimeEvent) for event in collected)
 
 
 @pytest.mark.asyncio

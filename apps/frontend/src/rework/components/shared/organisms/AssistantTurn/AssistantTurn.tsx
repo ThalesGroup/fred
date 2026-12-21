@@ -26,6 +26,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { ChatMessage, VectorSearchHit } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RawUiPart } from "@rework/types/parts";
+import type { ThreadMessage } from "@rework/types/thread";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
 import { toEmailHtml, toPlainText, writeRichClipboard } from "@rework/utils/clipboardUtils";
 import { useCopyConfirmation } from "@hooks/useCopyConfirmation";
@@ -43,7 +44,7 @@ import type { TokenUsage } from "@rework/types/conversation";
 import styles from "./AssistantTurn.module.css";
 import { forkResources } from "./forkResources";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
-import { groupTraceEntries, textOf, toolCallId } from "@rework/utils/traceUtils";
+import { groupTraceEntries, textOf, toolActivityRuns, toolCallId } from "@rework/utils/traceUtils";
 import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activitySections";
 
@@ -75,6 +76,7 @@ interface AssistantTurnProps {
    *  it per message told the reader nothing they could act on. */
   marginalTokenUsage?: TokenUsage | null;
   isStreaming: boolean;
+  streamPhase?: ThreadMessage["streamPhase"];
   workDisclosure?: AssistantWorkDisclosure;
   isIntermediateReply?: boolean;
   forkExchangeId?: string;
@@ -83,6 +85,28 @@ interface AssistantTurnProps {
   onFork?: (exchangeId: string) => void;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
+}
+
+const REPLY_SILENCE_MS = 1500;
+
+function ReplyWaitStatus({
+  text,
+  traceMessages,
+  preparing,
+}: {
+  text: string;
+  traceMessages: ChatMessage[];
+  preparing: boolean;
+}) {
+  const [pausedText, setPausedText] = useState<string>();
+  useEffect(() => {
+    if (preparing) return;
+    const timer = window.setTimeout(() => setPausedText(text), REPLY_SILENCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [text, preparing]);
+
+  if ((!preparing && pausedText !== text) || toolActivityRuns(traceMessages)?.runningCallStarts.size) return null;
+  return <ThoughtTrace messages={[]} activityMode preparingContent={preparing} showActivityTourAnchor={false} />;
 }
 
 // Memoized: sibling turns in a long thread must not re-render on unrelated
@@ -101,6 +125,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   tokenUsage,
   marginalTokenUsage,
   isStreaming,
+  streamPhase,
   workDisclosure,
   isIntermediateReply = false,
   forkExchangeId,
@@ -238,6 +263,8 @@ export const AssistantTurn = memo(function AssistantTurn({
   const hasContent = hasWork || hasReply || isStreaming;
   if (!hasContent) return null;
 
+  const waitingAfterText = isStreaming && streamPhase && text.trim().length > 0 && !pendingToolCallIds?.length;
+  const preparingContent = streamPhase === "preparing_content";
   const replyContent = (
     <>
       <AssistantMessage
@@ -249,6 +276,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         hiddenCitations={inheritedResources?.hiddenCitations}
         omitResource={inheritedResources?.omitResource}
       />
+      {waitingAfterText && <ReplyWaitStatus text={text} traceMessages={traceMessages} preparing={preparingContent} />}
       {!isStreaming && (visibleParts.length > 0 || uiSources.length > 0) && (
         <UiParts
           parts={visibleParts}
@@ -363,6 +391,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                       activityMode
                       turnOpen={turnOpen}
                       replyTextVisible={running && text.trim().length > 0}
+                      preparingContent={running && preparingContent && !waitingAfterText}
                       showCollapsedReasoningPreview={activitySections.length === 1}
                       showInitialSkillPins={index === 0}
                       showActivityTourAnchor={false}

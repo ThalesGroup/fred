@@ -38,6 +38,8 @@ export interface ThreadMessage {
   role: "user" | "assistant" | "hitl_request" | "hitl_response";
   text: string;
   isStreaming: boolean;
+  /** Transient activity of the current exchange, never part of stored chat history. */
+  streamPhase?: "preparing_content" | "provisional_reply";
   /** Confirmed final reply rank shared by all display segments of the completed exchange. */
   completedReplyRank?: number | null;
   /** A saved assistant update responding to steering before the exchange ends. */

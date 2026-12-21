@@ -144,9 +144,6 @@ from .react_langchain_adapter import (
     extract_model_name_from_object as _extract_model_name_from_object,
 )
 from .react_langchain_adapter import (
-    is_internal_summary_stream as _is_internal_summary_stream,
-)
-from .react_langchain_adapter import (
     final_assistant_message as _final_assistant_message_adapter,
 )
 from .react_langchain_adapter import (
@@ -154,6 +151,9 @@ from .react_langchain_adapter import (
 )
 from .react_langchain_adapter import (
     graph_input_from_react_input as _graph_input_adapter,
+)
+from .react_langchain_adapter import (
+    is_internal_summary_stream as _is_internal_summary_stream,
 )
 from .react_langchain_adapter import (
     merge_sources as _merge_sources,
@@ -328,6 +328,25 @@ MAX_PREAMBLE_CHARS = 1000
 # Keep this title stable for history, older SDKs and the frontend.
 ASSISTANT_PROGRESS_THOUGHT_TITLE = "Assistant progress"
 
+# These tools receive the deliverable itself in their arguments.
+_CONTENT_CREATION_TOOLS = frozenset(
+    {
+        "build_presentation",
+        "fill_ppt_template",
+        "create_spreadsheet",
+        "write_document",
+        "edit_document",
+        "render_html_artifact",
+        "create_technical_diagram",
+    }
+)
+
+
+def _has_tool_call_reference(content: object) -> bool:
+    return isinstance(content, list) and any(
+        is_tool_call_recovery_reference_block(block) for block in content
+    )
+
 
 def _completed_progress_text(content: object) -> str:
     # Completed provider messages can include tool payloads alongside genuine text.
@@ -357,9 +376,7 @@ def _confirmed_progress_preamble(
     if streamed_chars > MAX_PREAMBLE_CHARS:
         return ""
     preamble = "".join(streamed_preamble)
-    if isinstance(message.content, list) and any(
-        is_tool_call_recovery_reference_block(block) for block in message.content
-    ):
+    if _has_tool_call_reference(message.content):
         return preamble
 
     # Some models deliver ordinary prose only with the completed tool call.
@@ -441,6 +458,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
             for name in available_tool_names
             if 0 < len(name) <= MAX_TOOL_CALL_RECOVERY_NAME_CHARS
         )
+        self._content_tools = self._available_tool_names & _CONTENT_CREATION_TOOLS
         self._tool_name_prefixes = frozenset(
             name[:length]
             for name in self._available_tool_names
@@ -647,6 +665,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         round_preamble: list[str] = []
         round_preamble_chars = 0
         round_preamble_started_at: float | None = None
+        preparing_content = False
         # Keep only a possible Mistral tool-name suffix, then a bounded marked
         # candidate; the completed message decides release vs recovery.
         # Full streaming contract: RUNTIME-EXECUTION-CONTRACT.md §8.84.
@@ -869,6 +888,14 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                     if finish_reason is not None:
                         last_finish_reason = finish_reason
                     decoded = _decode_stream_chunk(update)
+                    if not preparing_content and not self._content_tools.isdisjoint(
+                        decoded.tool_call_names
+                    ):
+                        preparing_content = True
+                        yield StatusRuntimeEvent(
+                            sequence=sequence, status="preparing_content"
+                        )
+                        sequence += 1
                     # Promote provider-native reasoning to a model_native THOUGHT
                     # block. The block is opened lazily on the first fragment and
                     # reused across frames until answer text closes it.
@@ -1081,20 +1108,17 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             sequence += 1
                         continue
 
-                    if isinstance(message, AIMessage) and recovery_probe:
-                        recovered_text_call = bool(
-                            message.response_metadata.get(
-                                RECOVERED_TOOL_CALL_TEXT_METADATA_KEY
-                            )
+                    if not isinstance(message, AIMessage):
+                        continue
+                    preparing_content = False
+                    if recovery_probe:
+                        recovered = message.response_metadata.get(
+                            RECOVERED_TOOL_CALL_TEXT_METADATA_KEY
                         )
-                        native_marked_call = bool(message.tool_calls) and (
-                            isinstance(message.content, list)
-                            and any(
-                                is_tool_call_recovery_reference_block(block)
-                                for block in message.content
-                            )
-                        )
-                        if not recovered_text_call and not native_marked_call:
+                        if not recovered and not (
+                            message.tool_calls
+                            and _has_tool_call_reference(message.content)
+                        ):
                             buffered = "".join(recovery_buffer)
                             closed = _close_model_native_thought()
                             if closed is not None:
@@ -1104,7 +1128,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                                 yield assistant_event
                         _reset_recovery_probe()
 
-                    if isinstance(message, AIMessage) and message.tool_calls:
+                    if message.tool_calls:
                         # The reasoning that led to this round is over: close its
                         # block here so the next round opens a fresh one, ranked
                         # after these tool calls. Without this the block stays open
@@ -1187,22 +1211,19 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             sequence += 1
                         continue
 
-                    if isinstance(message, AIMessage):
-                        model_name, token_usage, finish_reason = (
-                            _runtime_metadata_from_message(message)
-                        )
-                        if model_name is not None:
-                            last_model_name = model_name
-                        total_token_usage = _sum_token_usage(
-                            total_token_usage, token_usage
-                        )
-                        observe_model_call(token_usage)
-                        if finish_reason is not None:
-                            last_finish_reason = finish_reason
-                        last_assistant_message = _from_langchain_message_adapter(
-                            message,
-                            sanitize_tool_name=_sanitize_tool_name,
-                        )
+                    model_name, token_usage, finish_reason = (
+                        _runtime_metadata_from_message(message)
+                    )
+                    if model_name is not None:
+                        last_model_name = model_name
+                    total_token_usage = _sum_token_usage(total_token_usage, token_usage)
+                    observe_model_call(token_usage)
+                    if finish_reason is not None:
+                        last_finish_reason = finish_reason
+                    last_assistant_message = _from_langchain_message_adapter(
+                        message,
+                        sanitize_tool_name=_sanitize_tool_name,
+                    )
 
             # Close a model-native reasoning block that never saw answer text
             # (e.g. the answer arrived via an updates AIMessage, not a delta).

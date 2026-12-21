@@ -2736,6 +2736,90 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
 
     const text = (message: { parts: unknown[] }) => (message.parts[0] as { text?: string }).text;
 
+    it("keeps preparation on the live stream without taking a history rank or adding a tool", async () => {
+      mount();
+      const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
+      const preparation = { kind: "status", status: "preparing_content" };
+      const initial = latest.messages;
+      await act(async () => stream.push(preparation));
+      expect(latest.preparingContent).toBe(true);
+      expect(latest.messages).toBe(initial);
+      act(() => latest.reset());
+      expect(latest.preparingContent).toBe(false);
+      act(() => {
+        latest.adoptBackgroundTurn("session-1");
+      });
+      expect(latest.preparingContent).toBe(true);
+      await act(async () => stream.push({ kind: "assistant_delta", delta: "I'll make the slides." }));
+      expect(latest.preparingContent).toBe(false);
+      await act(async () => stream.push(preparation));
+      expect(latest.preparingContent).toBe(true);
+      await act(async () => stream.push({ kind: "tool_call", tool_name: "build_presentation", call_id: "deck" }));
+      expect(latest.preparingContent).toBe(false);
+      expect(latest.messages.filter((m) => m.channel === "tool_call")).toHaveLength(1);
+      await act(async () => {
+        stream.push(preparation);
+        stream.push({ kind: "tool_result", call_id: "deck", content: "Done." });
+      });
+      expect(latest.preparingContent).toBe(true);
+      await act(async () => {
+        stream.push({ kind: "final", content: "Done." });
+      });
+      expect(latest.preparingContent).toBe(false);
+      expect(latest.streamingExchangeId).toBeNull();
+      expect(latest.waitResponse).toBe(true);
+      await act(async () => {
+        stream.close();
+        await sendPromise;
+      });
+      expect(JSON.stringify(latest.messages)).not.toContain("preparing_content");
+      fetchSpy.mockRestore();
+    });
+
+    it("stops activity on a server error ranked before provisional text after a refused approval", async () => {
+      const stream = controlledStream();
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stream.body));
+      mount();
+      const approval: RuntimeAwaitingHumanEvent = {
+        ...hitlEvent,
+        payload: { ...hitlEvent.payload, stage: "tool_approval", choices: [{ id: "cancel", label: "Cancel" }] },
+      };
+      act(() =>
+        latest.replaceAllMessages([
+          {
+            session_id: approval.session_id,
+            exchange_id: approval.exchange_id,
+            rank: 1,
+            timestamp: new Date().toISOString(),
+            role: "assistant",
+            channel: "tool_call",
+            parts: [{ type: "tool_call", call_id: "call-1", name: "read_document", args: {} }],
+          },
+        ]),
+      );
+      let resume!: Promise<boolean>;
+      await act(async () => {
+        resume = latest.sendHitlResume(approval, "cancel");
+        await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledOnce());
+        stream.push({ kind: "assistant_delta", delta: "Draft" });
+      });
+      const reply = () =>
+        toThreadMessages(latest.messages, latest.waitResponse, undefined, [], latest.streamingExchangeId).find(
+          (row) => row.role === "assistant",
+        );
+      expect(reply()?.streamPhase).toBe("provisional_reply");
+      await act(async () => {
+        stream.push({ kind: "execution_error", rank: 4, message: "Failed", support_error_ref: "ref" });
+      });
+      expect(latest.waitResponse).toBe(true);
+      expect(reply()).toMatchObject({ text: "Draft", isStreaming: false, streamPhase: undefined });
+      await act(async () => {
+        stream.close();
+        await resume;
+      });
+      fetchSpy.mockRestore();
+    });
+
     it.each(["final", "execution_error", "EOF", "cancel", "cut_after_final", "error_after_final"])(
       "marks only a completed background answer ready (%s)",
       async (outcome) => {

@@ -36,6 +36,7 @@ export type ThoughtBuffer = {
 export type TurnHost = {
   read: () => ChatMessage[];
   write: (next: ChatMessage[]) => void;
+  setPreparingContent: (preparing: boolean) => void;
   callbacks: () => ChatSseCallbacks;
   finish: (turn: LiveTurn) => void;
 };
@@ -55,6 +56,8 @@ export type LiveTurn = {
   /** The turn ended on a question for the user (human input or interrupted run). */
   awaitingInput?: boolean;
   waitingForContentExplanation?: boolean;
+  preparingContent?: boolean;
+  terminal?: boolean;
   completed?: boolean;
   interrupted?: boolean;
   /** Session-keyed side effects that stay meaningful with no view attached. */

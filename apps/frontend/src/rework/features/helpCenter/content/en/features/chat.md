@@ -81,6 +81,12 @@ still running. Retries within the same activity keep their label. The line shows
 **Awaiting confirmation** during an approval pause. Select the line to open
 the activity's execution trace.
 
+If the text pauses for 1.5 seconds with no tool running, **Thinking...**
+appears below the last paragraph. When the model signals that it is drafting
+a PowerPoint presentation, Excel workbook, Word document, HTML page or diagram,
+**Preparing content** appears until the tool starts. Some models announce the
+tool only once its content is ready.
+
 During longer tasks, the agent can briefly explain its findings, decisions and
 how it takes a clarification into account while continuing to work. Each
 confirmed progress message appears above the activity it closes. Once its calls finish, a short

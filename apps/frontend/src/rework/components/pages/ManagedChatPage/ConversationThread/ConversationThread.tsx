@@ -251,6 +251,7 @@ export const ConversationThread = memo(function ConversationThread({
           tokenUsage={msg.tokenUsage}
           marginalTokenUsage={msg.marginalTokenUsage}
           isStreaming={msg.isStreaming}
+          streamPhase={msg.streamPhase}
           isIntermediateReply={msg.isIntermediateReply}
           pendingToolCallIds={pendingToolCallIds}
           activityCards={activityCards?.map(({ rank, message }) => ({

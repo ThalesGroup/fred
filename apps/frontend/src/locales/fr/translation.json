@@ -3868,6 +3868,7 @@
         }
       },
       "thinking": "Réflexion en cours...",
+      "preparingContent": "Préparation du contenu",
       "tabular": {
         "catalogForDocument": "Lecture du sommaire du document « {{name}} ».",
         "catalogForWorkbook": "Lecture du sommaire du classeur.",
