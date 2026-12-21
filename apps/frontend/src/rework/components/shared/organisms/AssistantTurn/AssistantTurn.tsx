@@ -249,24 +249,30 @@ export const AssistantTurn = memo(function AssistantTurn({
         hiddenCitations={inheritedResources?.hiddenCitations}
         omitResource={inheritedResources?.omitResource}
       />
-      {!isStreaming && uiSources.length > 0 && (
-        <div data-tour={TOUR_ANCHORS.chatSources}>
-          <HorizontalScrollRow className={styles.sources}>
-            {uiSources.map(({ card, hit, index }) => (
-              <SourceCard
-                key={card.id}
-                source={card}
-                index={index}
-                onClick={() => {
-                  setActiveSourceIndex(index);
-                  setSelected({ source: hit, index });
-                }}
-              />
-            ))}
-          </HorizontalScrollRow>
-        </div>
+      {!isStreaming && (visibleParts.length > 0 || uiSources.length > 0) && (
+        <UiParts
+          parts={visibleParts}
+          documentSources={
+            uiSources.length > 0 && (
+              <div data-tour={TOUR_ANCHORS.chatSources}>
+                <HorizontalScrollRow className={styles.sources}>
+                  {uiSources.map(({ card, hit, index }) => (
+                    <SourceCard
+                      key={card.id}
+                      source={card}
+                      index={index}
+                      onClick={() => {
+                        setActiveSourceIndex(index);
+                        setSelected({ source: hit, index });
+                      }}
+                    />
+                  ))}
+                </HorizontalScrollRow>
+              </div>
+            )
+          }
+        />
       )}
-      {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} />}
       {!isStreaming && actions.length > 0 && (
         <div className={styles.footer} data-tour={forkExchangeId ? TOUR_ANCHORS.chatFork : undefined}>
           <ActionBar actions={actions} alwaysVisible />

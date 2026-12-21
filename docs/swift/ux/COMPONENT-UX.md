@@ -1106,8 +1106,9 @@ The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
   http(s)-only link with host, snippet, collapsible extracted text and localized per-page
   or tool error codes. Query and URL are the step's user-facing subject, so they are the
   one argument exception to the redacted row. Each successful call also emits
-  `LinkPart(kind="citation")` parts. Under the answer, a collapsed Sources list shows up to
-  five overlapping favicons from distinct domains and a Sources label.
+  `LinkPart(kind="citation")` parts. Directly below the final answer, a collapsed Sources
+  list shows up to five overlapping favicons from distinct domains and a Sources label.
+  Document source cards follow this list, then any generated files or other outputs.
   For more than five sources, an overflow indicator shows the count beyond five.
   The list expands to plain http(s) links with page titles, domains and favicons.
   Other link kinds use authenticated `ArtifactLinkChip` downloads.

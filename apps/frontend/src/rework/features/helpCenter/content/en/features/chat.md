@@ -119,6 +119,9 @@ activity line opens it in the right-hand panel. Compact tool rows show the corre
 outcomes in chronological order. The full reasoning icon in the sidebar opens
 the same panel for the whole conversation.
 
+When a reply cites web pages, expand **Sources** just below the answer to
+open the links. Document sources appear next, followed by any generated files.
+
 ## Choosing the answer sources
 
 **Documents only** asks the agent to answer from documents, without filling gaps

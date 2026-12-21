@@ -133,6 +133,10 @@ l'ordre du raisonnement, avec leur état. Le panneau peut également s'ouvrir
 depuis l'icône de raisonnement complet dans la barre latérale pour consulter
 l'ensemble de la conversation.
 
+Quand la réponse cite des pages web, dépliez **Sources** juste sous la réponse
+pour accéder aux liens. Les sources documentaires apparaissent ensuite, puis
+les éventuels fichiers générés.
+
 ## Choisir les sources de la réponse
 
 **Documents uniquement** demande à l'agent de répondre à partir des documents,
