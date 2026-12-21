@@ -40,11 +40,12 @@ import { TraceDrawerProvider } from "@shared/molecules/ThoughtTrace/traceDrawerC
 import {
   findTraceEntry,
   isReasoningEntry,
-  toolCallId,
   skillFileReadOf,
   skillLoadOf,
   traceEntryKey,
+  traceSelection,
   type TraceEntry,
+  type TraceSelection,
 } from "../../../utils/traceUtils";
 import { MAX_TURN_PROMPTS, usablePromptList } from "@rework/utils/skillInvocation";
 import { isAgentTodoSnapshotSettled, latestAgentTodoSnapshot, presentAgentTodos } from "../../../utils/agentTodo";
@@ -123,7 +124,7 @@ import styles from "./ManagedChatPage.module.scss";
 
 type ActivePushDrawer =
   | { kind: "skill"; name: string }
-  | { kind: "skill-file"; entryKey: string }
+  | ({ kind: "skill-file" } & TraceSelection)
   | { kind: "attachments" }
   | { kind: "capability"; key: string }
   | { kind: "document-scope" }
@@ -183,28 +184,30 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   const activeCapabilityKey = activePushDrawer?.kind === "capability" ? activePushDrawer.key : null;
   const [dragActive, setDragActive] = useState(false);
   // Trace detail panel state is lifted here so the drawer is a sibling of the main
-  // column. We store the selected entry's *key* (not a snapshot) and re-resolve it
-  // against the live message list below, so reasoning streams into the open drawer
-  // as deltas arrive. Trace rows open it through TraceDrawerProvider.
-  const [selectedTraceKey, setSelectedTraceKey] = useState<string | null>(null);
+  // column. Re-resolve the selection when a result arrives in the live trace.
+  const [selectedTrace, setSelectedTrace] = useState<TraceSelection | null>(null);
   const traceDrawerActions = useMemo(
     () => ({
       openTrace: (entry: TraceEntry) => {
         const skill = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
         if (skillFileReadOf(entry)) {
-          setSelectedTraceKey(null);
-          const entryKey = traceEntryKey(entry);
+          setSelectedTrace(null);
+          const selection = traceSelection(entry);
           setActivePushDrawer((drawer) =>
-            drawer?.kind === "skill-file" && drawer.entryKey === entryKey ? null : { kind: "skill-file", entryKey },
+            drawer?.kind === "skill-file" &&
+            drawer.entryKey === selection.entryKey &&
+            drawer.exchangeId === selection.exchangeId
+              ? null
+              : { kind: "skill-file", ...selection },
           );
         } else if (skill) {
-          setSelectedTraceKey(null);
+          setSelectedTrace(null);
           openSkill(skill.name);
         } else if (isReasoningEntry(entry)) {
-          setSelectedTraceKey(null);
+          setSelectedTrace(null);
           setActivePushDrawer({ kind: "full-reasoning", entryKey: traceEntryKey(entry) });
         } else {
-          setSelectedTraceKey(traceEntryKey(entry));
+          setSelectedTrace(traceSelection(entry));
         }
       },
     }),
@@ -436,10 +439,10 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
 
   const [transcribeAudio] = useTranscribeAudioKnowledgeFlowV1AudioTranscriptionsPostMutation();
   // Use the rendered traces so the live drawer retains history availability annotations.
-  const selectedTraceEntry = selectedTraceKey
+  const selectedTraceEntry = selectedTrace
     ? findTraceEntry(
         chat.threadMessages.flatMap((message) => message.traceMessages),
-        selectedTraceKey,
+        selectedTrace,
       )
     : null;
   const pendingToolCallIds = useMemo(
@@ -448,15 +451,13 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   );
   const selectedTraceOwner =
     selectedTraceEntry?.kind === "combo"
-      ? chat.threadMessages.find((row) =>
-          row.traceMessages.some((message) => toolCallId(message) === toolCallId(selectedTraceEntry.call)),
-        )
+      ? chat.threadMessages.find((row) => row.traceMessages.includes(selectedTraceEntry.call))
       : undefined;
   const selectedTraceTurnOpen = selectedTraceOwner
     ? isTraceTurnOpen(selectedTraceOwner.traceMessages, selectedTraceOwner.isStreaming, pendingToolCallIds)
     : false;
   const fileTraceEntry =
-    activePushDrawer?.kind === "skill-file" ? findTraceEntry(chat.messages, activePushDrawer.entryKey) : null;
+    activePushDrawer?.kind === "skill-file" ? findTraceEntry(chat.messages, activePushDrawer) : null;
   const previewFile = fileTraceEntry ? skillFileReadOf(fileTraceEntry) : null;
   const isInitialState =
     !forkPending &&
@@ -693,7 +694,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   useEffect(() => {
     if (chat.sessionNotFound) {
       setActivePushDrawer(null);
-      setSelectedTraceKey(null);
+      setSelectedTrace(null);
       setPendingAttachments(null);
       setDragActive(false);
     }
@@ -1461,7 +1462,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
               messages={chat.messages}
               turnOpen={selectedTraceTurnOpen}
               pendingToolCallIds={pendingToolCallIds}
-              onClose={() => setSelectedTraceKey(null)}
+              onClose={() => setSelectedTrace(null)}
             />
             <UploadWarningAckDialog
               open={!chat.executionDisabled && pendingAttachments !== null}

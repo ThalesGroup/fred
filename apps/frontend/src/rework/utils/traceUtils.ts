@@ -684,12 +684,20 @@ export function traceEntryKey(entry: TraceEntry): string {
   return id ? `thought:${id}` : `msg:${msg.exchange_id}:${msg.rank}`;
 }
 
-// Re-resolve a previously-selected entry from the current messages (null if gone).
-export function findTraceEntry(messages: ChatMessage[], key: string): TraceEntry | null {
-  for (const entry of groupTraceEntries(messages)) {
-    if (traceEntryKey(entry) === key) return entry;
-  }
-  return null;
+export interface TraceSelection {
+  exchangeId: string;
+  entryKey: string;
+}
+
+export function traceSelection(entry: TraceEntry): TraceSelection {
+  const message = entry.kind === "combo" ? entry.call : entry.message;
+  return { exchangeId: message.exchange_id, entryKey: traceEntryKey(entry) };
+}
+
+// A provider may reuse call IDs in later exchanges. Scope before pairing the results.
+export function findTraceEntry(messages: ChatMessage[], selection: TraceSelection): TraceEntry | null {
+  const exchange = messages.filter((message) => message.exchange_id === selection.exchangeId);
+  return groupTraceEntries(exchange).find((entry) => traceEntryKey(entry) === selection.entryKey) ?? null;
 }
 
 // Primary label shown in the row (channel-based)

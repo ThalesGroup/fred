@@ -25,6 +25,7 @@ import {
   asFailedSqlQueryResult,
   asRagSearchResult,
   asSqlQueryResult,
+  findTraceEntry,
   formatLatencyMs,
   groupTraceEntries,
   humanizeToolName,
@@ -44,6 +45,7 @@ import {
   toolDiscriminator,
   totalLatencyMs,
   traceRows,
+  traceSelection,
   traceSummary,
 } from "./traceUtils";
 
@@ -207,6 +209,26 @@ describe("formatLatencyMs", () => {
 });
 
 // ── groupTraceEntries ─────────────────────────────────────────────────────────
+
+describe("findTraceEntry", () => {
+  it("pairs reused call IDs with results from the selected exchange, including late arrivals", () => {
+    const first = toolCallMsg("read", "read_document");
+    const result = toolResultMsg("read", "First document");
+    const second = { ...toolCallMsg("read", "read_image"), exchange_id: "next" };
+    const failure = { ...toolResultMsg("read", "Invalid image", false), exchange_id: "next" };
+    const history = [first, result, second];
+    const selection = traceSelection({ kind: "combo", call: second });
+    expect(findTraceEntry(history, selection)).toEqual({ kind: "combo", call: second, result: undefined });
+    history.push(failure);
+    expect(findTraceEntry(history, selection)).toEqual({ kind: "combo", call: second, result: failure });
+    expect(findTraceEntry(history, traceSelection({ kind: "combo", call: first }))).toEqual({
+      kind: "combo",
+      call: first,
+      result,
+    });
+    expect(findTraceEntry([first, result], selection)).toBeNull();
+  });
+});
 
 describe("groupTraceEntries", () => {
   it("returns empty array for empty input", () => {

@@ -19,6 +19,7 @@ import { builtinPartRenderers } from "@rework/features/capabilities/builtinPartR
 import { formatLocalTime } from "@rework/utils/formatDateTime";
 import {
   type TraceEntry,
+  type TraceSelection,
   chatFailureMessages,
   findTraceEntry,
   groupTraceEntries,
@@ -28,6 +29,7 @@ import {
   toolCallId,
   toolResultId,
   traceEntryKey,
+  traceSelection,
 } from "@rework/utils/traceUtils";
 import {
   enhancedControlPlaneApi,
@@ -115,9 +117,9 @@ function SavedThread({
   const { t } = useTranslation();
   const rows = useMemo(() => toThreadMessages(history, false), [history]);
   const pending = useMemo(() => reconstructPendingHitls(history), [history]);
-  const [detailKey, setDetailKey] = useState<string>();
+  const [detail, setDetail] = useState<TraceSelection>();
   const allTraceMessages = useMemo(() => rows.flatMap((message) => message.traceMessages), [rows]);
-  const drawerEntry = detailKey ? findTraceEntry(allTraceMessages, detailKey) : null;
+  const drawerEntry = detail ? findTraceEntry(allTraceMessages, detail) : null;
   const questionIndex = highlightQuestion ? rows.findIndex(({ role }) => role === "user") : -1;
   const activityKeys = selection ? rows.map((row) => activityForSelection(row.traceMessages, selection)) : [];
   const activeActivityIndex = activityKeys.findIndex(Boolean);
@@ -134,7 +136,7 @@ function SavedThread({
 
   return (
     <TraceDrawerProvider
-      value={{ openTrace: (entry: TraceEntry) => setDetailKey(traceEntryKey(entry)), conversationMessages: history }}
+      value={{ openTrace: (entry: TraceEntry) => setDetail(traceSelection(entry)), conversationMessages: history }}
     >
       {rows.map((row, index) => {
         if (row.role === "hitl_response" && row.hitlAnswerSummary) {
@@ -222,9 +224,7 @@ function SavedThread({
           readonly
         />
       ))}
-      {drawerEntry && (
-        <TraceDetailDrawer entry={drawerEntry} messages={history} onClose={() => setDetailKey(undefined)} />
-      )}
+      {drawerEntry && <TraceDetailDrawer entry={drawerEntry} messages={history} onClose={() => setDetail(undefined)} />}
     </TraceDrawerProvider>
   );
 }

@@ -320,7 +320,9 @@ shares the animated label's phase when the activity names the same tool run.
 The shared `InlineDrawer` opens as a 720px right-hand overlay, capped to the
 viewport width. The selected call's row opens it from the chat or the reasoning
 panel. The close button, backdrop and Escape dismiss it. An overlay opened
-from a side panel closes first on Escape.
+from a side panel closes first on Escape. Chat and administrative replay resolve
+the selected call and its result within the same exchange, even when the
+provider reuses a call ID later in the conversation.
 
 ### 3.2 Header
 
