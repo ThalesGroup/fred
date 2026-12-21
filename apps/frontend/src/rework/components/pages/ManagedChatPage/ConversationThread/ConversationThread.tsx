@@ -151,13 +151,14 @@ export const ConversationThread = memo(function ConversationThread({
     }
     return { imagePreviews: previews, sessionAttachmentIds: ids };
   }, [sessionId, sessionAttachments, hasAttachmentInventory]);
-  // The pending tool call(s) this HITL prompt gates, if the runtime reported
-  // any (see build_tool_approval_request's HumanInputRequest.pending_calls —
-  // #2177: one prompt can batch several calls at once) — lets the trace row
-  // for each of those tools render "awaiting confirmation" instead of
-  // "running" while the prompt below is still unanswered.
-  const pendingToolCallIds =
-    pendingHitl?.payload.pending_calls?.map((c) => c.tool_call_id).filter((id): id is string => !!id) ?? null;
+  const pendingToolCallIds = useMemo(() => {
+    const prompts = pendingHitlTabs.length ? pendingHitlTabs : pendingHitl ? [pendingHitl] : [];
+    return prompts.flatMap(({ payload }) =>
+      payload.stage === "agent_question" && payload.occurrence_id
+        ? [payload.occurrence_id]
+        : (payload.pending_calls ?? []).flatMap(({ tool_call_id }) => (tool_call_id ? [tool_call_id] : [])),
+    );
+  }, [pendingHitl, pendingHitlTabs]);
   const automaticCompacting = useTurnContextCompacting(sessionId ?? null);
   const compactionInProgress = manualCompacting || automaticCompacting;
 

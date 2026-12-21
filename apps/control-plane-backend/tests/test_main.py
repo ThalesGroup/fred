@@ -1218,6 +1218,10 @@ async def test_applications_feature_flag_keeps_contract_mounted_but_fails_closed
             OrganizationPermission.IS_PLATFORM_ACCESS_MANAGER,
             PlatformRoleRelation.PLATFORM_ACCESS_MANAGER,
         ),
+        (
+            OrganizationPermission.CAN_EXPORT_COMPLIANCE,
+            PlatformRoleRelation.COMPLIANCE_OFFICER,
+        ),
     ],
 )
 async def test_frontend_bootstrap_permission_summary_derives_roles_from_rebac(
@@ -1228,6 +1232,8 @@ async def test_frontend_bootstrap_permission_summary_derives_roles_from_rebac(
     """The bootstrap reports the independently checked OpenFGA role."""
 
     class _FakePlatformAdminRebac:
+        enabled = True
+
         async def has_user_permission(
             self, _user, permission, _resource_id, *, consistency_token=None
         ) -> bool:
@@ -1269,8 +1275,9 @@ async def test_frontend_bootstrap_permission_summary_derives_roles_from_rebac(
     app.dependency_overrides.clear()
 
     assert resp.status_code == 200
-    permissions = resp.json()["permissions"]
-    assert permissions["platform_roles"] == [expected_role.value]
+    payload = resp.json()
+    assert payload["compliance_export_available"] is True
+    assert payload["permissions"]["platform_roles"] == [expected_role.value]
 
 
 @pytest.mark.asyncio

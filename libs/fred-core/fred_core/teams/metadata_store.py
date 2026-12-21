@@ -168,6 +168,7 @@ class TeamMetadata(BaseModel):
     # Agents marketplace overrides set by a platform admin; None = Default.
     agents_publishing_enabled: bool | None = None
     agents_publish_quota: int | None = None
+    created_at: datetime | None = None
 
 
 def _to_metadata(row: TeamMetadataRow) -> TeamMetadata:
@@ -185,6 +186,7 @@ def _to_metadata(row: TeamMetadataRow) -> TeamMetadata:
         retention_updated_by=row.retention_updated_by,
         agents_publishing_enabled=row.agents_publishing_enabled,
         agents_publish_quota=row.agents_publish_quota,
+        created_at=row.created_at,
     )
 
 

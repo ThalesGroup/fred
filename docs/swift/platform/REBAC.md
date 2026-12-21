@@ -17,7 +17,7 @@ Fred supports relationship-aware authorization so users can keep resources priva
 > app roles (`admin`/`editor`/`viewer`) do not exist. Keycloak manages only user
 > accounts (login, JWT, stable `sub`) — nothing about teams or platform roles.
 > Every platform role (`platform_admin`/`platform_observer`/`team_manager`/`platform_access_manager`/
-> `feature_manager`/`prompt_editor`) and every team role
+> `feature_manager`/`prompt_editor`/`trace_reader`/`compliance_officer`) and every team role
 > (`team_admin`/`team_editor`/`team_analyst`/`team_member`) is a stored OpenFGA
 > relation, granted through the root bootstrap endpoint (a one-time,
 > secret-gated `POST /bootstrap/platform-admin` — AUTHZ-07, RFC Part 8) or an
@@ -51,7 +51,7 @@ Concrete examples:
 ## Technical Summary In 90 Seconds
 
 1. **Identity source**: Keycloak manages user accounts (login, JWT, stable `sub`) — nothing about teams or platform roles.
-2. **Platform roles (ReBAC)**: `platform_admin` / `platform_observer` / `team_manager` / `platform_access_manager` / `feature_manager` / `prompt_editor` are relations on `organization:fred`, stored tuples only, granted via the root bootstrap endpoint (`POST /bootstrap/platform-admin`, AUTHZ-07) or the platform-role endpoints (contract §43 and §51): every role is managed by any `platform_admin`, `platform_admin` itself by the bootstrap root only.
+2. **Platform roles (ReBAC)**: `platform_admin` / `platform_observer` / `team_manager` / `platform_access_manager` / `feature_manager` / `prompt_editor` / `trace_reader` / `compliance_officer` are relations on `organization:fred`, stored tuples only, granted via the root bootstrap endpoint (`POST /bootstrap/platform-admin`, AUTHZ-07) or the platform-role endpoints (contract §43 and §51): every role is managed by any `platform_admin`, `platform_admin` itself by the bootstrap root only.
 3. **Team roles (ReBAC)**: `team_admin` / `team_editor` / `team_analyst` / `team_member` are relations on each `team:<id>`. A person may hold more than one simultaneously — each is granted/revoked as its own independent action, never a bulk replace.
 4. **Team registry**: a team is a `team_metadata` row (id, name) plus its OpenFGA relations — nothing about a team lives in Keycloak.
 5. **Bridge object**: Fred uses one organization object (`organization:fred`) for platform-wide context, without implicit team privilege escalation.
@@ -447,6 +447,15 @@ independently of these platform role grants. Reading saved trace content
 also requires an active conversation grant through the selected exchange.
 The owner manages that grant with their own credential. Both platform
 admins and trace readers are subject to the same checks.
+
+### Compliance officer
+
+`compliance_officer` grants `can_export_compliance`, which admits the
+Administration > Compliance page and its inventory download. It includes
+`platform_admin` through the OpenFGA union. The export requires the caller's
+own credential and enforced ReBAC. The role leaves Analytics and team access
+under their existing permissions. A platform administrator can grant and
+revoke it from Platform roles.
 
 ### Deployment admin
 

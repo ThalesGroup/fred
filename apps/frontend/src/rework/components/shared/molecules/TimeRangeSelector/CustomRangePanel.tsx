@@ -14,13 +14,15 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import DateTimeInput from "@shared/atoms/DateTimeInput/DateTimeInput";
 import Button from "@shared/atoms/Button/Button";
+import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import TimeRangeFields from "./TimeRangeFields";
 import styles from "./TimeRangeSelector.module.scss";
 
 interface CustomRangePanelProps {
   initialSince: string;
   initialUntil: string;
+  today?: string;
   onApply: (since: string, until: string) => void;
 }
 
@@ -30,35 +32,52 @@ function toDateTimeLocal(iso: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export default function CustomRangePanel({ initialSince, initialUntil, onApply }: CustomRangePanelProps) {
-  const { t } = useTranslation();
-  const [since, setSince] = useState(toDateTimeLocal(initialSince));
-  const [until, setUntil] = useState(toDateTimeLocal(initialUntil));
+export default function CustomRangePanel({ initialSince, initialUntil, today, onApply }: CustomRangePanelProps) {
+  const { t } = useTranslation(undefined, { keyPrefix: "rework.analytics.timeRange" });
+  const [since, setSince] = useState(() => (today ? initialSince : toDateTimeLocal(initialSince)));
+  const [until, setUntil] = useState(() => {
+    if (!today) return toDateTimeLocal(initialUntil);
+    return initialUntil === "now" ? today : initialUntil;
+  });
+  const [untilNow, setUntilNow] = useState(initialUntil === "now");
 
-  const isValid = since && until && since < until;
+  const endDate = untilNow ? today : until;
+  const invalidDateRange = Boolean(today && (since > today || (endDate && (endDate > today || since > endDate))));
+  const isValid = since && endDate && (today ? !invalidDateRange : since < endDate);
+
+  const apply = () => {
+    if (!isValid) return;
+    if (today) onApply(since, untilNow ? "now" : until);
+    else onApply(new Date(since).toISOString(), new Date(until).toISOString());
+  };
 
   return (
     <div className={styles.customPanel}>
-      <DateTimeInput
-        label={t("rework.analytics.timeRange.since")}
-        value={since}
-        max={until || undefined}
-        onChange={(e) => setSince(e.target.value)}
+      <TimeRangeFields
+        type={today ? "date" : undefined}
+        since={since}
+        until={untilNow ? null : until}
+        sinceLabel={today ? t("sinceDate") : undefined}
+        untilLabel={today ? t("untilDate") : undefined}
+        max={today}
+        onSinceChange={setSince}
+        onUntilChange={setUntil}
       />
-      <DateTimeInput
-        label={t("rework.analytics.timeRange.until")}
-        value={until}
-        min={since || undefined}
-        onChange={(e) => setUntil(e.target.value)}
-      />
-      <Button
-        color="primary"
-        variant="filled"
-        size="small"
-        disabled={!isValid}
-        onClick={() => isValid && onApply(new Date(since).toISOString(), new Date(until).toISOString())}
-      >
-        {t("rework.analytics.timeRange.apply")}
+      {today && (
+        <Checkbox
+          className={styles.untilNow}
+          label={t("untilNow")}
+          checked={untilNow}
+          onChange={(event) => setUntilNow(event.target.checked)}
+        />
+      )}
+      {invalidDateRange && (
+        <p role="alert" className={styles.rangeError}>
+          {t("invalidDates")}
+        </p>
+      )}
+      <Button color="primary" variant="filled" size="small" disabled={!isValid} onClick={apply}>
+        {t("apply")}
       </Button>
     </div>
   );

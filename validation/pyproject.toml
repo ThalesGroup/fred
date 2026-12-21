@@ -12,9 +12,9 @@ license = { text = "Apache-2.0" }
 # - fred-runtime: installed for compatibility with the runtime client surface; tests
 #   stay black-box and call the running pod over HTTP.
 dependencies = [
-  "fred-core>=3.3.0",
-  "fred-sdk[agents]>=4.1.0",
-  "fred-runtime>=3.3.0",
+  "fred-core>=3.3.0,<5",
+  "fred-sdk[agents]>=4.1.0,<5",
+  "fred-runtime>=3.3.0,<5",
   "httpx>=0.28.1",
   "pyyaml>=6.0",
   "pytest>=8.0",

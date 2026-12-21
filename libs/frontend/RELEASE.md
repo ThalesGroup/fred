@@ -162,7 +162,32 @@ Token mode generates a temporary registry-scoped npm configuration and removes i
 the mutation. OIDC uses an isolated token-free npm configuration. Local, token, and OIDC
 credentials cannot be mixed; select the mode that owns the credential explicitly.
 
-## GitHub Actions adapter
+## Stable Fred releases
+
+[Publish release packages](../../.github/workflows/Publish-packages.yml) compares
+the three npm manifests with the stable tag recorded in the migration guide.
+Only a SemVer increase selects a package. An unchanged version is skipped even
+when the source changed. A downgrade, rename or missing baseline manifest stops
+selection. Run `node scripts/release-selection.mjs code/vX.Y.Z` with the previous
+stable tag to preview the list from this workspace.
+
+The shared [package workflow](../../.github/workflows/Release-frontend-package.yml)
+prepares one archive, checks the registry without credentials and transfers the
+same bytes to the upload job. A stable release push uses the `npm-release`
+environment's `NPM_TOKEN` in token mode without OIDC provenance. The original
+run checks the prepared commit, repository, workflow and run ID. It publishes
+only absent versions to `next`. Promotion to `latest` remains manual.
+
+The SDK can publish independently. UI waits for selected design tokens to
+succeed. During a simulation, a UI peer range that requires unpublished tokens
+will fail its registry check until those tokens are available. For an uncertain
+upload, download the run's retained release directory, use `make verify-release`
+against those bytes and check registry visibility before retrying the failed job.
+
+See [CI setup](../../docs/swift/RELEASE-STRATEGY.md#github-environment-setup)
+for tag permissions and token requirements.
+
+## Manual GitHub Actions adapter
 
 `.github/workflows/Publish-frontend-packages.yml` keeps the existing filename for npm Trusted Publisher configuration. Its manual inputs are:
 

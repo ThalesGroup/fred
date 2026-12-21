@@ -17,6 +17,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import styles from "./UserProfile.module.scss";
 import { KeyCloakService } from "../../../../../security/KeycloakService.ts";
+import { displayFullName } from "../../../../../utils/displayUserName";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar.tsx";
 import { useFrontendBootstrap } from "../../../../../hooks/useFrontendBootstrap.ts";
@@ -47,7 +48,7 @@ export default function UserProfile() {
   const isGuidedToTutorial = useTourIsRunning(TUTORIAL_MENU_HINT.id);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const userFullName = KeyCloakService.GetUserFullName();
+  const userFullName = displayFullName();
   const { bootstrap } = useFrontendBootstrap();
   const userEmail = KeyCloakService.GetUserMail();
 

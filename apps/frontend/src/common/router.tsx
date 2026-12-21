@@ -18,6 +18,7 @@ import FreeEnrollmentPage from "@components/pages/PlatformAccessPage/FreeEnrollm
 import AdminTeamsPage from "@components/pages/admin/AdminTeamsPage/AdminTeamsPage.tsx";
 import AnalyticsPage from "@components/pages/admin/AnalyticsPage/AnalyticsPage.tsx";
 import AnnouncementsPage from "@components/pages/admin/AnnouncementsPage/AnnouncementsPage.tsx";
+import CompliancePage from "@components/pages/admin/CompliancePage/CompliancePage";
 import ConversationTraceInspectorPage from "@components/pages/admin/ConversationTraces/ConversationTraceInspectorPage";
 import ConversationTraceListPage from "@components/pages/admin/ConversationTraces/ConversationTraceListPage";
 import CorpusAuditPage from "@components/pages/admin/CorpusAuditPage/CorpusAuditPage.tsx";
@@ -251,6 +252,14 @@ export const routes: RouteObject[] = [
         element: (
           <Protected requires="admin">
             <TasksPage />
+          </Protected>
+        ),
+      },
+      {
+        path: "admin/compliance",
+        element: (
+          <Protected requires="complianceExport">
+            <CompliancePage />
           </Protected>
         ),
       },

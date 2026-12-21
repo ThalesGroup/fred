@@ -36,8 +36,11 @@ vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({
   ),
 }));
 vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({
-  AssistantTurn: ({ traceMessages }: { traceMessages: Array<{ rank: number }> }) => (
-    <span data-trace-ranks={traceMessages.map((message) => message.rank).join(",")} />
+  AssistantTurn: ({ traceMessages, pendingToolCallIds }: ComponentProps<typeof AssistantTurn>) => (
+    <span
+      data-trace-ranks={traceMessages.map((message) => message.rank).join(",")}
+      data-pending-tools={pendingToolCallIds?.join(",")}
+    />
   ),
 }));
 vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
@@ -63,6 +66,7 @@ vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
 import { useTurnContextCompacting } from "@rework/core/hooks/backgroundTurns";
 import { ConversationThread } from "./ConversationThread";
 import { toThreadMessages } from "../toThreadMessages";
+import type { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import type { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 
 it.each(["manual", "automatic"] as const)("labels an in-flight %s compaction in the conversation", (kind) => {
@@ -318,5 +322,29 @@ describe("ConversationThread HITL input policy wiring", () => {
     expect(html).toContain("First question");
     expect(html).toContain("Second question");
     expect(html).not.toContain('data-has-change-handler="true"');
+  });
+
+  it("forwards every pending question's tool occurrence to the trace", () => {
+    const events = ["first", "second"].map((id) => ({
+      session_id: "session",
+      exchange_id: "turn",
+      payload: { stage: "agent_question" as const, occurrence_id: id },
+    }));
+    const html = renderToStaticMarkup(
+      <ConversationThread
+        messages={[
+          { id: "turn", role: "assistant", text: "", traceMessages: [], isStreaming: false, sources: [], uiParts: [] },
+        ]}
+        pendingHitl={events[0]}
+        pendingHitlTabs={events}
+        isLoading={false}
+        isStreaming={false}
+        scrollContainerRef={createRef<HTMLDivElement>()}
+        onHitlAnswer={() => {}}
+        hitlFreeText=""
+        onHitlFreeTextChange={() => {}}
+      />,
+    );
+    expect(html).toContain('data-pending-tools="first,second"');
   });
 });

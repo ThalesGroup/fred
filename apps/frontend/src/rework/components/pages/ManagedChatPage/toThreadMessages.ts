@@ -36,6 +36,8 @@ import {
   skillLoadOf,
   textOf,
   toolCallId,
+  toolResultId,
+  toolResultOk,
   uiPartsOf,
 } from "../../../utils/traceUtils";
 import { hitlAnswerSummary, type HitlAnswerSummary } from "../../../utils/hitlAnswerSummary";
@@ -258,6 +260,7 @@ export function toThreadMessages(
   isStreaming: boolean,
   forkFinalRank?: number | null,
   forkAttachments: readonly SessionAttachment[] = [],
+  streamingExchangeId?: string | null,
 ): ThreadMessage[] {
   const inheritedLocalDocuments = new Set<string>();
   const attachedIds = new Set(forkAttachments.map((file) => file.attachmentId));
@@ -323,6 +326,8 @@ export function toThreadMessages(
   for (const [segmentIndex, eid] of order.entries()) {
     const msgs = groups.get(eid)!;
     const isLast = eid === lastEid;
+    const streamingHere =
+      isStreaming && isLast && (streamingExchangeId === undefined || streamingExchangeId === segmentOrigins.get(eid));
 
     const userMsg = msgs.find((m) => m.role === "user" && (m.channel as string) !== "hitl_response");
     if (userMsg) {
@@ -382,6 +387,7 @@ export function toThreadMessages(
       traceMessages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_result" ? [p.call_id] : []))),
     );
     const traceCallIds = new Set(traceMessages.map(toolCallId).filter(Boolean));
+    const refusedCallIds = new Set<string>();
     const hitlAnswerSummariesByCallId: Record<string, ReturnType<typeof hitlAnswerSummary>> = {};
     const pairs = pairHitlHistory(msgs);
     for (const { request: hitlReqMsg, response: hitlRespMsg } of pairs) {
@@ -437,10 +443,11 @@ export function toThreadMessages(
 
       if (hitlRespMsg) {
         const responsePart = hitlResponsePart(hitlRespMsg);
-        // Rebuild cancellations after reload; real or optimistic results take precedence.
         if (responsePart?.choice_id === "cancel") {
           for (const call of requestPart?.pending_calls ?? []) {
-            if (!call.tool_call_id || resolvedCallIds.has(call.tool_call_id)) continue;
+            if (!call.tool_call_id) continue;
+            refusedCallIds.add(call.tool_call_id);
+            if (resolvedCallIds.has(call.tool_call_id)) continue;
             traceMessages.push({
               ...hitlRespMsg,
               role: "tool",
@@ -472,6 +479,17 @@ export function toThreadMessages(
           uiParts: [],
         });
       }
+    }
+    if (refusedCallIds.size > 0) {
+      // The runtime can report a refused call as a failed result.
+      traceMessages = traceMessages.map((message) =>
+        message.channel === "tool_result" && refusedCallIds.has(toolResultId(message)) && !toolResultOk(message)
+          ? {
+              ...message,
+              metadata: { ...message.metadata, extras: { ...message.metadata?.extras, cancelled_by_user: true } },
+            }
+          : message,
+      );
     }
     const pairedResponses = new Set(pairs.map((pair) => pair.response));
     for (const message of msgs) {
@@ -512,7 +530,7 @@ export function toThreadMessages(
       finalMessages.length > 0 ||
       metadataMessages.length > 0 ||
       contextCompactedBefore ||
-      (isStreaming && isLast)
+      streamingHere
     ) {
       const sources: VectorSearchHit[] = [];
       const sourceKeys = new Set<string>();
@@ -581,8 +599,7 @@ export function toThreadMessages(
           ? { inheritedLocalDocuments }
           : {}),
         text: finalMessages.map(dialogueText).join(""),
-        isStreaming:
-          isStreaming && isLast && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
+        isStreaming: streamingHere && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
         traceMessages,
         hitlAnswerSummariesByCallId,
         sources,
@@ -594,6 +611,20 @@ export function toThreadMessages(
         marginalTokenUsage: marginal,
       });
     }
+  }
+
+  // A continuation starts streaming without an optimistic user message.
+  if (isStreaming && streamingExchangeId && !exchanges.groups.has(streamingExchangeId)) {
+    const pendingIndex = result.findIndex((row) => row.steeringState === "pending");
+    result.splice(pendingIndex === -1 ? result.length : pendingIndex, 0, {
+      id: `${streamingExchangeId}:assistant`,
+      role: "assistant",
+      isStreaming: true,
+      text: "",
+      traceMessages: [],
+      sources: [],
+      uiParts: [],
+    });
   }
 
   return result;

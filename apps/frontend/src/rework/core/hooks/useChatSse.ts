@@ -521,9 +521,10 @@ export function useChatSse(
   }, [setAll, releaseCurrentTurn]);
 
   const startTurn = useCallback(
-    (sessionId: string, controller: AbortController): LiveTurn => {
+    (sessionId: string, exchangeId: string, controller: AbortController): LiveTurn => {
       const turn: LiveTurn = {
         sessionId,
+        exchangeId,
         teamId,
         agentInstanceId,
         controller,
@@ -1417,7 +1418,7 @@ export function useChatSse(
         preflightOwnerRef.current = null;
       }
       turnSessionRef.current = effectiveSessionId;
-      const turn = startTurn(effectiveSessionId, ac);
+      const turn = startTurn(effectiveSessionId, exchangeId, ac);
       // A continue sends no message: the composer keeps the user's draft.
       if (!continuing && !pendingMessageId) onTurnStarted?.();
 
@@ -1649,7 +1650,7 @@ export function useChatSse(
       const answersToMirror = batchAnswers ?? [{ event: pending, answer, freeText, skipped }];
 
       setWaitResponse(true);
-      const turn = startTurn(sessionId, ac);
+      const turn = startTurn(sessionId, exchangeId, ac);
 
       // Only flipped once the runtime answers 2xx. A fetch rejection or a
       // 401/502/503 means the resume never ran, so the caller must be told
@@ -2075,6 +2076,10 @@ export function useChatSse(
   return {
     messages,
     waitResponse,
+    streamingExchangeId:
+      waitResponse && liveTurnRef.current?.controller === abortRef.current
+        ? (liveTurnRef.current?.exchangeId ?? null)
+        : null,
     waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
     chatControls,
     capabilityPreparation:

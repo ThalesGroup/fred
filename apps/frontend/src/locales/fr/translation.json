@@ -1944,6 +1944,17 @@
       }
     },
     "admin": {
+      "compliance": {
+        "title": "Compliance",
+        "subtitle": "Téléchargez trois classeurs Excel sur les équipes collaboratives, leurs {{agentsNicknamePlural}} et leur usage.",
+        "period": "Période d'usage",
+        "export": "Télécharger l'export ZIP",
+        "preparing": "Préparation de l'export...",
+        "busy": "Les exports sont occupés. Réessayez dans quelques instants.",
+        "invalidRange": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui.",
+        "tooLarge": "Cette période produit trop de données pour un seul export. Raccourcissez-la.",
+        "error": "Le téléchargement a échoué. Réessayez."
+      },
       "conversationTraces": {
         "personalSpace": "Espace personnel",
         "personalSpaces": "Espaces personnels",
@@ -3068,7 +3079,9 @@
         "thisWeek": "Cette semaine",
         "today": "Aujourd'hui",
         "last3Months": "3 mois",
-        "last12Months": "12 mois"
+        "last12Months": "12 mois",
+        "lastCompletedMonth": "Dernier mois clos",
+        "last12CompletedMonths": "12 derniers mois clos"
       },
       "tokenUsage": {
         "byAgent": {
@@ -3081,7 +3094,11 @@
         "next": "Période suivante",
         "previous": "Période précédente",
         "since": "Depuis",
-        "until": "Jusqu'à"
+        "sinceDate": "Date de début",
+        "until": "Jusqu'à",
+        "untilDate": "Date de fin incluse",
+        "untilNow": "Jusqu'à maintenant",
+        "invalidDates": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui."
       },
       "title": "Analytiques",
       "webResearch": {
@@ -3791,6 +3808,8 @@
       "ariaLabel": "Trace de raisonnement de l'agent",
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
+      "toolAttempts_one": "{{count}} tentative",
+      "toolAttempts_other": "{{count}} tentatives",
       "details": "Détails",
       "documentReadStep": {
         "start": "Commence la lecture",
@@ -3824,7 +3843,7 @@
       "summaryReasoning": "Réflexion {{duration}}",
       "summaryTools_one": "{{count}} outil",
       "summaryTools_other": "{{count}} outils",
-      "thinking": "Réflexion en cours…",
+      "thinking": "Réflexion en cours...",
       "tabular": {
         "catalogForDocument": "Lecture du sommaire du document « {{name}} ».",
         "catalogForWorkbook": "Lecture du sommaire du classeur.",
@@ -3865,7 +3884,10 @@
         "tablesTruncated": "Résultat partiel : d'autres tables ou documents peuvent contenir cette valeur."
       },
       "toolStatus": {
+        "awaitingConfirmation": "En attente de confirmation",
+        "cancelled": "Annulé",
         "failure": "Échec",
+        "interrupted": "Interrompu",
         "running": "En cours",
         "success": "Succès",
         "unavailable": "Indisponible",
@@ -5060,6 +5082,7 @@
       "roles": {
         "platform_admin": "Admin plateforme",
         "trace_reader": "Lecteur de traces",
+        "compliance_officer": "Responsable conformité",
         "platform_observer": "Observateur plateforme",
         "team_manager": "Gestionnaire d'équipes",
         "platform_access_manager": "Gestionnaire des accès à la plateforme",
@@ -5069,6 +5092,7 @@
       "roleDescriptions": {
         "platform_admin": "Administration complète : toutes les pages d'admin, import/export et réinitialisation de la plateforme.",
         "trace_reader": "Gérer la capture et consulter les traces de conversation.",
+        "compliance_officer": "Ouvrir Compliance et télécharger les exports.",
         "platform_observer": "Accès en lecture seule aux analyses de la plateforme.",
         "team_manager": "Créer des équipes et voir toutes les équipes de la plateforme.",
         "platform_access_manager": "Gérer le filtrage, les listes d'accès, l'admission des équipes, Free et les liens Free.",
@@ -6772,8 +6796,7 @@
       },
       "close": "Fermer",
       "where": {
-        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
-        "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
+        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement."
       },
       "dialog": {
         "title": "Que voulez-vous explorer ?",
@@ -6817,7 +6840,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Lorsqu'un document est lu en plusieurs fois, les étapes distinguent le début de la lecture, les autres passages et les relectures. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
+          "body": "Pendant la réponse, cette ligne affiche le dernier outil lancé, avec le début du dernier raisonnement en dessous. Sélectionnez le raisonnement pour le lire en entier, ou dépliez la ligne pour voir les outils et raisonnements dans l'ordre. Dépliez un groupe pour retrouver ses tentatives. À la fin de la réponse, la ligne repliée indique la durée."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -7078,22 +7101,6 @@
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
         }
       },
-      "conversation-traces": {
-        "label": "Traces de conversation",
-        "summary": "Parcourir les résultats et les erreurs par tour dans la console technique.",
-        "outcomes": {
-          "title": "Filtrer les résultats et lire les erreurs",
-          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur ou de blocage pour voir les événements par tour. Dernière erreur montre le début du dernier tour en échec, interrompu ou bloqué. Cliquez sur l'en-tête pour trier les conversations."
-        },
-        "open": {
-          "title": "Ouvrir une trace",
-          "body": "Cliquez sur une conversation pour ouvrir son inspecteur."
-        },
-        "inspect": {
-          "title": "Relire la conversation et examiner les appels",
-          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Dans Entrée / sortie, passez des arguments d'origine aux arguments envoyés lorsqu'une capture MCP est disponible. Dans le flux SSE, ouvrez Distribution à côté du P95 pour explorer les délais mesurés."
-        }
-      },
       "wiki": {
         "label": "Le wiki d'équipe",
         "summary": "Votre wiki personnel : une page pas à pas, et les règles de vos agents.",
@@ -7290,7 +7297,7 @@
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
+          "body": "La ligne d'activité affiche le dernier outil lancé pendant la réponse, puis la durée. Après le parcours, dépliez-la pour voir la recherche et les extraits retrouvés dans vos documents."
         }
       }
     }

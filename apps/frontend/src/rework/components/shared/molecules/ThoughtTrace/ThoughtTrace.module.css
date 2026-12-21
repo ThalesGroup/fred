@@ -16,6 +16,8 @@
 
 /* ThoughtTrace: transparent strip, no box chrome */
 .root {
+  --trace-line-h: 1.125rem;
+
   border: none;
   background: transparent;
   overflow: visible;
@@ -46,7 +48,17 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
+  inline-size: 1em;
+  block-size: 1em;
   font-size: 1rem;
+}
+
+.livePreview > button {
+  padding-inline-start: calc(1rem + var(--spacing-2xs));
+}
+
+.livePreview > button::before {
+  content: none;
 }
 
 /* The trace header is the ONLY size step in this component: everything inside
@@ -60,8 +72,19 @@
   white-space: nowrap;
 }
 
-.summaryStreaming {
-  animation: pulse 1.4s ease-in-out infinite;
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .summaryStreaming {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
 }
 
 @keyframes pulse {
@@ -91,7 +114,6 @@
    the rail with no per-component magic. */
 .body {
   --trace-rail-x: 16.5px;
-  --trace-line-h: 1.125rem;
 
   display: flex;
   flex-direction: column;
@@ -99,6 +121,10 @@
      line. Breathing room comes from the rows' own vertical padding instead. */
   gap: 0;
   padding-top: var(--spacing-2xs);
+}
+
+.body[hidden] {
+  display: none;
 }
 
 /* The rail starts at the first marker and stops at the last, instead of

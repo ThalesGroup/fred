@@ -100,6 +100,7 @@ class RelationType(str, Enum):
     FEATURE_MANAGER = "feature_manager"
     PROMPT_EDITOR = "prompt_editor"
     TRACE_READER = "trace_reader"
+    COMPLIANCE_OFFICER = "compliance_officer"
 
     # AUTHZ-05 target team roles (RFC §26 — renamed from owner/manager/member
     # during the second implementation pass). team_admin and team_editor are
@@ -276,6 +277,7 @@ class OrganizationPermission(str, Enum):
     # superseded them.
     CAN_OBSERVE_PLATFORM = "can_observe_platform"
     CAN_MANAGE_CONVERSATION_TRACES = "can_manage_conversation_traces"
+    CAN_EXPORT_COMPLIANCE = "can_export_compliance"
 
     # Platform administration (platform_admin only).
     CAN_ADMINISTER_USERS = "can_administer_users"

@@ -29,6 +29,8 @@ An answer can carry several things:
   the file name appears on the reading step and in its request details. When a
   document is read in several parts, each step indicates whether the agent
   starts reading, reads another passage, or returns to a passage already read.
+  Expand the [activity line](/help/en/features/chat) to see all steps and tool
+  attempts.
 - **Produced documents**: some agents generate a file, which you download.
 
 ## Checking

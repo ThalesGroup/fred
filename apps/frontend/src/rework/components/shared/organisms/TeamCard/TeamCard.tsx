@@ -24,7 +24,7 @@ import { useFrontendProperties } from "src/hooks/useFrontendProperties";
 import { useFrontendBootstrap } from "src/hooks/useFrontendBootstrap";
 import Button from "@shared/atoms/Button/Button.tsx";
 import React from "react";
-import { KeyCloakService } from "../../../../../security/KeycloakService.ts";
+import { displayFullName } from "../../../../../utils/displayUserName";
 import { teamDescriptionText } from "@core/utils/teamFields.ts";
 
 export interface TeamCardProps {
@@ -40,7 +40,7 @@ export default function TeamCard({ team, onJoined }: TeamCardProps) {
   const { activeTeam } = useFrontendBootstrap();
   const { t } = useTranslation();
   const [joinTeam, { isLoading: isJoining }] = useJoinTeamMutation();
-  const userFullName = KeyCloakService.GetUserFullName();
+  const userFullName = displayFullName();
   const description = teamDescriptionText(team, t);
 
   // A configured default avatar replaces initials; without one, the card keeps

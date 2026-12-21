@@ -269,19 +269,28 @@ async function run(f: ReturnType<typeof fake>, signal?: AbortSignal) {
 
 describe("automatic two-account role campaign", () => {
   it.each([true, false])("exercises the matrix, accepted charter=%s and restores grants", async (accepted) => {
-    const f = fake({ accepted, original: ["team_manager", "platform_observer", "platform_access_manager"] }),
+    const f = fake({
+        accepted,
+        original: ["team_manager", "platform_observer", "platform_access_manager", "compliance_officer"],
+      }),
       steps = await run(f);
     expect(steps.filter((s) => s.status === "failed")).toEqual([]);
     expect(steps.filter((s) => /^platform-\d+-roles$/.test(s.id))).toHaveLength(7);
     expect(steps.filter((s) => /^team-\d+.*-roles$/.test(s.id))).toHaveLength(12);
-    expect(steps).toHaveLength(153);
+    expect(steps).toHaveLength(154);
     expect(f.state.calls.length).toBeLessThanOrEqual(500);
     for (const roles of CAMPAIGN_PLATFORM_CASES)
       expect(f.state.platformSets.has([...roles].sort().join(","))).toBe(true);
     for (const visibility of ["public", "private"])
       for (const roles of campaignTeamCases(accepted ? "team_admin" : "pending_team_admin"))
         expect(f.state.teamSets.has(`${visibility}:${[...roles].sort().join(",")}`)).toBe(true);
-    expect(f.state.roles.sort()).toEqual(["platform_access_manager", "platform_observer", "team_manager"]);
+    expect(f.state.roles.sort()).toEqual([
+      "compliance_officer",
+      "platform_access_manager",
+      "platform_observer",
+      "team_manager",
+    ]);
+    expect(f.state.calls.some((c) => c.path.startsWith(`${CP}/admin/compliance/export`))).toBe(false);
     expect(f.state.teams.size).toBe(0);
     expect(f.state.prompts.size).toBe(0);
     expect(f.state.journal).toBeNull();

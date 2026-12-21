@@ -100,10 +100,10 @@ afterEach(() => {
 });
 
 describe("PlatformRolesPage grant", () => {
-  it("offers the platform access manager role", async () => {
+  it.each(["platform_access_manager", "compliance_officer"])("offers the %s role", async (relation) => {
     h.grantRole.mockReturnValue({ unwrap: () => Promise.resolve(null) });
     const role = [...container.querySelectorAll("button")].find(
-      (button) => button.textContent === "rework.platformRoles.roles.platform_access_manager",
+      (button) => button.textContent === `rework.platformRoles.roles.${relation}`,
     );
     expect(role).toBeDefined();
     act(() => role!.click());
@@ -111,7 +111,7 @@ describe("PlatformRolesPage grant", () => {
     await act(async () => submit().click());
     expect(h.grantRole).toHaveBeenCalledWith({
       userId: "u-alice",
-      grantPlatformRoleRequest: { relation: "platform_access_manager" },
+      grantPlatformRoleRequest: { relation },
     });
   });
 

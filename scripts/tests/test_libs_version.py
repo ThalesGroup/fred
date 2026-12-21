@@ -63,18 +63,18 @@ class ReleaseFixture:
         self.write(
             "libs/fred-sdk/pyproject.toml",
             '[project]\nname = "fred-sdk"\nversion = "4.5.0"\n'
-            'dependencies = ["fred-core>=4.5.0"]\n',
+            'dependencies = ["fred-core>=4.5.0,<5"]\n',
         )
         self.write(
             "libs/fred-runtime/pyproject.toml",
             '[project]\nname = "fred-runtime"\nversion = "4.5.0"\n'
-            'dependencies = ["fred-core>=4.5.0", "fred-sdk[agents]>=4.5.0"]\n',
+            'dependencies = ["fred-core>=4.5.0,<5", "fred-sdk[agents]>=4.5.0,<5"]\n',
         )
         for name in ("documents", "other", "mcp"):
             self.write(
                 f"libs/capabilities/fred-capability-{name}/pyproject.toml",
                 f'[project]\nname = "fred-capability-{name}"\nversion = "4.5.0"\n'
-                'dependencies = ["fred-sdk[agents]>=4.5.0"]\n',
+                'dependencies = ["fred-sdk[agents]>=4.5.0,<5"]\n',
             )
         self.manifest_a = Path(
             "libs/capabilities/fred-capability-documents/a/capability.py"
@@ -133,20 +133,20 @@ class RewriteTest(unittest.TestCase):
         source = """[project]
 name = "fred-capability-x"
 version = "0.1.2"
-dependencies = ["fred-sdk[agents]>=4.1.0", "fred-core>=4.1.0", "pydantic>=2.7,<3"]
+dependencies = ["fred-sdk[agents]>=4.1.0,<5", "fred-core>=4.1.0,<5", "pydantic>=2.7,<3"]
 [tool.other]
 version = "9.9.9"
 """
         result = rewrite(source, "0.1.3", {"fred-sdk": "4.5.1"})
         self.assertIn('version = "0.1.3"', result)
-        self.assertIn('"fred-sdk[agents]>=4.5.1"', result)
-        self.assertIn('"fred-core>=4.1.0"', result)
+        self.assertIn('"fred-sdk[agents]>=4.5.1,<5"', result)
+        self.assertIn('"fred-core>=4.1.0,<5"', result)
         self.assertIn('version = "9.9.9"', result)
 
     def test_rejects_complex_owned_floor(self) -> None:
         source = (
             '[project]\nname = "fred-capability-x"\nversion = "0.1.0"\n'
-            'dependencies = ["fred-sdk>=4.5.0,<5"]\n'
+            'dependencies = ["fred-sdk>=4.5.0,<6"]\n'
         )
         with self.assertRaisesRegex(ValueError, "only a single"):
             rewrite(source, "0.1.1", {"fred-sdk": "4.5.1"})
@@ -154,7 +154,7 @@ version = "9.9.9"
     def test_rejects_lowering_an_existing_floor(self) -> None:
         source = (
             '[project]\nname = "fred-capability-x"\nversion = "0.1.0"\n'
-            'dependencies = ["fred-sdk>=4.6.0"]\n'
+            'dependencies = ["fred-sdk>=4.6.0,<5"]\n'
         )
         with self.assertRaisesRegex(ValueError, "floor exceeds prepared"):
             rewrite(source, "0.1.1", {"fred-sdk": "4.5.1"})
@@ -217,7 +217,7 @@ class PrepareTest(unittest.TestCase):
             (self.root / "libs/fred-core/pyproject.toml").read_text(),
         )
         self.assertIn(
-            '"fred-sdk[agents]>=4.5.1"',
+            '"fred-sdk[agents]>=4.5.1,<5"',
             (
                 self.root / "libs/capabilities/fred-capability-documents/pyproject.toml"
             ).read_text(),
@@ -279,19 +279,21 @@ class PrepareTest(unittest.TestCase):
         self.assertEqual(report["selected_manifests"], {})
 
     def test_shared_libraries_keep_independent_patch_lines(self) -> None:
-        versions = {"fred-core": "2.0.4", "fred-sdk": "5.6.7", "fred-runtime": "9.8.3"}
+        versions = {"fred-core": "2.0.4", "fred-sdk": "3.6.7", "fred-runtime": "4.8.3"}
         for name, version in versions.items():
             path = self.root / "libs" / name / "pyproject.toml"
             path.write_text(
                 path.read_text().replace('version = "4.5.0"', f'version = "{version}"')
             )
         sdk = self.root / "libs/fred-sdk/pyproject.toml"
-        sdk.write_text(sdk.read_text().replace("fred-core>=4.5.0", "fred-core>=2.0.4"))
+        sdk.write_text(
+            sdk.read_text().replace("fred-core>=4.5.0,<5", "fred-core>=2.0.4,<5")
+        )
         runtime = self.root / "libs/fred-runtime/pyproject.toml"
         runtime.write_text(
             runtime.read_text()
-            .replace("fred-core>=4.5.0", "fred-core>=2.0.4")
-            .replace("fred-sdk[agents]>=4.5.0", "fred-sdk[agents]>=5.6.7")
+            .replace("fred-core>=4.5.0,<5", "fred-core>=2.0.4,<5")
+            .replace("fred-sdk[agents]>=4.5.0,<5", "fred-sdk[agents]>=3.6.7,<5")
         )
         run_git(self.root, "add", ".")
         run_git(self.root, "commit", "-qm", "independent baselines")
@@ -300,8 +302,8 @@ class PrepareTest(unittest.TestCase):
         report = prepare(self.root, "code/v1.0.0", set(), set(), False, apply=False)
 
         self.assertEqual(report["selected_packages"]["fred-core"], "2.0.5")
-        self.assertEqual(report["selected_packages"]["fred-sdk"], "5.6.8")
-        self.assertEqual(report["selected_packages"]["fred-runtime"], "9.8.4")
+        self.assertEqual(report["selected_packages"]["fred-sdk"], "3.6.8")
+        self.assertEqual(report["selected_packages"]["fred-runtime"], "4.8.4")
 
     def test_changed_pod_is_selected_independently(self) -> None:
         self.fixture.write("libs/fred-pod/README.md", "New config guidance.\n")
@@ -337,7 +339,7 @@ class PrepareTest(unittest.TestCase):
         path = self.root / "libs/capabilities/fred-capability-other/pyproject.toml"
         path.write_text(
             path.read_text().replace(
-                "fred-sdk[agents]>=4.5.0", "fred-sdk[agents]>=4.6.0"
+                "fred-sdk[agents]>=4.5.0,<5", "fred-sdk[agents]>=4.6.0,<5"
             )
         )
 

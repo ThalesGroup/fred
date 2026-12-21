@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any, cast
 from zoneinfo import ZoneInfo
 
+import pytest
 from fred_core.kpi.kpi_reader_structures import (
     GroupKey,
     KPIAgg,
@@ -41,6 +42,7 @@ from fred_core.kpi.opensearch_kpi_query import (
     to_filter,
 )
 from fred_core.kpi.opensearch_kpi_store import OpenSearchKPIStore
+from opensearchpy import OpenSearchException
 
 SINCE = datetime(2026, 10, 1, tzinfo=timezone.utc)
 UNTIL = datetime(2026, 10, 8, tzinfo=timezone.utc)
@@ -318,3 +320,18 @@ def test_store_pages_a_composite_query_until_the_last_page() -> None:
     assert client.afters == [None, {"k0": full[-1]}]
     assert len(result.rows) == COMPOSITE_PAGE + 1
     assert result.rows[-1].key == {"dims.user_id": "last"}
+
+
+@pytest.mark.parametrize("partial", [{"timed_out": True}, {"_shards": {"failed": 1}}])
+def test_store_rejects_an_incomplete_search_page(partial) -> None:
+    class IncompletePage(_PagingClient):
+        def search(self, **kwargs):
+            return {**super().search(**kwargs), **partial}
+
+    client = IncompletePage([[f"u{i}" for i in range(COMPOSITE_PAGE)]])
+    store = cast(OpenSearchKPIStore, object.__new__(OpenSearchKPIStore))
+    store.client = cast(Any, client)
+    store.index = "kpi"
+
+    with pytest.raises(OpenSearchException, match="incomplete results"):
+        store.query(KPIQuery(group_by=[GroupKey(field="dims.user_id")]))
