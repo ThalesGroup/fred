@@ -227,7 +227,7 @@ class PlanItem(BaseModel):
     )
     image: Optional[str] = Field(
         default=None,
-        description="document_id of an image for the item, from list_presentation_images.",
+        description="An image for the item: an id from search_presentation_images or a document_id from list_presentation_images.",
     )
     trend: Optional[Trend] = Field(
         default=None,
@@ -1146,11 +1146,16 @@ class SlidePlan(BaseModel):
     items: List[PlanItem] = Field(default_factory=list)
     image: Optional[str] = Field(
         default=None,
-        description="document_id of the slide's image, from list_presentation_images.",
+        description="One image: an id from search_presentation_images or a "
+        "document_id from list_presentation_images. "
+        "Use this field for a variant marked images×1.",
     )
     images: List[str] = Field(
         default_factory=list,
-        description="document_ids for a pattern with several image zones, in order.",
+        description="Image ids from search_presentation_images or document_ids from "
+        "list_presentation_images, in order. "
+        "Use this field only for a variant with multiple image zones. Fill all N slots "
+        "shown by images×N, counting any picture in the singular field.",
     )
     table: Optional[PlanTable] = Field(
         default=None,
@@ -1315,6 +1320,8 @@ class DeckPlan(BaseModel):
     show_takeaways: bool = False
     # The deck as a file holds it, not a plan still under revision.
     delivered: SkipJsonSchema[bool] = False
+    office_version_path: SkipJsonSchema[Optional[str]] = None
+    library_image_hashes: SkipJsonSchema[Dict[str, str]] = Field(default_factory=dict)
     # Shown to the user as an outline, waiting for their answer.
     proposed: SkipJsonSchema[bool] = False
     # The user asked for no closing slide: the build adds none to this deck.
@@ -1341,6 +1348,11 @@ def has_content(slide: SlidePlan) -> bool:
         or bool(slide_charts(slide))
         or bool(slide.email or slide.phone)
     )
+
+
+def slide_images(slide: SlidePlan) -> List[str]:
+    """The slide's own pictures in placement order, with the hero picture first."""
+    return list(dict.fromkeys(([slide.image] if slide.image else []) + slide.images))
 
 
 def named_charts(slide: SlidePlan) -> List[Tuple[str, PlanChart]]:

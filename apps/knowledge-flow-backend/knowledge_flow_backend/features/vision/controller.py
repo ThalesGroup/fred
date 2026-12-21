@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import io
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
@@ -24,6 +25,19 @@ _MAX_PROMPT_CHARS = 16_000
 _MAX_PIXELS = 12_000_000
 _TIMEOUT_SECONDS = 45
 _CAPACITY_WAIT_SECONDS = 2
+
+logger = logging.getLogger(__name__)
+
+
+def is_rate_limited(exc: BaseException) -> bool:
+    """A provider quota refusal (HTTP 429), whatever the client library raised."""
+    for error in (exc, exc.__cause__):
+        if error is None:
+            continue
+        status = getattr(error, "status_code", None) or getattr(getattr(error, "response", None), "status_code", None)
+        if status == 429 or type(error).__name__ == "RateLimitError":
+            return True
+    return False
 
 
 class VisionAvailability(BaseModel):
@@ -90,6 +104,11 @@ class VisionController:
                 except TimeoutError as exc:
                     raise HTTPException(status_code=504, detail="vision_timeout") from exc
                 except Exception as exc:
+                    # 429 tells the caller to retry later; anything else is not worth retrying soon.
+                    if is_rate_limited(exc):
+                        logger.warning("[VISION] provider rate limit: %s", type(exc).__name__)
+                        raise HTTPException(status_code=429, detail="vision_rate_limited") from exc
+                    logger.warning("[VISION] model call failed: %s: %s", type(exc).__name__, str(exc)[:200])
                     raise HTTPException(status_code=503, detail="vision_model_error") from exc
             finally:
                 self._slots.release()

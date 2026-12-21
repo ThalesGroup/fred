@@ -248,14 +248,35 @@ def _validate_oauth_url(value: str) -> str:
     return value
 
 
-class MCPOAuthConfiguration(BaseModel):
-    """The grant policy and pre-registered client for one MCP resource."""
+def _oauth_client_schema(schema: dict[str, Any]) -> None:
+    """Expose the client binding rules to inline and file-based Helm catalogs."""
 
-    model_config = ConfigDict(extra="forbid")
+    def requires(*fields: str) -> dict[str, Any]:
+        return {
+            "properties": {field: {"type": "string"} for field in fields},
+            "required": list(fields),
+            "additionalProperties": True,
+        }
+
+    schema["if"] = {**requires("flow"), "properties": {"flow": {"const": "id_jag"}}}
+    schema["then"] = requires("issuer", "client_id", "client_secret_env")
+    schema["else"] = {
+        "if": requires("client_secret_env"),
+        "then": requires("issuer", "client_id"),
+        "else": {"if": requires("client_id"), "then": requires("issuer")},
+    }
+
+
+class MCPOAuthConfiguration(BaseModel):
+    """Grant policy and optional issuer or client pin for one MCP resource."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_oauth_client_schema)
 
     flow: Literal["authorization_code", "id_jag"] = "authorization_code"
-    issuer: str
-    client_id: str = Field(min_length=1, max_length=1024, pattern=r"\S")
+    issuer: str | None = None
+    client_id: str | None = Field(
+        default=None, min_length=1, max_length=1024, pattern=r"\S"
+    )
     client_secret_env: str | None = Field(
         default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"
     )
@@ -263,15 +284,21 @@ class MCPOAuthConfiguration(BaseModel):
 
     @field_validator("issuer")
     @classmethod
-    def validate_issuer(cls, value: str) -> str:
+    def validate_issuer(cls, value: str | None) -> str | None:
         """Validate the operator-pinned issuer and preserve its exact spelling."""
-        return _validate_oauth_url(value)
+        return _validate_oauth_url(value) if value is not None else None
 
     @model_validator(mode="after")
-    def require_id_jag_client_authentication(self) -> "MCPOAuthConfiguration":
+    def validate_client_binding(self) -> "MCPOAuthConfiguration":
+        if self.client_id and not self.issuer:
+            raise ValueError("A pre-registered MCP client requires an issuer")
+        if self.client_secret_env and not self.client_id:
+            raise ValueError("An MCP client secret requires a pre-registered client")
         if self.flow == "id_jag":
-            if self.client_secret_env is None:
-                raise ValueError("An ID-JAG MCP client requires client_secret_env")
+            if self.issuer is None or self.client_secret_env is None:
+                raise ValueError(
+                    "ID-JAG requires an issuer, client_id and client_secret_env"
+                )
             if urlsplit(self.issuer).scheme != "https":
                 raise ValueError("An ID-JAG MCP client requires an HTTPS issuer")
         return self
@@ -372,16 +399,18 @@ class MCPServerConfiguration(BaseModel):
     def validate_oauth_mode(self) -> MCPServerConfiguration:
         """Bind external OAuth policy to one explicit Streamable HTTP resource."""
         if self.auth_mode is ClientAuthMode.OAUTH:
-            if (
-                self.settings.oauth is None
-                or self.url is None
-                or self.transport != "streamable_http"
-            ):
-                raise ValueError(
-                    "MCP OAuth requires oauth settings and a Streamable HTTP URL"
-                )
+            if self.url is None or self.transport != "streamable_http":
+                raise ValueError("MCP OAuth requires a Streamable HTTP URL")
             _validate_oauth_url(self.url)
-            if urlsplit(self.url).scheme != urlsplit(self.settings.oauth.issuer).scheme:
+            if self.settings.oauth is None:
+                self.settings = self.settings.model_copy(
+                    update={"oauth": MCPOAuthConfiguration()}
+                )
+            elif (
+                self.settings.oauth.issuer
+                and urlsplit(self.url).scheme
+                != urlsplit(self.settings.oauth.issuer).scheme
+            ):
                 raise ValueError(
                     "MCP OAuth resource and issuer must use the same scheme"
                 )
@@ -445,7 +474,7 @@ class PreparationCopyAsset(BaseModel):
 
     slot_key: str = Field(min_length=1, max_length=128)
     filename: str = Field(min_length=1, max_length=255)
-    content_base64: str = Field(min_length=1, max_length=90 * 1024 * 1024)
+    content_base64: str = Field(max_length=90 * 1024 * 1024)
 
 
 class CapabilityConfigCopyRequest(BaseModel):

@@ -5,11 +5,13 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Mapping
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+import httpx
 import httpx2
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -25,22 +27,39 @@ from fred_sdk.contracts.models import (
     MCPServerConfiguration,
     ReActAgentDefinition,
 )
+from fred_sdk.contracts.web_research import WebResearchError
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from fred_runtime.app.dependencies import get_pod_container
+from fred_runtime.app.web_research_engine import PublicTransport
 from fred_runtime.common.mcp_oauth import (
     STATE_LIFETIME,
     MCPOAuthService,
     MCPOAuthSettings,
     environment_secret,
 )
-from fred_runtime.common.mcp_oauth_protocol import OAuthDenied, OAuthUnavailable
+from fred_runtime.common.mcp_oauth_protocol import (
+    OAuthDenied,
+    OAuthRegistrationRequired,
+    OAuthUnavailable,
+    client_metadata,
+)
 from fred_runtime.common.mcp_oauth_store import MCPOAuthStore, records
 from fred_runtime.common.outbound_credentials import static_person_provider
 from fred_runtime.runtime_context import McpConfigurationLike, get_runtime_context
 
 _NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+
+class _PublicOAuthTransport(PublicTransport):
+    """Apply the existing public-address policy at TCP connect time, including on refresh."""
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        try:
+            return await super().handle_async_request(request)
+        except WebResearchError:
+            raise httpx.ConnectError("The OAuth issuer is not public.") from None
 
 
 def _new_oauth_client(
@@ -129,7 +148,15 @@ async def initialize_mcp_oauth(
     client = _new_oauth_client(
         allow_loopback_http=urlsplit(settings.public_runtime_url).scheme == "http"
     )
+    public_client = None
     try:
+        if any(s.settings.oauth and not s.settings.oauth.issuer for s in servers):
+            public_client = httpx.AsyncClient(
+                timeout=5,
+                transport=_PublicOAuthTransport(8),
+                trust_env=False,
+                cookies=CookieJar(policy=DefaultCookiePolicy(allowed_domains=())),
+            )
         return MCPOAuthService(
             settings,
             servers,
@@ -137,9 +164,12 @@ async def initialize_mcp_oauth(
             client,
             uid_claim=uid_claim,
             generic_oidc=generic_oidc,
+            public_network_client=public_client,
         )
     except Exception:
         await client.aclose()
+        if public_client:
+            await public_client.aclose()
         raise
 
 
@@ -148,6 +178,25 @@ def build_mcp_oauth_router(
 ) -> APIRouter:
     """Expose persona-bound OAuth setup inside the managed agent's access policy."""
     router = APIRouter(prefix="/agents/mcp-oauth", tags=["MCPOAuth"])
+
+    @router.get("/client.json", include_in_schema=False)
+    @router.get("/client/{issuer_key}.json", include_in_schema=False)
+    async def public_client_metadata(
+        request: Request, response: Response
+    ) -> dict[str, object]:
+        service = get_runtime_context().config.mcp_oauth
+        issuer_key = request.path_params.get("issuer_key")
+        if (
+            service is None
+            or not service.callback_url.startswith("https://")
+            or (
+                issuer_key is not None and not re.fullmatch(r"[a-f0-9]{64}", issuer_key)
+            )
+        ):
+            raise HTTPException(404, "MCP OAuth client metadata unavailable")
+        document, callback = service.public_urls(issuer_key)
+        response.headers["Cache-Control"] = "public, max-age=300"
+        return {"client_id": document, **client_metadata(callback)}
 
     async def allowed(
         request: Request,
@@ -251,6 +300,10 @@ def build_mcp_oauth_router(
                     server,
                     body.return_path,
                 )
+        except OAuthRegistrationRequired:
+            raise HTTPException(
+                502, "Configure settings.oauth.issuer and client_id for this MCP server"
+            ) from None
         except OAuthDenied:
             raise HTTPException(403, "MCP OAuth authorization was denied") from None
         except (OAuthUnavailable, ValidationError, TimeoutError):
@@ -286,6 +339,7 @@ def build_mcp_oauth_router(
         return Response(status_code=204, headers=_NO_STORE)
 
     @router.get("/callback", include_in_schema=False)
+    @router.get("/callback/{issuer_key}", include_in_schema=False)
     async def callback(
         request: Request,
         state: Annotated[str, Query(pattern=r"^[A-Za-z0-9_-]{43}$")],
@@ -301,7 +355,13 @@ def build_mcp_oauth_router(
             )
         try:
             async with asyncio.timeout(15):
-                destination = await service.finish(state, browser_secret, code, iss)
+                destination = await service.finish(
+                    state,
+                    browser_secret,
+                    code,
+                    iss,
+                    request.path_params.get("issuer_key"),
+                )
             response = RedirectResponse(destination, status_code=303, headers=_NO_STORE)
         except (OAuthUnavailable, ValidationError, TimeoutError):
             response = Response(

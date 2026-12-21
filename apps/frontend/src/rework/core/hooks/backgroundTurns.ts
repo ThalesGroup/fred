@@ -22,6 +22,7 @@ import { useSyncExternalStore } from "react";
 import { forgetCachedSessionHistory } from "../../components/pages/ManagedChatPage/sessionHistoryCache";
 import type { RecordChatStreamStopApiArg } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { ChatMessage } from "../../../slices/runtime/runtimeOpenApi";
+import type { ContentPreparation } from "../../types/thread";
 import type { ChatSseCallbacks } from "./useChatSse";
 
 export type ThoughtBuffer = {
@@ -36,6 +37,7 @@ export type ThoughtBuffer = {
 export type TurnHost = {
   read: () => ChatMessage[];
   write: (next: ChatMessage[]) => void;
+  setPreparingContent: (preparing?: ContentPreparation) => void;
   callbacks: () => ChatSseCallbacks;
   finish: (turn: LiveTurn) => void;
 };
@@ -55,6 +57,8 @@ export type LiveTurn = {
   /** The turn ended on a question for the user (human input or interrupted run). */
   awaitingInput?: boolean;
   waitingForContentExplanation?: boolean;
+  preparingContent?: ContentPreparation;
+  terminal?: boolean;
   completed?: boolean;
   interrupted?: boolean;
   /** Session-keyed side effects that stay meaningful with no view attached. */

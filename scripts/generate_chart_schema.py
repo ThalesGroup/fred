@@ -412,7 +412,11 @@ _MCP_EXTERNAL_SERVER = _obj({
             "client_id": _STRING,
             "client_secret_env": _STRING,
             "scopes": _arr(_STRING),
-        }, required=["issuer", "client_id"]),
+        }) | {
+            "dependencies": {"client_id": ["issuer"], "client_secret_env": ["client_id"]},
+            "if": {"properties": {"flow": {"const": "id_jag"}}, "required": ["flow"]},
+            "then": {"required": ["issuer", "client_id", "client_secret_env"]},
+        },
     }),
     "sse_read_timeout": {"anyOf": [_INT, {"type": "null"}]},
     "command": {"anyOf": [_STRING, {"type": "null"}]},

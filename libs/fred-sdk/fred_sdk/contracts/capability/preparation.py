@@ -24,10 +24,16 @@ class PreparationSpec(BaseModel):
     parallel_assets: bool = False
     public_config_fields: tuple[str, ...] = ()
     rules_version: str = Field(min_length=1, max_length=64)
+    compatible_rules_versions: tuple[str, ...] = Field(default=(), exclude=True)
     gates_readiness: bool = True
     max_input_bytes: int = Field(default=64 * 1024 * 1024, ge=1, le=64 * 1024 * 1024)
     max_attempts: int = Field(default=3, ge=1, le=10)
     timeout_seconds: int = Field(default=1200, ge=1, le=7200)
+
+    def accepts_rules_version(self, version: str) -> bool:
+        return (
+            version == self.rules_version or version in self.compatible_rules_versions
+        )
 
     @model_validator(mode="after")
     def _unique_slots(self) -> "PreparationSpec":
@@ -52,7 +58,7 @@ class PreparationSpec(BaseModel):
         ):
             raise ValueError("Public preparation fields must be unique input fields")
         if self.asset_sha256_field and (
-            len(self.asset_slots) != 1
+            not self.asset_slots
             or (
                 self.config_fields is not None
                 and self.asset_sha256_field not in self.config_fields
@@ -119,6 +125,7 @@ class PreparationResult(BaseModel):
 
     reference: str = Field(min_length=1, max_length=512)
     summary: str | None = Field(default=None, max_length=2000)
+    failure_detail: str | None = Field(default=None, min_length=1, max_length=2000)
 
 
 class PreparationAssetReader(Protocol):

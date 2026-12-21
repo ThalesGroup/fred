@@ -376,7 +376,12 @@
     "technical_diagram": {
       "name": "Technical diagrams",
       "description": "Create and revise native draw.io diagrams in chat.",
-      "panel": { "technical_diagram": { "title": "Diagrams", "launcher": "Diagrams" } },
+      "panel": {
+        "technical_diagram": {
+          "title": "Diagrams",
+          "launcher": "Diagrams"
+        }
+      },
       "cardAria": "Technical diagram",
       "openAction": "Open diagram",
       "open": "Open diagram: {{title}}",
@@ -939,6 +944,50 @@
         "overridesError": "The slide edits could not be saved.",
         "patternsPdf": "Slides PDF",
         "pdfError": "The slides PDF could not be downloaded."
+      },
+      "images": {
+        "title": "Image library (pictograms, pictures)",
+        "upload": "Upload a ZIP of images",
+        "replace": "Replace the ZIP",
+        "uploadAria": "Choose a ZIP of images (JPEG, PNG, SVG, WebP, GIF)",
+        "remove": "Remove the image library",
+        "staged": "{{name}} will be prepared when you save.",
+        "preparing": "Preparing the images...",
+        "failed": "Preparing the images failed.",
+        "errors": {
+          "unreadable_zip": "The file is not a readable ZIP archive.",
+          "no_usable_image": "The ZIP holds no usable JPEG, PNG, SVG, WebP or GIF image."
+        },
+        "count_one": "{{count}} image available",
+        "count_other": "{{count}} images available",
+        "rejected_one": "{{count}} file ignored",
+        "rejected_other": "{{count}} files ignored",
+        "none": "No image library",
+        "noneWithOwnTemplate": "No images (own template without a ZIP)",
+        "savedLibrary": "Agent image library",
+        "platformApplies": "Uses the platform library when available",
+        "replacement": "Replacement ZIP",
+        "discardReplacement": "Discard the replacement ZIP",
+        "uploadError": "The image ZIP could not be uploaded",
+        "removeError": "The image ZIP could not be removed",
+        "loadError": "The image library could not be loaded.",
+        "limit": "ZIP of JPEG, PNG, SVG, WebP or GIF images, {{size}} MB at most.",
+        "limitShared": "ZIP of JPEG, PNG, SVG, WebP or GIF images, {{size}} MB at most together with the agent's template.",
+        "tooLarge": "This ZIP exceeds {{size}} MB.",
+        "removeConfirm": {
+          "title": "Remove the image library?",
+          "message": "Agents will no longer use the images of {{name}}.",
+          "confirm": "Remove",
+          "cancel": "Cancel"
+        },
+        "reasons": {
+          "unsupported_format": "unsupported format",
+          "too_many_images": "too many images in the ZIP (2000 at most)",
+          "file_too_large": "file larger than 20 MB",
+          "library_too_large": "the library exceeds 60 MB of images",
+          "not_an_image": "unreadable or invalid image",
+          "unreadable": "unreadable file"
+        }
       }
     }
   },
@@ -1061,6 +1110,7 @@
     },
     "fullReasoning": {
       "title": "Full reasoning",
+      "activityTitle": "Activity reasoning",
       "copy": "Copy the full reasoning",
       "copied": "Copied",
       "empty": "The agent has not reasoned in this conversation yet.",
@@ -2103,7 +2153,6 @@
         "copyChatLink": "Copy chat link",
         "conversationId": "Conversation ID",
         "teamId": "Team ID",
-        "turns": "Turns",
         "turnNumber": "Turn {{number}}",
         "capturedTurn": "Captured turn",
         "turnSummary": "Turn summary",
@@ -3788,9 +3837,8 @@
       "ariaLabel": "Agent reasoning trace",
       "awaitingConfirmation": "awaiting confirmation…",
       "cancelledByUser": "cancelled by the user",
-      "toolAttempts_one": "{{count}} attempt",
-      "toolAttempts_other": "{{count}} attempts",
       "details": "Details",
+      "workSteps": "Work steps",
       "documentReadStep": {
         "start": "Starts reading",
         "passage": "Reads a passage",
@@ -3803,14 +3851,17 @@
       "turnErrorLabel": "Execution error",
       "turnFailed": "View technical details",
       "hide": "Hide the agent's reasoning and tool calls",
+      "hideTools": "Hide tool calls",
       "matches_one": "{{count}} match",
       "matches_other": "{{count}} matches",
       "openReasoning": "Open the full reasoning",
+      "openActivityReasoning": "View reasoning",
       "restatedReasoning": "Restates the earlier reasoning",
       "rows_one": "{{count}} row",
       "rows_other": "{{count}} rows",
       "running": "running…",
       "show": "Show the agent's reasoning and tool calls",
+      "showTools": "Show tool calls",
       "showMore_one": "Show {{count}} more item",
       "showMore_other": "Show {{count}} more items",
       "copyFullResponse": "The response copy button copies the complete recorded response.",
@@ -3823,7 +3874,51 @@
       "summaryReasoning": "Reasoning {{duration}}",
       "summaryTools_one": "{{count}} tool",
       "summaryTools_other": "{{count}} tools",
+      "activitySummary": {
+        "reasoning": "Reasoning",
+        "phrase": "{{actions}} {{subject}}",
+        "formattedFiles": "{{formats}} files",
+        "creatingDeliverables": "Creating deliverables",
+        "editingContent": "Editing content",
+        "tools": "Using tools",
+        "actions": {
+          "search": "searching",
+          "read": "reading",
+          "extract": "extracting",
+          "create": "creating",
+          "write": "writing",
+          "edit": "editing",
+          "delete": "deleting",
+          "upload": "uploading",
+          "publish": "publishing",
+          "execute": "running",
+          "message": "requesting",
+          "image": "inspecting",
+          "load": "loading"
+        },
+        "subjects": {
+          "sources": "sources",
+          "web": "on the web",
+          "documents": "documents",
+          "information": "information",
+          "passages": "passages",
+          "files": "files",
+          "images": "images",
+          "data": "data",
+          "diagrams": "diagrams",
+          "charts": "charts",
+          "maps": "maps",
+          "tasks": "tasks",
+          "skills": "skills",
+          "resources": "resources",
+          "commands": "commands",
+          "clarifications": "clarification"
+        }
+      },
       "thinking": "Thinking...",
+      "preparingContent": "Preparing content",
+      "preparingFormat": "Preparing {{format}} content",
+      "preparingDiagram": "Preparing the diagram",
       "tabular": {
         "catalogForDocument": "Reading the summary of document “{{name}}”.",
         "catalogForWorkbook": "Reading the workbook summary.",
@@ -3878,11 +3973,15 @@
         "result": "Result",
         "preview": "Preview",
         "messages": {
+          "awaitingConfirmation": "Confirm this call in the conversation to continue.",
+          "interrupted": "No result was recorded before this call was interrupted.",
           "cancelled": "You cancelled this call before it ran.",
           "emptyDocument": "The document contains no readable text.",
           "emptyExtraction": "The tool found no items matching the request in the processed text.",
           "emptyPostgresCatalog": "The catalog returned no tables.",
           "emptyPostgresRows": "The query returned no rows.",
+          "noImageMatch": "No image of the library matches this search.",
+          "partialImageMatch": "Some words of the search match no image: the agent was told not to pass another image off as the one asked for.",
           "endOfDocument": "End of document reached.",
           "extractionLimited": "The tool processed the beginning and the end of the document. Some middle content may have been skipped.",
           "noPassages": "No passages were returned for this search.",
@@ -6745,7 +6844,7 @@
         },
         "panels": {
           "title": "Conversation panels",
-          "body": "This column opens what comes with the exchange: attachments, documents the agent produced and the details of its reasoning. A button only shows up when there is something to display. In a wide window, use Expand panel beside the close button to give a generated file the full conversation area."
+          "body": "Use this column to open attachments and documents created during the exchange. A button only shows up when there is something to display. In a wide window, use Expand panel beside the close button to give a generated file the full conversation area."
         },
         "newConversation": {
           "title": "New conversation",
@@ -6776,8 +6875,7 @@
       },
       "close": "Close",
       "where": {
-        "chat": "Open a conversation with an agent: this part will start automatically.",
-        "conversationTraces": "Open conversation traces in the technical console."
+        "chat": "Open a conversation with an agent: this part will start automatically."
       },
       "dialog": {
         "title": "What would you like to explore?",
@@ -6821,7 +6919,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "During a reply, this line shows the latest tool started, with the beginning of the latest reasoning underneath. Select the reasoning to read it in full, or open the line to see the tools and reasoning in order. Open a tool group to see its attempts. After the reply, the collapsed line shows the duration."
+          "body": "Expand Work steps to revisit activities and progress updates. Open an activity to see the calls, their outcomes and the View reasoning link. If reasoning was the only activity, select its preview above the answer to read the details in the right-hand panel."
         },
         "title": {
           "title": "Rename the conversation",
@@ -7082,22 +7180,6 @@
           "body": "Click Create to save the prompt. If the button is unavailable or you need to change a field, click Previous to return to the form."
         }
       },
-      "conversation-traces": {
-        "label": "Conversation traces",
-        "summary": "Browse outcomes and errors by turn in the technical console.",
-        "outcomes": {
-          "title": "Filter outcomes and read errors",
-          "body": "In the Result filter, check Errors or Normal operation to select a group. Hover over an error or block badge to see events by turn. Last error shows the start of the latest failed, interrupted, or blocked turn. Select its heading to sort the conversations."
-        },
-        "open": {
-          "title": "Open a conversation trace",
-          "body": "Select a conversation to open its inspector."
-        },
-        "inspect": {
-          "title": "Replay a conversation or inspect a call",
-          "body": "Select a turn, model call or tool in the left pane. Switch between Conversation and Details to view the recorded chat, timing or captured payloads. Under Input / output, switch from original to sent arguments when an MCP capture is available. In the SSE stream, open Distribution next to P95 to explore the measured delays."
-        }
-      },
       "wiki": {
         "label": "The team wiki",
         "summary": "Your personal wiki: a page step by step, and your agents' rules.",
@@ -7294,7 +7376,7 @@
         },
         "trace": {
           "title": "The agent's search",
-          "body": "The activity line shows the latest tool during a reply and the duration at the end. After the tour, expand it to see the search and the passages it found in your documents."
+          "body": "Expand Work steps after the tour to revisit the activities and progress messages. Expand the relevant activity to see the search and the passages found in your documents."
         }
       }
     }

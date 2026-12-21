@@ -180,7 +180,13 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
       key: "trace",
       anchor: TOUR_ANCHORS.chatTraceActivity,
       side: "bottom",
-      allowedAnchors: [TOUR_ANCHORS.chatTraceDetails],
+      allowedAnchors: [
+        TOUR_ANCHORS.chatWorkSteps,
+        TOUR_ANCHORS.chatWorkContent,
+        TOUR_ANCHORS.chatTrace,
+        TOUR_ANCHORS.chatTraceDetails,
+        TOUR_ANCHORS.chatTraceReasoningDetails,
+      ],
       helpPage: "features/chat",
     },
     { key: "fork", anchor: TOUR_ANCHORS.chatFork, side: "bottom", lazy: true },
@@ -429,6 +435,7 @@ export const CREATE_AGENT_TOUR: TourDefinition = {
 const CHAT_INSPECTION_PANELS = [
   TOUR_ANCHORS.chatPromptPreview,
   TOUR_ANCHORS.chatTraceDetails,
+  TOUR_ANCHORS.chatTraceReasoningDetails,
   TOUR_ANCHORS.chatSourceDetails,
 ];
 
@@ -656,7 +663,7 @@ export const RAG_TOUR: TourDefinition = {
     },
     {
       key: "trace",
-      anchor: TOUR_ANCHORS.chatTrace,
+      anchor: TOUR_ANCHORS.chatWorkSteps,
       side: "bottom",
       lazy: true,
       lookOnly: true,
@@ -699,37 +706,6 @@ export const TUTORIAL_MENU_HINT: TourDefinition = {
 /** Played in order at first sign-in: a tour only starts once every tour before it is done. */
 export const STARTER_TOURS: readonly TourDefinition[] = [WELCOME_TOUR, CHAT_TOUR];
 
-export const CONVERSATION_TRACES_FEATURE = "conversation-traces";
-
-const CONVERSATION_TRACES_TOUR: TourDefinition = {
-  id: "conversation-traces",
-  version: 2,
-  spansPages: true,
-  group: "discover",
-  icon: "find_in_page",
-  page: TOUR_ANCHORS.conversationTraces,
-  requiresFeature: CONVERSATION_TRACES_FEATURE,
-  whereKey: "rework.onboarding.where.conversationTraces",
-  steps: [
-    { key: "outcomes", anchor: TOUR_ANCHORS.conversationTraceResults, side: "top", lookOnly: true },
-    {
-      key: "open",
-      anchor: TOUR_ANCHORS.conversationTraceOpen,
-      side: "right",
-      clickToContinue: true,
-      when: (onScreen) => onScreen(TOUR_ANCHORS.conversationTraceOpen),
-    },
-    {
-      key: "inspect",
-      anchor: TOUR_ANCHORS.conversationTraceInspector,
-      side: "left",
-      waitFor: true,
-      lookOnly: true,
-      when: (onScreen) => onScreen(TOUR_ANCHORS.conversationTraceOpen),
-    },
-  ],
-};
-
 const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
   ADVANCED_CHAT_TOUR,
   TEAM_TOUR,
@@ -741,7 +717,7 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [CONVERSATION_TRACES_TOUR];
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

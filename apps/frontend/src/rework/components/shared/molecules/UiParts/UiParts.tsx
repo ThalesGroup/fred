@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { CitationLinkChip } from "@shared/molecules/ArtifactLinks/CitationLinkChip";
 import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon";
@@ -24,6 +25,7 @@ const MAX_SOURCE_FAVICONS = 5;
 
 interface UiPartsProps {
   parts: RawUiPart[];
+  documentSources?: ReactNode;
 }
 
 /**
@@ -32,7 +34,7 @@ interface UiPartsProps {
  * `ThreadMessage`, only the visual is absent. Never a crash on unknown kinds.
  * An object updated several times in the message shows one card, its last.
  */
-export function UiParts({ parts }: UiPartsProps) {
+export function UiParts({ parts, documentSources }: UiPartsProps) {
   const { t } = useTranslation();
 
   const citations = parts.flatMap((part) => {
@@ -51,16 +53,10 @@ export function UiParts({ parts }: UiPartsProps) {
     .filter((part) => part.type !== "link" || part.kind !== "citation")
     .map((part, index) => ({ part, index, Renderer: rendererForPartKind(part.type) }))
     .filter((entry) => entry.Renderer !== undefined);
-  if (renderable.length === 0 && citations.length === 0) return null;
-
   const extraSources = citations.length - MAX_SOURCE_FAVICONS;
 
   return (
-    <div className={styles.parts} aria-label={t("chatbot.uiParts.ariaLabel")}>
-      {renderable.map(({ part, index, Renderer }) => {
-        const PartRenderer = Renderer!;
-        return <PartRenderer key={`${part.type}-${index}`} part={part} />;
-      })}
+    <>
       {citations.length > 0 && (
         <details className={styles.citations}>
           <summary className={styles.citationSummary}>
@@ -88,6 +84,15 @@ export function UiParts({ parts }: UiPartsProps) {
           </ul>
         </details>
       )}
-    </div>
+      {documentSources}
+      {renderable.length > 0 && (
+        <div className={styles.parts} aria-label={t("chatbot.uiParts.ariaLabel")}>
+          {renderable.map(({ part, index, Renderer }) => {
+            const PartRenderer = Renderer!;
+            return <PartRenderer key={`${part.type}-${index}`} part={part} />;
+          })}
+        </div>
+      )}
+    </>
   );
 }

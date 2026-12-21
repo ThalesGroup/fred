@@ -75,7 +75,7 @@ function isTextEntry(node: Element | null): boolean {
 }
 
 function isShown(node: HTMLElement): boolean {
-  return node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
+  return !node.closest("[inert]") && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
 }
 
 /** The active item of a list when it has one, else the first control, else the surface itself. */
@@ -108,12 +108,19 @@ export function useFocusHandoff(
     const now = performance.now();
     const recentPress = now - pressedAt < USER_WINDOW_MS;
     const recentUser = recentPress || now - keyAt < USER_WINDOW_MS;
-    const pressed = recentPress && pressedControl?.isConnected ? pressedControl : null;
+    const pressed =
+      recentPress && pressedControl
+        ? pressedControl.isConnected
+          ? pressedControl
+          : document.getElementById(pressedControl.dataset.focusReturnId ?? "")
+        : null;
     const trigger = pressed ?? (recentUser && focused !== document.body ? focused : null);
     // No recent user action opened it, or they are typing: leave focus alone.
     if (!trigger || isTextEntry(trigger) || isTextEntry(focused)) return;
     // A dynamic trigger can name an enduring control for focus restoration.
     const fallbackId = trigger.dataset.focusReturnId;
+    const ancestorFallbackId =
+      trigger.parentElement?.closest<HTMLElement>("[data-focus-return-id]")?.dataset.focusReturnId;
     const ring = keyboardModality;
     let surface: HTMLElement | null = null;
     let frame = 0;
@@ -137,7 +144,8 @@ export function useFocusHandoff(
       const lost = !current || current === document.body || !current.isConnected;
       // A pressed item of a parent menu may be gone: fall back to what held focus at open.
       const fallback = fallbackId ? document.getElementById(fallbackId) : null;
-      const back = [trigger, focused, fallback].find((node) => node?.isConnected && isShown(node));
+      const ancestorFallback = ancestorFallbackId ? document.getElementById(ancestorFallbackId) : null;
+      const back = [trigger, focused, fallback, ancestorFallback].find((node) => node?.isConnected && isShown(node));
       // Only reclaim focus that was in the surface; a click elsewhere keeps its own target.
       if (back && (lost || surface?.contains(current))) back.focus({ focusVisible: ring } as FocusOptions);
     };

@@ -44,6 +44,7 @@ import {
 } from "./api/pptBuilderCapabilityOpenApi";
 import { updatePlatformCache } from "./updatePlatformCache";
 import { PatternReviewDialog } from "./PatternReviewDialog";
+import { PptBuilderPlatformImages } from "./PptBuilderImageLibrary";
 import { PptBuilderVisionSettings } from "./PptBuilderVisionSettings";
 import { effectiveInventory, summarize, upsertOverride, USE_VISION_KEY } from "./types";
 import type { PatternOverride } from "./types";
@@ -269,6 +270,8 @@ export function PptBuilderPlatformPanel({ canManage }: CapabilityPlatformPanelPr
         )}
         <TemplateGuideLink />
       </div>
+
+      <PptBuilderPlatformImages canManage={canManage} />
 
       {canManage && (
         <>

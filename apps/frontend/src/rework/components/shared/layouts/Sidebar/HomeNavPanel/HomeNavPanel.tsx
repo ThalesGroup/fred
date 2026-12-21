@@ -25,7 +25,7 @@ import { getTeamRecency, setTeamSortMode, type TeamSortMode } from "@shared/util
 import { useCurrentUserPreference } from "../../../../../../app/userPreferences.ts";
 import { useFrontendProperties } from "../../../../../../hooks/useFrontendProperties.ts";
 import { useFrontendBootstrap } from "../../../../../../hooks/useFrontendBootstrap.ts";
-import { KeyCloakService } from "../../../../../../security/KeycloakService.ts";
+import { displayFullName } from "../../../../../../utils/displayUserName";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 /**
@@ -94,7 +94,7 @@ export default function HomeNavPanel() {
           name={t("rework.sidebar.team.userTeam")}
           personal
           imgUrl={bootstrap?.current_user?.avatar_image_url ?? undefined}
-          avatarName={KeyCloakService.GetUserFullName()}
+          avatarName={displayFullName()}
           avatarColor={PERSONAL_TEAM_COLOR}
         />
       </div>

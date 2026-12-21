@@ -17,6 +17,11 @@
 // React, RTK Query, or Keycloak dependencies.
 
 import type { ChatMessage } from "../../../slices/runtime/runtimeOpenApi";
+import {
+  hasStreamingDeltaFlag,
+  isAssistantProgressThought,
+  isCompletedAssistantProgress,
+} from "@rework/utils/assistantProgress";
 
 export const keyOf = (m: ChatMessage) => `${m.session_id}|${m.exchange_id}|${m.rank}|${m.role}|${m.channel}`;
 
@@ -48,15 +53,21 @@ export const toolResultCallId = (m: ChatMessage): string => {
   return p?.type === "tool_result" ? (p.call_id ?? "") : "";
 };
 
-export const hasStreamingDeltaFlag = (m: ChatMessage) =>
-  m.role === "assistant" &&
-  m.channel === "final" &&
-  (m.metadata?.extras as { streaming_delta?: unknown } | undefined)?.streaming_delta === true;
+// A replay or a late result belongs to an earlier call, even if a new preamble is streaming.
+export const hasToolCall = (messages: ChatMessage[], sessionId: string, exchangeId: string, callId: string) =>
+  messages.some(
+    (message) =>
+      message.session_id === sessionId &&
+      message.exchange_id === exchangeId &&
+      message.channel === "tool_call" &&
+      message.parts.some((part) => part.type === "tool_call" && part.call_id === callId),
+  );
 
 export const shouldClearStreamingDeltas = (m: ChatMessage) =>
   exchangeKeyOf(m) &&
   (m.channel === "tool_call" ||
     m.channel === "tool_result" ||
+    isCompletedAssistantProgress(m) ||
     (m.role === "assistant" && m.channel === "final" && !hasStreamingDeltaFlag(m)));
 
 export const sortMessages = (arr: ChatMessage[]) =>
@@ -71,12 +82,21 @@ export const sortMessages = (arr: ChatMessage[]) =>
 // Streaming delta frames accumulate text onto the existing message rather than replacing it.
 export const upsertOne = (all: ChatMessage[], m: ChatMessage): ChatMessage[] => {
   const exchangeKey = exchangeKeyOf(m);
-  const base = shouldClearStreamingDeltas(m)
-    ? all.filter((x) => !(exchangeKeyOf(x) === exchangeKey && hasStreamingDeltaFlag(x)))
-    : all;
   const k = keyOf(m);
-  const stableConversationKey = stableConversationKeyOf(m);
   const incomingCallId = toolResultCallId(m);
+  const boundaryCallId =
+    incomingCallId ||
+    (m.channel === "tool_call" ? m.parts.find((part) => part.type === "tool_call")?.call_id : undefined);
+  const knownToolCall = boundaryCallId && hasToolCall(all, m.session_id, m.exchange_id, boundaryCallId);
+  // Replaying an already committed progress update must not erase the next round's prose.
+  const committedProgress =
+    isAssistantProgressThought(m) && all.some((x) => keyOf(x) === k && isCompletedAssistantProgress(x));
+  if (committedProgress && !isCompletedAssistantProgress(m)) return all;
+  const base =
+    shouldClearStreamingDeltas(m) && !committedProgress && !knownToolCall
+      ? all.filter((x) => !(exchangeKeyOf(x) === exchangeKey && hasStreamingDeltaFlag(x)))
+      : all;
+  const stableConversationKey = stableConversationKeyOf(m);
   const steeredId = m.metadata?.extras?.steered_message_id;
   const idx = base.findIndex((x) => {
     if (typeof steeredId === "string" && x.metadata?.extras?.steered_message_id === steeredId) return true;
@@ -89,11 +109,8 @@ export const upsertOne = (all: ChatMessage[], m: ChatMessage): ChatMessage[] => 
     ) {
       return stableConversationKeyOf(x) === stableConversationKey;
     }
-    // A real tool_result must REPLACE the optimistic cancellation for the same
-    // call, not sit alongside it. The optimistic message is ranked by Date.now(),
-    // so it can never collide with a backend rank via keyOf — the two coexisted,
-    // and since groupTraceEntries keeps the last result per call_id in rank
-    // order, the fake one (always the higher rank) won permanently.
+    // Match optimistic cancellations by call_id because their temporary rank
+    // can differ from the authoritative tool result's rank.
     if (isOptimisticCancelledToolResult(x) && !isOptimisticCancelledToolResult(m) && incomingCallId) {
       return exchangeKeyOf(x) === exchangeKey && toolResultCallId(x) === incomingCallId;
     }

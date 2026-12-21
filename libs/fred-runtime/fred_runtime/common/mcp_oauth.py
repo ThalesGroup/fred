@@ -15,8 +15,10 @@ from hmac import compare_digest
 from urllib.parse import urlsplit
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+import httpx
 import httpx2
 from fred_sdk.contracts.models import ClientAuthMode, MCPServerConfiguration
+from mcp.client.auth.utils import is_valid_client_metadata_url
 from pydantic import BaseModel, ConfigDict, Field
 
 from .mcp_oauth_protocol import (
@@ -27,8 +29,10 @@ from .mcp_oauth_protocol import (
     TOKEN_EXCHANGE,
     MCPOAuthProtocol,
     OAuthDenied,
+    OAuthInvalidClient,
     OAuthInvalidGrant,
     OAuthMetadata,
+    OAuthRegistrationRequired,
     OAuthUnavailable,
     TokenReply,
     authorization_url,
@@ -62,6 +66,12 @@ class MCPOAuthSettings(BaseModel):
     enterprise: MCPOAuthEnterpriseClient | None = None
 
 
+class _PublicClient(BaseModel):
+    issuer: str
+    client_id: str
+    registration_key: str | None = None
+
+
 class _Pending(BaseModel):
     person: str
     server_id: str
@@ -71,6 +81,8 @@ class _Pending(BaseModel):
     verifier: str = Field(repr=False)
     nonce: str | None = None
     return_path: str
+    public_client: _PublicClient | None = None
+    callback_url: str | None = None
 
 
 class _Grant(BaseModel):
@@ -79,6 +91,7 @@ class _Grant(BaseModel):
     id_token: str | None = Field(default=None, repr=False)
     expires_at: float
     sso_revision: str | None = None
+    public_client: _PublicClient | None = None
 
 
 def _key(*parts: str) -> str:
@@ -112,6 +125,7 @@ class MCPOAuthService:
         *,
         uid_claim: str,
         generic_oidc: bool,
+        public_network_client: httpx.AsyncClient | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -130,9 +144,12 @@ class MCPOAuthService:
             assert server.url is not None
             oauth_url(server.url, allow_loopback_http=allow_loopback_http)
         self.protocol = MCPOAuthProtocol(
-            client, allow_loopback_http=allow_loopback_http
+            client,
+            allow_loopback_http=allow_loopback_http,
+            public_client=public_network_client,
         )
-        self.callback_url = str(public).rstrip("/") + "/agents/mcp-oauth/callback"
+        self._oauth_base = str(public).rstrip("/") + "/agents/mcp-oauth"
+        self.callback_url = self._oauth_base + "/callback"
         self.frontend_origin = str(public.copy_with(path="/", query=None)).rstrip("/")
         if settings.enterprise:
             oauth_url(settings.enterprise.issuer)
@@ -147,11 +164,15 @@ class MCPOAuthService:
         client = self._enterprise()
         return _key("sso", person, client.issuer, client.client_id)
 
-    @staticmethod
-    def _resource_key(person: str, server: MCPServerConfiguration) -> str:
+    def public_urls(self, issuer_key: str | None = None) -> tuple[str, str]:
+        suffix = f"/{issuer_key}" if issuer_key else ""
+        return f"{self._oauth_base}/client{suffix}.json", self.callback_url + suffix
+
+    def _resource_key(self, person: str, server: MCPServerConfiguration) -> str:
         oauth = server.settings.oauth
         assert server.url is not None and oauth is not None
-        return _key("resource", person, server.id, server.url, oauth.model_dump_json())
+        parts = ("resource", person, server.id, server.url, oauth.model_dump_json())
+        return _key(*parts) if oauth.client_id else _key(*parts, self.callback_url)
 
     def return_url(self, path: str) -> str:
         """Resolve the return route on the configured Fred origin."""
@@ -179,6 +200,76 @@ class MCPOAuthService:
             grant.expires_at > time.time() or bool(grant.refresh_token)
         )
 
+    async def _public_client(
+        self,
+        metadata: OAuthMetadata,
+        resource: str,
+        scope: str | None,
+        document_url: str,
+        callback: str,
+    ) -> _PublicClient:
+        if (
+            not metadata.authorization_endpoint
+            or "S256" not in metadata.code_challenge_methods_supported
+        ):
+            raise OAuthUnavailable("The issuer does not advertise OAuth PKCE S256.")
+        if (
+            metadata.client_id_metadata_document_supported
+            and is_valid_client_metadata_url(document_url)
+            and (
+                "token_endpoint_auth_methods_supported" not in metadata.model_fields_set
+                or "none" in metadata.token_endpoint_auth_methods_supported
+            )
+        ):
+            return _PublicClient(issuer=metadata.issuer, client_id=document_url)
+        if not metadata.registration_endpoint:
+            raise OAuthRegistrationRequired("The issuer requires a registered client.")
+        key = _key(
+            "dcr",
+            metadata.issuer,
+            metadata.registration_endpoint,
+            resource,
+            callback,
+            scope or "",
+        )
+        client_id = await self.store.registration(
+            key, lambda: self.protocol.register(metadata, callback, scope)
+        )
+        return _PublicClient(
+            issuer=metadata.issuer, client_id=client_id, registration_key=key
+        )
+
+    async def _interactive_exchange(
+        self,
+        server: MCPServerConfiguration,
+        metadata: OAuthMetadata,
+        public_client: _PublicClient | None,
+        params: dict[str, str],
+    ) -> TokenReply:
+        oauth = server.settings.oauth
+        assert oauth is not None and server.url is not None
+        params = {**params, "resource": server.url}
+        if oauth.issuer and metadata.issuer != oauth.issuer:
+            raise OAuthDenied("The OAuth issuer differs from the catalog.")
+        if oauth.client_id:
+            return await self.protocol.exchange(
+                metadata, oauth.client_id, self._client_secret(server), params
+            )
+        if not public_client or public_client.issuer != metadata.issuer:
+            raise OAuthInvalidGrant("The MCP authorization server changed.")
+        try:
+            return await self.protocol.exchange(
+                metadata, public_client.client_id, None, params
+            )
+        except OAuthInvalidClient:
+            if public_client.registration_key:
+                await self.store.forget_registration(
+                    public_client.registration_key, public_client.client_id
+                )
+            raise OAuthInvalidGrant(
+                "Reconnect to register the MCP client again."
+            ) from None
+
     async def start(
         self,
         person: str,
@@ -192,6 +283,8 @@ class MCPOAuthService:
         assert server.url is not None and oauth is not None
         state, browser_secret, verifier = (secrets.token_urlsafe(32) for _ in range(3))
         nonce = None
+        public_client = None
+        callback = self.callback_url
         if oauth.flow == "id_jag":
             client = self._enterprise()
             if issuer != client.issuer:
@@ -214,11 +307,23 @@ class MCPOAuthService:
                 scopes.append("offline_access")
             scope = " ".join(scopes) or None
             client_id, resource = oauth.client_id, server.url
+            if not client_id:
+                # Without an iss response, bind the redirect URI to the issuer (RFC 9700).
+                issuer_key = (
+                    None
+                    if metadata.authorization_response_iss_parameter_supported
+                    else _key("issuer", metadata.issuer)
+                )
+                document_url, callback = self.public_urls(issuer_key)
+                public_client = await self._public_client(
+                    metadata, resource, scope, document_url, callback
+                )
+                client_id = public_client.client_id
             binding = self._resource_key(person, server)
         redirect = authorization_url(
             metadata,
             client_id=client_id,
-            redirect_uri=self.callback_url,
+            redirect_uri=callback,
             state=state,
             verifier=verifier,
             scope=scope,
@@ -232,6 +337,8 @@ class MCPOAuthService:
             binding=binding,
             revision=current.revision,
             metadata=metadata,
+            public_client=public_client,
+            callback_url=callback,
             verifier=verifier,
             nonce=nonce,
             return_path=return_path,
@@ -249,6 +356,7 @@ class MCPOAuthService:
         browser_secret: str,
         code: str | None,
         callback_issuer: str | None,
+        issuer_key: str | None = None,
     ) -> str:
         """Consume the pending OAuth request and store the verified connection."""
         raw = await self.store.consume_state(_key("state", state, browser_secret))
@@ -262,6 +370,9 @@ class MCPOAuthService:
         if not code or server is None or oauth is None or server.url is None:
             raise OAuthDenied("The connection was not authorized.")
         metadata = pending.metadata
+        _, callback = self.public_urls(issuer_key)
+        if (pending.callback_url or self.callback_url) != callback:
+            raise OAuthDenied("The OAuth callback changed during sign-in.")
         if (
             callback_issuer is not None
             or metadata.authorization_response_iss_parameter_supported
@@ -271,7 +382,7 @@ class MCPOAuthService:
             "grant_type": "authorization_code",
             "code": code,
             "code_verifier": pending.verifier,
-            "redirect_uri": self.callback_url,
+            "redirect_uri": callback,
         }
         if pending.nonce is not None and oauth.flow == "id_jag":
             client = self._enterprise()
@@ -290,18 +401,13 @@ class MCPOAuthService:
                 reply, metadata, pending.person, nonce=pending.nonce
             )
         elif pending.nonce is None and oauth.flow == "authorization_code":
-            if (
-                pending.binding != self._resource_key(pending.person, server)
-                or metadata.issuer != oauth.issuer
-            ):
+            if pending.binding != self._resource_key(pending.person, server):
                 raise OAuthDenied("The catalog entry changed during authorization.")
-            reply = await self.protocol.exchange(
-                metadata,
-                oauth.client_id,
-                self._client_secret(server),
-                {**params, "resource": server.url},
+            reply = await self._interactive_exchange(
+                server, metadata, pending.public_client, params
             )
             grant = self._access_grant(reply)
+            grant.public_client = pending.public_client
         else:
             raise OAuthDenied("The MCP authorization flow changed.")
         if not await self.store.replace(
@@ -344,6 +450,7 @@ class MCPOAuthService:
             or (previous.refresh_token if previous else None),
             expires_at=time.time() + (reply.expires_in or 300),
             sso_revision=sso_revision,
+            public_client=previous.public_client if previous else None,
         )
 
     async def _sso_grant(
@@ -412,13 +519,7 @@ class MCPOAuthService:
                 raise OAuthConnectionRequired(
                     "Connect your account to use this MCP server."
                 )
-            lease = (
-                await self.store.claim(
-                    key, record.revision, TOKEN_RESOLUTION_TIMEOUT + 5
-                )
-                if record.lease_until is None or record.lease_until <= time.time()
-                else None
-            )
+            lease = await self.store.claim(key, record, TOKEN_RESOLUTION_TIMEOUT + 5)
             if lease is None:
                 await asyncio.sleep(delay + secrets.randbelow(100) / 1000)
                 delay = min(delay * 2, 1.0)
@@ -473,6 +574,7 @@ class MCPOAuthService:
     async def _id_jag(self, server: MCPServerConfiguration, sso: _Grant) -> TokenReply:
         oauth = server.settings.oauth
         assert oauth is not None and server.url is not None and sso.id_token is not None
+        assert oauth.client_id is not None
         client = self._enterprise()
         (target, scope), issuer = await asyncio.gather(
             self.protocol.resource(server),
@@ -537,15 +639,17 @@ class MCPOAuthService:
                                 "The enterprise SSO connection changed."
                             )
                     elif grant and grant.refresh_token:
-                        metadata = await self.protocol.issuer(oauth.issuer)
-                        reply = await self.protocol.exchange(
+                        if oauth.issuer:
+                            metadata = await self.protocol.issuer(oauth.issuer)
+                        else:
+                            metadata, _ = await self.protocol.resource(server)
+                        reply = await self._interactive_exchange(
+                            server,
                             metadata,
-                            oauth.client_id,
-                            self._client_secret(server),
+                            grant.public_client,
                             {
                                 "grant_type": "refresh_token",
                                 "refresh_token": grant.refresh_token,
-                                "resource": resource,
                             },
                         )
                     elif (

@@ -84,7 +84,10 @@ Fred's internal MCP catalog and its instructions are loaded from the installed p
 [`fred-capability-mcp`](../../libs/capabilities/fred-capability-mcp/README.md).
 The package contains one `mcp_catalog.yaml` with the Fred / Knowledge Flow servers.
 The app's `config/mcp_catalog_external.yaml` adds deployment-owned servers.
-It includes two OAuth Ping entries for the local Compose stack. Use
+It includes two OAuth Ping entries for the local Compose stack. Both require
+an administrator to enable the capability for the test team. OAuth Ping
+discovers its OAuth client from `http://localhost:8445/mcp`. OAuth Ping
+(Keycloak) uses a pre-registered client with the `mcp-dev` realm. Use
 `config/configuration_prod.yaml` and initialize the local Fernet key before
 starting Fred Agents with these entries enabled. The production image ships
 an empty external catalog. Set
@@ -154,4 +157,5 @@ again. The runtime replaces the stored credentials once authorization
 succeeds. An OAuth callback started with the previous key needs a new attempt.
 
 See the [MCP OAuth operator guide](../../docs/swift/ops/migrations/mcp-oauth.md)
-for catalog and callback configuration.
+for runtime settings and [automatic OAuth discovery](../../docs/swift/ops/migrations/mcp-oauth-discovery.md)
+for URL-only catalog entries, client registration and callback routing.

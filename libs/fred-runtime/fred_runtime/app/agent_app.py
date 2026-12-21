@@ -4479,6 +4479,14 @@ async def _write_turn_history(
                     if isinstance(c, dict)
                 ],
             )
+            # Keep only the batch correlation hint, not arbitrary request metadata.
+            metadata = req.get("metadata")
+            if req.get("stage") == "tool_approval" and isinstance(metadata, dict):
+                siblings = metadata.get("approval_sibling_call_ids")
+                if isinstance(siblings, str):
+                    hitl_message.metadata = ChatMetadata.model_validate(
+                        {"extras": {"approval_sibling_call_ids": siblings}}
+                    )
             messages.append(hitl_message)
 
         elif kind == "node_error" or (
@@ -9842,9 +9850,7 @@ def create_agent_app(
                 ("keycloak refresh pool", aclose_token_refresh_client),
             ]
             if mcp_oauth is not None:
-                cleanup_steps.append(
-                    ("MCP OAuth pool", mcp_oauth.protocol.client.aclose)
-                )
+                cleanup_steps.append(("MCP OAuth pool", mcp_oauth.protocol.aclose))
             for label, close in cleanup_steps:
                 try:
                     await close()

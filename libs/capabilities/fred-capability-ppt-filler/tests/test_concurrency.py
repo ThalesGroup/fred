@@ -82,3 +82,15 @@ async def test_a_cancelled_caller_keeps_the_slot_until_its_thread_ends() -> None
             break
         await asyncio.sleep(0.01)
     assert concurrency._active_jobs == held - 1
+
+
+def test_a_deferred_slot_holds_nothing_until_acquired() -> None:
+    idle = concurrency.HeavyJobSlot(acquired=False)
+    idle.close()
+    assert concurrency._active_jobs == 0
+
+    slot = concurrency.HeavyJobSlot(acquired=False)
+    assert slot.acquire() and slot.acquire()  # a second call takes no other slot
+    assert concurrency._active_jobs == 1
+    slot.close()
+    assert concurrency._active_jobs == 0

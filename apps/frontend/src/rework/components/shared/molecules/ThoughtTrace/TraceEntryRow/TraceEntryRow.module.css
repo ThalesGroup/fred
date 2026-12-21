@@ -49,8 +49,7 @@
   min-height: 32px;
 }
 
-.documentReadRow,
-.group:has(> .documentReadRow) {
+.documentReadRow {
   --trace-marker-y: calc(var(--spacing-2xs) + var(--trace-line-h, 1.125rem) / 2);
 }
 
@@ -91,8 +90,7 @@
    continuous line. Trimming the sequence's two ends is ThoughtTrace's job:
    only it knows which row is first and last, now that reasoning rows sit in
    the same list. */
-.row::before,
-.group::before {
+.row::before {
   position: absolute;
   top: 0;
   bottom: 0;
@@ -103,31 +101,42 @@
   content: "";
 }
 
-.group {
-  --trace-marker-y: 16px;
-
-  position: relative;
-}
-
-.group > .row::before,
-.groupReasoning > button::before,
-.attemptRow::before {
+.flatRow::before {
   content: none;
 }
 
-.attemptRow {
-  margin-left: var(--spacing-l);
+.flatRow {
+  padding-inline: var(--spacing-2xs);
+  height: auto;
+  min-height: 28px;
 }
 
-.groupReasoning {
-  margin-inline-start: var(--spacing-l);
-}
-
-.groupChevron {
-  display: inline-flex;
-  flex-shrink: 0;
-  margin-left: auto;
+.flatRow .marker {
   color: var(--on-surface-retreat);
+  font-size: 1.125rem;
+}
+
+.flatRow .label {
+  font: var(--font-label-large);
+}
+
+.flatRow .answerWrap {
+  flex-basis: calc(100% - 1.5rem);
+  margin-inline-start: 1.5rem;
+}
+
+.compactRow {
+  min-height: 24px;
+}
+
+.compactRow .marker {
+  font-size: 1rem;
+}
+
+.compactRow .label,
+.compactRow .secondary {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
 }
 
 .row:hover,
@@ -152,7 +161,7 @@
   gap: var(--spacing-xs);
 }
 
-/* Fixed slot for numbered attempts and replay's step column. */
+/* Fixed slot for replay's step column. */
 .index {
   flex-shrink: 0;
   width: 18px;
@@ -181,19 +190,6 @@
 }
 .dot_error {
   background: var(--error);
-}
-.dot_active {
-  background: var(--success);
-}
-.dot_muted {
-  background: var(--outline-muted);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .dot_active {
-    --pulse-color: var(--success);
-    animation: pulse 1.2s ease-in-out infinite;
-  }
 }
 /* In-progress dots pulse by fading their own colour toward
    surface-container-low, never through opacity — opacity would let the
@@ -238,7 +234,8 @@
 
 /* Curated result-volume discriminator ("12 rows", "5 sources") — plain dimmed
    text after a middot, not a pill: it is a disambiguator, not a badge. */
-.discriminator {
+.discriminator,
+.toolStatus {
   flex-shrink: 0;
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
@@ -251,9 +248,7 @@
 }
 
 .toolStatus {
-  flex-shrink: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font: var(--font-label-small);
 }
 
 .documentReadCue::before {

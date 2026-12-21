@@ -1721,6 +1721,11 @@ operations:
     review_status: approved
     required_permission: can_manage_capabilities
   - service: control-plane
+    method: DELETE
+    path: /control-plane/v1/platform/capability-preparations/{runtime_id}/{capability_id}/{slot_key}/revisions/{preparation_id}
+    review_status: approved
+    required_permission: can_manage_capabilities
+  - service: control-plane
     method: PUT
     path: /control-plane/v1/platform/capability-preparations/{runtime_id}/{capability_id}/{slot_key}/settings
     review_status: approved

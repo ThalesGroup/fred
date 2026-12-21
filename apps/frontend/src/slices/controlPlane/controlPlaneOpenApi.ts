@@ -1184,6 +1184,19 @@ const injectedRtkApi = api.injectEndpoints({
           body: queryArg.config,
         }),
       }),
+    deletePlatformCapabilityRevisionControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyRevisionsPreparationIdDelete:
+      build.mutation<
+        DeletePlatformCapabilityRevisionControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyRevisionsPreparationIdDeleteApiResponse,
+        DeletePlatformCapabilityRevisionControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyRevisionsPreparationIdDeleteApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/control-plane/v1/platform/capability-preparations/${queryArg.runtimeId}/${queryArg.capabilityId}/${queryArg.slotKey}/revisions/${queryArg.preparationId}`,
+          method: "DELETE",
+          params: {
+            candidate: queryArg.candidate,
+          },
+        }),
+      }),
     putPlatformCapabilitySettingsControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeySettingsPut:
       build.mutation<
         PutPlatformCapabilitySettingsControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeySettingsPutApiResponse,
@@ -3856,6 +3869,16 @@ export type PostPlatformCapabilityCandidateRefreshControlPlaneV1PlatformCapabili
     config: {
       [key: string]: any;
     };
+  };
+export type DeletePlatformCapabilityRevisionControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyRevisionsPreparationIdDeleteApiResponse =
+  /** status 200 Successful Response */ PlatformPreparationSelection;
+export type DeletePlatformCapabilityRevisionControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyRevisionsPreparationIdDeleteApiArg =
+  {
+    runtimeId: string;
+    capabilityId: string;
+    slotKey: string;
+    preparationId: string;
+    candidate?: boolean;
   };
 export type PutPlatformCapabilitySettingsControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeySettingsPutApiResponse =
   /** status 200 Successful Response */ PlatformPreparationSelection;
@@ -6868,6 +6891,7 @@ export type WorkerResultAck = {
 export type PreparationResult = {
   reference: string;
   summary?: string | null;
+  failure_detail?: string | null;
 };
 export type WorkerPreparationResult = {
   input_revision: string;
@@ -9176,6 +9200,7 @@ export const {
   usePutPlatformCapabilityCandidateControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyCandidatePutMutation,
   usePostPlatformCapabilityCandidateRetryControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyCandidateRetryPostMutation,
   usePostPlatformCapabilityCandidateRefreshControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyCandidateRefreshPostMutation,
+  useDeletePlatformCapabilityRevisionControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeyRevisionsPreparationIdDeleteMutation,
   usePutPlatformCapabilitySettingsControlPlaneV1PlatformCapabilityPreparationsRuntimeIdCapabilityIdSlotKeySettingsPutMutation,
   useClaimCapabilityCleanupControlPlaneV1InternalCapabilityPreparationsCleanupClaimPostMutation,
   useGetTeamAgentPreparationsControlPlaneV1TeamsTeamIdAgentInstancesAgentInstanceIdPreparationsGetQuery,

@@ -19,13 +19,14 @@ export interface TraceExpansionChoice {
   revealKey?: string;
 }
 
-export function resolveTraceExpansion(choice: TraceExpansionChoice | undefined, revealKey?: string): boolean {
+export function useTraceExpansion(
+  revealKey?: string,
+  scopeKey?: number | null,
+): { expanded: boolean; revealedBySearch: boolean; toggle: () => void } {
+  const [choice, setChoice] = useState<TraceExpansionChoice & { scopeKey?: number | null }>();
+  const current = choice?.scopeKey === scopeKey ? choice : undefined;
   // A new search match opens the details, even after an explicit collapse.
-  return (revealKey !== undefined && revealKey !== choice?.revealKey) || (choice?.expanded ?? false);
-}
-
-export function useTraceExpansion(revealKey?: string): { expanded: boolean; toggle: () => void } {
-  const [choice, setChoice] = useState<TraceExpansionChoice>();
-  const expanded = resolveTraceExpansion(choice, revealKey);
-  return { expanded, toggle: () => setChoice({ expanded: !expanded, revealKey }) };
+  const revealedBySearch = revealKey !== undefined && revealKey !== current?.revealKey;
+  const expanded = revealedBySearch || (current?.expanded ?? false);
+  return { expanded, revealedBySearch, toggle: () => setChoice({ expanded: !expanded, revealKey, scopeKey }) };
 }

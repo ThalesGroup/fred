@@ -118,7 +118,9 @@ async def import_legacy_ppt_analysis(
 
     if not legacy.template_pptx or len(legacy.template_pptx) > 64 * 1024 * 1024:
         raise ValueError("Legacy PPT template is empty or too large")
-    if legacy.status == "succeeded" and legacy.analysis_version != int(rules_version):
+    if legacy.status == "succeeded" and legacy.analysis_version != int(
+        rules_version.partition("-")[0]
+    ):
         raise ValueError("Legacy PPT analysis rules are outdated; rerun before cutover")
     if owner == LEGACY_PLATFORM_ID and legacy.status != "succeeded":
         raise ValueError("Legacy platform default is not ready")
@@ -325,7 +327,11 @@ async def count_unprepared_ppt_agents(
         if not expected:
             continue
         current = {
-            owner_id: (sha256, version, public_config)
+            owner_id: (
+                public_config.get("template_sha256", sha256),
+                version.partition("-")[0],
+                public_config.get("use_vision"),
+            )
             for owner_id, sha256, version, public_config in (
                 await session.execute(
                     select(
@@ -356,6 +362,6 @@ async def count_unprepared_ppt_agents(
         }
         missing += sum(
             current.get(agent_id)
-            != (template_hash, rules_version, {"use_vision": use_vision})
+            != (template_hash, rules_version.partition("-")[0], use_vision)
             for agent_id, (template_hash, use_vision) in expected.items()
         )

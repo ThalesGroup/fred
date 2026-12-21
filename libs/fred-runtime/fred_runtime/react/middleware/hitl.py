@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from typing import Any
 
@@ -144,7 +145,15 @@ class FredHitlMiddleware(AgentMiddleware):
         tool_calls: Sequence[dict[str, Any]],
     ) -> dict[str, Any] | None:
         request = build_tool_approval_request(binding=self._binding, calls=gated)
-        decision = interrupt(request.model_dump(mode="json"))
+        payload = request.model_dump(mode="json")
+        # A refusal also skips ungated siblings. Only gated calls belong in the prompt.
+        gated_ids = {call.tool_call_id for call in gated}
+        siblings = [
+            tc["id"] for tc in tool_calls if tc.get("id") and tc["id"] not in gated_ids
+        ]
+        if siblings:
+            payload["metadata"]["approval_sibling_call_ids"] = json.dumps(siblings)
+        decision = interrupt(payload)
         if not is_tool_approval_granted(decision):
             # Pair every skipped call so hygiene preserves the refusal for replan.
             return {
