@@ -352,10 +352,14 @@ async fn a_lost_reprojection_is_delivered_again() {
             "derived":{"endpoint":"http://s3.invalid","bucket":"originals","allow_insecure":true}
         }))
         .unwrap();
-    // Two dispatchers, as after a restart: each delivers the same command once.
-    for _ in 0..2 {
-        let mut retrievals = control_plane::processing::dispatch::Retrievals::default();
-        retrievals.deliver(&e.pool, &config, &client).await.unwrap();
+    // A replacement dispatcher respects the command's persisted reconcile cadence.
+    for expected in [1, 0] {
+        assert_eq!(
+            control_plane::processing::dispatch::deliver_retrievals(&e.pool, &config, &client)
+                .await
+                .unwrap(),
+            expected
+        );
     }
     let workflow = client
         .describe_workflow_execution(Request::new(DescribeWorkflowExecutionRequest {
@@ -505,4 +509,77 @@ async fn folder_move_carries_its_subtree_and_refuses_cycles_and_clashes() {
     let (status, _) = put(&app, &token, uri(year.id), to(deep)).await;
     assert_eq!(status, 422);
     assert_eq!(db::folder(&e.pool, year.id).await.unwrap().parent_id, None);
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn folder_move_bounds_only_documents_needing_reprojection() {
+    let e = env().await;
+    let (_, team) = org_and_team(&e).await;
+    grant(&e, team.id, Role::Editor, "alice").await;
+    let source = folder(&e, team.id, None, "Source").await;
+    let destination = folder(&e, team.id, None, "Destination").await;
+    let mut documents = Vec::new();
+    for i in 0..201 {
+        documents.push(stored(&e, team.id, source.id, &format!("{i}.pdf")).await.id);
+    }
+    // Stored-only documents neither consume the reprojection bound nor open commands.
+    assert!(
+        move_folder(&e.pool, "alice", source.id, Some(destination.id), ())
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "select count(*) from document where retrieval_id is not null"
+        )
+        .fetch_one(&e.pool)
+        .await
+        .unwrap(),
+        0
+    );
+    for document in &documents {
+        searchable(&e, *document).await;
+    }
+    // Refusal is atomic: no path change and no partially opened inclusion commands.
+    let error = move_folder(&e.pool, "alice", source.id, None, ())
+        .await
+        .unwrap_err();
+    assert!(format!("{error:?}").contains("move_too_large"));
+    assert_eq!(
+        db::folder(&e.pool, source.id).await.unwrap().parent_id,
+        Some(destination.id)
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "select count(*) from document where retrieval_id is not null"
+        )
+        .fetch_one(&e.pool)
+        .await
+        .unwrap(),
+        0
+    );
+    sqlx::query("update document set retrievable=false where id=$1")
+        .bind(documents[0])
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    assert!(
+        move_folder(&e.pool, "alice", source.id, None, ())
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("select count(*) from document where retrievable_pending")
+            .fetch_one(&e.pool)
+            .await
+            .unwrap(),
+        200
+    );
+    assert!(
+        !db::document(&e.pool, documents[0])
+            .await
+            .unwrap()
+            .retrievable_pending
+    );
 }

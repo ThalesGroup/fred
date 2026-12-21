@@ -284,9 +284,10 @@ command. That command is in nobody's name: the move was already authorized, so t
 mover losing Write does not strand it.
 
 Every inclusion command ends. The commit wakes the processing dispatcher, which
-delivers every unconfirmed command and visits it again until it ends
-(`dispatch::Retrievals`); the workflow id is the command's id and SQL fences the
-writer. Each command also increments the document's `retrieval_revision`: the vector
+leases bounded batches of due commands alongside ingestion
+(`dispatch::deliver_retrievals`). SQL retains the delivery cadence across replicas
+and restarts; the workflow id is the command's id and SQL fences the writer.
+Each command also increments the document's `retrieval_revision`: the vector
 store applies inclusion and placement only over older or equal revisions and verifies
 the revision with the facts. An abandoned writer cannot overwrite a later confirmed
 command. Corpus reconstruction inserts missing immutable chunks without replacing

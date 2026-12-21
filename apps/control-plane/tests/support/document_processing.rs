@@ -2010,6 +2010,173 @@ async fn cleanup_queues_lease_disjoint_batches_past_failing_candidates() {
     assert!(p.cleanup_candidates().await.unwrap().is_empty());
 }
 
+// A bounded SQL outbox survives dispatcher replacement and lets ingestion advance
+// while inclusion delivery is slow. No KF worker polls these workflows.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs disposable PostgreSQL, SeaweedFS and Temporal"]
+async fn retrieval_dispatch_bounds_batches_and_preserves_cadence_without_starvation() {
+    use control_plane::processing::dispatch;
+    use temporalio_client::{grpc::WorkflowService, tonic::Request};
+    use temporalio_common::protos::temporal::api::{
+        common::v1::WorkflowExecution, workflowservice::v1::DescribeWorkflowExecutionRequest,
+    };
+    let (d, p) = Box::pin(setup()).await;
+    let (_temporal, host) = start_temporal();
+    let mut client = ready_temporal(&host).await;
+    let mut config = p.config.clone();
+    config.temporal.host = host.clone();
+    config.limits.batch = 2;
+    let mut documents = Vec::new();
+    for i in 0..5 {
+        let document = crate::document_moves::stored(
+            &d.e,
+            d.folder.space_id,
+            d.folder.id,
+            &format!("inclusion-{i}.pdf"),
+        )
+        .await;
+        crate::document_moves::searchable(&d.e, document.id).await;
+        documents.push(document.id);
+    }
+    // Starting a new command resets the old cadence; ordinary redelivery does not.
+    sqlx::query("update document set retrieval_dispatch_at=now()+interval '1 hour',retrieval_setbacks=8 where id=any($1)")
+        .bind(&documents).execute(&d.e.pool).await.unwrap();
+    let destination = control_plane::spaces::create_folder(
+        &d.e.pool,
+        "writer",
+        d.folder.space_id,
+        None,
+        "Destination".into(),
+        (),
+    )
+    .await
+    .unwrap();
+    control_plane::documents::moves::move_folder(
+        &d.e.pool,
+        "writer",
+        d.folder.id,
+        Some(destination.id),
+        (),
+    )
+    .await
+    .unwrap();
+    assert_eq!(sqlx::query_scalar::<_, i64>("select count(*) from document where retrievable_pending and retrieval_dispatch_at<=now() and retrieval_setbacks=0")
+        .fetch_one(&d.e.pool).await.unwrap(), 5);
+    let (first, second) = tokio::join!(
+        dispatch::deliver_retrievals(&d.e.pool, &config, &client),
+        dispatch::deliver_retrievals(&d.e.pool, &config, &client)
+    );
+    assert_eq!((first.unwrap(), second.unwrap()), (2, 2));
+    // A replacement dispatcher takes the final page, then respects persisted cadence.
+    let restarted = ready_temporal(&host).await;
+    assert_eq!(
+        dispatch::deliver_retrievals(&d.e.pool, &config, &restarted)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        dispatch::deliver_retrievals(&d.e.pool, &config, &restarted)
+            .await
+            .unwrap(),
+        0
+    );
+    let commands: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "select id,retrieval_id from document where retrievable_pending order by id",
+    )
+    .fetch_all(&d.e.pool)
+    .await
+    .unwrap();
+    let mut runs = Vec::new();
+    for (_, operation) in &commands {
+        let request = DescribeWorkflowExecutionRequest {
+            namespace: config.temporal.namespace.clone(),
+            execution: Some(WorkflowExecution {
+                workflow_id: format!("manager-retrievable-{}-{operation}", p.installation),
+                run_id: String::new(),
+            }),
+        };
+        let run = client
+            .describe_workflow_execution(Request::new(request.clone()))
+            .await
+            .unwrap()
+            .into_inner()
+            .workflow_execution_info
+            .unwrap()
+            .execution
+            .unwrap()
+            .run_id;
+        runs.push((request, run));
+    }
+    sqlx::query(
+        "update document set retrieval_dispatch_at=now()-interval '1 minute' where id=any($1)",
+    )
+    .bind(&documents)
+    .execute(&d.e.pool)
+    .await
+    .unwrap();
+    for expected in [2, 2, 1, 0] {
+        assert_eq!(
+            dispatch::deliver_retrievals(&d.e.pool, &config, &restarted)
+                .await
+                .unwrap(),
+            expected
+        );
+    }
+    for (request, first_run) in runs {
+        let same = client
+            .describe_workflow_execution(Request::new(request))
+            .await
+            .unwrap()
+            .into_inner()
+            .workflow_execution_info
+            .unwrap()
+            .execution
+            .unwrap()
+            .run_id;
+        assert_eq!(same, first_run);
+    }
+
+    // Stall the inclusion SQL claim, with no lock on processing. Ingestion must still
+    // reach Temporal before this independent delivery can finish.
+    sqlx::query("update document set retrieval_dispatch_at=now()-interval '1 minute' where id=$1")
+        .bind(documents[0])
+        .execute(&d.e.pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "create function slow_inclusion() returns trigger language plpgsql as $$
+        begin perform pg_advisory_xact_lock(74201); return new; end $$;
+        create trigger slow_inclusion before update of retrieval_dispatch_at on document
+        for each row execute function slow_inclusion();",
+    )
+    .execute(&d.e.pool)
+    .await
+    .unwrap();
+    let mut hold = d.e.pool.begin().await.unwrap();
+    sqlx::query("select pg_advisory_xact_lock(74201)")
+        .execute(&mut *hold)
+        .await
+        .unwrap();
+    let ingestion = admit(&d, &p, "while-inclusion-waits.txt").await;
+    let dispatcher = tokio::spawn(dispatch::run(d.e.pool.clone(), config));
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            if sqlx::query_scalar::<_, bool>("select exists(select 1 from pg_locks where locktype='advisory' and objid=74201 and not granted)")
+                .fetch_one(&d.e.pool).await.unwrap() { break; }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.unwrap();
+    assert!(
+        run_id_within(&d.e.pool, ingestion, Duration::from_secs(5))
+            .await
+            .is_some()
+    );
+    hold.commit().await.unwrap();
+    dispatcher.abort();
+    dispatcher.await.unwrap_err();
+}
+
 // Proves: I25, I26
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL, SeaweedFS and Temporal"]

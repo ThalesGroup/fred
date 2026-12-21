@@ -400,7 +400,8 @@ async fn start(
     // The database runs local and organization used-byte accounting.
     let started: Vec<Uuid> = sqlx::query_scalar(
         "update document d set retrieval_id=gen_random_uuid(), retrieval_revision=retrieval_revision+1, retrieval_actor=$2,
-            retrieval_target=coalesce($3, d.retrievable), retrieval_phase='ready', retrieval_confirmed=false
+            retrieval_target=coalesce($3, d.retrievable), retrieval_phase='ready', retrieval_confirmed=false,
+            retrieval_dispatch_at=clock_timestamp(), retrieval_setbacks=0
          from generation g
          where d.id=any($1) and g.id=d.published_generation and cardinality(g.vector_ordinals)>0
             and not d.retrievable_pending and ($3 is not null or d.retrievable)
