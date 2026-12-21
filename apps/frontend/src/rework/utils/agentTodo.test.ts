@@ -14,6 +14,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../../slices/runtime/runtimeOpenApi";
+import { ASSISTANT_PROGRESS_THOUGHT_TITLE } from "./assistantProgress";
 import {
   isAgentTodoSnapshotSettled,
   latestAgentTodoSnapshot,
@@ -130,6 +131,26 @@ describe("latestAgentTodoSnapshot", () => {
 });
 
 describe("isAgentTodoSnapshotSettled", () => {
+  it("keeps the active task running while provisional progress is streamed and committed", () => {
+    const call = toolCall("write_todos", { todos: [{ content: "Answer", status: "in_progress" }] }, 1);
+    const delta: ChatMessage = {
+      ...call,
+      rank: 2,
+      role: "assistant",
+      channel: "final",
+      parts: [{ type: "text", text: "I found the document." }],
+      metadata: { extras: { streaming_delta: true } },
+    };
+    const progress: ChatMessage = {
+      ...delta,
+      channel: "thought",
+      metadata: { extras: { source: "model_native", phase: "planning", title: ASSISTANT_PROGRESS_THOUGHT_TITLE } },
+    };
+    expect(isAgentTodoSnapshotSettled([call, delta], "call-1")).toBe(false);
+    expect(isAgentTodoSnapshotSettled([call, progress], "call-1")).toBe(false);
+    expect(isAgentTodoSnapshotSettled([call, progress, { ...delta, rank: 3, metadata: {} }], "call-1")).toBe(true);
+  });
+
   it("settles a snapshot when the same exchange later emits a final message", () => {
     const call = toolCall("write_todos", { todos: [{ content: "Answer", status: "in_progress" }] }, 1);
     const final: ChatMessage = {

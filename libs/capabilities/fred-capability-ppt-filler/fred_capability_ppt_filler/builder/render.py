@@ -39,6 +39,7 @@ from typing import (
 from fred_core.conversion.office_author import set_office_author
 from fred_pod.security.structure import KeycloakUser
 from pptx.oxml.ns import qn
+from pptx.oxml.xmlchemy import OxmlElement
 from pptx.parts.chart import ChartPart
 from pptx.shapes.picture import Picture
 from pptx.util import Emu
@@ -79,9 +80,11 @@ from fred_capability_ppt_filler.builder.plan import (
     has_content,
     shown_charts,
     slide_charts,
+    slide_images,
     takeaway_aside,
 )
 from fred_capability_ppt_filler.fill import BuildNoteCode, BuiltSlide
+from fred_capability_ppt_filler.images import fit_inside_box, has_transparency
 from fred_capability_ppt_filler.inline_markdown import parse_inline_markdown
 from fred_capability_ppt_filler.pptx_archive import open_presentation
 from fred_capability_ppt_filler.traversal import PlacedShape, walk_shapes
@@ -1609,6 +1612,7 @@ class _Renderer:
         self.palette = charts.example_palette(presentation)
         self.report = checks.DeckReport()
         self._originals: Dict[int, Dict[str, str]] = {}
+        self._transparency: Dict[bytes, bool] = {}
         # An intent note's text → (its line in the report, the slides it concerns).
         self._intents: Dict[str, Tuple[int, List[int]]] = {}
         self.language = "en"
@@ -1847,11 +1851,7 @@ class _Renderer:
         text = _assign_text(pattern, plan, lost, (self.width, self.height))
         image_ids: Dict[str, Optional[str]] = {}
         zmap = _ZoneMap(pattern)
-        # Both fields are offered, so a model names the hero picture in `image`
-        # and the rest in `images`; taking one or the other dropped the hero.
-        plan_images = list(
-            dict.fromkeys(([plan.image] if plan.image else []) + list(plan.images))
-        )
+        plan_images = slide_images(plan)
         for zone, image_id in zip(zmap.images, plan_images + [None] * len(zmap.images)):
             image_ids[zone.key] = image_id
         if len(plan_images) > len(zmap.images):
@@ -2428,16 +2428,22 @@ class _Renderer:
         return zones
 
     def _place_image(self, slide, placed: PlacedShape, prepared: PreparedImage) -> None:
-        """Crop the picture to fill its frame, centred, keeping the frame's shape
-        (a round photo stays round) and, for an example picture, its alt text."""
+        """Crop a photo to fill its frame, centred, keeping the frame's shape
+        (a round photo stays round) and, for an example picture, its alt text.
+        A transparent picture (pictogram, logo) is fitted whole instead."""
         image_bytes, img_w, img_h = prepared
         shape = cast(Any, placed.shape)
+        if image_bytes not in self._transparency:
+            self._transparency[image_bytes] = has_transparency(image_bytes)
+        whole = self._transparency[image_bytes]
         if shape.is_placeholder and hasattr(shape, "insert_picture"):
             own = shape._element.spPr.find(qn("a:xfrm"))
             picture = shape.insert_picture(io.BytesIO(image_bytes))  # cropped to fill
             if own is not None:
                 # The new picture drops the slot's own position for its layout idx's.
                 picture._element.spPr.insert(0, copy.deepcopy(own))
+            if whole:
+                _fit_whole(picture, (img_w, img_h))
             return
         frame = (placed.width, placed.height)
         if isinstance(shape, Picture):
@@ -2447,7 +2453,10 @@ class _Renderer:
             old, blip.rEmbed = blip.rEmbed, r_id
             if old and old != r_id:
                 slide.part.drop_rel(old)
-            _crop_to_fill(shape._element, (img_w, img_h), frame)
+            if whole:
+                _fit_whole(shape, (img_w, img_h))
+            else:
+                _crop_to_fill(shape._element, (img_w, img_h), frame)
             return
         picture = slide.shapes.add_picture(
             io.BytesIO(image_bytes),
@@ -2456,9 +2465,12 @@ class _Renderer:
             Emu(placed.width),
             Emu(placed.height),
         )
-        _crop_to_fill(picture._element, (img_w, img_h), frame)
+        if whole:
+            _fit_whole(picture, (img_w, img_h))
+        else:
+            _crop_to_fill(picture._element, (img_w, img_h), frame)
         geometry = shape._element.find(f"{qn('p:spPr')}/{qn('a:prstGeom')}")
-        if geometry is not None:
+        if geometry is not None and not whole:
             own = picture._element.spPr.find(qn("a:prstGeom"))
             own.addprevious(copy.deepcopy(geometry))
             own.getparent().remove(own)
@@ -2477,6 +2489,31 @@ class _Renderer:
             new_element.getparent().remove(new_element)
             tree.insert(list(tree).index(anchor), new_element)
         _remove(placed)
+
+
+def _fit_whole(picture: Any, image: Tuple[int, int]) -> None:
+    """The whole picture inside its own frame, centred, uncropped."""
+    fill = picture._element.blipFill
+    for old in fill.findall(qn("a:srcRect")):
+        fill.remove(old)
+    frame = (picture.left, picture.top, picture.width, picture.height)
+    if None in frame:  # no frame to fit in: the picture stays as placed
+        return
+    box = fit_inside_box(*image, *frame)
+    picture.left, picture.top, picture.width, picture.height = (Emu(v) for v in box)
+    properties = picture._element.spPr
+    for tag in ("a:prstGeom", "a:custGeom"):
+        geometry = properties.find(qn(tag))
+        if geometry is not None:
+            properties.remove(geometry)
+    rectangle = OxmlElement("a:prstGeom")
+    rectangle.set("prst", "rect")
+    rectangle.append(OxmlElement("a:avLst"))
+    transform = properties.find(qn("a:xfrm"))
+    if transform is None:
+        properties.insert(0, rectangle)
+    else:
+        transform.addnext(rectangle)
 
 
 def _crop_to_fill(pic: Any, image: Tuple[int, int], frame: Tuple[int, int]) -> None:

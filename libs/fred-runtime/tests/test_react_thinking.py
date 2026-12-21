@@ -39,6 +39,7 @@ from fred_core.model.sse_relay import (
 )
 from fred_runtime.react.react_message_codec import stringify_langchain_content
 from fred_runtime.react.react_runtime import (
+    ASSISTANT_PROGRESS_THOUGHT_TITLE,
     MAX_PREAMBLE_CHARS,
     _TransportBackedReActExecutor,
 )
@@ -64,6 +65,7 @@ from fred_sdk.contracts.runtime import (
     AssistantDeltaRuntimeEvent,
     ExecutionConfig,
     FinalRuntimeEvent,
+    StatusRuntimeEvent,
     ThoughtDeltaEvent,
     ThoughtEndEvent,
     ThoughtStartEvent,
@@ -71,6 +73,7 @@ from fred_sdk.contracts.runtime import (
     ToolResultRuntimeEvent,
 )
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.messages.tool import ToolCall
 
 # ---------------------------------------------------------------------------
 # support.thinking — block predicates and text extraction
@@ -333,6 +336,23 @@ def test_decode_transition_frame_has_both() -> None:
     assert decoded.text == "Hello"
 
 
+def test_decode_excludes_encrypted_thinking_and_native_function_payloads() -> None:
+    chunk = AIMessageChunk(
+        content=[
+            {
+                "type": "redacted_thinking",
+                "data": "encrypted-fragment",
+                "text": "hidden",
+            },
+            {"type": "function_call", "arguments": '{"query":"internal"}'},
+            {"type": "text", "text": "I will read the document."},
+        ]
+    )
+    decoded = decode_stream_chunk(_messages_frame(chunk))
+    assert decoded.thought_fragments == ()
+    assert decoded.text == "I will read the document."
+
+
 def test_decode_text_only_frames() -> None:
     list_chunk = AIMessageChunk(content=[{"type": "text", "text": "answer"}])
     str_chunk = AIMessageChunk(content="answer")
@@ -421,12 +441,19 @@ class _FakeCompiledAgent:
             yield event
 
 
-async def _run_stream(events: list[object]) -> list[object]:
+async def _run_stream(
+    events: list[object],
+    *,
+    model_name: str | None = None,
+    available_tool_names: tuple[str, ...] = (),
+) -> list[object]:
     executor = _TransportBackedReActExecutor(
         compiled_agent=_FakeCompiledAgent(events),  # type: ignore[arg-type]
         binding=_FakeBinding(),  # type: ignore[arg-type]
         services=_FakeServices(),  # type: ignore[arg-type]
         runtime_class_name="ReActRuntime",
+        model_name=model_name,
+        available_tool_names=available_tool_names,
     )
     input_model = ReActInput(
         messages=(ReActMessage(role=ReActMessageRole.USER, content="hi"),)
@@ -435,6 +462,107 @@ async def _run_stream(events: list[object]) -> list[object]:
     async for event in executor.stream(input_model, ExecutionConfig()):
         collected.append(event)
     return collected
+
+
+@pytest.mark.asyncio
+async def test_preparation_is_one_transient_signal_before_each_content_round() -> None:
+    events: list[object] = []
+    for index, name in enumerate(("build_presentation", "create_spreadsheet")):
+        call_id = f"call-{index}"
+        start = AIMessageChunk(
+            content="",
+            tool_call_chunks=[{"name": name, "args": "", "id": call_id, "index": 0}],
+        )
+        fragment = AIMessageChunk(
+            content="",
+            tool_call_chunks=[
+                {"name": None, "args": "private draft", "id": None, "index": 0}
+            ],
+        )
+        call = AIMessage(
+            content="", tool_calls=[{"id": call_id, "name": name, "args": {}}]
+        )
+        result = ToolMessage(content="ok", tool_call_id=call_id, name=name)
+        events.extend(
+            [
+                _stream_frame("I'll prepare the file."),
+                ("messages", _messages_frame(start)),
+                ("messages", _messages_frame(fragment)),
+                ("messages", _messages_frame(start)),
+                ("updates", {"agent": {"messages": [call]}}),
+                ("updates", {"tools": {"messages": [result]}}),
+            ]
+        )
+    events.append(("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}))
+    collected = await _run_stream(
+        events, available_tool_names=("build_presentation", "create_spreadsheet")
+    )
+    assert "private draft" not in str(collected)
+    assert [
+        event.status if isinstance(event, StatusRuntimeEvent) else event.tool_name
+        for event in collected
+        if isinstance(event, (StatusRuntimeEvent, ToolCallRuntimeEvent))
+    ] == [
+        "preparing_content",
+        "build_presentation",
+        "preparing_content",
+        "create_spreadsheet",
+    ]
+    assert [
+        event.detail for event in collected if isinstance(event, StatusRuntimeEvent)
+    ] == ["PowerPoint", "Excel"]
+
+
+@pytest.mark.asyncio
+async def test_preparation_follows_format_changes_without_repeating_the_same_format() -> (
+    None
+):
+    names = (
+        "build_presentation",
+        "fill_ppt_template",
+        "write_document",
+        "edit_document",
+        "render_html_artifact",
+        "create_technical_diagram",
+    )
+    events: list[object] = []
+    for index, name in enumerate(names):
+        chunk = AIMessageChunk(
+            content="",
+            tool_call_chunks=[
+                {"name": name, "args": "", "id": f"tool-{index}", "index": index}
+            ],
+        )
+        events.append(("messages", _messages_frame(chunk)))
+    collected = await _run_stream(events, available_tool_names=names)
+    assert [
+        event.detail for event in collected if isinstance(event, StatusRuntimeEvent)
+    ] == ["PowerPoint", "Word", "HTML", "diagram"]
+
+
+@pytest.mark.asyncio
+async def test_preparation_ignores_unavailable_tools_reads_and_private_streams() -> (
+    None
+):
+    def chunk(name: str) -> AIMessageChunk:
+        return AIMessageChunk(
+            content="",
+            tool_call_chunks=[{"name": name, "args": "", "id": "id", "index": 0}],
+        )
+
+    creation = chunk("write_document")
+    collected = await _run_stream(
+        [
+            ("messages", _messages_frame(chunk("read_document"))),
+            ("messages", _messages_frame(chunk("build_presentation"))),
+            ("messages", (creation, {"langgraph_node": "tools"})),
+            ("messages", (creation, {"lc_source": "summarization"})),
+            (("child",), "messages", _messages_frame(creation)),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ],
+        available_tool_names=("write_document", "read_document"),
+    )
+    assert not any(isinstance(event, StatusRuntimeEvent) for event in collected)
 
 
 @pytest.mark.asyncio
@@ -626,50 +754,384 @@ async def test_stream_closes_the_reasoning_block_at_each_tool_round() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_keeps_a_tool_round_preamble_as_reasoning() -> None:
-    """
-    Text a round streams before calling tools is planning, not an answer.
-
-    Providers emit a turn's text before its tool-call tokens with nothing
-    declaring which is coming, so the runtime cannot tell them apart when it
-    streams the text. The frontend purges it from the answer bubble once the
-    tool call proves the turn was not final; without this it is simply lost.
-    """
+async def test_stream_distinguishes_confirmed_progress_from_native_reasoning() -> None:
+    """Only assistant prose in a completed tool round is user-facing progress."""
 
     tool_call = AIMessage(
         content="", tool_calls=[{"id": "call-1", "name": "read_query", "args": {}}]
     )
     tool_result = ToolMessage(content="ok", tool_call_id="call-1", name="read_query")
 
+    second_call = AIMessage(
+        content="", tool_calls=[{"id": "call-2", "name": "read_query", "args": {}}]
+    )
+    second_result = ToolMessage(content="ok", tool_call_id="call-2", name="read_query")
     events = [
+        _stream_frame(
+            [
+                {
+                    "type": "thinking",
+                    "thinking": [{"type": "text", "text": "Plan the lookup."}],
+                }
+            ]
+        ),
         _stream_frame("I will query "),
         _stream_frame("the parts table."),
         ("updates", {"agent": {"messages": [tool_call]}}),
         ("updates", {"tools": {"messages": [tool_result]}}),
-        ("updates", {"agent": {"messages": [AIMessage(content="done")]}}),
+        _stream_frame("I found the parts. I will check their prices."),
+        ("updates", {"agent": {"messages": [second_call]}}),
+        ("updates", {"tools": {"messages": [second_result]}}),
+        _stream_frame("Here is the result."),
+        (
+            "updates",
+            {"agent": {"messages": [AIMessage(content="Here is the result.")]}},
+        ),
     ]
 
     collected = await _run_stream(events)
-
-    # The runtime also opens a synthetic `tool_use` block around every call —
-    # bookkeeping the UI hides, not the preamble under test.
     starts = [
         e
         for e in collected
         if isinstance(e, ThoughtStartEvent) and e.source == "model_native"
     ]
-    assert len(starts) == 1
-    deltas = [
+    assert [start.title for start in starts] == [
+        "Model reasoning",
+        ASSISTANT_PROGRESS_THOUGHT_TITLE,
+        ASSISTANT_PROGRESS_THOUGHT_TITLE,
+    ]
+    calls = [e for e in collected if isinstance(e, ToolCallRuntimeEvent)]
+    for start, call, content in zip(
+        starts[1:],
+        calls,
+        (
+            "I will query the parts table.",
+            "I found the parts. I will check their prices.",
+        ),
+        strict=True,
+    ):
+        deltas = [
+            e.delta
+            for e in collected
+            if isinstance(e, ThoughtDeltaEvent) and e.thought_id == start.thought_id
+        ]
+        end = next(
+            e
+            for e in collected
+            if isinstance(e, ThoughtEndEvent) and e.thought_id == start.thought_id
+        )
+        assert "".join(deltas) == content
+        assert collected.index(start) < collected.index(end) < collected.index(call)
+    assert starts[1].thought_id != starts[2].thought_id
+    assert [e.content for e in collected if isinstance(e, FinalRuntimeEvent)] == [
+        "Here is the result."
+    ]
+
+
+@pytest.mark.parametrize("streamed_prefix", ["", "I found the document. "])
+@pytest.mark.asyncio
+async def test_stream_preserves_completed_native_tool_preamble(
+    streamed_prefix: str,
+) -> None:
+    prose = "I found the document. I will check its source."
+    tool_call: ToolCall = {"id": "call-1", "name": "read_query", "args": {}}
+    completed = AIMessage(content=prose, tool_calls=[tool_call])
+    coalesced = AIMessageChunk(
+        content=prose.removeprefix(streamed_prefix), tool_calls=[tool_call]
+    )
+    frames = [_stream_frame(streamed_prefix)] if streamed_prefix else []
+    events = [
+        *frames,
+        ("messages", (coalesced, {"langgraph_node": "agent"})),
+        ("updates", {"agent": {"messages": [completed]}}),
+        (
+            "updates",
+            {
+                "tools": {
+                    "messages": [
+                        ToolMessage(
+                            content="ok", tool_call_id="call-1", name="read_query"
+                        )
+                    ]
+                }
+            },
+        ),
+        ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+    ]
+    collected = await _run_stream(events)
+    progress = next(
+        e
+        for e in collected
+        if isinstance(e, ThoughtStartEvent)
+        and e.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    )
+    assert [
         e.delta
         for e in collected
-        if isinstance(e, ThoughtDeltaEvent) and e.thought_id == starts[0].thought_id
-    ]
-    assert "".join(deltas) == "I will query the parts table."
+        if isinstance(e, ThoughtDeltaEvent) and e.thought_id == progress.thought_id
+    ] == [prose]
+    assert collected.index(progress) < next(
+        index
+        for index, event in enumerate(collected)
+        if isinstance(event, ToolCallRuntimeEvent)
+    )
 
-    # It has to land BEFORE the tool call it announces, or the trace would read
-    # as if the model explained itself after the fact.
-    kinds = [type(e) for e in collected]
-    assert collected.index(starts[0]) < kinds.index(ToolCallRuntimeEvent)
+
+@pytest.mark.parametrize("prose", ["", "I will read the table."])
+@pytest.mark.asyncio
+async def test_progress_excludes_responses_api_function_call_payloads(
+    prose: str,
+) -> None:
+    native_call: ToolCall = {
+        "id": "call-1",
+        "name": "read_query",
+        "args": {"sql": "SELECT 1"},
+    }
+    content: list[str | dict[Any, Any]] = [
+        {
+            "type": "function_call",
+            "name": "read_query",
+            "arguments": '{"sql":"SELECT 1"}',
+            "call_id": "call-1",
+            "id": "fc-1",
+        },
+    ]
+    if prose:
+        content.insert(0, {"type": "text", "text": prose})
+    collected = await _run_stream(
+        [
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [
+                            AIMessage(content=content, tool_calls=[native_call])
+                        ]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content="ok", tool_call_id="call-1", name="read_query"
+                            )
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ]
+    )
+    starts = [
+        e
+        for e in collected
+        if isinstance(e, ThoughtStartEvent)
+        and e.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == int(bool(prose))
+    assert [
+        e.delta
+        for e in collected
+        if isinstance(e, ThoughtDeltaEvent)
+        and any(e.thought_id == start.thought_id for start in starts)
+    ] == ([prose] if prose else [])
+
+
+@pytest.mark.parametrize("metadata_key", ["annotations", "citations"])
+@pytest.mark.asyncio
+async def test_progress_ignores_metadata_only_text_deltas(metadata_key: str) -> None:
+    prose = "I found the document."
+    native_call: ToolCall = {"id": "call-1", "name": "read_query", "args": {}}
+    annotation: dict[object, object] = {
+        "type": "text",
+        "index": 0,
+        metadata_key: [{"type": "file_citation", "file_id": "file-1"}],
+    }
+    collected = await _run_stream(
+        [
+            _stream_frame([{"type": "text", "text": prose, "index": 0}]),
+            _stream_frame([annotation]),
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [
+                            AIMessage(
+                                content=[
+                                    {
+                                        "type": "text",
+                                        "text": prose,
+                                        metadata_key: annotation[metadata_key],
+                                    }
+                                ],
+                                tool_calls=[native_call],
+                            )
+                        ]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content="ok", tool_call_id="call-1", name="read_query"
+                            )
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ]
+    )
+    starts = [
+        event
+        for event in collected
+        if isinstance(event, ThoughtStartEvent)
+        and event.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == 1
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, ThoughtDeltaEvent)
+        and event.thought_id == starts[0].thought_id
+    ] == [prose]
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, AssistantDeltaRuntimeEvent)
+    ] == [prose]
+
+
+@pytest.mark.asyncio
+async def test_internal_summary_stream_does_not_become_progress() -> None:
+    prose = "I will read the table."
+    summary = "Internal compacted context. " * 100
+    native_call: ToolCall = {"id": "call-1", "name": "read_query", "args": {}}
+    collected = await _run_stream(
+        [
+            (
+                "messages",
+                (
+                    AIMessageChunk(content=summary),
+                    {"langgraph_node": "model", "lc_source": "summarization"},
+                ),
+            ),
+            _stream_frame(prose),
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [AIMessage(content="", tool_calls=[native_call])]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(
+                                content="ok", tool_call_id="call-1", name="read_query"
+                            )
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ]
+    )
+    starts = [
+        event
+        for event in collected
+        if isinstance(event, ThoughtStartEvent)
+        and event.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == 1
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, ThoughtDeltaEvent)
+        and event.thought_id == starts[0].thought_id
+    ] == [prose]
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, AssistantDeltaRuntimeEvent)
+    ] == [prose]
+
+
+@pytest.mark.asyncio
+async def test_native_reasoning_with_mistral_call_marker_stays_out_of_progress() -> (
+    None
+):
+    prose = "I will inspect. "
+    content: list[str | dict[Any, Any]] = [
+        {"type": "reasoning", "reasoning": "Native thought."},
+        {"type": "text", "text": prose + "ls"},
+        {"type": "reference", "reference_ids": []},
+        {"type": "text", "text": '{"path":'},
+    ]
+    collected = await _run_stream(
+        [
+            _stream_frame(content),
+            (
+                "updates",
+                {
+                    "agent": {
+                        "messages": [
+                            AIMessage(
+                                content=content,
+                                tool_calls=[
+                                    {
+                                        "id": "call-1",
+                                        "name": "ls",
+                                        "args": {"path": "/"},
+                                    }
+                                ],
+                            )
+                        ]
+                    }
+                },
+            ),
+            (
+                "updates",
+                {
+                    "tools": {
+                        "messages": [
+                            ToolMessage(content="ok", tool_call_id="call-1", name="ls")
+                        ]
+                    }
+                },
+            ),
+            ("updates", {"agent": {"messages": [AIMessage(content="Done.")]}}),
+        ],
+        model_name="mistral-medium-latest",
+        available_tool_names=("ls",),
+    )
+    starts = [
+        event
+        for event in collected
+        if isinstance(event, ThoughtStartEvent)
+        and event.title == ASSISTANT_PROGRESS_THOUGHT_TITLE
+    ]
+    assert len(starts) == 1
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, ThoughtDeltaEvent)
+        and event.thought_id == starts[0].thought_id
+    ] == [prose]
+    assert [
+        event.delta
+        for event in collected
+        if isinstance(event, AssistantDeltaRuntimeEvent)
+    ] == [prose]
 
 
 @pytest.mark.asyncio

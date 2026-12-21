@@ -21,7 +21,7 @@ agent** bascule l'affichage (désactivé par défaut). Vous pouvez en **reprendr
 une, en **démarrer** une nouvelle, ou en **supprimer** une.
 
 Cliquez sur la loupe dans **Conversations** pour retrouver un passage de vos
-messages ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
+messages, des messages d'avancement de l'agent ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
 Chaque résultat affiche l'agent, le titre de la conversation et la date du
 message. Le mot ou l'expression recherchée apparaît en gras dans l'extrait.
 Cliquez sur un résultat pour ouvrir le message, brièvement surligné. Utilisez
@@ -81,36 +81,70 @@ Les serveurs regroupés sous **SSO d'entreprise** partagent la même session.
 
 ## Suivre l'activité d'une réponse
 
-La ligne d'activité affiche **Réflexion en cours...**, puis le dernier outil
-lancé. Le nom reste affiché pendant les relances du même outil. La ligne
-indique **En attente de confirmation** lors d'une demande de validation, puis
-résume la durée à la fin de la réponse. Sélectionnez-la pour déplier la trace
-d'exécution de cette réponse.
+La ligne d'activité affiche **Réflexion en cours...**, puis les outils
+encore en cours. Leur nom reste affiché pendant les relances au sein d'une même activité.
+La ligne indique **En attente de confirmation** lors d'une demande de validation.
+Sélectionnez-la pour déplier le détail de cette activité.
 
-Pendant la réponse ou une attente de confirmation, la ligne repliée affiche
-juste en dessous le début du dernier raisonnement disponible, dès avant le
-premier outil. Les trois premières lignes restent lisibles au fil de l'arrivée
-du texte. Sélectionnez l'aperçu pour lire le raisonnement complet ou dépliez la
-ligne d'activité pour le retrouver dans la chronologie. À la fin, la ligne
-repliée résume la durée.
+Si le texte s'interrompt pendant plus d'une seconde et demie sans outil actif,
+**Réflexion en cours...** apparaît sous le dernier paragraphe. Quand le modèle
+prépare un livrable, un crayon accompagne le format annoncé (PowerPoint,
+Excel, Word, HTML ou diagramme). Par exemple, **Préparation du contenu Excel**
+laisse place au nom de l'outil dès qu'il démarre.
+Certains modèles annoncent l'outil seulement quand son contenu est prêt.
 
-Une vague de couleurs discrète parcourt le libellé Réflexion en cours et le
-nom de l'outil, jusqu'aux tentatives en cours dans
-le détail déplié. Le résumé final est statique.
+Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,
+ses décisions et la prise en compte d'une précision, tout en poursuivant le
+travail. Chaque message d'avancement confirmé s'affiche au-dessus de l'activité
+qu'il vient de clôturer. Lorsque ses
+appels se terminent, un libellé court présente ses actions principales, par
+exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
+une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
+réponse finale est prête, chaque message suivi d'un travail a son propre
+volet **Étapes de travail**. Vous pouvez retrouver les activités et messages
+d'avancement avant ou après une précision en ouvrant le volet correspondant.
+Deux messages envoyés sans activité entre eux restent côte à côte.
 
-Les appels consécutifs du même outil partagent une ligne. Sa pastille reste
-verte tant que le groupe est en cours. Quand l'agent passe à un autre outil ou
-termine son tour, la pastille passe au rouge si toutes les tentatives ont
-échoué.
+Pendant le travail, vous pouvez lire jusqu'à trois lignes du début du dernier
+raisonnement disponible sous l'activité en cours, même après un message
+d'avancement ou quand les outils sont dépliés. Sélectionnez cet aperçu pour
+ouvrir le panneau de droite. L'aperçu disparaît pendant la consultation de ce
+raisonnement.
 
-Le statut s'affiche à côté du nom de l'outil. Quand le groupe est replié, le
-début de son dernier raisonnement apparaît juste en dessous.
-Dépliez le groupe pour retrouver les raisonnements reçus entre ses tentatives,
-numérotées dans l'ordre. Des appels lancés ensemble peuvent partager un même bloc.
-Quand l'agent change d'outil, le raisonnement qui
-précède le changement apparaît entre les lignes d'outils. Sélectionnez une
-tentative ou un raisonnement pour ouvrir son détail. Un appel affiché seul
-ouvre directement sa requête et son résultat.
+Si la réflexion est la seule activité, l'aperçu reste au-dessus de la réponse,
+y compris dans l'historique, sans volet **Étapes de travail**. Si un outil a
+été appelé, l'aperçu disparaît à la fin de la réponse.
+
+Lorsque plusieurs outils travaillent en parallèle, l'en-tête affiche
+uniquement le dernier outil démarré encore actif. Dépliez l'activité pour
+voir chaque appel sur sa propre ligne.
+
+Deux teintes distinguent le titre **Étapes de travail** des résumés
+d'outils qu'il contient.
+Une vague discrète parcourt le libellé Réflexion en cours, puis l'icône
+et le nom de chaque outil actif, y compris dans le détail déplié. Elle continue
+entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
+devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
+Si vous avez activé la réduction des animations, les libellés restent fixes
+et le volet s'ouvre et se ferme immédiatement.
+
+Dépliez une activité pour voir les appels dans l'ordre et l'état de chacun
+(succès, échec, en cours ou en attente de confirmation). Un globe signale une
+recherche sur le web. Un journal indique la lecture d'une page web et un livre
+ouvert celle d'un document. Les icônes de texte et d'image permettent de
+repérer les extractions ciblées et les analyses d'images. Le crayon signale la
+création ou la modification d'un fichier. Sélectionnez un appel pour consulter
+sa requête, son résultat et sa durée d'exécution si elle est disponible.
+
+Si un raisonnement a été enregistré, dépliez l'activité et sélectionnez
+**Voir le raisonnement** au-dessus des appels. Le panneau présente les blocs
+dans l'ordre, avec les outils associés et leur état. **Masquer les reformulations**
+raccourcit les débuts de blocs qui répètent des phrases déjà affichées.
+La copie reprend le texte affiché. L'historique reste intact.
+
+Quand la réponse cite des pages web, dépliez **Sources** juste sous la réponse
+pour accéder aux liens. Les sources documentaires apparaissent ensuite, puis
+les éventuels fichiers générés.
 
 ## Choisir les sources de la réponse
 

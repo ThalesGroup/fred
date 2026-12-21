@@ -146,6 +146,15 @@ class RuntimePreparationRouteReader(
             "DELETE", self._platform_path(capability_id, slot_key)
         )
 
+    async def discard_platform_revision(
+        self, capability_id: str, slot_key: str, preparation_id: str, *, candidate: bool
+    ) -> Mapping[str, Any]:
+        return await self._platform_request(
+            "DELETE",
+            f"{self._platform_path(capability_id, slot_key)}/revisions/{quote(preparation_id, safe='')}",
+            params={"candidate": candidate},
+        )
+
     async def set_platform_settings(
         self, capability_id: str, slot_key: str, settings: Mapping[str, Any]
     ) -> Mapping[str, Any]:

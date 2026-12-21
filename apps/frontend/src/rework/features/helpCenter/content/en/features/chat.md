@@ -20,7 +20,7 @@ The list on the left keeps your conversations. A **Group by agent** switch
 changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
-Select the magnifying glass in **Conversations** to search your messages and
+Select the magnifying glass in **Conversations** to search your messages, the agent's progress messages and
 final replies in the current personal or team space. Each result shows the
 agent, conversation title, and message date. The matching words or phrase appear
 in bold in the excerpt. Select a result to open the matching message with a brief
@@ -76,35 +76,61 @@ Servers listed under **Enterprise SSO** share one sign-in session.
 
 ## Following a reply's activity
 
-The activity line starts with **Thinking...**, then shows the latest tool
-started. Retries of that tool keep the same label. The line shows **Awaiting
-confirmation** during an approval pause and summarizes the duration after the
-reply. Select the line to open the execution trace for that reply.
+The activity line starts with **Thinking...**, then shows the tools
+still running. Retries within the same activity keep their label. The line shows
+**Awaiting confirmation** during an approval pause. Select the line to open
+the activity's execution trace.
 
-While a reply is in progress or awaiting confirmation, the collapsed line
-also shows the beginning of the latest available reasoning, starting before
-the first tool. The first three lines remain readable as the rest of the text
-arrives. Select the preview to read the complete reasoning, or open the
-activity line to see it in the timeline. A completed, collapsed reply shows
-its duration summary.
+If the text pauses for 1.5 seconds with no tool running, **Thinking...**
+appears below the last paragraph. A pencil and a short label show which
+deliverable the model is preparing (PowerPoint, Excel, Word, HTML or a diagram).
+For example, **Preparing Excel content** gives way to the tool name when
+execution starts. Some models announce the tool only once its content is ready.
 
-A subtle colour wave moves across Thinking and the current tool's label, continuing through any open tool details to the attempts still
-running. The completed summary is static.
+During longer tasks, the agent can briefly explain its findings, decisions and
+how it takes a clarification into account while continuing to work. Each
+confirmed progress message appears above the activity it closes. Once its calls finish, a short
+title describes the main actions, such as **Searching and reading** or
+**Creating deliverables**. The next tool starts a new activity line, even when
+it uses the same tool. Once the final reply is ready, each message followed
+by work has its own **Work steps** section. Open the corresponding section
+to revisit activity and progress messages before or after a clarification.
+Two messages with no activity between them stay together.
 
-Consecutive calls to the same tool share a row. Its indicator stays green
-while the group is in progress. When the agent moves to another tool or
-finishes the turn, the group can turn red once every attempt has reported a
-failure.
+While work is in progress, up to three lines from the start of the latest
+available reasoning appear below the current activity, even after a progress
+message or when tools are expanded. Select the preview to open the right-hand
+panel. The preview disappears while that reasoning is open.
 
-A tool row shows its outcome next to its name. For a collapsed group, the
-beginning of its latest reasoning appears on the timeline below it. Expand
-the group to read each recorded reasoning block in order among its numbered
-attempts.
-Calls launched in the same batch can share one reasoning block. When the
-agent switches tools, the
-reasoning for the switch appears between the tool rows. Select an attempt or a
-reasoning block to open its details. A call shown on its own opens its request
-and result directly.
+If reasoning was the only activity, the preview stays above the answer, even
+in history, without a **Work steps** section. If a tool ran, the preview
+disappears when the reply is complete.
+
+When calls overlap, the header shows only the most recently started tool
+that is still running. Expand the activity to see each call on its own row.
+
+Different shades distinguish **Work steps** from the tool summaries
+inside it. A subtle wave moves across Thinking, then across the icon and
+name of each running tool, including calls in the expanded activity. It stays active
+between calls and while any overlapping call is still running. The label
+becomes static when the reply starts arriving after the last result.
+With reduced motion enabled, labels stay still and the steps open and close immediately.
+
+Expand an activity to see its calls in order and the status of each call
+(success, failure, running or awaiting confirmation). A globe marks a web search.
+A newspaper shows when a tool reads a web page, and an open book marks a document
+read. Look for a text snippet for targeted extraction, a picture for image
+analysis and a pencil for file creation or editing. Select a call to see its
+request, result and execution time when available.
+
+If the activity has recorded reasoning, expand it and select **View reasoning**
+above the calls. The panel shows the reasoning in order alongside the tools
+and their outcomes. **Hide restatements** shortens leading passages that
+repeat earlier sentences. Copying follows the displayed text. The original
+history stays intact.
+
+When a reply cites web pages, expand **Sources** just below the answer to
+open the links. Document sources appear next, followed by any generated files.
 
 ## Choosing the answer sources
 

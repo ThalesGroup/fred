@@ -17,6 +17,7 @@ import { beforeAll, describe, it, expect } from "vitest";
 import type { ChatMessage } from "../../slices/runtime/runtimeOpenApi";
 import en from "../../locales/en/translation.json";
 import { toolFailureDetail } from "./toolFailureTrace";
+import { activitySummaryLabel } from "./toolActivitySummary";
 import fr from "../../locales/fr/translation.json";
 import {
   skillLoadOf,
@@ -24,6 +25,7 @@ import {
   asFailedSqlQueryResult,
   asRagSearchResult,
   asSqlQueryResult,
+  findTraceEntry,
   formatLatencyMs,
   groupTraceEntries,
   humanizeToolName,
@@ -43,6 +45,7 @@ import {
   toolDiscriminator,
   totalLatencyMs,
   traceRows,
+  traceSelection,
   traceSummary,
 } from "./traceUtils";
 
@@ -207,6 +210,26 @@ describe("formatLatencyMs", () => {
 
 // ── groupTraceEntries ─────────────────────────────────────────────────────────
 
+describe("findTraceEntry", () => {
+  it("pairs reused call IDs with results from the selected exchange, including late arrivals", () => {
+    const first = toolCallMsg("read", "read_document");
+    const result = toolResultMsg("read", "First document");
+    const second = { ...toolCallMsg("read", "read_image"), exchange_id: "next" };
+    const failure = { ...toolResultMsg("read", "Invalid image", false), exchange_id: "next" };
+    const history = [first, result, second];
+    const selection = traceSelection({ kind: "combo", call: second });
+    expect(findTraceEntry(history, selection)).toEqual({ kind: "combo", call: second, result: undefined });
+    history.push(failure);
+    expect(findTraceEntry(history, selection)).toEqual({ kind: "combo", call: second, result: failure });
+    expect(findTraceEntry(history, traceSelection({ kind: "combo", call: first }))).toEqual({
+      kind: "combo",
+      call: first,
+      result,
+    });
+    expect(findTraceEntry([first, result], selection)).toBeNull();
+  });
+});
+
 describe("groupTraceEntries", () => {
   it("returns empty array for empty input", () => {
     expect(groupTraceEntries([])).toEqual([]);
@@ -352,7 +375,11 @@ describe("categorized tool labels", () => {
   beforeAll(async () => {
     for (const language of ["en", "fr"] as const) {
       const instance = i18next.createInstance();
-      await instance.init({ lng: language, resources: { en: { translation: en }, fr: { translation: fr } } });
+      await instance.init({
+        lng: language,
+        resources: { en: { translation: en }, fr: { translation: fr } },
+        interpolation: { escapeValue: false },
+      });
       instances[language] = instance;
     }
   });
@@ -365,6 +392,65 @@ describe("categorized tool labels", () => {
         );
 
   const translate = (key: string): string => instances.fr.t(key);
+
+  it.each([
+    [["web_search", "fetch_url", "web_search"], "Recherche et lecture sur le web"],
+    [["read_document", "read_document"], "Lecture de documents"],
+    [["read_file", "edit_file", "read_file_page"], "Lecture et édition de fichiers"],
+    [["read_file", "delete_file"], "Lecture et suppression de fichiers"],
+    [["read_file", "upload_file"], "Lecture et envoi de fichiers"],
+    [["wiki_read_page", "wiki_edit_page"], "Lecture et édition de documents"],
+    [["wiki_list_pages", "wiki_create_page"], "Création de documents"],
+    [["list_document_tree", "write_report"], "Écriture de documents"],
+    [["write_document"], "Écriture de documents"],
+    [["edit_document"], "Édition de fichiers Word"],
+    [["create_spreadsheet", "build_presentation", "fill_ppt_template"], "Création de fichiers Excel et PowerPoint"],
+    [["create_spreadsheet", "build_presentation", "fill_ppt_template", "write_document"], "Création de livrables"],
+    [["load_skill", "read_file", "list_document_tree", "fetch_url"], "Recherche et lecture"],
+    [["fetch_url", "fetch_url"], "Lecture sur le web"],
+    [
+      ["create_technical_diagram", "edit_technical_diagram", "postgres_run_query", "build_presentation"],
+      "Création de livrables",
+    ],
+    [["read_image", "mcp__knowledge_flow__get_visual_evidence_artifact_2"], "Examen d'images"],
+    [["extract_from_document", "extract_from_document"], "Extraction d'informations"],
+  ] as const)("summarizes tool actions %j in French", (names, expected) => {
+    const entries = groupTraceEntries(
+      names.flatMap((name, index) => [
+        toolCallMsg(String(index), name),
+        toolResultMsg(String(index), "result", index > 0),
+      ]),
+    );
+    expect(activitySummaryLabel(entries, instances.fr.t, "fr")).toBe(expected);
+  });
+
+  it("uses localized file formats and falls back to the existing label of an unfamiliar tool", () => {
+    const entries = groupTraceEntries([
+      toolCallMsg("sheet", "create_spreadsheet"),
+      toolCallMsg("deck", "build_presentation"),
+    ]);
+    expect(activitySummaryLabel(entries, instances.en.t, "en")).toBe("Creating Excel and PowerPoint files");
+    const unknown = groupTraceEntries([toolCallMsg("external", "mcp__github__custom_operation")]);
+    expect(activitySummaryLabel(unknown, instances.en.t, "en")).toBe(
+      entryLabel(unknown[0], (key) => instances.en.t(key)),
+    );
+    const mutation = groupTraceEntries([
+      toolCallMsg("read", "read_file"),
+      toolCallMsg("issue", "mcp__github__create_issue"),
+    ]);
+    expect(activitySummaryLabel(mutation, instances.en.t, "en")).toBe(
+      entryLabel(mutation[1], (key) => instances.en.t(key)),
+    );
+  });
+
+  it("keeps completed reasoning and execution failures meaningful without calls", () => {
+    expect(activitySummaryLabel(groupTraceEntries([thoughtMsg("Inspect the file.")]), instances.fr.t, "fr")).toBe(
+      "Réflexion",
+    );
+    expect(activitySummaryLabel([{ kind: "solo", message: msg({ channel: "error" }) }], instances.fr.t, "fr")).toBe(
+      "Erreur d'exécution",
+    );
+  });
 
   it.each(["en", "fr"] as const)("localizes safe failure causes without recovery advice in %s", (language) => {
     const [entry] = groupTraceEntries([

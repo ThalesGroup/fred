@@ -18,8 +18,20 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
-import { groupTraceEntries, isCancelledByUser, statusForEntry, traceSummary } from "../../../utils/traceUtils";
-import { hitlResponseKey, reconstructPendingHitl, reconstructPendingHitls, toThreadMessages } from "./toThreadMessages";
+import {
+  groupTraceEntries,
+  isCancelledByUser,
+  statusForEntry,
+  toolActivityRuns,
+  traceSummary,
+} from "../../../utils/traceUtils";
+import {
+  hitlResponseKey,
+  pendingToolsByExchange,
+  reconstructPendingHitl,
+  reconstructPendingHitls,
+  toThreadMessages,
+} from "./toThreadMessages";
 
 function msg(overrides: Partial<ChatMessage>): ChatMessage {
   return {
@@ -170,6 +182,26 @@ it("keeps a pending message separate from a legacy exchange with an empty ID", (
   expect(rows[2]).toMatchObject({ role: "user", steeringState: "pending" });
 });
 
+it("keeps completion local to display segments when legacy history lacks exchange IDs", () => {
+  const rows = toThreadMessages(
+    [
+      msg({ exchange_id: "", role: "user", rank: 0, parts: [{ type: "text", text: "First request" }] }),
+      msg({ exchange_id: "", rank: 1, parts: [{ type: "text", text: "First answer" }] }),
+      msg({ exchange_id: "", role: "user", rank: 2, parts: [{ type: "text", text: "Interrupted request" }] }),
+      msg({
+        exchange_id: "",
+        channel: "tool_call",
+        rank: 3,
+        parts: [{ type: "tool_call", call_id: "interrupted", name: "search", args: {} }],
+      }),
+      msg({ exchange_id: "", role: "user", rank: 4, parts: [{ type: "text", text: "Last request" }] }),
+      msg({ exchange_id: "", rank: 5, parts: [{ type: "text", text: "Last answer" }] }),
+    ],
+    false,
+  );
+  expect(rows.filter((row) => row.role === "assistant").map((row) => row.completedReplyRank)).toEqual([1, null, 5]);
+});
+
 it("shows a steered user message in the current exchange", () => {
   const rows = toThreadMessages(
     [
@@ -211,7 +243,32 @@ it("shows a steered user message in the current exchange", () => {
   expect(rows[2].skillName).toBeNull();
   expect(rows[2].id).toBe("e1:steer:4:user");
   expect(rows[3].text).toBe("October notes");
+  expect(rows.filter((row) => row.role === "assistant").map((row) => row.completedReplyRank)).toEqual([5, 5]);
 });
+
+it.each(["error", "length", "content_filter", "tool_calls"] as const)(
+  "keeps exchange activity available after a persisted %s reply",
+  (finish_reason) => {
+    const rows = toThreadMessages(
+      [
+        msg({ role: "user", rank: 0, parts: [{ type: "text", text: "Find notes" }] }),
+        msg({
+          channel: "tool_call",
+          rank: 1,
+          parts: [{ type: "tool_call", call_id: "find", name: "search", args: {} }],
+        }),
+        msg({
+          role: "assistant",
+          rank: 2,
+          parts: [{ type: "text", text: "Incomplete reply" }],
+          metadata: { finish_reason },
+        }),
+      ],
+      false,
+    );
+    expect(rows.find((row) => row.role === "assistant")?.completedReplyRank).toBeNull();
+  },
+);
 
 it("keeps an in-progress assistant reply separate from later tool work and final answer", () => {
   const rows = toThreadMessages(
@@ -753,6 +810,7 @@ describe("toThreadMessages — open HITL gate rendering", () => {
 
     expect(rows.filter((row) => row.role === "hitl_request")).toHaveLength(1);
     expect(rows.filter((row) => row.role === "hitl_response").map((row) => row.text)).toEqual(["cancel"]);
+    expect(rows.some((row) => row.activityAnchor)).toBe(false);
   });
 
   it("recalls the gated tools and the decision on a tool approval reply", () => {
@@ -927,6 +985,28 @@ describe("persisted tool refusals", () => {
     expect(traceSummary(entries).running).toBe(false);
     expect(assistant.text).toBe("Finished");
     expect(JSON.stringify(messages)).toBe(before);
+  });
+
+  it.each([true, false])("stops the wave only for calls in a refused batch (streaming: %s)", (streaming) => {
+    const calls = ["call-1", "read", "unrelated"].map((call_id, rank) =>
+      msg({ rank, channel: "tool_call", parts: [{ type: "tool_call", name: "tool", call_id, args: {} }] }),
+    );
+    const request = hitlRequestMsg("e1", {}, 3);
+    request.metadata = { extras: { approval_sibling_call_ids: JSON.stringify(["read", "absent"]) } };
+    const rows = toThreadMessages([...calls, request, hitlResponseMsg("e1", { choice_id: "cancel" }, 4)], streaming);
+    const trace = rows.find((row) => row.role === "assistant")!.traceMessages;
+    expect(groupTraceEntries(trace).map(isCancelledByUser)).toEqual([true, true, false]);
+    expect([...toolActivityRuns(trace)!.runningCallStarts.keys()]).toEqual(["unrelated"]);
+  });
+
+  it("restores the wait on ungated siblings without adding them to the approval prompt", () => {
+    const request = hitlRequestMsg("e1");
+    request.metadata = { extras: { approval_sibling_call_ids: '["read"]' } };
+    const pending = reconstructPendingHitl([request]);
+    expect(pending?.payload.pending_calls?.map((call) => call.tool_call_id)).toEqual(["call-1"]);
+    expect(pendingToolsByExchange(pending).get("e1")).toEqual(["call-1", "read"]);
+    request.metadata = { extras: { approval_sibling_call_ids: "invalid" } };
+    expect(pendingToolsByExchange(reconstructPendingHitl([request])).get("e1")).toEqual(["call-1"]);
   });
 
   it("restores all calls of one refused batch without duplicating IDs", () => {

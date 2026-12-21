@@ -23,6 +23,20 @@
   overflow: visible;
 }
 
+.toolIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 1.125rem;
+}
+
+.liveTool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+  max-width: 100%;
+}
+
 .header {
   display: flex;
   align-items: center;
@@ -44,7 +58,21 @@
   color: var(--on-surface);
 }
 
-.chevron {
+.reasoningAction {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-2xs);
+  min-height: 28px;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-large);
+}
+
+.reasoningAction > :first-child {
+  font-size: 1.125rem;
+}
+
+.leadingIcon {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -53,23 +81,20 @@
   font-size: 1rem;
 }
 
-.livePreview > button {
-  padding-inline-start: calc(1rem + var(--spacing-2xs));
-}
-
-.livePreview > button::before {
-  content: none;
-}
-
-/* The trace header is the ONLY size step in this component: everything inside
-   the body shares one type size and differs by colour alone. Mixing sizes made
-   an uppercase phase label shout louder than the header above it. */
 .summary {
   overflow: hidden;
   color: inherit;
   font: var(--font-label-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.activityHeader .summary {
+  font: var(--font-label-large);
+}
+
+.completedTools {
+  color: var(--primary);
 }
 
 .visuallyHidden {

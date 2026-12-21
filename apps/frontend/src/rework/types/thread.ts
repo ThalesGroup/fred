@@ -28,12 +28,25 @@ import type { TokenUsage } from "./conversation";
 import type { RawUiPart } from "./parts";
 import type { HitlAnswerSummary } from "../utils/hitlAnswerSummary";
 
+export const CONTENT_FORMATS = ["PowerPoint", "Excel", "Word", "HTML", "diagram"] as const;
+export type ContentPreparation = { kind: "preparing_content"; format?: (typeof CONTENT_FORMATS)[number] };
+
 export interface ThreadMessage {
   id: string;
+  /** Shared identity of rows from one execution, including delivered user clarifications. */
+  workGroupId?: string;
   historyRanks?: readonly number[];
+  /** Positions saved confirmation cards between a turn's progress messages. */
+  activityAnchor?: { assistantId: string; rank: number };
   role: "user" | "assistant" | "hitl_request" | "hitl_response";
   text: string;
   isStreaming: boolean;
+  /** Transient activity of the current exchange, never part of stored chat history. */
+  streamPhase?: ContentPreparation | { kind: "provisional_reply" };
+  /** Confirmed final reply rank shared by all display segments of the completed exchange. */
+  completedReplyRank?: number | null;
+  /** A saved assistant update responding to steering before the exchange ends. */
+  isIntermediateReply?: boolean;
   forkExchangeId?: string;
   inheritedLocalDocuments?: ReadonlySet<string>;
   steeringState?: "pending";

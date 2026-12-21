@@ -57,18 +57,41 @@ def release_heavy_job_slot() -> None:
     _active_jobs = max(0, _active_jobs - 1)
 
 
+class HeavyJobSlot:
+    """Keep an acquired slot until its caller and its worker threads have ended."""
+
+    def __init__(self) -> None:
+        self._closed = False
+        self._pending: set[asyncio.Task[Any]] = set()
+
+    async def run(self, operation: Callable[..., T], *args: object) -> T:
+        work = asyncio.create_task(asyncio.to_thread(operation, *args))
+        self._pending.add(work)
+        work.add_done_callback(self._finished)
+        return await asyncio.shield(work)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        if not self._pending:
+            release_heavy_job_slot()
+
+    def _finished(self, work: asyncio.Task[Any]) -> None:
+        self._pending.remove(work)
+        if self._closed and not self._pending:
+            release_heavy_job_slot()
+        if not work.cancelled():
+            work.exception()
+
+
 async def in_slot_thread(operation: Callable[..., T], *args: object) -> T:
-    """Run ``operation`` in a thread for a slot already acquired. A cancelled
-    caller leaves the thread running: the slot is freed when it really ends."""
-    work = asyncio.ensure_future(asyncio.to_thread(operation, *args))
-    work.add_done_callback(_slot_thread_ended)
-    return await asyncio.shield(work)
-
-
-def _slot_thread_ended(work: asyncio.Future[Any]) -> None:
-    release_heavy_job_slot()
-    if not work.cancelled():
-        work.exception()  # retrieved: an abandoned thread's error is not re-logged
+    """Run a single operation for a slot already acquired."""
+    slot = HeavyJobSlot()
+    try:
+        return await slot.run(operation, *args)
+    finally:
+        slot.close()
 
 
 def run_heavy_ppt_job(operation: Callable[..., T], *args: object) -> T:

@@ -100,6 +100,28 @@ def test_instructions_tell_the_model_to_actually_use_its_tools(
     assert "call it instead of answering from memory" in flat
 
 
+def test_instructions_encourage_natural_progress_and_acknowledge_changes(
+    shipped: PlatformPromptFile,
+) -> None:
+    flat = " ".join(shipped.platform_instructions.split())
+
+    assert "Speak to the user naturally while working in their language" in flat
+    assert (
+        "acknowledge the specific change and explain how it affects your approach"
+        in flat
+    )
+    assert "Continue the remaining work" in flat
+    assert "user-facing synthesis of the useful conclusions of your reasoning" in flat
+    assert (
+        "what a finding means for the task, why a particular choice makes sense" in flat
+    )
+    assert "Typically one or two sentences are enough" in flat
+    assert "ordinary assistant text before calling the tools" in flat
+    assert "Avoid a repeated completed-step/next-step formula" in flat
+    assert "Skip routine calls and retries" in flat
+    assert "Never claim a result you have not obtained" in flat
+
+
 def test_the_default_prompt_is_a_usable_starting_point(
     shipped: PlatformPromptFile,
 ) -> None:

@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import type { ChatMessage, ToolCallPart, ToolResultPart } from "../../slices/runtime/runtimeOpenApi";
+import { hasStreamingDeltaFlag } from "./assistantProgress";
 
 export const WRITE_TODOS_TOOL_NAME = "write_todos";
 
@@ -101,7 +102,7 @@ export function isAgentTodoSnapshotSettled(messages: readonly ChatMessage[], cal
   for (const message of messages) {
     if (message.exchange_id !== exchangeId) continue;
     if (message.channel === "error" || toolResultPart(message)?.ok === false) return false;
-    if (message.role === "assistant" && message.channel === "final") hasFinal = true;
+    if (message.role === "assistant" && message.channel === "final" && !hasStreamingDeltaFlag(message)) hasFinal = true;
   }
   return hasFinal;
 }

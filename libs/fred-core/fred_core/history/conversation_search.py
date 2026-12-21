@@ -27,6 +27,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.history_schema import Channel, Role
 
+# Reserved model-native planning title from the runtime wire contract.
+ASSISTANT_PROGRESS_THOUGHT_TITLE = "Assistant progress"
+
 CONVERSATION_SEARCH_BATCH = 50
 CONVERSATION_SEARCH_GROUP_SIZE = 5
 SearchText = Annotated[
@@ -124,6 +127,11 @@ async def select_message_matches(
             )
             for field in ("command", "draft_text", "appended_text")
         )
+        progress_metadata = row.metadata_json["extras"]
+        progress_title, progress_source, progress_phase = (
+            progress_metadata[field].as_string()
+            for field in ("title", "source", "phase")
+        )
         part_order = parts.c.ordinality
     else:
         connection = await session.connection()
@@ -158,9 +166,20 @@ async def select_message_matches(
                 "$.command.appended_text",
             )
         )
+        progress_title, progress_source, progress_phase = (
+            func.json_extract(row.metadata_json, f"$.extras.{field}")
+            for field in ("title", "source", "phase")
+        )
         part_order = parts.c.key
 
     final = row.channel == Channel.final.value
+    progress = (
+        (row.channel == Channel.thought.value)
+        & (row.role == Role.assistant.value)
+        & (progress_title == ASSISTANT_PROGRESS_THOUGHT_TITLE)
+        & (progress_source == "model_native")
+        & (progress_phase == "planning")
+    )
     user_reply = (row.channel == Channel.hitl_response.value) & (
         row.role == Role.user.value
     )
@@ -176,7 +195,7 @@ async def select_message_matches(
             final & (row.role == Role.user.value) & has_command,
             case((kind == "text", command_text)),
         ),
-        (final & (kind == "text"), message_text),
+        ((final | progress) & (kind == "text"), message_text),
         (final & (kind == "code"), code),
         (user_reply & (kind == "hitl_response") & skipped.is_not(True), message_text),
     )
@@ -212,7 +231,7 @@ async def select_message_matches(
             row.user_id == user_id,
             # The control plane authorizes these IDs, including legacy rows without a team.
             or_(row.team_id == team_id, row.team_id.is_(None)),
-            or_(final, user_reply),
+            or_(final, user_reply, progress),
             row.role.in_((Role.user.value, Role.assistant.value)),
             row.delivery_state.is_distinct_from("pending"),
             position > 0,

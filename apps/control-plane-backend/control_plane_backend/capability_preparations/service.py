@@ -274,42 +274,24 @@ async def current_platform_results(
     session: AsyncSession, *, runtime_id: str
 ) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
     selections = (
-        (
-            await session.execute(
-                select(CapabilityPlatformSelectionRow).where(
-                    CapabilityPlatformSelectionRow.runtime_id == runtime_id
+        await session.execute(
+            select(CapabilityPlatformSelectionRow, CapabilityPreparationRow)
+            .outerjoin(
+                CapabilityPreparationRow,
+                (
+                    CapabilityPreparationRow.id
+                    == CapabilityPlatformSelectionRow.active_preparation_id
                 )
+                & CapabilityPreparationRow.is_current.is_(True)
+                & (CapabilityPreparationRow.state == "succeeded"),
             )
+            .where(CapabilityPlatformSelectionRow.runtime_id == runtime_id)
         )
-        .scalars()
-        .all()
-    )
-    active_ids = [
-        selection.active_preparation_id
-        for selection in selections
-        if selection.active_preparation_id is not None
-    ]
-    active_rows = {
-        row.id: row
-        for row in (
-            await session.execute(
-                select(CapabilityPreparationRow).where(
-                    CapabilityPreparationRow.id.in_(active_ids),
-                    CapabilityPreparationRow.is_current.is_(True),
-                    CapabilityPreparationRow.state == "succeeded",
-                )
-            )
-        ).scalars()
-    }
+    ).all()
     results = {}
     settings = {}
-    for selection in selections:
+    for selection, row in selections:
         key = f"{selection.capability_id}:platform:{selection.slot_key}"
-        row = (
-            active_rows.get(selection.active_preparation_id)
-            if selection.active_preparation_id is not None
-            else None
-        )
         if row is not None and row.result_reference:
             results[key] = row.result_reference
         if (row is not None and row.public_config_json) or selection.settings_json:
@@ -407,35 +389,37 @@ async def publish_worker_result(
         or (row.owner_kind == "platform" and selection is None)
     ):
         return False
-    if completion.state == "succeeded":
-        assert completion.result is not None
+    if completion.result is not None:
         expected_prefix = f"capability-results/{preparation_id}/{completion.attempt}/"
         if not completion.result.reference.startswith(expected_prefix):
             raise ValueError("Result reference is outside the preparation attempt")
         row.result_reference = completion.result.reference
         row.result_summary = completion.result.summary
-    elif completion.error_code == "content_policy_blocked":
-        blocked = parse_blocked_assets(completion.error_detail or "")
-        by_id = {str(item.asset_id): item for item in blocked}
-        if len(by_id) != len(blocked):
-            raise ValueError("Duplicate blocked asset")
-        links = CapabilityPreparationAssetRow
-        linked = list(
-            await session.scalars(
-                select(links.asset_id)
-                .where(links.preparation_id == row.id, links.asset_id.in_(by_id.keys()))
-                .order_by(links.position)
+    if completion.state == "failed":
+        if completion.error_code == "content_policy_blocked":
+            blocked = parse_blocked_assets(completion.error_detail or "")
+            by_id = {str(item.asset_id): item for item in blocked}
+            if len(by_id) != len(blocked):
+                raise ValueError("Duplicate blocked asset")
+            links = CapabilityPreparationAssetRow
+            linked = list(
+                await session.scalars(
+                    select(links.asset_id)
+                    .where(
+                        links.preparation_id == row.id, links.asset_id.in_(by_id.keys())
+                    )
+                    .order_by(links.position)
+                )
             )
-        )
-        if len(linked) != len(blocked):
-            raise ValueError("Blocked asset is outside the preparation")
-        row.error_code = completion.error_code
-        row.error_detail = blocked_asset_detail(
-            [by_id[asset_id] for asset_id in linked]
-        )
-    else:
-        row.error_code = completion.error_code
-        row.error_detail = completion.error_detail
+            if len(linked) != len(blocked):
+                raise ValueError("Blocked asset is outside the preparation")
+            row.error_code = completion.error_code
+            row.error_detail = blocked_asset_detail(
+                [by_id[asset_id] for asset_id in linked]
+            )
+        else:
+            row.error_code = completion.error_code
+            row.error_detail = completion.error_detail
     row.state = completion.state
     row.completed_at = utcnow()
     if selection is not None and completion.state == "succeeded":

@@ -418,6 +418,75 @@ async def test_blocked_library_requires_removal_across_sessions(
 
 
 @pytest.mark.asyncio
+async def test_removing_zip_replaces_failed_preparation_and_keeps_template(
+    control_plane_sql_engine,
+):
+    entry = _entry().model_copy(
+        update={
+            "assets": [
+                AssetSlot(key="template", accepted_types=[".pptx"]),
+                AssetSlot(key="images", accepted_types=[".zip"]),
+            ],
+            "preparation": PreparationSpec(
+                asset_slots=("template", "images"),
+                rules_version="v2",
+                min_assets=1,
+                activation_field="hashes",
+                config_fields=("hashes",),
+                asset_sha256_field="hashes",
+            ),
+        }
+    )
+    sha = "a" * 64
+    uploads = [
+        StagedAsset(
+            id=str(uuid4()),
+            capability_id=entry.id,
+            slot_key=slot,
+            filename=filename,
+            content_type="application/octet-stream",
+            sha256=sha,
+            size=1,
+            object_key=f"capability-assets/{uuid4()}",
+        )
+        for slot, filename in (("template", "model.pptx"), ("images", "pictures.zip"))
+    ]
+    sessions = async_sessionmaker(control_plane_sql_engine, expire_on_commit=False)
+
+    async def save(session, hashes, staged):
+        return await persist_agent_preparations(
+            session,
+            owner_id="agent",
+            team_id="team",
+            runtime_id="runtime",
+            available=[entry],
+            selected_ids=[entry.id],
+            capability_config={entry.id: {"config": {"hashes": hashes}}},
+            staged=staged,
+        )
+
+    async with sessions() as session, session.begin():
+        (failed_id,) = await save(
+            session, {"template": [sha], "images": [sha]}, uploads
+        )
+        failed = await session.get(CapabilityPreparationRow, failed_id)
+        assert failed is not None
+        failed.state = "failed"
+
+    async with sessions() as session, session.begin():
+        (new_id,) = await save(session, {"template": [sha]}, [])
+        assert new_id != failed_id
+        links = (
+            await session.scalars(
+                select(CapabilityPreparationAssetRow.asset_id).where(
+                    CapabilityPreparationAssetRow.preparation_id == new_id,
+                )
+            )
+        ).all()
+        assert links == [uploads[0].id]
+
+
+@pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.integration_postgres
 async def test_hashed_library_preserves_selected_originals_on_replacement() -> None:

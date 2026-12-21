@@ -14,6 +14,7 @@
 
 import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { TraceEntry } from "../../../../../utils/traceUtils";
 import {
@@ -43,18 +44,18 @@ export function ReasoningRow({
   text,
   restated,
   selected,
-  previewFor,
   focusReturnId,
-  showMarker = true,
+  standaloneId,
+  preview = false,
   ref,
 }: {
   entry: TraceEntry;
   text: string;
   restated: boolean;
   selected?: boolean;
-  previewFor?: string;
   focusReturnId?: string;
-  showMarker?: boolean;
+  standaloneId?: string;
+  preview?: boolean;
   ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
@@ -69,44 +70,41 @@ export function ReasoningRow({
   // earn their place.
   const title = sourceForEntry(entry) === "model_native" ? null : extras.title;
 
-  // Keep the readable beginning stable as more reasoning streams in.
-  const previewText = restated ? t("rework.chatTrace.restatedReasoning") : text;
+  // The live preview shares one three-line limit across all authored fields.
+  const body = restated ? t("rework.chatTrace.restatedReasoning") : text;
+  const previewText = preview ? [title, body, extras.conclusion].filter(Boolean).join(" ") : body;
   const displayedText = truncatePreview(previewText, PREVIEW_MAX_CHARS);
   const labelText = truncatePreview(previewText, LABEL_MAX_CHARS);
-  const spokenLabel = [title, labelText, extras.conclusion].filter(Boolean).join(". ");
-  const fallbackLabel = t(!showMarker && isStreaming ? "rework.chatTrace.thinking" : "rework.chatTrace.openReasoning");
-  const visiblePreview = displayedText || (!showMarker && !spokenLabel ? fallbackLabel : "");
+  const spokenLabel = preview ? labelText : [title, labelText, extras.conclusion].filter(Boolean).join(". ");
+  const fallbackLabel = t(preview && isStreaming ? "rework.chatTrace.thinking" : "rework.chatTrace.openReasoning");
+  const visiblePreview = displayedText || (preview && !spokenLabel ? fallbackLabel : "");
 
   return (
     <button
       ref={ref}
+      id={standaloneId}
+      data-tour={standaloneId ? TOUR_ANCHORS.chatTrace : undefined}
       type="button"
-      className={showMarker ? styles.row : `${styles.row} ${styles.textOnly}`}
+      className={preview ? `${styles.row} ${styles.textOnly}` : styles.row}
       data-trace-entry-key={traceEntryKey(entry)}
-      data-trace-preview-for={previewFor}
       data-focus-return-id={focusReturnId}
       onClick={() => openTrace(entry)}
       aria-current={selected || undefined}
       aria-label={spokenLabel || fallbackLabel}
     >
-      {showMarker && (
+      {!preview && (
         <span className={`${styles.marker} ${isStreaming ? styles.markerLive : ""}`} aria-hidden="true">
           <Icon category="outlined" type="neurology" filled />
         </span>
       )}
 
       <span className={styles.content}>
-        {title && <span className={styles.title}>{title}</span>}
-
-        {/* Clamped to three lines of the block's OWN content — the restated
-            sentences are already gone. Markdown is flattened; the rendered version
-            lives in the detail drawer. */}
+        {!preview && title && <span className={styles.title}>{title}</span>}
         {visiblePreview && <span className={styles.preview}>{visiblePreview}</span>}
-
-        {extras.conclusion && <span className={styles.conclusion}>{extras.conclusion}</span>}
+        {!preview && extras.conclusion && <span className={styles.conclusion}>{extras.conclusion}</span>}
       </span>
 
-      {durationMs != null && <span className={styles.duration}>{formatLatencyMs(durationMs)}</span>}
+      {!preview && durationMs != null && <span className={styles.duration}>{formatLatencyMs(durationMs)}</span>}
     </button>
   );
 }

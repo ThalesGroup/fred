@@ -5,6 +5,7 @@ import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar";
 import { platformPath } from "../../../../common/platformAccess";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { KeyCloakService } from "../../../../security/KeycloakService";
+import { displayFullName, displayGivenName } from "../../../../utils/displayUserName";
 import PlatformAccessCard, { SignOutLink } from "./PlatformAccessCard";
 import styles from "./PlatformAccessCard.module.css";
 
@@ -12,8 +13,8 @@ export default function PlatformAccessDeniedPage() {
   const { t } = useTranslation();
   const { contactSupportLink } = useFrontendProperties();
   // The person is signed in but not admitted: only the session token describes them.
-  const firstName = KeyCloakService.GetUserGivenName()?.trim();
-  const fullName = KeyCloakService.GetUserFullName()?.trim();
+  const firstName = displayGivenName();
+  const fullName = displayFullName() ?? undefined;
   const email = KeyCloakService.GetUserMail()?.trim();
   const accountName = fullName || email;
   return (

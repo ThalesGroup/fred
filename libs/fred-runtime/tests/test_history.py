@@ -542,7 +542,11 @@ def test_write_turn_history_handles_awaiting_human_and_node_error() -> None:
             "kind": "awaiting_human",
             "request": {
                 "question": "Approve deployment?",
-                "stage": "approve",
+                "stage": "tool_approval",
+                "metadata": {
+                    "approval_sibling_call_ids": '["read-1"]',
+                    "unrelated": "not stored",
+                },
                 "title": "Confirm",
                 "choices": [
                     {"id": "yes", "label": "Yes, deploy"},
@@ -610,6 +614,7 @@ def test_write_turn_history_handles_awaiting_human_and_node_error() -> None:
     assert len(hitl_part.pending_calls) == 1
     assert hitl_part.pending_calls[0].tool_call_id == "call-1"
     assert hitl_part.pending_calls[0].tool_name == "extract_from_document"
+    assert messages[1].metadata.extras == {"approval_sibling_call_ids": '["read-1"]'}
 
     assert messages[2].role == Role.system
     assert messages[2].channel == Channel.error
@@ -824,6 +829,72 @@ def test_write_turn_history_persists_reasoning_blocks() -> None:
     # tool rows — but it must rank *before* them, as it did in the live stream.
     tool_call_rank = next(m.rank for m in messages if m.channel == Channel.tool_call)
     assert thought.rank < tool_call_rank
+
+
+def test_write_turn_history_retains_progress_between_tool_rounds() -> None:
+    from fred_core.history.history_schema import Channel
+    from fred_runtime.react.react_runtime import ASSISTANT_PROGRESS_THOUGHT_TITLE
+
+    store = AsyncMock()
+    store.next_rank = AsyncMock(return_value=0)
+    store.save = AsyncMock()
+    payloads = []
+    for index, content in enumerate(
+        ("I will read the file.", "The file is ready. I will check it.")
+    ):
+        thought_id = f"progress-{index}"
+        call_id = f"call-{index}"
+        payloads.extend(
+            [
+                {
+                    "kind": "thought_start",
+                    "thought_id": thought_id,
+                    "phase": "planning",
+                    "title": ASSISTANT_PROGRESS_THOUGHT_TITLE,
+                    "source": "model_native",
+                },
+                {"kind": "thought_delta", "thought_id": thought_id, "delta": content},
+                {"kind": "thought_end", "thought_id": thought_id},
+                {
+                    "kind": "tool_call",
+                    "call_id": call_id,
+                    "tool_name": "read_query",
+                    "arguments": {},
+                },
+                {"kind": "tool_result", "call_id": call_id, "content": "ok"},
+            ]
+        )
+    payloads.append({"kind": "final", "content": "Here is the answer."})
+
+    asyncio.run(
+        _write_turn_history(
+            session_id="s3",
+            user_id="carol",
+            request_message="Read it",
+            payloads=payloads,
+            history_store=store,
+        )
+    )
+
+    messages = store.save.call_args.kwargs["messages"]
+    progress = [message for message in messages if message.channel == Channel.thought]
+    calls = [message for message in messages if message.channel == Channel.tool_call]
+    finals = [
+        message
+        for message in messages
+        if message.channel == Channel.final and message.role.value == "assistant"
+    ]
+    assert [message.parts[0].text for message in progress] == [
+        "I will read the file.",
+        "The file is ready. I will check it.",
+    ]
+    assert all(
+        message.metadata.extras["title"] == ASSISTANT_PROGRESS_THOUGHT_TITLE
+        for message in progress
+    )
+    assert progress[0].rank < calls[0].rank < progress[1].rank < calls[1].rank
+    assert len({message.exchange_id for message in (*progress, *calls, *finals)}) == 1
+    assert [message.parts[0].text for message in finals] == ["Here is the answer."]
 
 
 def test_write_turn_history_reserves_directly_persisted_steering_rows() -> None:

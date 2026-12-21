@@ -40,6 +40,7 @@ replan") and is expected to fail on the legacy loop.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, cast
@@ -499,9 +500,12 @@ async def test_hitl_cancel_on_a_batch_skips_every_call_not_just_one() -> None:
         always_require_tools=("update_ticket",),
     )
 
-    await _drive(
+    first = await _drive(
         agent, {"messages": [HumanMessage("update INC-4 and INC-5")]}, "t-batch-cancel"
     )
+    payload = cast(dict[str, Any], _raw_interrupt_values(first)[0])
+    assert [call["tool_call_id"] for call in payload["pending_calls"]] == ["c-1", "c-2"]
+    assert json.loads(payload["metadata"]["approval_sibling_call_ids"]) == ["c-3"]
     updates = await _drive(
         agent, Command(resume={"choice_id": "cancel"}), "t-batch-cancel"
     )
