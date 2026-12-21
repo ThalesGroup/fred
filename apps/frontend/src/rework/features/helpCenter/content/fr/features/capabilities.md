@@ -166,6 +166,20 @@ défini par l'administrateur** et le nom du fichier, voir
 à défaut, le template intégré. Déposer un template sur l'agent reprend
 toujours la main.
 
+**Bibliothèque d'images**. Si l'option est disponible, déposez un ZIP d'images
+JPEG, PNG, SVG, WebP ou GIF dans les réglages de la fonctionnalité, puis
+enregistrez. La carte indique les fichiers ignorés et leur motif après
+préparation. Décrivez le picto ou l'image souhaitée dans votre demande de
+présentation : chaque image est décrite à la préparation, l'agent la trouve
+donc par ce qu'elle montre, en français ou en anglais. Le ZIP de
+l'agent est prioritaire. Un agent qui a son propre template sans ZIP n'a pas
+de bibliothèque d'entreprise. Un agent qui hérite de son template peut
+utiliser la bibliothèque de la plateforme. Le template et le ZIP partagent
+une limite totale de 64 Mio.
+Le template détermine combien d'images tiennent sur chaque slide. Une slide
+composée seulement d'images et d'un titre facultatif peut se poursuivre sur
+plusieurs slides si elle manque d'emplacements.
+
 **Utiliser un modèle de vision** — le modèle de vision configuré dans
 Knowledge Flow regarde chaque slide du template pour la nommer et comprendre
 à quoi elle sert. Quand ce modèle est indisponible, l'interrupteur est

@@ -7,6 +7,10 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ available: null as boolean | null, failed: false, hasPersistedTemplate: true }));
+vi.mock("./PptBuilderImageLibrary", () => ({
+  PptBuilderPlatformImages: () => null,
+  PptBuilderAgentImages: () => null,
+}));
 vi.mock("./usePptBuilderAnalysis", () => ({
   usePptBuilderAnalysis: () => ({ hasPersistedTemplate: state.hasPersistedTemplate }),
 }));

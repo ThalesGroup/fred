@@ -62,7 +62,7 @@ from langchain.agents.middleware import AgentMiddleware, ToolCallRequest
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.messages import BaseMessage, SystemMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, computed_field, model_validator
 from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql import Select
 
@@ -100,6 +100,15 @@ from fred_capability_ppt_filler.builder.deck_plans import (
     DeckPlanRow,
     copy_plan_payloads,
 )
+from fred_capability_ppt_filler.builder.image_library import (
+    CATALOG_FILE,
+    IMAGES_SLOT,
+    MAX_LIBRARY_UPLOAD_BYTES,
+    ImageCatalog,
+    UnreadableImageLibraryError,
+    describe_images,
+    prepare_image_library,
+)
 from fred_capability_ppt_filler.builder.labelling import label_inventory
 from fred_capability_ppt_filler.builder.models import (
     AnalysisError,
@@ -121,7 +130,7 @@ from fred_capability_ppt_filler.builder.tools import (
     answer_stage,
     approval_question,
     build_builder_tools,
-    build_list_images_tool,
+    build_image_tools,
     round_refusal,
 )
 from fred_capability_ppt_filler.capability import (
@@ -143,6 +152,8 @@ from fred_capability_ppt_filler.pptx_archive import (
 logger = logging.getLogger(__name__)
 
 PPT_BUILDER_TEMPLATE_KEY = "ppt_builder_template.pptx"
+PPT_BUILDER_IMAGES_KEY = "ppt_builder_images.zip"
+_PREPARATION_RULES_VERSION = f"{ANALYSIS_VERSION}-images-1"
 
 _PPTX_CONTENT_TYPE = (
     "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -164,9 +175,12 @@ class PptBuilderConfig(BaseModel):
     names the analysed template; ``None`` means the built-in template. The
     analysis itself lives in ``cap_ppt_builder_analysis``."""
 
-    # Set only for an uploaded template, so a copy re-submits that file alone.
+    # Only selected originals are exported or copied.
     template_key: Annotated[Optional[str], AssetKey(TEMPLATE_SLOT)] = None
     template_sha256: Optional[str] = None
+    template_source_sha256: Optional[str] = None
+    images_key: Annotated[Optional[str], AssetKey(IMAGES_SLOT)] = None
+    images_sha256: Optional[str] = None
     preparation_mode: Literal["legacy", "shared"] = "legacy"
     use_vision: bool = True
     overrides: List[PatternOverride] = []
@@ -177,9 +191,29 @@ class PptBuilderConfig(BaseModel):
     validate_plan: bool = False
 
     @model_validator(mode="after")
-    def _template_key_follows_sha(self) -> "PptBuilderConfig":
+    def _asset_keys_follow_hashes(self) -> "PptBuilderConfig":
         self.template_key = PPT_BUILDER_TEMPLATE_KEY if self.template_sha256 else None
+        if not self.template_sha256:
+            self.template_source_sha256 = None
+        self.images_key = PPT_BUILDER_IMAGES_KEY if self.images_sha256 else None
         return self
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def prepared_inputs(self) -> bool:
+        """The preparation's activation: a template or an image library to prepare."""
+        return bool(self.template_sha256 or self.images_sha256)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def prepared_asset_hashes(self) -> dict[str, Optional[list[str]]]:
+        hashes: dict[str, Optional[list[str]]] = {}
+        if self.template_sha256:
+            sha = self.template_source_sha256
+            hashes[TEMPLATE_SLOT] = [sha] if sha else None
+        if self.images_sha256:
+            hashes[IMAGES_SLOT] = [self.images_sha256]
+        return hashes
 
     def labelling_key(self) -> str:
         return labelling_key(self.use_vision, None)
@@ -289,7 +323,8 @@ async def _shared_analysis_status(
             ) from exc
     return AnalysisStatusResponse(
         status=state,
-        template_sha256=asset["sha256"],
+        template_sha256=(item.get("public_config") or {}).get("template_sha256")
+        or asset["sha256"],
         labelling_key="shared",
         analysis_version=ANALYSIS_VERSION,
         current=True,
@@ -458,8 +493,197 @@ async def start_analysis(
     return sha
 
 
+class ImagesAvailability(BaseModel):
+    """Whether image libraries can be prepared, and the ZIP limit to show first."""
+
+    available: bool
+    max_upload_bytes: int = MAX_LIBRARY_UPLOAD_BYTES
+
+
+class ImageLibraryResponse(ImageCatalog):
+    """The state and catalogue of one image library upload."""
+
+    preparation_id: Optional[str] = None
+    state: Optional[str] = None
+    filename: Optional[str] = None
+
+
+class PlatformImageLibrariesResponse(BaseModel):
+    active: Optional[ImageLibraryResponse] = None
+    candidate: Optional[ImageLibraryResponse] = None
+
+
+async def _library_response(
+    reader: CapabilityPreparationReader,
+    status: Optional[Mapping[str, Any]],
+) -> Optional[ImageLibraryResponse]:
+    if status is None:
+        return None
+    filename = next(
+        (
+            asset.get("filename")
+            for asset in status.get("assets", [])
+            if asset.get("slot_key") == IMAGES_SLOT
+        ),
+        None,
+    )
+    if not filename:
+        return None
+    catalog = ImageCatalog()
+    reference = status.get("result_reference")
+    if isinstance(reference, str):
+        try:
+            raw = await reader.read_sibling(reference, CATALOG_FILE)
+            catalog = ImageCatalog.model_validate_json(raw)
+        except FileNotFoundError:
+            logger.debug(
+                "Image catalogue document absent for preparation %s",
+                status.get("preparation_id"),
+            )
+    if catalog.error is None:
+        catalog.error = status.get("error_detail")
+    return ImageLibraryResponse(
+        **catalog.model_dump(),
+        preparation_id=status.get("preparation_id"),
+        state="failed" if catalog.error else status.get("state"),
+        filename=filename,
+    )
+
+
+async def _platform_libraries(
+    reader: CapabilityPreparationReader,
+) -> PlatformImageLibrariesResponse:
+    selection = await reader.platform_status(PPT_BUILDER_CAPABILITY_ID, IMAGES_SLOT)
+    active, candidate = await asyncio.gather(
+        _library_response(reader, selection.get("active")),
+        _library_response(reader, selection.get("candidate")),
+    )
+    return PlatformImageLibrariesResponse(active=active, candidate=candidate)
+
+
+def _shared_reader(
+    reader: Optional[CapabilityPreparationReader],
+) -> CapabilityPreparationReader:
+    if reader is None or not reader.enabled(PPT_BUILDER_CAPABILITY_ID):
+        raise HTTPException(
+            status_code=404, detail="The image library needs the shared preparation."
+        )
+    return reader
+
+
 def _build_router() -> APIRouter:
     router = APIRouter(tags=["ppt_builder"])
+
+    @router.get(
+        "/images/available",
+        response_model=ImagesAvailability,
+        operation_id="getPptBuilderImagesAvailable",
+    )
+    async def images_available(
+        reader: Optional[CapabilityPreparationReader] = Depends(
+            capability_preparation_reader
+        ),
+    ) -> ImagesAvailability:
+        return ImagesAvailability(
+            available=reader is not None and reader.enabled(PPT_BUILDER_CAPABILITY_ID)
+        )
+
+    @router.get(
+        "/platform/images",
+        response_model=PlatformImageLibrariesResponse,
+        operation_id="getPptBuilderPlatformImages",
+    )
+    async def platform_images(
+        authorizer: CapabilityTeamAuthorizer = Depends(capability_team_authorizer),
+        reader: Optional[CapabilityPreparationReader] = Depends(
+            capability_preparation_reader
+        ),
+    ) -> PlatformImageLibrariesResponse:
+        await authorizer.require_capability_manager()
+        return await _platform_libraries(_shared_reader(reader))
+
+    @router.put(
+        "/platform/images",
+        response_model=PlatformImageLibrariesResponse,
+        operation_id="putPptBuilderPlatformImages",
+    )
+    async def put_platform_images(
+        file: UploadFile = File(...),
+        authorizer: CapabilityTeamAuthorizer = Depends(capability_team_authorizer),
+        reader: Optional[CapabilityPreparationReader] = Depends(
+            capability_preparation_reader
+        ),
+        manager: Optional[CapabilityPreparationManager] = Depends(
+            capability_preparation_manager
+        ),
+    ) -> PlatformImageLibrariesResponse:
+        """Replace the platform image library; the current one stays in use
+        until the replacement is prepared."""
+        await authorizer.require_capability_manager()
+        shared = _shared_reader(reader)
+        assert manager is not None
+        content = await file.read(MAX_LIBRARY_UPLOAD_BYTES + 1)
+        if len(content) > MAX_LIBRARY_UPLOAD_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail=f"The ZIP exceeds {MAX_LIBRARY_UPLOAD_BYTES // (1024 * 1024)} MB.",
+            )
+        await manager.upload_platform_candidate(
+            PPT_BUILDER_CAPABILITY_ID,
+            IMAGES_SLOT,
+            content,
+            (file.filename or "images.zip")[:255],
+            {},
+        )
+        return await _platform_libraries(shared)
+
+    @router.delete(
+        "/platform/images",
+        response_model=PlatformImageLibrariesResponse,
+        operation_id="deletePptBuilderPlatformImages",
+    )
+    async def delete_platform_images(
+        preparation_id: str = Query(...),
+        candidate: bool = Query(False),
+        authorizer: CapabilityTeamAuthorizer = Depends(capability_team_authorizer),
+        reader: Optional[CapabilityPreparationReader] = Depends(
+            capability_preparation_reader
+        ),
+        manager: Optional[CapabilityPreparationManager] = Depends(
+            capability_preparation_manager
+        ),
+    ) -> PlatformImageLibrariesResponse:
+        await authorizer.require_capability_manager()
+        shared = _shared_reader(reader)
+        assert manager is not None
+        await manager.discard_platform_revision(
+            PPT_BUILDER_CAPABILITY_ID,
+            IMAGES_SLOT,
+            preparation_id,
+            candidate=candidate,
+        )
+        return await _platform_libraries(shared)
+
+    @router.get(
+        "/analysis/{instance_id}/images",
+        response_model=ImageLibraryResponse,
+        operation_id="getPptBuilderAgentImages",
+    )
+    async def agent_images(
+        instance_id: str,
+        team_id: str = Query(...),
+        authorizer: CapabilityTeamAuthorizer = Depends(capability_team_authorizer),
+        reader: Optional[CapabilityPreparationReader] = Depends(
+            capability_preparation_reader
+        ),
+    ) -> ImageLibraryResponse:
+        """The agent's own image library, as last prepared."""
+        shared = _shared_reader(reader)
+        await authorizer.require_agent_editor(team_id)
+        item = await shared.agent_status(
+            team_id, instance_id, PPT_BUILDER_CAPABILITY_ID
+        )
+        return await _library_response(shared, item) or ImageLibraryResponse()
 
     @router.get(
         "/platform",
@@ -951,7 +1175,7 @@ class _PptBuilderMiddleware(AgentMiddleware):
             args_schema=generic.args_schema,
             response_format="content_and_artifact",
         )
-        self.tools = [deferred, build_list_images_tool(ctx)]
+        self.tools = [deferred, *build_image_tools(ctx)]
 
     def _messages(self) -> Sequence[BaseMessage]:
         return self._history
@@ -1248,16 +1472,22 @@ class PptBuilderCapability(
         assets=[
             AssetSlot(
                 key=TEMPLATE_SLOT, accepted_types=[".pptx"], min_count=0, max_count=1
-            )
+            ),
+            # The image library: its own platform selection, prepared apart.
+            AssetSlot(
+                key=IMAGES_SLOT, accepted_types=[".zip"], min_count=0, max_count=1
+            ),
         ],
         preparation=PreparationSpec(
-            asset_slots=(TEMPLATE_SLOT,),
+            asset_slots=(TEMPLATE_SLOT, IMAGES_SLOT),
             min_assets=1,
-            activation_field="template_sha256",
-            config_fields=("template_sha256", "use_vision"),
-            public_config_fields=("use_vision",),
-            rules_version=str(ANALYSIS_VERSION),
-            max_input_bytes=MAX_TEMPLATE_UPLOAD_BYTES,
+            activation_field="prepared_inputs",
+            asset_sha256_field="prepared_asset_hashes",
+            config_fields=("template_sha256", "use_vision", "prepared_asset_hashes"),
+            public_config_fields=("template_sha256", "use_vision"),
+            rules_version=_PREPARATION_RULES_VERSION,
+            compatible_rules_versions=(str(ANALYSIS_VERSION),),
+            max_input_bytes=MAX_LIBRARY_UPLOAD_BYTES,
         ),
         # The preview part is declared by ppt_filler (same package, one owner per kind).
         chat_parts=[],
@@ -1277,14 +1507,33 @@ class PptBuilderCapability(
         builtin_template()
 
     async def prepare(self, ctx: PreparationContext) -> PreparationResult:
-        """Analyse one immutable template revision on the dedicated worker."""
+        """Analyse one immutable template revision, or prepare an image library,
+        on the dedicated worker."""
+        images_asset = next(
+            (asset for asset in ctx.work.assets if asset.slot_key == IMAGES_SLOT),
+            None,
+        )
         template_asset = next(
             (asset for asset in ctx.work.assets if asset.slot_key == TEMPLATE_SLOT),
             None,
         )
+        if (
+            ctx.work.owner_kind == "agent"
+            and ctx.work.config.get("template_sha256", "") is None
+        ):
+            template_asset = None
+        images = (
+            await self._prepare_images(ctx, images_asset.asset_id)
+            if images_asset is not None
+            else None
+        )
         if template_asset is None:
-            raise ValueError("A PowerPoint template asset is required")
+            if images is None:
+                raise ValueError("A PowerPoint template asset is required")
+            return images
         content = await ctx.assets.read(template_asset.asset_id)
+        if len(content) > MAX_TEMPLATE_UPLOAD_BYTES:
+            raise ValueError("The PowerPoint template exceeds 50 MiB")
         content = await asyncio.to_thread(_check_readable, content)
         sha = hashlib.sha256(content).hexdigest()
         expected_sha = ctx.work.config.get("template_sha256")
@@ -1318,9 +1567,49 @@ class PptBuilderCapability(
         await ctx.artifacts.write(
             reference, inventory.model_dump_json().encode("utf-8")
         )
+        summary = f"Analysed {len(inventory.patterns)} layouts"
+        if images is not None:
+            summary += f"; {images.summary}"
+        return PreparationResult(reference=reference, summary=summary)
+
+    @staticmethod
+    async def _prepare_images(
+        ctx: PreparationContext, asset_id: uuid.UUID
+    ) -> PreparationResult:
+        content = await ctx.assets.read(asset_id)
+        try:
+            catalog, packs = await asyncio.to_thread(prepare_image_library, content)
+        except UnreadableImageLibraryError as exc:
+            catalog = ImageCatalog(error=str(exc), error_code="unreadable_zip")
+            packs = {}
+        if not catalog.images and catalog.error is None:
+            catalog.error = (
+                "The image library holds no usable JPEG, PNG, SVG, WebP or GIF image"
+            )
+            catalog.error_code = "no_usable_image"
+        described = 0
+        vision = ctx.vision
+        if (
+            catalog.images
+            and vision is not None
+            and ctx.work.config.get("use_vision") is not False
+            and await vision.available()
+        ):
+            described = await describe_images(catalog, packs, vision)
+        prefix = f"capability-results/{ctx.work.preparation_id}/{ctx.work.attempt}/"
+        for filename, pack in packs.items():
+            await ctx.artifacts.write(prefix + filename, pack)
+        reference = prefix + CATALOG_FILE
+        await ctx.artifacts.write(reference, catalog.model_dump_json().encode("utf-8"))
+        summary = f"Prepared {len(catalog.images)} images"
+        if described:
+            summary += f", {described} described"
+        if catalog.rejected_count:
+            summary += f", {catalog.rejected_count} files ignored"
         return PreparationResult(
             reference=reference,
-            summary=f"Analysed {len(inventory.patterns)} layouts",
+            summary=summary,
+            failure_detail=catalog.error if ctx.work.owner_kind == "platform" else None,
         )
 
     @classmethod
@@ -1338,6 +1627,14 @@ class PptBuilderCapability(
         waits for it. A re-validation without an instance has no side effect."""
         _require_agent_instance(ctx.identity.agent_instance_id)
         template_uploads = list(uploads.get(TEMPLATE_SLOT, ()))
+        image_uploads = list(uploads.get(IMAGES_SLOT, ()))
+        if image_uploads:
+            if not ctx.preparation_enabled or len(image_uploads) > 1:
+                raise ValueError("Upload one image library, with shared preparation on")
+            sha = await asyncio.to_thread(sha256_of, image_uploads[0].content)
+            config = config.model_copy(
+                update={"images_key": PPT_BUILDER_IMAGES_KEY, "images_sha256": sha}
+            )
         if ctx.preparation_enabled:
             if len(template_uploads) > 1:
                 raise ValueError("Only one PowerPoint template can be uploaded")
@@ -1352,12 +1649,13 @@ class PptBuilderCapability(
                         raise ValueError("Knowledge Flow vision is unavailable")
                     config = config.model_copy(update={"use_vision": False})
             if template_uploads:
-                content = await asyncio.to_thread(
-                    _check_readable, template_uploads[0].content
-                )
+                raw_content = template_uploads[0].content
+                content = await asyncio.to_thread(_check_readable, raw_content)
+                source_sha = await asyncio.to_thread(sha256_of, raw_content)
                 return config.model_copy(
                     update={
-                        "template_sha256": hashlib.sha256(content).hexdigest(),
+                        "template_sha256": await asyncio.to_thread(sha256_of, content),
+                        "template_source_sha256": source_sha,
                         "template_key": PPT_BUILDER_TEMPLATE_KEY,
                         "preparation_mode": "shared",
                     }

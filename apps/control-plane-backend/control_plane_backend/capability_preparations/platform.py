@@ -14,6 +14,7 @@ from fred_sdk.contracts.capability.preparation import PreparationSpec
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from control_plane_backend.capability_preparations.admission import StagedAsset
 from control_plane_backend.capability_preparations.schemas import PreparationStatus
@@ -88,6 +89,7 @@ async def start_platform_candidate(
         raise ValueError("Candidate asset does not match the declared slot")
     if (
         not retained_asset_ids
+        and len(spec.asset_slots) == 1
         and spec.asset_sha256_field
         and config.get(spec.asset_sha256_field) != [asset.sha256 for asset in staged]
     ):
@@ -147,9 +149,12 @@ async def start_platform_candidate(
         > spec.max_input_bytes
     ):
         raise ValueError("Preparation assets are too large")
-    if spec.asset_sha256_field and config.get(spec.asset_sha256_field) != [
-        asset.sha256 for asset in retained
-    ] + [asset.sha256 for asset in staged]:
+    if (
+        len(spec.asset_slots) == 1
+        and spec.asset_sha256_field
+        and config.get(spec.asset_sha256_field)
+        != [asset.sha256 for asset in retained] + [asset.sha256 for asset in staged]
+    ):
         raise ValueError("Candidate asset hash does not match its originals")
     if selection.candidate_preparation_id is not None:
         previous = await session.get(
@@ -228,6 +233,7 @@ async def reset_platform_selection(
     capability_id: str,
     slot_key: str,
     expected_active_preparation_id: str | None = None,
+    expected_candidate_preparation_id: str | None = None,
 ) -> None:
     selection = await _selection(
         session,
@@ -242,10 +248,20 @@ async def reset_platform_selection(
         raise StalePlatformSelectionError(
             "Platform library changed; reload and try again"
         )
-    for preparation_id in (
-        selection.active_preparation_id,
-        selection.candidate_preparation_id,
+    if (
+        expected_candidate_preparation_id is not None
+        and expected_candidate_preparation_id
+        != (selection.candidate_preparation_id or "")
     ):
+        raise StalePlatformSelectionError(
+            "Platform candidate changed; reload and try again"
+        )
+    targeted = (
+        (selection.candidate_preparation_id,)
+        if expected_candidate_preparation_id
+        else (selection.active_preparation_id, selection.candidate_preparation_id)
+    )
+    for preparation_id in targeted:
         if preparation_id is None:
             continue
         row = await session.get(
@@ -256,46 +272,48 @@ async def reset_platform_selection(
             row.superseded_at = utcnow()
             if row.state in ("pending", "running"):
                 row.state = "obsolete"
-    selection.active_preparation_id = None
     selection.candidate_preparation_id = None
-    selection.settings_json = {}
+    if not expected_candidate_preparation_id:
+        selection.active_preparation_id = None
+        selection.settings_json = {}
 
 
 async def platform_selection_status(
     session: AsyncSession, *, runtime_id: str, capability_id: str, slot_key: str
 ) -> tuple[PreparationStatus | None, PreparationStatus | None, dict[str, Any]]:
-    selection = await session.get(
-        CapabilityPlatformSelectionRow, (runtime_id, capability_id, slot_key)
-    )
-    if selection is None:
-        return None, None, {}
-    ids = [
-        preparation_id
-        for preparation_id in (
-            selection.active_preparation_id,
-            selection.candidate_preparation_id,
-        )
-        if preparation_id is not None
-    ]
-    rows = {
-        row.id: row
-        for row in (
-            await session.execute(
-                select(CapabilityPreparationRow).where(
-                    CapabilityPreparationRow.id.in_(ids)
-                )
+    active = aliased(CapabilityPreparationRow)
+    candidate = aliased(CapabilityPreparationRow)
+    snapshot = (
+        await session.execute(
+            select(CapabilityPlatformSelectionRow, active, candidate)
+            .outerjoin(
+                active,
+                active.id == CapabilityPlatformSelectionRow.active_preparation_id,
             )
-        ).scalars()
-    }
-    assets = await _assets_by_preparation(session, ids)
+            .outerjoin(
+                candidate,
+                candidate.id == CapabilityPlatformSelectionRow.candidate_preparation_id,
+            )
+            .where(
+                CapabilityPlatformSelectionRow.runtime_id == runtime_id,
+                CapabilityPlatformSelectionRow.capability_id == capability_id,
+                CapabilityPlatformSelectionRow.slot_key == slot_key,
+            )
+        )
+    ).one_or_none()
+    if snapshot is None:
+        return None, None, {}
+    selection, active_row, candidate_row = snapshot
+    assets = await _assets_by_preparation(
+        session, [row.id for row in (active_row, candidate_row) if row is not None]
+    )
 
-    def status(preparation_id: str | None) -> PreparationStatus | None:
-        row = rows.get(preparation_id) if preparation_id else None
+    def status(row: CapabilityPreparationRow | None) -> PreparationStatus | None:
         return _status(row, assets.get(row.id)) if row is not None else None
 
     return (
-        status(selection.active_preparation_id),
-        status(selection.candidate_preparation_id),
+        status(active_row),
+        status(candidate_row),
         selection.settings_json,
     )
 

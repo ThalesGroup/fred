@@ -445,7 +445,7 @@ class PreparationCopyAsset(BaseModel):
 
     slot_key: str = Field(min_length=1, max_length=128)
     filename: str = Field(min_length=1, max_length=255)
-    content_base64: str = Field(min_length=1, max_length=90 * 1024 * 1024)
+    content_base64: str = Field(max_length=90 * 1024 * 1024)
 
 
 class CapabilityConfigCopyRequest(BaseModel):

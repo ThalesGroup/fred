@@ -1548,6 +1548,18 @@ built-in template.
 - **Guide link.** Last line of the template card: "How to prepare your
   template?", a Body Small `primary` link (underlined on hover) opening the
   Help Center guide `guides/prepare-powerpoint-template` in a new tab.
+- **Image library** (`PptBuilderAgentImages`). A setting card under the
+  template card: outlined "Upload a ZIP of images" button (`.zip`) and a
+  `Chip` (`image`) naming the agent's ZIP or indicating that the platform
+  library applies when available. With a custom template and no ZIP, the card
+  indicates that the agent has no company library. A caption gives the accepted
+  formats and the size limit (`max_upload_bytes` of `GET /images/available`),
+  checked before the upload. A staged ZIP is prepared after the save; its
+  catalogue (`GET /analysis/{instance_id}/images`, polled every 3 s while
+  preparing) shows the image count and the ignored files with their translated
+  reason (`code`; the English detail as a tooltip), each folded in a
+  `<details>`. Removing the chip clears the selected original on the next save.
+  The ZIP picker is available only when the pod offers shared preparation.
 - **Plan approval** (`PptBuilderPlanSettings`). A setting card right under
   the template card, outside the advanced settings: the switch row "Validate
   the plan before building" (default off) with its Body Small description.
@@ -1615,6 +1627,13 @@ settings".
   Fred) template until it ends", polled every 3 s; a failed replacement is an
   `error` line saying agents keep the previous template, plus the backend's
   reason.
+- **Image library card** (`PptBuilderPlatformImages`). Capability managers see
+  the active ZIP and its catalogue. A separate replacement card shows the
+  candidate's state and ignored-file report; a whole-library failure shows its
+  translated `error_code`, the English detail as a tooltip. Discarding the replacement keeps
+  the active library; removing the active library asks first
+  (`ConfirmationDialog`, critical). The cards use `GET/PUT/DELETE
+  /platform/images` and require shared preparation.
 - **Vision settings**: the agent form's `PptBuilderVisionSettings`, its first
   option "The platform's default AI model", then the catalogue's vision
   profiles; applied at the next upload or re-run.

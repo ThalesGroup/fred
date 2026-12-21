@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
-from collections.abc import Mapping
 from uuid import UUID
 
 import httpx
@@ -167,7 +166,7 @@ class PreparationService:
             raise ValueError("Preparation capability is unavailable")
         capability = self._registry.capability(work.capability_id)
         spec = capability.manifest.preparation
-        if spec is None or spec.rules_version != work.rules_version:
+        if spec is None or not spec.accepts_rules_version(work.rules_version):
             raise ValueError("Preparation rules are unavailable")
         return capability, spec
 
@@ -288,17 +287,12 @@ class PreparationService:
             raise ValueError("Preparation result artifact is missing")
         response = await self._client.post(
             f"/internal/capability-preparations/{preparation_id}/result",
-            json={
-                "input_revision": work.input_revision,
-                "attempt": attempt,
-                "state": "succeeded",
-                "result": result.model_dump(mode="json"),
-            },
+            json=self._prepared_completion(work, attempt, result),
             headers={"X-Preparation-Token": worker_token},
         )
         response.raise_for_status()
         logger.info(
-            "Capability preparation completed: capability=%s preparation=%s attempt=%s state=succeeded assets=%s",
+            "Capability preparation completed: capability=%s preparation=%s attempt=%s assets=%s",
             work.capability_id,
             preparation_id,
             attempt,
@@ -369,7 +363,7 @@ class PreparationService:
             return
         capability = self._registry.capability(work.capability_id)
         spec = capability.manifest.preparation
-        if spec is None or spec.rules_version != work.rules_version:
+        if spec is None or not spec.accepts_rules_version(work.rules_version):
             await self._report_unavailable(preparation_id, work, attempt, headers)
             return
         logger.info(
@@ -393,12 +387,7 @@ class PreparationService:
                 )
             if not await artifacts.exists(result.reference):
                 raise ValueError("Preparation result artifact is missing")
-            completion: Mapping[str, object] = {
-                "input_revision": work.input_revision,
-                "attempt": attempt,
-                "state": "succeeded",
-                "result": result.model_dump(mode="json"),
-            }
+            completion = self._prepared_completion(work, attempt, result)
         except Exception as exc:
             await artifacts.cleanup_failed_attempt()
             if retry_on_failure and attempt < work.max_attempts:
@@ -435,6 +424,24 @@ class PreparationService:
             attempt,
             completion["state"],
         )
+
+    @staticmethod
+    def _prepared_completion(
+        work: PreparationWork, attempt: int, result: PreparationResult
+    ) -> dict[str, object]:
+        completion: dict[str, object] = {
+            "input_revision": work.input_revision,
+            "attempt": attempt,
+            "state": "succeeded",
+            "result": result.model_dump(mode="json", exclude={"failure_detail"}),
+        }
+        if result.failure_detail is not None:
+            completion.update(
+                state="failed",
+                error_code="preparation_input_rejected",
+                error_detail=result.failure_detail,
+            )
+        return completion
 
     async def _report_unavailable(
         self,

@@ -5394,8 +5394,11 @@ limit, retry count, timeout and readiness policy. For a declared preparation,
 agent saves keep bounded originals under immutable object keys and commit a
 current `capability_preparation` intention with the agent tuning transaction.
 Each capability has its own current preparation; an unchanged save keeps its
-existing intention. A new upload replaces only the uploaded slots. Superseded
-intentions remain historical and cannot publish a result.
+existing intention. A new upload replaces only the uploaded slots. A multi-slot
+preparation that declares `asset_sha256_field` selects its originals with a
+slot-to-ordered-hashes object. Omitted slots are removed. A null value retains
+the current originals in a legacy slot until their source hashes are recorded.
+Superseded intentions remain historical and cannot publish a result.
 
 The following team routes require `CAN_UPDATE_AGENTS` and an own credential.
 Both first check that the agent belongs to the target team:
@@ -5424,9 +5427,13 @@ IDs from the active preparation). Retained files precede new uploads. The
 optional `expected_active_preparation_id` form value fences stale edits (empty
 string means no active preparation); a mismatch returns 409. Count and byte
 limits apply to the combined library. The `DELETE` selection route accepts the
-same optional fence as a query parameter. Only assets of the current active
-preparation may be retained. Only platform capability managers can read a
-policy-blocked candidate. A replacement must exclude all blocked originals.
+same optional fence as a query parameter. `DELETE .../revisions/{preparation_id}`
+removes the specified candidate with `candidate=true`. With `candidate=false`,
+it removes the active library only if there is no candidate. Either mode
+returns 409 if the visible revision is no longer current. Only assets of the current active
+preparation may be retained; the candidate reuses their immutable originals.
+Only platform capability managers can read a policy-blocked candidate. A
+replacement must exclude all blocked originals.
 
 The following internal routes require a verified workload whose client ID is
 configured as `preparation_client_id` for the preparation's runtime source.
@@ -5441,7 +5448,7 @@ provider responses stay out of the failure payload.
 | `GET /internal/capability-preparations/{id}/work` | Bounded `PreparationWork` for a current running attempt. |
 | `POST /internal/capability-preparations/{id}/attempts/{attempt}` | Fences a Temporal activity attempt and returns its current bounded work, or `work=null` for a terminal or superseded intention. Attempts cannot exceed the declaration's limit. |
 | `GET /internal/capability-preparations/{id}/assets/{asset_id}` | Bounded asset bytes when that asset belongs to the current running attempt. |
-| `POST /internal/capability-preparations/{id}/result` | Accepts the input revision, attempt, state and a result reference or safe error. Publication succeeds only for the current running attempt; stale or duplicate completions return `accepted=false`. Result references must stay under `capability-results/{id}/{attempt}/`. |
+| `POST /internal/capability-preparations/{id}/result` | Accepts the input revision, attempt, state and a result reference or safe error. A failed result can reference a diagnostics artifact without replacing the active platform selection. Publication succeeds only for the current running attempt; stale or duplicate completions return `accepted=false`. Result references must stay under `capability-results/{id}/{attempt}/`. |
 
 During the additive rollout, legacy capabilities still use pod-side
 `validate-config` and their existing readiness path. The current PPT Builder

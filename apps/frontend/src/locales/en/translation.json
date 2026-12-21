@@ -376,7 +376,12 @@
     "technical_diagram": {
       "name": "Technical diagrams",
       "description": "Create and revise native draw.io diagrams in chat.",
-      "panel": { "technical_diagram": { "title": "Diagrams", "launcher": "Diagrams" } },
+      "panel": {
+        "technical_diagram": {
+          "title": "Diagrams",
+          "launcher": "Diagrams"
+        }
+      },
       "cardAria": "Technical diagram",
       "openAction": "Open diagram",
       "open": "Open diagram: {{title}}",
@@ -939,6 +944,49 @@
         "overridesError": "The slide edits could not be saved.",
         "patternsPdf": "Slides PDF",
         "pdfError": "The slides PDF could not be downloaded."
+      },
+      "images": {
+        "title": "Image library (pictograms, pictures)",
+        "upload": "Upload a ZIP of images",
+        "replace": "Replace the ZIP",
+        "uploadAria": "Choose a ZIP of images (JPEG, PNG, SVG, WebP, GIF)",
+        "remove": "Remove the image library",
+        "staged": "{{name}} will be prepared when you save.",
+        "preparing": "Preparing the images…",
+        "failed": "Preparing the images failed.",
+        "errors": {
+          "unreadable_zip": "The file is not a readable ZIP archive.",
+          "no_usable_image": "The ZIP holds no usable JPEG, PNG, SVG, WebP or GIF image."
+        },
+        "count_one": "{{count}} image available",
+        "count_other": "{{count}} images available",
+        "rejected_one": "{{count}} file ignored",
+        "rejected_other": "{{count}} files ignored",
+        "none": "No image library",
+        "noneWithOwnTemplate": "No images (own template without a ZIP)",
+        "savedLibrary": "Agent image library",
+        "platformApplies": "Uses the platform library when available",
+        "replacement": "Replacement ZIP",
+        "discardReplacement": "Discard the replacement ZIP",
+        "uploadError": "The image ZIP could not be uploaded",
+        "removeError": "The image ZIP could not be removed",
+        "loadError": "The image library could not be loaded.",
+        "limit": "ZIP of JPEG, PNG, SVG, WebP or GIF images, {{size}} MB at most.",
+        "tooLarge": "This ZIP exceeds {{size}} MB.",
+        "removeConfirm": {
+          "title": "Remove the image library?",
+          "message": "Agents will no longer use the images of {{name}}.",
+          "confirm": "Remove",
+          "cancel": "Cancel"
+        },
+        "reasons": {
+          "unsupported_format": "unsupported format",
+          "too_many_images": "too many images in the ZIP (2000 at most)",
+          "file_too_large": "file larger than 20 MB",
+          "library_too_large": "the library exceeds 60 MB of images",
+          "not_an_image": "unreadable or invalid image",
+          "unreadable": "unreadable file"
+        }
       }
     }
   },
@@ -2103,7 +2151,6 @@
         "copyChatLink": "Copy chat link",
         "conversationId": "Conversation ID",
         "teamId": "Team ID",
-        "turns": "Turns",
         "turnNumber": "Turn {{number}}",
         "capturedTurn": "Captured turn",
         "turnSummary": "Turn summary",
@@ -3883,6 +3930,8 @@
           "emptyExtraction": "The tool found no items matching the request in the processed text.",
           "emptyPostgresCatalog": "The catalog returned no tables.",
           "emptyPostgresRows": "The query returned no rows.",
+          "noImageMatch": "No image of the library matches this search.",
+          "partialImageMatch": "Some words of the search match no image: the agent was told not to pass another image off as the one asked for.",
           "endOfDocument": "End of document reached.",
           "extractionLimited": "The tool processed the beginning and the end of the document. Some middle content may have been skipped.",
           "noPassages": "No passages were returned for this search.",
