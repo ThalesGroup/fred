@@ -74,7 +74,7 @@ function Destination({
     );
   }, [current, here, listing, name, onChange]);
 
-  const noSubfolders = !!opened && !opened.folders.some((folder) => folder.id !== move?.folderId);
+  const noSubfolders = !!opened && !opened.hasMore && !opened.folders.some((folder) => folder.id !== move?.folderId);
 
   return (
     <FolderPicker

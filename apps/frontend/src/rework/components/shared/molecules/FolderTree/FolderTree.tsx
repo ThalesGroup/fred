@@ -3,6 +3,7 @@
 
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { FOLDER_ICON } from "../../../../utils/fileIconSpec.ts";
@@ -14,6 +15,9 @@ const TREE_INDENT = 8;
 
 export interface FolderTreeProps {
   listings: Record<string, FolderListing>;
+  loading: Record<string, boolean>;
+  failed: Record<string, boolean>;
+  onLoadMore: (folderId: string) => void;
   /** Folders shown open; the top level always is. */
   expanded: string[];
   onToggle: (folderId: string) => void;
@@ -31,6 +35,9 @@ export interface FolderTreeProps {
 /** One space's folders as a tree, from its top-level folders, with a chevron on those holding folders. */
 export function FolderTree({
   listings,
+  loading,
+  failed,
+  onLoadMore,
   expanded,
   onToggle,
   current,
@@ -45,15 +52,18 @@ export function FolderTree({
   // Read already, a folder tells its own subfolders; otherwise its parent's listing does.
   const opens = (parentId: string, id: string) => {
     const own = listings[id];
-    return own ? own.folders.some((folder) => folder.id !== hidden) : !!listings[parentId]?.withSubfolders.includes(id);
+    return own
+      ? own.folders.some((folder) => folder.id !== hidden) || (own.hasMore && !own.documents.length)
+      : !!listings[parentId]?.withSubfolders.includes(id);
   };
 
   const renderFolders = (parentId: string, depth: number): ReactNode => {
     const folders = listings[parentId]?.folders.filter((folder) => folder.id !== hidden);
-    if (!folders?.length) return null;
+    const more = listings[parentId]?.hasMore && !listings[parentId]?.documents.length;
+    if (!folders?.length && !more && !loading[parentId] && !failed[parentId]) return null;
     return (
       <ul className={styles.list}>
-        {folders.map((folder) => {
+        {folders?.map((folder) => {
           const isExpanded = expanded.includes(folder.id);
           const isCurrent = current === folder.id;
           return (
@@ -98,6 +108,20 @@ export function FolderTree({
             </li>
           );
         })}
+        {(more || loading[parentId] || failed[parentId]) && (
+          <li>
+            <Button
+              type="button"
+              color="primary"
+              variant="text"
+              size="small"
+              disabled={loading[parentId]}
+              onClick={() => onLoadMore(parentId)}
+            >
+              {t(loading[parentId] ? "rework.loading" : failed[parentId] ? "common.retry" : "dataHub.loadMore")}
+            </Button>
+          </li>
+        )}
       </ul>
     );
   };

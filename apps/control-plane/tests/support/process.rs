@@ -1728,6 +1728,19 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         .bind(org).bind(team).execute(&pool).await.unwrap();
     sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'synthese.pdf','editor',$4,'source')")
         .bind(document).bind(project).bind(livrables).bind(team).execute(&pool).await.unwrap();
+    // More than the MCP preview size; counts and first rows must agree without
+    // materializing all documents in the application.
+    sqlx::query(
+        "insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose)
+        select gen_random_uuid(),$1,$2,'z-' || lpad(i::text,2,'0') || '.pdf','editor',$3,'source'
+        from generate_series(1,14) i",
+    )
+    .bind(project)
+    .bind(livrables)
+    .bind(team)
+    .execute(&pool)
+    .await
+    .unwrap();
     // One conversation per person and space, as a chat opens it.
     let conversation = |owner: &'static str, space: Uuid| {
         let pool = pool.clone();
@@ -1825,6 +1838,42 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
                 && r["yours"] == true),
         "{read:?}"
     );
+
+    let held = &analyse["deliverables_folder"];
+    assert_eq!(held["documents"].as_array().unwrap().len(), 10);
+    assert_eq!(held["more"], 5);
+    assert_eq!(held["documents"][9]["name"], "z-09.pdf");
+    let targeted = tool(
+        "editor",
+        project,
+        editing,
+        "read_process_element",
+        json!({"key":"1.1"}),
+    )
+    .await;
+    assert_eq!(targeted["structuredContent"]["deliverables_folder"], *held);
+
+    // Role guidance needs no folder rows: it must answer even while another
+    // transaction holds that table. Ordinary state loading still derives statuses.
+    let mut locked = pool.begin().await.unwrap();
+    sqlx::query("lock table folder in access exclusive mode")
+        .execute(&mut *locked)
+        .await
+        .unwrap();
+    let role = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        tool(
+            "editor",
+            project,
+            editing,
+            "read_process_element",
+            json!({"key":"role:chef_offre"}),
+        ),
+    )
+    .await;
+    locked.rollback().await.unwrap();
+    let role = role.expect("role guidance must not load folders");
+    assert_eq!(role["structuredContent"]["key"], "chef_offre", "{role}");
 
     // A read-only member reads, and holds no role.
     let read = tool("reader", project, reading, "read_process_state", json!({})).await;

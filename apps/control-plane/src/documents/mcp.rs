@@ -342,6 +342,7 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
         EntryQuery {
             parent_id: input.folder_id,
             search: input.search,
+            search_all_documents: false,
             order: Some(EntryOrder::NameAsc),
             offset: input.offset,
             limit: Some(LISTED),

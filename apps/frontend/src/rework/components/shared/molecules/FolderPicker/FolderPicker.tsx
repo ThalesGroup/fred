@@ -4,6 +4,7 @@
 import { useRef, type ReactNode } from "react";
 import { usePaneResize } from "@rework/core/hooks/usePaneResize";
 import { useTranslation } from "react-i18next";
+import Button from "@shared/atoms/Button/Button.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import { Breadcrumb } from "@shared/molecules/Breadcrumb/Breadcrumb.tsx";
 import { FolderTree } from "@shared/molecules/FolderTree/FolderTree";
@@ -81,6 +82,9 @@ export function FolderPicker({
           <FolderTree
             className={styles.tree}
             listings={listings}
+            loading={picker.loading}
+            failed={picker.failed}
+            onLoadMore={(id) => void picker.load(id, true)}
             expanded={picker.expanded}
             onToggle={picker.toggle}
             current={current}
@@ -133,6 +137,18 @@ export function FolderPicker({
               </FolderPickerList>
             )}
             {children}
+            {browsing && opened?.hasMore && (
+              <Button
+                type="button"
+                color="primary"
+                variant="text"
+                size="small"
+                disabled={picker.loading[current]}
+                onClick={() => void picker.load(current, true)}
+              >
+                {t(picker.loading[current] ? "rework.loading" : "dataHub.loadMore")}
+              </Button>
+            )}
           </div>
           {footer}
         </div>

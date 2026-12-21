@@ -248,6 +248,9 @@ pub enum Entry {
 pub struct Directory {
     pub items: Vec<Entry>,
     pub ancestors: Vec<Folder>,
+    /// Paths of the returned documents' folders, only for a search across the space.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder_paths: Option<std::collections::BTreeMap<Uuid, String>>,
     pub total: i64,
     pub offset: i64,
     pub limit: i64,
@@ -295,6 +298,9 @@ pub enum EntryOrder {
 #[derive(Default, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EntryQuery {
+    /// Search source documents across the space; requires search and no parent_id.
+    #[serde(default)]
+    pub search_all_documents: bool,
     pub parent_id: Option<Uuid>,
     pub search: Option<String>,
     pub order: Option<EntryOrder>,

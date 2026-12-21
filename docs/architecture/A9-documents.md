@@ -220,6 +220,8 @@ write decision is a separate Control Plane permission evaluation before that tra
 contain at most 200, with folders first, name/date/size sorting and an identity
 tie-breaker. Folders have no aggregate size and use name order for size sorting.
 Search is a literal case-insensitive substring over the whole current directory.
+The deliverable picker uses the same paged listing to search source documents across
+the authorized space, with folder paths only for the returned page.
 Separate requests are live views; concurrent changes can shift offset boundaries.
 
 Folder creation/rename stores labels in NFC without surrounding whitespace, then
