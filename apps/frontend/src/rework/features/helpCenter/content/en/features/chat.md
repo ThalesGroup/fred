@@ -109,8 +109,9 @@ directly without a **Work steps** section.
 When calls overlap, the header shows only the most recently started tool
 that is still running. Expand the activity to see each call on its own row.
 
-A subtle colour wave moves across Thinking, the tool name and each running
-call in the expanded activity. Letters stay readable as the wave passes. It stays active
+Different shades distinguish **Work steps** from the tool summaries
+inside it. A subtle wave moves across Thinking, then across the icon and
+name of each running tool, including calls in the expanded activity. It stays active
 between calls and while any overlapping call is still running. The label
 becomes static when the reply starts arriving after the last result.
 With reduced motion enabled, labels stay still and the steps open and close immediately.

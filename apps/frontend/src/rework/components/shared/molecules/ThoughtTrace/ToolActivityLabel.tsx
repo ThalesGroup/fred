@@ -14,8 +14,7 @@
 
 /// <reference lib="es2022.intl" />
 
-import { memo, useState } from "react";
-import type { CSSProperties } from "react";
+import { memo, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import styles from "./ToolActivityLabel.module.css";
 
 const segmenter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
@@ -27,6 +26,7 @@ const WAVE_PASS_MS = 2200;
 const FIRST_WAVE_DELAY_MS = 500;
 const REVEAL_LEVEL_DELAY_MS = 55;
 const WAVE_LEVEL_DELAY_MS = 155;
+const ICON_LEAD_MS = 55;
 
 export interface ToolActivityTiming {
   runStartedAt?: string;
@@ -34,10 +34,7 @@ export interface ToolActivityTiming {
   depth: 0 | 1;
 }
 
-interface ToolActivityLabelProps extends ToolActivityTiming {
-  label: string;
-  className: string;
-}
+type ActivityProps = ToolActivityTiming & { label: string };
 
 function animationStart(timestamp: string | undefined, mountedAt: number): number {
   if (!timestamp) return mountedAt;
@@ -45,15 +42,12 @@ function animationStart(timestamp: string | undefined, mountedAt: number): numbe
   return Number.isFinite(parsed) ? Math.min(parsed, mountedAt) : mountedAt;
 }
 
-export const ToolActivityLabel = memo(function ToolActivityLabel({
-  label,
-  className,
-  runStartedAt,
-  attemptStartedAt = runStartedAt,
-  depth,
-}: ToolActivityLabelProps) {
+function useActivityMotion({ label, runStartedAt, attemptStartedAt = runStartedAt, depth }: ActivityProps) {
   const [mountedAt] = useState(Date.now);
-  const letters = segmenter ? Array.from(segmenter.segment(label), ({ segment }) => segment) : Array.from(label);
+  const letters = useMemo(
+    () => (segmenter ? Array.from(segmenter.segment(label), ({ segment }) => segment) : Array.from(label)),
+    [label],
+  );
   const truncated = letters.length > MAX_LETTERS;
   const displayed = truncated ? [...letters.slice(0, MAX_LETTERS - 1), "..."] : letters;
   const gaps = Math.max(1, displayed.length - 1);
@@ -68,11 +62,37 @@ export const ToolActivityLabel = memo(function ToolActivityLabel({
   const revealEnd = revealAt + (displayed.length - 1) * revealStagger + REVEAL_DURATION_MS;
   const skippedWaves = Math.max(0, Math.ceil((revealEnd - firstWaveAt) / WAVE_PASS_MS));
   const waveAt = firstWaveAt + skippedWaves * WAVE_PASS_MS;
+  return { displayed, truncated, revealAt, waveAt, mountedAt, revealStagger, waveStagger };
+}
+
+export function ToolActivityIcon({ children, ...activity }: ActivityProps & { children: ReactNode }) {
+  const { waveAt, mountedAt } = useActivityMotion(activity);
+  return (
+    <span
+      className={`${styles.activity} ${styles.activityIcon}`}
+      aria-hidden="true"
+      style={
+        {
+          "--wave-period": `${WAVE_PASS_MS}ms`,
+          animationDelay: `${waveAt - mountedAt - ICON_LEAD_MS}ms`,
+        } as CSSProperties
+      }
+    >
+      {children}
+    </span>
+  );
+}
+
+export const ToolActivityLabel = memo(function ToolActivityLabel({
+  className,
+  ...activity
+}: ActivityProps & { className: string }) {
+  const { displayed, truncated, revealAt, waveAt, mountedAt, revealStagger, waveStagger } = useActivityMotion(activity);
   return (
     <span
       className={`${className} ${styles.activity}`}
       aria-hidden="true"
-      title={truncated ? label : undefined}
+      title={truncated ? activity.label : undefined}
       style={
         {
           "--reveal-duration": `${REVEAL_DURATION_MS}ms`,

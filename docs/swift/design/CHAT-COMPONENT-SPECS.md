@@ -222,6 +222,9 @@ rows in the full reasoning panel.
 ### 1.3 Call details
 
 Chat activity titles and tool rows omit call counts and execution times.
+**Work steps** uses `--on-secondary-container` and completed tool summaries
+use `--primary`. Chevrons, status text and individual completed calls keep
+their neutral colours.
 Selecting a call opens its details, including the recorded latency when
 available. Administrative replay retains its duration summary and call count.
 
@@ -237,7 +240,8 @@ colours move through an apricot reflection and the chat
 gradient's cyan, indigo, peach and rose stops. The accent colours mix into
 the normal text colour at a maximum of 35% in a 2.2-second loop. The same wave
 travels from the activity header to visible running calls with a delay at each
-level. Focus, hover and increased contrast reduce the fade and accent strengths.
+level. The action icon leads its label by 55 ms on each pass, including the
+preparation pencil. Focus, hover and increased contrast reduce the fade and accent strengths.
 The first call of each tool run sets the phase, including when details
 open mid-call or a retry joins a later pass.
 The wave continues while any tool call in the activity is running and between

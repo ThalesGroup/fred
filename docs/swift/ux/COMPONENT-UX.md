@@ -734,13 +734,16 @@ before the final answer. The current line starts with Thinking, shows the
 most recently started tool that is still running, and switches to Awaiting confirmation for an approval pause. A
 progress message or the end of the turn closes the activity. A confirmed progress
 message appears above the activity it closes. Once its calls
-settle, it displays a concise action title. Thinking and each newly started tool's name appear letter by letter,
+settle, it displays a concise tool summary in `--primary`. The **Work steps**
+title uses `--on-secondary-container` to distinguish the two levels.
+Thinking and each newly started tool's name appear letter by letter,
 then each pass briefly lowers letter opacity to 85% as an apricot reflection
 leads into the chat gradient's cyan, indigo, peach and rose stops. Each accent
 mixes into the normal text colour at a maximum of 35%, and the wave repeats
 every 2.2 seconds.
-Opening the activity shows the same wave on its running tool calls, staggered
-from the header to the call. Retries keep the current activity label and join
+The wave crosses the action icon just before the first letter. Opening the
+activity shows the same wave on each running call, staggered from the header
+to the call. Retries keep the current activity label and join
 the same animation phase. The header shows one label, even when calls overlap.
 Each active row in the expanded list keeps its own wave. An open activity keeps its wave between tool calls
 until visible reply prose arrives. Parallel calls and late results keep their

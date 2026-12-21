@@ -28,7 +28,7 @@ import {
   traceEntryKey,
 } from "../../../../../utils/traceUtils";
 import { useCorpusDocumentName, useTraceDrawer } from "../traceDrawerContext";
-import { ToolActivityLabel } from "../ToolActivityLabel";
+import { ToolActivityIcon, ToolActivityLabel } from "../ToolActivityLabel";
 import type { ToolActivityTiming } from "../ToolActivityLabel";
 import { ToolTraceIcon } from "../ToolTraceIcon";
 import { HitlAnswerSummary } from "../../HitlAnswerSummary/HitlAnswerSummary";
@@ -170,6 +170,7 @@ export const TraceEntryRow = memo(function TraceEntryRow({
     ? `${t(`rework.chatTrace.${discriminator.kind}`, { count: discriminator.count })}${discriminator.partial ? ` · ${t("rework.chatTrace.tabular.partialResult")}` : ""}`
     : readStepText;
   const showDocumentNameBelow = Boolean(documentReadStep && documentName);
+  const marker = flat ? <ToolTraceIcon entry={entry} /> : <DotStatus status={status} />;
   const toolLabel = toolActivity ? (
     <ToolActivityLabel label={label} className={styles.label} {...toolActivity} />
   ) : (
@@ -211,7 +212,13 @@ export const TraceEntryRow = memo(function TraceEntryRow({
       }}
     >
       <div className={styles.marker}>
-        {flat ? <ToolTraceIcon entry={entry} /> : <DotStatus status={status} />}
+        {toolActivity ? (
+          <ToolActivityIcon label={label} {...toolActivity}>
+            {marker}
+          </ToolActivityIcon>
+        ) : (
+          marker
+        )}
         {!flat && index !== undefined && (
           <span className={styles.index} aria-hidden="true">
             {index ?? ""}

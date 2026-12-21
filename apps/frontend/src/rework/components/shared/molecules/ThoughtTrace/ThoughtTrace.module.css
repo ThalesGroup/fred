@@ -93,6 +93,10 @@
   font: var(--font-label-large);
 }
 
+.completedTools {
+  color: var(--primary);
+}
+
 .visuallyHidden {
   position: absolute;
   clip-path: inset(50%);

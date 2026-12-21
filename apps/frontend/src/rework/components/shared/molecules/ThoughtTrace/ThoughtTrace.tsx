@@ -40,7 +40,7 @@ import {
 import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
-import { ToolActivityLabel } from "./ToolActivityLabel";
+import { ToolActivityIcon, ToolActivityLabel } from "./ToolActivityLabel";
 import { ToolActionIcon, ToolTraceIcon } from "./ToolTraceIcon";
 import { useTraceDrawer } from "./traceDrawerContext";
 import { useTraceRowFocusReturn } from "./useTraceRowFocusReturn";
@@ -238,19 +238,25 @@ export function ThoughtTrace({
   };
 
   const liveRunId = liveRun ? toolCallId(liveRun.firstCall) : undefined;
+  const liveIcon = liveRun ? (
+    <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} />
+  ) : (
+    <ToolActionIcon type="edit" />
+  );
+  const summaryMotion = { label, runStartedAt: liveRun?.firstCall.timestamp, depth: 0 as const };
+  const completedTools =
+    activityMode &&
+    !running &&
+    !awaitingConfirmation &&
+    activityEntries.some((entry) => entry.kind === "combo" || skillLoadOf(entry.message));
   const summaryText =
     liveRun || preparing ? (
       <span key={liveRunId ?? label} className={styles.liveTool} data-tool-run-id={liveRunId}>
         <span className={standalonePreparation ? styles.leadingIcon : styles.toolIcon}>
-          {liveRun ? <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} /> : <ToolActionIcon type="edit" />}
+          {animateActivity ? <ToolActivityIcon {...summaryMotion}>{liveIcon}</ToolActivityIcon> : liveIcon}
         </span>
         {animateActivity ? (
-          <ToolActivityLabel
-            label={label}
-            className={styles.summary}
-            runStartedAt={liveRun?.firstCall.timestamp}
-            depth={0}
-          />
+          <ToolActivityLabel className={styles.summary} {...summaryMotion} />
         ) : (
           <span className={styles.summary} aria-hidden="true">
             {label}
@@ -261,7 +267,7 @@ export function ThoughtTrace({
       <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
     ) : (
       <span
-        className={`${styles.summary} ${replaySummary?.running ? styles.summaryStreaming : ""}`}
+        className={`${styles.summary} ${completedTools ? styles.completedTools : ""} ${replaySummary?.running ? styles.summaryStreaming : ""}`}
         aria-hidden={activityMode || undefined}
       >
         {label}

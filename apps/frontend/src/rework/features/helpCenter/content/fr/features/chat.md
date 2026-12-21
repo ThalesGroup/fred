@@ -118,9 +118,10 @@ Lorsque plusieurs outils travaillent en parallèle, l'en-tête affiche
 uniquement le dernier outil démarré encore actif. Dépliez l'activité pour
 voir chaque appel sur sa propre ligne.
 
-Une vague de couleurs discrète parcourt le libellé Réflexion en cours,
-le nom de l'outil et chaque appel actif dans le détail déplié. Les lettres
-restent lisibles au passage de la vague. Elle continue
+Deux teintes distinguent le titre **Étapes de travail** des résumés
+d'outils qu'il contient.
+Une vague discrète parcourt le libellé Réflexion en cours, puis l'icône
+et le nom de chaque outil actif, y compris dans le détail déplié. Elle continue
 entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
 devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
 Si vous avez activé la réduction des animations, les libellés restent fixes

@@ -110,6 +110,8 @@ describe("chat activity trace", () => {
   const toolRow = (id: string) => host.querySelector<HTMLElement>(`[data-trace-entry-key="tool:${id}"]`);
   const reasoningRow = (id: string) => host.querySelector<HTMLButtonElement>(`[data-trace-entry-key="thought:${id}"]`);
   const glyphs = '[class*="activityLetter"]';
+  const animatedIcon = '[class*="activityIcon"]';
+  const completedTitle = '[class*="completedTools"]';
 
   it("uses the file pencil and the current format without adding a trace entry", () => {
     const active = { alwaysExpanded: false };
@@ -123,6 +125,7 @@ describe("chat activity trace", () => {
     }
     const pencil = host.querySelector("svg path")?.getAttribute("d");
     expect(pencil).toBeTruthy();
+    expect(host.querySelector(`${animatedIcon} svg path`)).not.toBeNull();
     show([call("read", "read_document"), result("read", true)], {
       ...active,
       preparingContent: { kind: "preparing_content", format: "PowerPoint" },
@@ -191,10 +194,13 @@ describe("chat activity trace", () => {
     show(messages, { done: true, alwaysExpanded: false });
     const title = "Creating Excel and PowerPoint files";
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(title);
+    expect(header().querySelector(completedTitle)?.textContent).toBe(title);
+    expect(header().querySelector(animatedIcon)).toBeNull();
     expect(header().textContent).toBe(title);
     act(() => header().click());
     expect(header().textContent).toBe(title);
     expect(host.querySelectorAll("[data-trace-entry-key]")).toHaveLength(3);
+    expect(host.querySelectorAll(completedTitle)).toHaveLength(1);
     expect(host.textContent).not.toMatch(/\d+ms/);
     act(() => header().click());
     expect(header().textContent).toBe(title);
@@ -254,9 +260,14 @@ describe("chat activity trace", () => {
     const active = { alwaysExpanded: false, replyTextVisible: true };
     const waveDelay = (row: ParentNode) =>
       Number.parseFloat(row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",")[1]);
+    const iconDelay = (row: ParentNode) =>
+      Number.parseFloat(row.querySelector<HTMLSpanElement>(animatedIcon)!.style.animationDelay);
     const run = (id: string) => header().querySelector<HTMLElement>(`[data-tool-run-id="${id}"]`)!;
     show([read], active);
     const readWave = waveDelay(run("read"));
+    expect(run("read").querySelector(`${animatedIcon} [data-icon="menu_book"]`)).not.toBeNull();
+    expect(iconDelay(run("read"))).toBe(readWave - 55);
+    expect(header().querySelector(completedTitle)).toBeNull();
     show(messages, active);
     expect(run("read")).toBeNull();
     expect(header().querySelectorAll("[data-tool-run-id]")).toHaveLength(1);
@@ -269,13 +280,19 @@ describe("chat activity trace", () => {
     expect(run("read")).toBeNull();
     expect(waveDelay(toolRow("read")!) + 500 - readWave).toBe(155);
     expect(waveDelay(toolRow("summary")!) + 500 - summaryWave).toBe(155);
+    for (const id of ["read", "summary"]) {
+      expect(iconDelay(toolRow(id)!)).toBe(waveDelay(toolRow(id)!) - 55);
+    }
     show([...messages, result("read", true)], active);
     expect(run("read")).toBeNull();
     expect(toolRow("read")?.querySelector(glyphs)).toBeNull();
+    expect(toolRow("read")?.querySelector(animatedIcon)).toBeNull();
+    expect(toolRow("summary")?.querySelector(animatedIcon)).not.toBeNull();
     expect(run("summary").querySelector(glyphs)).toBe(summaryLetter);
     expect(toolRow("summary")?.querySelector(glyphs)).not.toBeNull();
     show([...messages, result("read", true), result("summary", true)], active);
     expect(host.querySelector(glyphs)).toBeNull();
+    expect(host.querySelector(animatedIcon)).toBeNull();
   });
 
   it("uses the current call's label when parallel file reads serve different purposes", () => {
@@ -511,6 +528,9 @@ describe("chat activity trace", () => {
     const [reveal, wave] = delays(running);
     expect(reveal).toBeLessThan(0);
     expect(wave + 1600 - headerWave - 2200).toBe(155);
+    expect(Number.parseFloat(running.querySelector<HTMLSpanElement>(animatedIcon)!.style.animationDelay)).toBe(
+      wave - 55,
+    );
     expect(toolRow("first")?.querySelector(glyphs)).toBeNull();
     show([...messages, result("retry", true)], { alwaysExpanded: false });
     expect(running.querySelector(glyphs)).toBeNull();
@@ -581,6 +601,8 @@ describe("chat activity trace", () => {
     show([approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Awaiting confirmation");
     expect(toolRow("approval")?.textContent).toContain("Awaiting confirmation");
+    expect(host.querySelector(animatedIcon)).toBeNull();
+    expect(host.querySelector(completedTitle)).toBeNull();
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(host.querySelector(glyphs)).toBeNull();
     show([approval], { ...active, done: true });

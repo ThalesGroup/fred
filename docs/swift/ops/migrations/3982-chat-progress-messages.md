@@ -33,8 +33,10 @@ a tool round, verify that the confirmed message appears above the compact activi
 it closes. Confirm the completed activity title is short and omits the
 tool count and duration. Expand a section to inspect its individual
 calls, action icons and outcomes. Verify that only the latest running tool
-appears in the header and each active tool row has a wave in the expanded
-list. Check that the wave continues between calls
+appears in the header. Check that the wave crosses the action icon and text
+in the header and each active row. Check that **Work steps** and completed
+tool summaries have distinct tints. Chevrons and completed calls keep
+neutral icons. Check that the wave continues between calls
 and while an overlapping call is outstanding, then stops during reply prose
 after the last result. With an activity open, select **View reasoning** above
 the calls and check that all of its recorded reasoning

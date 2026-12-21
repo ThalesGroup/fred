@@ -52,17 +52,18 @@
   background: none;
   padding: 2px 0;
   width: 100%;
-  color: var(--on-surface-retreat);
+  color: var(--on-secondary-container);
   font: var(--font-label-large);
   text-align: left;
-}
-
-.toggle:hover {
-  color: var(--on-surface);
 }
 
 .chevron {
   display: inline-flex;
   flex-shrink: 0;
+  color: var(--on-surface-retreat);
   font-size: 1rem;
+}
+
+.toggle:hover .chevron {
+  color: var(--on-surface);
 }
