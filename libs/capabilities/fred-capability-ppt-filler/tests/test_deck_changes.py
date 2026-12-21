@@ -23,6 +23,7 @@ from typing import Any, List
 
 import pytest
 from deck_builders import png_bytes
+from fred_capability_ppt_filler import concurrency
 from fred_capability_ppt_filler.builder import deck_plans
 from fred_capability_ppt_filler.builder import tools as tools_mod
 from fred_capability_ppt_filler.builder.changes import (
@@ -885,7 +886,7 @@ async def test_an_error_after_evaluation_keeps_the_previous_base(
     turn = _Turn(monkeypatch, FakeWorkspace())
     await turn.build(slides=[COVER, {"title": "Agenda", "bullets": ["a"]}])
     stored = dict(deck_plan_store.plans)
-    monkeypatch.setattr(tools_mod, "acquire_heavy_job_slot", lambda: False)
+    monkeypatch.setattr(concurrency, "acquire_heavy_job_slot", lambda: False)
     text, _ = await turn.build(changes=[{"op": "remove", "slide": 2}])
     assert text.startswith("No deck was built: the server is busy")
     assert deck_plan_store.plans == stored
