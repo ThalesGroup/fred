@@ -75,7 +75,7 @@ function isTextEntry(node: Element | null): boolean {
 }
 
 function isShown(node: HTMLElement): boolean {
-  return node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
+  return !node.closest("[inert]") && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
 }
 
 /** The active item of a list when it has one, else the first control, else the surface itself. */

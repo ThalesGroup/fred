@@ -15,11 +15,32 @@
  */
 
 .header {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
 }
 
 .header[data-expanded="true"] {
   margin-block-end: calc(var(--spacing-2xs) - var(--spacing-m));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .header:not([data-navigating]) {
+    transition:
+      grid-template-rows var(--duration-medium-2) var(--easing-standard),
+      margin-block-start var(--duration-medium-2) var(--easing-standard),
+      margin-block-end var(--duration-medium-2) var(--easing-standard),
+      opacity var(--duration-short-4) ease-in;
+  }
+
+  /* Make room for the new toggle as the steps shrink, without moving saved replies on load. */
+  @starting-style {
+    .header[data-started-live] {
+      grid-template-rows: minmax(0, 0fr);
+      opacity: 0;
+      margin-block-start: calc(-1 * var(--spacing-m));
+    }
+  }
 }
 
 .toggle {

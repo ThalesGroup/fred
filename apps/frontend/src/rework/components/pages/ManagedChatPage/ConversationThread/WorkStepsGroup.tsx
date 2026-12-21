@@ -1,6 +1,6 @@
 // Copyright Thales 2026. Licensed under the Apache License, Version 2.0.
 
-import { Fragment, useId, useMemo, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useTraceExpansion } from "@hooks/useTraceExpansion";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
@@ -73,7 +73,14 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
     )
       ? searchMatch.key
       : undefined;
-  const { expanded, toggle } = useTraceExpansion(revealKey, completionRank);
+  const { expanded, revealedBySearch, toggle } = useTraceExpansion(revealKey, completionRank);
+  const [startedLive] = useState(completionRank == null);
+  // Search measures its target after both the old and new work groups have settled.
+  const [previousRevealKey, setPreviousRevealKey] = useState(revealKey);
+  const navigating = revealedBySearch || previousRevealKey !== revealKey;
+  useLayoutEffect(() => {
+    if (previousRevealKey !== revealKey) setPreviousRevealKey(revealKey);
+  }, [previousRevealKey, revealKey]);
   const finalReply =
     completionRank == null || workRows.length === 0
       ? undefined
@@ -85,7 +92,9 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
           {finalReply?.id === row.id && (
             <div
               className={styles.header}
+              data-started-live={startedLive || undefined}
               data-expanded={(expanded && workIds.has(row.id)) || undefined}
+              data-navigating={navigating || undefined}
               data-tour={TOUR_ANCHORS.chatTraceActivity}
             >
               <button
@@ -111,6 +120,7 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
                   hasWork: workIds.has(row.id),
                   foldable: finalReply !== undefined && workIds.has(row.id),
                   collapsed: finalReply !== undefined && workIds.has(row.id) && !expanded,
+                  navigating,
                   toggleId,
                   contentId: contentId(row),
                 }

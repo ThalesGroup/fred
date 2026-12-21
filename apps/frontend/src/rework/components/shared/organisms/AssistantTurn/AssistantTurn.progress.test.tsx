@@ -290,6 +290,31 @@ describe("assistant progress messages", () => {
     expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October.", "Here are the October notes."]);
   });
 
+  it("disables folding steps immediately and keeps them open when a search interrupts the transition", async () => {
+    const messages = [user, call(1, "first"), result(2, "first"), thought(3, "update", "I checked the notes.", true)];
+    await render(messages, true);
+    const first = headers()[0];
+    first.focus();
+    const panel = first.closest<HTMLElement>("[data-focus-return-id]")!;
+    let finish!: () => void;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    Object.defineProperty(panel, "getAnimations", { value: () => [{ finished }] });
+
+    const completed = [...messages, message(4, { parts: [{ type: "text", text: "Final reply." }] })];
+    await render(completed, false);
+    expect(document.activeElement).toBe(workToggles()[0]);
+    expect(panel.hasAttribute("inert")).toBe(true);
+    expect(panel.hidden).toBe(false);
+    expect(progressRows()[1].closest("[inert]")).toBeNull();
+
+    await render(completed, false, 3);
+    await act(async () => finish());
+    expect(panel.hasAttribute("inert")).toBe(false);
+    expect(visibleProse()).toEqual(["I checked the notes.", "Final reply."]);
+  });
+
   it("preserves an opened work group while folding a subsequent completed exchange", async () => {
     const first = [
       user,

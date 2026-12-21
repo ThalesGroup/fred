@@ -115,6 +115,16 @@ describe("useFocusHandoff", () => {
     hiddenRects.mockRestore();
   });
 
+  it("skips a tool and its fallback while the work steps are still folding", () => {
+    byId("trigger").focus();
+    pressKey();
+    render(true);
+    expect(document.activeElement).toBe(byId("current"));
+    byId("trigger").parentElement!.setAttribute("inert", "");
+    render(false);
+    expect(document.activeElement).toBe(byId("steps"));
+  });
+
   it("hands off a pointer trigger that is replaced as its panel opens", () => {
     byId("trigger").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
     render(true, false, false);

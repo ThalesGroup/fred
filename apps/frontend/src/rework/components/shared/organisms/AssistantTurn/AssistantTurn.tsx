@@ -51,6 +51,7 @@ export interface AssistantWorkDisclosure {
   hasWork: boolean;
   foldable: boolean;
   collapsed: boolean;
+  navigating?: boolean;
   toggleId: string;
   contentId: string;
 }
@@ -157,6 +158,27 @@ export const AssistantTurn = memo(function AssistantTurn({
     (traceMessages.length > 0 || Boolean(activityCards?.length) || (isIntermediateReply && hasReply));
   const workCollapsed = workDisclosure?.collapsed ?? false;
   const workToggleId = workDisclosure?.toggleId;
+  const [foldFinished, setFoldFinished] = useState(workCollapsed);
+  const workOnly = isIntermediateReply || !hasReply;
+  const animateWork = workDisclosure?.foldable && !workDisclosure.navigating;
+  const workHidden = workCollapsed && (!animateWork || foldFinished);
+
+  // Inert immediately, display: none once the grid has closed. Reopening cancels the pending hide.
+  useLayoutEffect(() => {
+    if (foldFinished === workCollapsed) return;
+    const transitions = workCollapsed ? workContentRef.current?.getAnimations?.() : undefined;
+    if (!transitions?.length) {
+      setFoldFinished(workCollapsed);
+      return;
+    }
+    let cancelled = false;
+    void Promise.allSettled(transitions.map((animation) => animation.finished)).then(() => {
+      if (!cancelled) setFoldFinished(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workCollapsed, foldFinished]);
 
   useLayoutEffect(() => {
     if (!workCollapsed || !workToggleId) return;
@@ -265,15 +287,17 @@ export const AssistantTurn = memo(function AssistantTurn({
     // Anchored once complete: a tour waits for the whole answer before pointing at it.
     <div
       className={styles.turn}
-      hidden={workCollapsed && (isIntermediateReply || !hasReply)}
+      hidden={workOnly && workHidden}
+      data-animate-work={animateWork ? (workOnly ? "turn" : "steps") : undefined}
       data-tour={!isStreaming && text && !isIntermediateReply ? TOUR_ANCHORS.chatAnswer : undefined}
     >
       {(hasWork || isStreaming) && (
         <div
           ref={workContentRef}
           id={workDisclosure?.contentId}
-          className={styles.workStepsContent}
-          hidden={workCollapsed}
+          className={styles.workSteps}
+          hidden={workHidden}
+          inert={workCollapsed}
           data-focus-return-id={workToggleId}
           data-work-foldable={workDisclosure?.foldable || undefined}
           data-tour={
@@ -287,60 +311,71 @@ export const AssistantTurn = memo(function AssistantTurn({
             workHadFocus.current = true;
           }}
           onBlurCapture={(event) => {
-            if (!event.currentTarget.hidden && !event.currentTarget.contains(event.relatedTarget))
+            if (!event.currentTarget.inert && !event.currentTarget.contains(event.relatedTarget))
               workHadFocus.current = false;
           }}
-        >
-          {activitySections.map((section, index) => {
-            const running = isStreaming && index === activitySections.length - 1;
-            const firstCardIndex = nextCardIndex;
-            while (
-              activityCards &&
-              nextCardIndex < activityCards.length &&
-              (!section.progressAfter || activityCards[nextCardIndex].rank < section.progressAfter.rank)
-            ) {
-              nextCardIndex += 1;
+          onTransitionEnd={(event) => {
+            // A long segment before a clarification can move the keyboard focus off screen.
+            if (event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") return;
+            const focused = document.activeElement;
+            if (!focused?.matches(":focus-visible")) return;
+            if ((workOnly && focused.id === workToggleId) || event.currentTarget.contains(focused)) {
+              focused.scrollIntoView({ block: "nearest" });
             }
-            return (
-              <Fragment key={section.key}>
-                {activityCards
-                  ?.slice(firstCardIndex, nextCardIndex)
-                  .map((card) => <Fragment key={card.id}>{card.content}</Fragment>)}
-                {section.progressAfter && (
-                  <AssistantMessage
-                    text={textOf(section.progressAfter)}
-                    isStreaming={false}
-                    searchMatch={section.progressAfter.rank === searchMatchProgressRank}
-                    onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
-                    hiddenCitations={inheritedResources?.hiddenCitations}
-                    omitResource={inheritedResources?.omitResource}
-                  />
-                )}
-                {(section.messages.length > 0 || running) && (
-                  <ThoughtTrace
-                    messages={section.messages}
-                    done={!running}
-                    activityMode
-                    turnOpen={turnOpen}
-                    replyTextVisible={running && text.trim().length > 0}
-                    showCollapsedReasoningPreview={activitySections.length === 1}
-                    showInitialSkillPins={index === 0}
-                    showActivityTourAnchor={false}
-                    getDocumentReadSteps={getDocumentReadSteps}
-                    pendingToolCallIds={pendingToolCallIds}
-                    hitlAnswerSummariesByCallId={hitlAnswerSummariesByCallId}
-                    searchMatchCall={
-                      searchMatchCall &&
-                      section.messages.some((message) => toolCallId(message) === searchMatchCall.callId)
-                        ? searchMatchCall
-                        : undefined
-                    }
-                  />
-                )}
-              </Fragment>
-            );
-          })}
-          {isIntermediateReply && replyContent}
+          }}
+        >
+          <div className={styles.workStepsContent}>
+            {activitySections.map((section, index) => {
+              const running = isStreaming && index === activitySections.length - 1;
+              const firstCardIndex = nextCardIndex;
+              while (
+                activityCards &&
+                nextCardIndex < activityCards.length &&
+                (!section.progressAfter || activityCards[nextCardIndex].rank < section.progressAfter.rank)
+              ) {
+                nextCardIndex += 1;
+              }
+              return (
+                <Fragment key={section.key}>
+                  {activityCards
+                    ?.slice(firstCardIndex, nextCardIndex)
+                    .map((card) => <Fragment key={card.id}>{card.content}</Fragment>)}
+                  {section.progressAfter && (
+                    <AssistantMessage
+                      text={textOf(section.progressAfter)}
+                      isStreaming={false}
+                      searchMatch={section.progressAfter.rank === searchMatchProgressRank}
+                      onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
+                      hiddenCitations={inheritedResources?.hiddenCitations}
+                      omitResource={inheritedResources?.omitResource}
+                    />
+                  )}
+                  {(section.messages.length > 0 || running) && (
+                    <ThoughtTrace
+                      messages={section.messages}
+                      done={!running}
+                      activityMode
+                      turnOpen={turnOpen}
+                      replyTextVisible={running && text.trim().length > 0}
+                      showCollapsedReasoningPreview={activitySections.length === 1}
+                      showInitialSkillPins={index === 0}
+                      showActivityTourAnchor={false}
+                      getDocumentReadSteps={getDocumentReadSteps}
+                      pendingToolCallIds={pendingToolCallIds}
+                      hitlAnswerSummariesByCallId={hitlAnswerSummariesByCallId}
+                      searchMatchCall={
+                        searchMatchCall &&
+                        section.messages.some((message) => toolCallId(message) === searchMatchCall.callId)
+                          ? searchMatchCall
+                          : undefined
+                      }
+                    />
+                  )}
+                </Fragment>
+              );
+            })}
+            {isIntermediateReply && replyContent}
+          </div>
         </div>
       )}
       {!isIntermediateReply && replyContent}
