@@ -915,7 +915,9 @@ See `docs/swift/design/FILESYSTEM.md`.
   configured control-plane identity and filters by history owner and space.
   The compatibility route rechecks candidate IDs against product visibility
   for calls using a user credential. Persisted user messages, free-text user
-  answers to an approval or clarification, and final assistant replies are eligible.
+  answers to an approval or clarification, final assistant replies and explicitly
+  marked assistant progress messages are eligible. Native reasoning and technical
+  trace entries stay outside conversation search.
   For user turns launched with a prompt command, search uses the command and
   text shown in the message bubble. The expanded prompt is kept for replay.
 - Search results (2026-12-11) include the agent's current or retained display

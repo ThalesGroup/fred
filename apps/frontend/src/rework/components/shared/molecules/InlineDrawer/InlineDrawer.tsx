@@ -187,6 +187,9 @@ export function InlineDrawer({
     if (!open || layout === "rail") return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented || !isTopmostModal(drawerRef.current)) return;
+      // An overlay can be opened from a push panel; its Escape takes precedence.
+      const overlays = document.querySelectorAll('aside[data-layout="overlay"][data-open="true"]');
+      if (overlays.length && overlays[overlays.length - 1] !== drawerRef.current) return;
       e.preventDefault();
       handleClose();
     };

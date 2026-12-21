@@ -1,0 +1,69 @@
+/*
+ * Copyright Thales 2026
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.header {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.header[data-expanded="true"] {
+  margin-block-end: calc(var(--spacing-2xs) - var(--spacing-m));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .header:not([data-navigating]) {
+    transition:
+      grid-template-rows var(--duration-medium-2) var(--easing-standard),
+      margin-block-start var(--duration-medium-2) var(--easing-standard),
+      margin-block-end var(--duration-medium-2) var(--easing-standard),
+      opacity var(--duration-short-4) ease-in;
+  }
+
+  /* Make room for the new toggle as the steps shrink, without moving saved replies on load. */
+  @starting-style {
+    .header[data-started-live] {
+      grid-template-rows: minmax(0, 0fr);
+      opacity: 0;
+      margin-block-start: calc(-1 * var(--spacing-m));
+    }
+  }
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 2px 0;
+  width: 100%;
+  color: var(--on-secondary-container);
+  font: var(--font-label-large);
+  text-align: left;
+}
+
+.chevron {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--on-surface-retreat);
+  font-size: 1rem;
+}
+
+.toggle:hover .chevron {
+  color: var(--on-surface);
+}

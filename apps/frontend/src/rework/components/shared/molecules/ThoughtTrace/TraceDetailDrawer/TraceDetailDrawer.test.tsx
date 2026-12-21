@@ -134,6 +134,41 @@ describe("TraceDetailDrawer inactive HITL", () => {
   });
 });
 
+describe("TraceDetailDrawer missing results", () => {
+  it.each([
+    ["write_document", false, [], "interrupted"],
+    ["write_document", true, ["call"], "awaitingConfirmation"],
+    ["web_search", false, [], "interrupted"],
+    ["fetch_url", true, ["call"], "awaitingConfirmation"],
+  ] as const)(
+    "shows the actual outcome consistently in the heading and result notice for %s",
+    (name, turnOpen, pendingToolCallIds, status) => {
+      const entry: TraceEntry = {
+        kind: "combo",
+        call: message({
+          channel: "tool_call",
+          parts: [
+            { type: "tool_call", call_id: "call", name, args: { query: "example search", url: "https://example.com" } },
+          ],
+        }),
+      };
+      const html = renderToStaticMarkup(
+        <TraceDetailDrawer
+          entry={entry}
+          turnOpen={turnOpen}
+          pendingToolCallIds={pendingToolCallIds}
+          onClose={() => undefined}
+        />,
+      );
+      expect(html).toContain(`data-status="${status}"`);
+      expect(html).toContain(`rework.chatTrace.toolDetail.messages.${status}`);
+      expect(html).not.toContain("rework.chatTrace.toolDetail.messages.pending");
+      if (name === "web_search") expect(html).toContain("example search");
+      if (name === "fetch_url") expect(html).toContain("https://example.com");
+    },
+  );
+});
+
 describe("TraceDetailDrawer read_query failure", () => {
   it("shows the submitted SQL and engine error without HTTP transport details", () => {
     const entry: TraceEntry = {

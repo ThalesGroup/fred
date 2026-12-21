@@ -60,7 +60,11 @@ from fred_runtime.runtime_support.model_metadata import (
     runtime_metadata_from_stream_event,
     sum_token_usage,
 )
-from fred_runtime.support.thinking import content_to_text, is_payloadless_block
+from fred_runtime.support.thinking import (
+    content_to_text,
+    is_payloadless_block,
+    is_thinking_block,
+)
 
 # Re-exported for react_langchain_adapter.py, which imports these from this
 # module rather than from runtime_support.model_metadata directly.
@@ -239,6 +243,17 @@ class StreamChunkDecode:
     text_before_reference: str = ""
     text_after_reference: str = ""
     relay_origin: RelayFrameOrigin | None = None
+    tool_call_names: tuple[str, ...] = ()
+
+
+def is_internal_summary_stream(raw_event: object) -> bool:
+    # LangChain's native compaction invokes the summary model in the agent node.
+    return (
+        isinstance(raw_event, tuple)
+        and len(raw_event) == 2
+        and isinstance(raw_event[1], dict)
+        and raw_event[1].get("lc_source") == "summarization"
+    )
 
 
 def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
@@ -259,6 +274,8 @@ def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
     - `decoded = decode_stream_chunk(raw_event)`
     """
 
+    if is_internal_summary_stream(raw_event):
+        return StreamChunkDecode()
     if isinstance(raw_event, tuple) and len(raw_event) == 2:
         chunk, chunk_meta = raw_event
         if isinstance(chunk_meta, dict) and chunk_meta.get("langgraph_node") == "tools":
@@ -278,7 +295,7 @@ def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
             recovery_text_fragment(block) is not None
             or is_tool_call_recovery_reference_block(block)
             or is_payloadless_block(block)
-            or (isinstance(block, dict) and block.get("type") == "thinking")
+            or is_thinking_block(block)
             for block in chunk.content
         )
     )
@@ -309,9 +326,15 @@ def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
     text = content_to_text(chunk.content, out_fragments=fragments)
     origin = get_relay_frame_origin(chunk)
     if chunk.tool_calls or chunk.tool_call_chunks:
-        # A single provider frame can carry both reasoning and a tool call.
+        # A named start can precede a long sequence of private argument fragments.
         return StreamChunkDecode(
-            thought_fragments=tuple(fragments), relay_origin=origin
+            thought_fragments=tuple(fragments),
+            relay_origin=origin,
+            tool_call_names=tuple(
+                name for call in chunk.tool_call_chunks if (name := call.get("name"))
+            )
+            if chunk.chunk_position != "last"
+            else (),
         )
     return StreamChunkDecode(
         thought_fragments=tuple(fragment for fragment in fragments if fragment),

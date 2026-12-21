@@ -93,7 +93,7 @@ function skill(name: string): HTMLButtonElement | undefined {
 }
 
 describe("AssistantTurn skill load placement", () => {
-  it.each([false, true])("keeps explicit pins before the reasoning group (streaming: %s)", async (streaming) => {
+  it.each([false, true])("keeps explicit pins before the activity (streaming: %s)", async (streaming) => {
     await render(
       [
         message(3, { role: "user", parts: [{ type: "text", text: "/graph /meeting-minutes Summarize" }] }),
@@ -114,7 +114,7 @@ describe("AssistantTurn skill load placement", () => {
       ],
       streaming,
     );
-    const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+    const toggle = host.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]')!;
     expect(skill("graph")).toBeDefined();
     expect(skill("meeting-minutes")).toBeDefined();
     expect(
@@ -129,11 +129,14 @@ describe("AssistantTurn skill load placement", () => {
       expect.objectContaining({ kind: "solo", message: expect.objectContaining({ rank: 4 }) }),
     );
     await act(async () => toggle.click());
-    const reasoning = host.querySelector<HTMLButtonElement>('button[aria-label="Follow the loaded procedures"]')!;
-    expect(toggle.compareDocumentPosition(reasoning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(
-      reasoning.compareDocumentPosition(skill("compare-options")!) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const action = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="rework.chatTrace.openActivityReasoning"]',
+    )!;
+    expect(toggle.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(action.compareDocumentPosition(skill("compare-options")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.querySelectorAll('button[aria-label="Follow the loaded procedures"]')).toHaveLength(streaming ? 1 : 0);
+    await act(async () => action.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: thought });
     expect(skill("compare-options")!.getAttribute("aria-label")).not.toMatch(/^\d+\. /);
     const tool = host.querySelector<HTMLElement>('[role="button"][data-trace-entry-key="tool:read"]')!;
     expect(tool.getAttribute("aria-label")).not.toMatch(/^\d+\. /);
@@ -160,12 +163,11 @@ describe("AssistantTurn skill load placement", () => {
     );
     const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
     await act(async () => toggle.click());
-    const reasoning = host.querySelector<HTMLButtonElement>('button[aria-label="Follow the loaded procedures"]')!;
+    expect(host.querySelectorAll('button[aria-label="Follow the loaded procedures"]')).toHaveLength(1);
     expect(toggle.compareDocumentPosition(skill("compare-options")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       skill("compare-options")!.compareDocumentPosition(skill("graph")!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(skill("graph")!.compareDocumentPosition(reasoning) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("shows the preload and thinking status until there are details to open", async () => {
@@ -179,8 +181,11 @@ describe("AssistantTurn skill load placement", () => {
     expect(host.querySelector("button[aria-expanded]")).toBeNull();
 
     await render([...initial, thought], true);
-    const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
-    expect(skill("graph")!.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.querySelector("button[aria-expanded]")).toBeNull();
+    const preview = host.querySelector<HTMLButtonElement>('button[aria-label="Follow the loaded procedures"]')!;
+    expect(skill("graph")!.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => preview.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: thought });
   });
 });
 
@@ -192,18 +197,27 @@ it("keeps an opened turn open and starts the next turn collapsed", async () => {
 
   const preamble = message(4, { parts: [{ type: "text", text: "I'll read the document first." }] });
   await render([user, preamble], true);
-  expect(host.querySelector('[aria-live="polite"]')).toBe(status);
-  expect(status.textContent).toBe("rework.chatTrace.thinking");
+  expect(host.querySelector('[aria-live="polite"]')).toBeNull();
 
-  await render([user, preamble, thought], true);
+  const firstCall = message(7, {
+    channel: "tool_call",
+    parts: [{ type: "tool_call", call_id: "first", name: "read_document", args: {} }],
+  });
+  await render([user, preamble, thought, firstCall], true);
   const first = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
   expect(first.getAttribute("aria-expanded")).toBe("false");
   await act(async () => first.click());
   expect(first.getAttribute("aria-expanded")).toBe("true");
 
-  const next = { ...user, rank: 7, exchange_id: "next" };
-  const nextThought = { ...thought, rank: 8, exchange_id: "next" };
-  await render([user, preamble, thought, next, nextThought], true);
+  const next = { ...user, rank: 8, exchange_id: "next" };
+  const nextThought = { ...thought, rank: 9, exchange_id: "next" };
+  const nextCall = {
+    ...firstCall,
+    rank: 10,
+    exchange_id: "next",
+    parts: [{ type: "tool_call" as const, call_id: "next", name: "read_document", args: {} }],
+  };
+  await render([user, preamble, thought, firstCall, next, nextThought, nextCall], true);
   const [previous, current] = host.querySelectorAll<HTMLButtonElement>("button[aria-expanded]");
   expect(previous).toBe(first);
   expect(previous.getAttribute("aria-expanded")).toBe("true");

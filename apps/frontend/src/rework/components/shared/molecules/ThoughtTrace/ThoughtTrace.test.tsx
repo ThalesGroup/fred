@@ -222,18 +222,13 @@ describe("ThoughtTrace", () => {
     expect(html).not.toContain("rework.chatTrace.phase.");
   });
 
-  it("uses an icon-free reasoning row in chat, including before the first reasoning text", () => {
-    const empty = msg({
-      channel: "thought",
-      parts: [{ type: "text", text: "" }],
-      metadata: { extras: { thought_id: "empty", source: "model_native", streaming_delta: true } },
-    });
-    const html = renderToStaticMarkup(<ThoughtTrace messages={[empty, ...TRACE]} alwaysExpanded groupToolAttempts />);
+  it("offers a text action for reasoning before tool rows without repeating the reasoning in history", () => {
+    const html = renderToStaticMarkup(<ThoughtTrace messages={TRACE} alwaysExpanded activityMode done />);
     expect(html).not.toContain('data-icon="neurology"');
-    expect(html).toContain('aria-label="rework.chatTrace.thinking"');
-    expect(html).toContain(">rework.chatTrace.thinking</span>");
-    expect(html).toContain("I should list the tabular documents first");
-    expect(html).toContain("16.4s");
+    expect(html).toContain(">rework.chatTrace.openActivityReasoning</button>");
+    expect(html).toContain('aria-label="rework.chatTrace.openActivityReasoning"');
+    expect(html).not.toContain("I should list the tabular documents first");
+    expect(html).not.toContain('aria-label="ok"');
   });
 
   it("names each reasoning row by its own text, so successive rounds are distinguishable", () => {
