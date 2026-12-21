@@ -37,6 +37,7 @@ class StoredPlatformUiSettings:
     onboarding_tour_enabled: bool
     updated_by: str | None
     updated_at: datetime | None
+    capitalize_user_names: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +86,7 @@ class PlatformUiSettingsStore:
                 default_theme=row.default_theme,
                 hidden_themes=list(row.hidden_themes),
                 onboarding_tour_enabled=row.onboarding_tour_enabled,
+                capitalize_user_names=row.capitalize_user_names,
                 updated_by=row.updated_by,
                 updated_at=row.updated_at,
             )
@@ -96,6 +98,7 @@ class PlatformUiSettingsStore:
         hidden_themes: list[str],
         updated_by: str | None,
         onboarding_tour_enabled: bool | None = None,
+        capitalize_user_names: bool | None = None,
         update_themes: bool = True,
         session: AsyncSession | None = None,
     ) -> StoredPlatformUiSettings:
@@ -115,6 +118,8 @@ class PlatformUiSettingsStore:
                 row.hidden_themes = list(hidden_themes)
             if onboarding_tour_enabled is not None:
                 row.onboarding_tour_enabled = onboarding_tour_enabled
+            if capitalize_user_names is not None:
+                row.capitalize_user_names = capitalize_user_names
             row.updated_by = updated_by
             # Explicit, as in PlatformPromptStore: onupdate only fires on a dirty row.
             row.updated_at = utcnow()
@@ -123,6 +128,7 @@ class PlatformUiSettingsStore:
                 default_theme=row.default_theme,
                 hidden_themes=list(row.hidden_themes),
                 onboarding_tour_enabled=row.onboarding_tour_enabled,
+                capitalize_user_names=row.capitalize_user_names,
                 updated_by=row.updated_by,
                 updated_at=row.updated_at,
             )

@@ -551,6 +551,9 @@ async def build_frontend_config(deps: ProductServiceDependencies) -> FrontendCon
         onboarding_tour_enabled=(
             ui_settings.onboarding_tour_enabled if ui_settings is not None else False
         ),
+        capitalize_user_names=(
+            ui_settings.capitalize_user_names if ui_settings is not None else False
+        ),
     )
 
 

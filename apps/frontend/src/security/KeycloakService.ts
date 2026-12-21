@@ -14,7 +14,6 @@
 
 import { v5 } from "uuid";
 import { OidcBrowserSession } from "./OidcBrowserSession";
-import { capitalizeName } from "../utils/capitalizeName";
 
 let isSecurityEnabled = false;
 let oidcSession: OidcBrowserSession | null = null;
@@ -259,9 +258,7 @@ const GetUserFullName = (): string | null => {
 
 const GetUserGivenName = (): string | null => {
   if (!isSecurityEnabled) return DEV_USERNAME;
-  const givenName: string | undefined = GetTokenParsed()?.given_name;
-  // Directories mix "DANIEL" and "Daniel": always show "Daniel".
-  return givenName ? capitalizeName(givenName) : null;
+  return GetTokenParsed()?.given_name || null;
 };
 
 const GetUserMail = (): string | null => {

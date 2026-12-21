@@ -22,7 +22,7 @@ import {
   rememberWelcomeName,
   setHomeGreetingUsedTime,
 } from "@rework/utils/welcomeContext";
-import { KeyCloakService } from "../../../../security/KeycloakService";
+import { displayGivenName } from "../../../../utils/displayUserName";
 import HomeSearch from "./HomeSearch/HomeSearch.tsx";
 import ActivityKpis from "./ActivityKpis/ActivityKpis.tsx";
 import RecentAgents from "./RecentAgents/RecentAgents.tsx";
@@ -61,7 +61,7 @@ export default function HomePage() {
   const { t } = useTranslation();
   const { siteDisplayName } = useFrontendProperties();
   // The bootstrap username can be an opaque identifier.
-  const firstName = canUseWelcomeName("home") ? KeyCloakService.GetUserGivenName()?.trim() : undefined;
+  const firstName = canUseWelcomeName("home") ? displayGivenName() : undefined;
   const [{ date, timeZone, moment, salutationKey }] = useState(() => {
     const time = localWelcomeTime();
     return { ...time, salutationKey: homeSalutation(time) };

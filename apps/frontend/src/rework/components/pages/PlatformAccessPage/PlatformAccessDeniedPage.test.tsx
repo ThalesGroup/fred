@@ -19,7 +19,10 @@ vi.mock("react-i18next", () => ({
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ contactSupportLink: state.support, siteDisplayName: "Acme Assistant" }),
 }));
-vi.mock("../../../../common/config", () => ({ getConfig: () => ({ frontend_basename: state.basename }) }));
+vi.mock("../../../../common/config", () => ({
+  getConfig: () => ({ frontend_basename: state.basename }),
+  areUserNamesCapitalized: () => false,
+}));
 vi.mock("../../../../security/KeycloakService", () => ({
   KeyCloakService: {
     GetUserGivenName: () => state.givenName,

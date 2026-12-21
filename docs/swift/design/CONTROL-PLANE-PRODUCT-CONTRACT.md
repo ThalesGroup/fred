@@ -6033,3 +6033,13 @@ with the actor and aggregate counts.
   exactly. Period and monthly usage use independent reads of the same bounds,
   so recently ingested events can appear in one view first. If one aggregation
   fails, its cells stay blank and the other aggregation remains available.
+
+## 80. Contract Notes - user name formatting switch (2026-12-21)
+
+`platform_ui_settings.capitalize_user_names` defaults to false in storage,
+admin settings and public `/frontend/config`. When true, the browser formats
+the signed-in user's OIDC `given_name` and `name` wherever it shows them
+("DANIEL DUPONT" as "Daniel Dupont"). Name particles after the first word stay
+lowercase, and mixed case whose parts all start with a capital ("JoAnne")
+stays as provided. A settings request carrying only switches keeps the stored
+themes. The browser uses the value from its initial config load.

@@ -25,7 +25,7 @@ import Separator from "@shared/atoms/Separator/Separator.tsx";
 import TeamInitials from "@shared/atoms/TeamInitials/TeamInitials.tsx";
 import { teamColor } from "@shared/atoms/TeamInitials/teamColor.ts";
 import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar.tsx";
-import { KeyCloakService } from "../../../../../../security/KeycloakService.ts";
+import { displayFullName } from "../../../../../../utils/displayUserName";
 import ChatList from "@shared/organisms/ChatList/ChatList.tsx";
 import { useFrontendProperties } from "../../../../../../hooks/useFrontendProperties.ts";
 import { useSelectedTeam } from "../../../../../../hooks/useSelectedTeam.ts";
@@ -163,11 +163,7 @@ export default function TeamContentNavbar() {
   // is you" signal — sized down to fit this compact header.
   const teamDisplayName = isPersonalTeam ? t("rework.sidebar.team.userTeam") : (selectedTeam?.name ?? "");
   const teamAvatar = isPersonalTeam ? (
-    <UserAvatar
-      name={KeyCloakService.GetUserFullName()}
-      size="x-small"
-      imageUrl={bootstrap?.current_user?.avatar_image_url}
-    />
+    <UserAvatar name={displayFullName()} size="x-small" imageUrl={bootstrap?.current_user?.avatar_image_url} />
   ) : selectedTeam?.avatar_image_url ? (
     <img
       className={styles.teamPanelAvatar}

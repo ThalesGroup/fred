@@ -5818,6 +5818,10 @@
       "tutorial": {
         "title": "Proposer automatiquement la prise en main",
         "hint": "Les changements s'appliquent à l'ouverture ou à l'actualisation de la page. Les nouveaux utilisateurs peuvent suivre le parcours Démarrage après leur première acceptation des CGU. Les utilisateurs existants hors de ce parcours sont guidés une fois vers l'entrée Découvrir du profil. L'onglet À découvrir s'ouvre une fois lorsqu'un nouveau parcours est disponible. Tout le monde peut ouvrir Découvrir depuis son profil."
+      },
+      "userNames": {
+        "title": "Mettre en forme les noms",
+        "hint": "Affiche le prénom et le nom de l'utilisateur connecté au bon format : « DANIEL DUPONT » ou « tEST-MAJ » deviennent « Daniel Dupont » et « Test-Maj ». Les particules restent en minuscules (« Jean de la Fontaine ») et les noms écrits volontairement en casse mixte, comme « JoAnne », restent tels quels. Désactivé, les noms sont affichés tels que fournis par l'annuaire. S'applique à l'ouverture ou à l'actualisation de la page."
       }
     },
     "platformPrompt": {
