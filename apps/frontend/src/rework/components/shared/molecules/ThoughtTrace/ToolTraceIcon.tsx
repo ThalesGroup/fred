@@ -33,6 +33,10 @@ export function ToolTraceIcon({ entry }: { entry: TraceEntry }) {
   }
   const type =
     entry.kind === "combo" ? toolActionIcon(toolName(entry.call)) : skillLoadOf(entry.message) ? "read" : "other";
+  return <ToolActionIcon type={type} />;
+}
+
+export function ToolActionIcon({ type }: { type: ReturnType<typeof toolActionIcon> }) {
   if (type === "image" || type === "language" || type === "menu_book" || type === "text_snippet")
     return <Icon category="outlined" type={type} />;
   return (

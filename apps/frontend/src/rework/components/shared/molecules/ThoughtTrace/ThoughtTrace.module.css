@@ -83,15 +83,16 @@
   font-size: 1rem;
 }
 
-/* The trace header is the ONLY size step in this component: everything inside
-   the body shares one type size and differs by colour alone. Mixing sizes made
-   an uppercase phase label shout louder than the header above it. */
 .summary {
   overflow: hidden;
   color: inherit;
   font: var(--font-label-medium);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.activityHeader .summary {
+  font: var(--font-label-large);
 }
 
 .visuallyHidden {

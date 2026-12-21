@@ -189,7 +189,7 @@ shows its current status:
 | --- | --- |
 | Before a tool starts | Thinking... |
 | Provisional text unchanged for 1.5 seconds, no active tool | Thinking... below the paragraph |
-| Content generation announced in the stream | Preparing content until the real tool starts |
+| Content generation announced in the stream | Pencil and format, e.g. Preparing Excel content, until the real tool starts |
 | Tool running | Most recently started tool that is still running |
 | Between calls in an open activity | Latest tool name, animated |
 | Calls settled, reply streaming | Latest tool name, static |

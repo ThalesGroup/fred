@@ -82,10 +82,10 @@ still running. Retries within the same activity keep their label. The line shows
 the activity's execution trace.
 
 If the text pauses for 1.5 seconds with no tool running, **Thinking...**
-appears below the last paragraph. When the model signals that it is drafting
-a PowerPoint presentation, Excel workbook, Word document, HTML page or diagram,
-**Preparing content** appears until the tool starts. Some models announce the
-tool only once its content is ready.
+appears below the last paragraph. A pencil and a short label show which
+deliverable the model is preparing (PowerPoint, Excel, Word, HTML or a diagram).
+For example, **Preparing Excel content** gives way to the tool name when
+execution starts. Some models announce the tool only once its content is ready.
 
 During longer tasks, the agent can briefly explain its findings, decisions and
 how it takes a clarification into account while continuing to work. Each

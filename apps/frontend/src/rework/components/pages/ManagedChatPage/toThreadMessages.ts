@@ -26,7 +26,7 @@ import type {
 } from "../../../../slices/runtime/runtimeOpenApi";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import type { RawUiPart } from "@rework/types/parts";
-import type { ThreadMessage } from "@rework/types/thread";
+import type { ContentPreparation, ThreadMessage } from "@rework/types/thread";
 import { hasStreamingDeltaFlag, isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
 import type { TokenUsage } from "@rework/types/conversation";
 import type { SessionAttachment } from "@rework/types/attachments";
@@ -339,7 +339,7 @@ export function toThreadMessages(
   forkFinalRank?: number | null,
   forkAttachments: readonly SessionAttachment[] = [],
   streamingExchangeId?: string | null,
-  preparingContent = false,
+  preparingContent?: ContentPreparation,
 ): ThreadMessage[] {
   const inheritedLocalDocuments = new Set<string>();
   const attachedIds = new Set(forkAttachments.map((file) => file.attachmentId));
@@ -685,12 +685,10 @@ export function toThreadMessages(
           : {}),
         text: finalMessages.map(dialogueText).join(""),
         isStreaming: live,
-        streamPhase:
-          live && preparingContent
-            ? "preparing_content"
-            : live && lastFinal && hasStreamingDeltaFlag(lastFinal)
-              ? "provisional_reply"
-              : undefined,
+        streamPhase: live
+          ? (preparingContent ??
+            (lastFinal && hasStreamingDeltaFlag(lastFinal) ? { kind: "provisional_reply" } : undefined))
+          : undefined,
         isIntermediateReply: lastFinal ? isIntermediateAssistantReply(lastFinal) : false,
         completedReplyRank,
         traceMessages,
@@ -712,7 +710,7 @@ export function toThreadMessages(
       workGroupId: streamingExchangeId,
       role: "assistant",
       isStreaming: true,
-      streamPhase: preparingContent ? "preparing_content" : undefined,
+      streamPhase: preparingContent,
       completedReplyRank: null,
       text: "",
       traceMessages: [],

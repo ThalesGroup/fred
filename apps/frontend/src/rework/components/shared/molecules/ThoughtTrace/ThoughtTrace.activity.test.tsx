@@ -32,7 +32,7 @@ beforeAll(async () => {
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: Record<string, unknown>) =>
-      /^rework\.chatTrace\.(thinking|summary|activitySummary\.|toolLabels\.|toolStatus\.)/.test(key)
+      /^rework\.chatTrace\.(thinking|preparing|summary|activitySummary\.|toolLabels\.|toolStatus\.)/.test(key)
         ? labels.t(key, options)
         : key,
     i18n: labels,
@@ -110,6 +110,22 @@ describe("chat activity trace", () => {
   const toolRow = (id: string) => host.querySelector<HTMLElement>(`[data-trace-entry-key="tool:${id}"]`);
   const reasoningRow = (id: string) => host.querySelector<HTMLButtonElement>(`[data-trace-entry-key="thought:${id}"]`);
   const glyphs = '[class*="activityLetter"]';
+
+  it("uses the file pencil and the current format without adding a trace entry", () => {
+    const active = { alwaysExpanded: false };
+    for (const format of ["PowerPoint", "Excel", "Word", "HTML", "diagram"] as const) {
+      show([], { ...active, preparingContent: { kind: "preparing_content", format } });
+      const label = format === "diagram" ? "Preparing the diagram" : `Preparing ${format} content`;
+      expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(label);
+      expect([...host.querySelectorAll(glyphs)].map((span) => span.textContent).join("")).toBe(label);
+      expect(host.querySelector("[data-tool-run-id]")).toBeNull();
+      expect(header()).toBeNull();
+    }
+    const pencil = host.querySelector("svg path")?.getAttribute("d");
+    expect(pencil).toBeTruthy();
+    show([call("deck", "build_presentation")], active);
+    expect(header().querySelector("svg path")?.getAttribute("d")).toBe(pencil);
+  });
 
   it("animates Thinking before the first tool and leaves the completed summary static", () => {
     const active = { alwaysExpanded: false };

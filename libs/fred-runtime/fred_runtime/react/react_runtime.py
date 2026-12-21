@@ -329,17 +329,15 @@ MAX_PREAMBLE_CHARS = 1000
 ASSISTANT_PROGRESS_THOUGHT_TITLE = "Assistant progress"
 
 # These tools receive the deliverable itself in their arguments.
-_CONTENT_CREATION_TOOLS = frozenset(
-    {
-        "build_presentation",
-        "fill_ppt_template",
-        "create_spreadsheet",
-        "write_document",
-        "edit_document",
-        "render_html_artifact",
-        "create_technical_diagram",
-    }
-)
+_CONTENT_FORMATS = {
+    "build_presentation": "PowerPoint",
+    "fill_ppt_template": "PowerPoint",
+    "create_spreadsheet": "Excel",
+    "write_document": "Word",
+    "edit_document": "Word",
+    "render_html_artifact": "HTML",
+    "create_technical_diagram": "diagram",
+}
 
 
 def _has_tool_call_reference(content: object) -> bool:
@@ -458,7 +456,6 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
             for name in available_tool_names
             if 0 < len(name) <= MAX_TOOL_CALL_RECOVERY_NAME_CHARS
         )
-        self._content_tools = self._available_tool_names & _CONTENT_CREATION_TOOLS
         self._tool_name_prefixes = frozenset(
             name[:length]
             for name in self._available_tool_names
@@ -471,6 +468,12 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         # construct this same executor) so per-turn logs never say "ReActRuntime"
         # for a Deep turn.
         self._runtime_class_name = runtime_class_name
+
+    def _content_format(self, names: tuple[str, ...]) -> str | None:
+        for name in reversed(names):
+            if name in self._available_tool_names and name in _CONTENT_FORMATS:
+                return _CONTENT_FORMATS[name]
+        return None
 
     def _durability_options(self) -> _DurabilityOptions:
         return (
@@ -665,7 +668,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
         round_preamble: list[str] = []
         round_preamble_chars = 0
         round_preamble_started_at: float | None = None
-        preparing_content = False
+        preparing_format: str | None = None
         # Keep only a possible Mistral tool-name suffix, then a bounded marked
         # candidate; the completed message decides release vs recovery.
         # Full streaming contract: RUNTIME-EXECUTION-CONTRACT.md §8.84.
@@ -888,12 +891,13 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                     if finish_reason is not None:
                         last_finish_reason = finish_reason
                     decoded = _decode_stream_chunk(update)
-                    if not preparing_content and not self._content_tools.isdisjoint(
-                        decoded.tool_call_names
-                    ):
-                        preparing_content = True
+                    content_format = self._content_format(decoded.tool_call_names)
+                    if content_format and content_format != preparing_format:
+                        preparing_format = content_format
                         yield StatusRuntimeEvent(
-                            sequence=sequence, status="preparing_content"
+                            sequence=sequence,
+                            status="preparing_content",
+                            detail=content_format,
                         )
                         sequence += 1
                     # Promote provider-native reasoning to a model_native THOUGHT
@@ -1110,7 +1114,7 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
 
                     if not isinstance(message, AIMessage):
                         continue
-                    preparing_content = False
+                    preparing_format = None
                     if recovery_probe:
                         recovered = message.response_metadata.get(
                             RECOVERED_TOOL_CALL_TEXT_METADATA_KEY

@@ -20,6 +20,7 @@ import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
+import type { ContentPreparation } from "@rework/types/thread";
 import { documentReadTraceSteps, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
 import { activitySummaryLabel } from "@rework/utils/toolActivitySummary";
 import type { TraceEntry, TraceRow, TraceSummary } from "../../../../utils/traceUtils";
@@ -41,7 +42,7 @@ import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
 import { ToolActivityLabel } from "./ToolActivityLabel";
-import { ToolTraceIcon } from "./ToolTraceIcon";
+import { ToolActionIcon, ToolTraceIcon } from "./ToolTraceIcon";
 import { useTraceDrawer } from "./traceDrawerContext";
 import { useTraceRowFocusReturn } from "./useTraceRowFocusReturn";
 import styles from "./ThoughtTrace.module.css";
@@ -62,7 +63,7 @@ interface ThoughtTraceProps {
   activityMode?: boolean;
   turnOpen?: boolean;
   replyTextVisible?: boolean;
-  preparingContent?: boolean;
+  preparingContent?: ContentPreparation;
   showCollapsedReasoningPreview?: boolean;
   showInitialSkillPins?: boolean;
   showActivityTourAnchor?: boolean;
@@ -103,7 +104,7 @@ export function ThoughtTrace({
   activityMode = false,
   turnOpen,
   replyTextVisible = false,
-  preparingContent = false,
+  preparingContent,
   showCollapsedReasoningPreview = true,
   showInitialSkillPins = true,
   showActivityTourAnchor = true,
@@ -135,7 +136,7 @@ export function ThoughtTrace({
   const hasRunningCalls = Boolean(toolRuns?.runningCallStarts.size);
   const running = activityMode ? !done || hasRunningCalls : summary.running;
   const showLiveActivity = activityMode && activeTurn && running && !summary.awaitingConfirmation;
-  const preparing = showLiveActivity && preparingContent && !hasRunningCalls && !pendingToolCallIds?.length;
+  const preparing = showLiveActivity && !hasRunningCalls && !pendingToolCallIds?.length ? preparingContent : undefined;
   const liveRun = showLiveActivity && !preparing ? toolRuns?.header : undefined;
   const animateActivity =
     showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
@@ -143,7 +144,12 @@ export function ThoughtTrace({
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
   const label = useMemo(() => {
     if (summary.awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
-    if (preparing) return t("rework.chatTrace.preparingContent");
+    if (preparing) {
+      if (preparing.format === "diagram") return t("rework.chatTrace.preparingDiagram");
+      return preparing.format
+        ? t("rework.chatTrace.preparingFormat", { format: preparing.format })
+        : t("rework.chatTrace.preparingContent");
+    }
     if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
     if (running && !replyTextVisible) return t("rework.chatTrace.thinking");
     if (activityMode) return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
@@ -243,38 +249,36 @@ export function ThoughtTrace({
     );
   };
 
-  const summaryText = liveRun ? (
-    <span
-      key={toolCallId(liveRun.firstCall)}
-      className={styles.liveTool}
-      data-tool-run-id={toolCallId(liveRun.firstCall)}
-    >
-      <span className={styles.toolIcon}>
-        <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} />
-      </span>
-      {animateActivity ? (
-        <ToolActivityLabel
-          label={label}
-          className={styles.summary}
-          runStartedAt={liveRun.firstCall.timestamp}
-          depth={0}
-        />
-      ) : (
-        <span className={styles.summary} aria-hidden="true">
-          {label}
+  const liveRunId = liveRun ? toolCallId(liveRun.firstCall) : undefined;
+  const summaryText =
+    liveRun || preparing ? (
+      <span key={liveRunId ?? label} className={styles.liveTool} data-tool-run-id={liveRunId}>
+        <span className={styles.toolIcon}>
+          {liveRun ? <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} /> : <ToolActionIcon type="edit" />}
         </span>
-      )}
-    </span>
-  ) : animateActivity ? (
-    <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
-  ) : (
-    <span
-      className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}
-      aria-hidden={activityMode || undefined}
-    >
-      {label}
-    </span>
-  );
+        {animateActivity ? (
+          <ToolActivityLabel
+            label={label}
+            className={styles.summary}
+            runStartedAt={liveRun?.firstCall.timestamp}
+            depth={0}
+          />
+        ) : (
+          <span className={styles.summary} aria-hidden="true">
+            {label}
+          </span>
+        )}
+      </span>
+    ) : animateActivity ? (
+      <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
+    ) : (
+      <span
+        className={`${styles.summary} ${!activityMode && summary.running ? styles.summaryStreaming : ""}`}
+        aria-hidden={activityMode || undefined}
+      >
+        {label}
+      </span>
+    );
   const headerContent = (
     <>
       {(canExpand || (activityMode && !alwaysExpanded)) && (

@@ -78,6 +78,7 @@ import { personalTeamId } from "../../components/shared/utils/teamId";
 import { normalizeApiError } from "../errors/normalizeApiError";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
 import { hasStreamingDeltaFlag } from "@rework/utils/assistantProgress";
+import { CONTENT_FORMATS, type ContentPreparation } from "@rework/types/thread";
 
 function canonicalizeRuntimeTeamId(teamId: string): string {
   return teamId === "personal" ? personalTeamId(KeyCloakService.GetUserId() ?? "") : teamId;
@@ -405,7 +406,7 @@ export function useChatSse(
   callbacksRef.current = params;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [waitResponse, setWaitResponse] = useState(false);
-  const [preparingContent, setPreparingContent] = useState(false);
+  const [preparingContent, setPreparingContent] = useState<ContentPreparation>();
 
   const host = useMemo<TurnHost>(
     () => ({
@@ -522,7 +523,7 @@ export function useChatSse(
         detachedCallbacks: {},
       };
       liveTurnRef.current = turn;
-      setPreparingContent(false);
+      setPreparingContent(undefined);
       registerTurn(turn);
       return turn;
     },
@@ -540,7 +541,7 @@ export function useChatSse(
       abortRef.current = turn.controller;
       turnSessionRef.current = sessionId;
       setAll(turn.messages);
-      setPreparingContent(Boolean(turn.preparingContent));
+      setPreparingContent(turn.preparingContent);
       setWaitResponse(true);
       return true;
     },
@@ -610,8 +611,8 @@ export function useChatSse(
           ((event.kind === "tool_call" || event.kind === "tool_result") &&
             !hasToolCall(readTurnMessages(turn), sessionId, exchangeId, event.call_id)))
       ) {
-        turn.preparingContent = false;
-        turn.host?.setPreparingContent(false);
+        turn.preparingContent = undefined;
+        turn.host?.setPreparingContent(undefined);
       }
 
       const emit = (msg: ChatMessage) => {
@@ -1074,8 +1075,11 @@ export function useChatSse(
 
         case "status":
           if (event.status === "preparing_content" && !turn.terminal) {
-            turn.preparingContent = true;
-            turn.host?.setPreparingContent(true);
+            turn.preparingContent = {
+              kind: "preparing_content",
+              format: CONTENT_FORMATS.find((format) => format === event.detail),
+            };
+            turn.host?.setPreparingContent(turn.preparingContent);
             break;
           }
           if (event.skill_load) {
@@ -2071,7 +2075,7 @@ export function useChatSse(
         ? (liveTurnRef.current?.exchangeId ?? null)
         : null,
     waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
-    preparingContent: waitResponse && preparingContent,
+    preparingContent: waitResponse ? preparingContent : undefined,
     chatControls,
     capabilityPreparation:
       capabilityPreparation?.teamId === teamId && capabilityPreparation?.agentInstanceId === agentInstanceId

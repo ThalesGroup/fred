@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import { toThreadMessages } from "@rework/components/pages/ManagedChatPage/toThreadMessages";
+import type { ContentPreparation } from "@rework/types/thread";
 import {
   groupWorkSteps,
   WorkStepsGroup,
@@ -91,7 +92,7 @@ async function render(
   messages: ChatMessage[],
   streaming: boolean,
   searchMatchProgressRank?: number,
-  preparingContent = false,
+  preparingContent?: ContentPreparation,
 ) {
   const rows = toThreadMessages(messages, streaming, undefined, [], undefined, preparingContent);
   await act(async () =>
@@ -177,12 +178,13 @@ describe("assistant progress messages", () => {
     expect(statusLabels().pop()).toBe("rework.chatTrace.thinking");
     const waiting = progressRows()[0].nextElementSibling!;
     expect(waiting.querySelector('[class*="activityLetter"]')).not.toBeNull();
-    await render(messages, true, undefined, true);
+    await render(messages, true, undefined, { kind: "preparing_content", format: "PowerPoint" });
     expect(progressRows()[0].nextElementSibling).toBe(waiting);
-    expect(statusLabels().pop()).toBe("rework.chatTrace.preparingContent");
+    expect(statusLabels().pop()).toBe("rework.chatTrace.preparingFormat");
+    expect(waiting.querySelector("svg")).not.toBeNull();
     expect(headers()).toHaveLength(1);
     await render([...previous, thought(5, "progress", text, true), call(6, "deck", "build_presentation")], true);
-    expect(statusLabels()).not.toContain("rework.chatTrace.preparingContent");
+    expect(statusLabels()).not.toContain("rework.chatTrace.preparingFormat");
     expect(headers()).toHaveLength(2);
     expect(headers()[1].querySelector('[data-tool-run-id="deck"]')).not.toBeNull();
   });
@@ -225,14 +227,16 @@ describe("assistant progress messages", () => {
   });
 
   it("reuses the current activity for preparation without creating a disclosure or a saved step", async () => {
-    await render([user], true, undefined, true);
+    await render([user], true, undefined, { kind: "preparing_content" });
     expect(statusLabels()).toEqual(["rework.chatTrace.preparingContent"]);
     expect(headers()).toHaveLength(0);
     expect(host.querySelector('[class*="activityLetter"]')).not.toBeNull();
     await render([user, call(1, "deck", "build_presentation")], true);
     expect(statusLabels()).not.toContain("rework.chatTrace.preparingContent");
     expect(headers()).toHaveLength(1);
-    await render([user, message(2, { parts: [{ type: "text", text: "Done." }] })], false, undefined, true);
+    await render([user, message(2, { parts: [{ type: "text", text: "Done." }] })], false, undefined, {
+      kind: "preparing_content",
+    });
     expect(statusLabels()).toEqual([]);
     expect(workToggles()).toHaveLength(0);
   });

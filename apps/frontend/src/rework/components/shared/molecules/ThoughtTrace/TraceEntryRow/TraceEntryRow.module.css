@@ -116,6 +116,10 @@
   font-size: 1.125rem;
 }
 
+.flatRow .label {
+  font: var(--font-label-large);
+}
+
 .flatRow .answerWrap {
   flex-basis: calc(100% - 1.5rem);
   margin-inline-start: 1.5rem;

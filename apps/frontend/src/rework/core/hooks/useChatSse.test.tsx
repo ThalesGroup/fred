@@ -2739,33 +2739,38 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     it("keeps preparation on the live stream without taking a history rank or adding a tool", async () => {
       mount();
       const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
-      const preparation = { kind: "status", status: "preparing_content" };
+      const preparation = { kind: "status", status: "preparing_content", detail: "PowerPoint" };
+      const expected = { kind: "preparing_content", format: "PowerPoint" };
       const initial = latest.messages;
       await act(async () => stream.push(preparation));
-      expect(latest.preparingContent).toBe(true);
+      expect(latest.preparingContent).toEqual(expected);
       expect(latest.messages).toBe(initial);
       act(() => latest.reset());
-      expect(latest.preparingContent).toBe(false);
+      expect(latest.preparingContent).toBeUndefined();
       act(() => {
         latest.adoptBackgroundTurn("session-1");
       });
-      expect(latest.preparingContent).toBe(true);
+      expect(latest.preparingContent).toEqual(expected);
+      await act(async () => stream.push({ ...preparation, detail: "Excel" }));
+      expect(latest.preparingContent?.format).toBe("Excel");
+      await act(async () => stream.push({ ...preparation, detail: "untrusted text" }));
+      expect(latest.preparingContent).toEqual({ kind: "preparing_content", format: undefined });
       await act(async () => stream.push({ kind: "assistant_delta", delta: "I'll make the slides." }));
-      expect(latest.preparingContent).toBe(false);
+      expect(latest.preparingContent).toBeUndefined();
       await act(async () => stream.push(preparation));
-      expect(latest.preparingContent).toBe(true);
+      expect(latest.preparingContent).toEqual(expected);
       await act(async () => stream.push({ kind: "tool_call", tool_name: "build_presentation", call_id: "deck" }));
-      expect(latest.preparingContent).toBe(false);
+      expect(latest.preparingContent).toBeUndefined();
       expect(latest.messages.filter((m) => m.channel === "tool_call")).toHaveLength(1);
       await act(async () => {
         stream.push(preparation);
         stream.push({ kind: "tool_result", call_id: "deck", content: "Done." });
       });
-      expect(latest.preparingContent).toBe(true);
+      expect(latest.preparingContent).toEqual(expected);
       await act(async () => {
         stream.push({ kind: "final", content: "Done." });
       });
-      expect(latest.preparingContent).toBe(false);
+      expect(latest.preparingContent).toBeUndefined();
       expect(latest.streamingExchangeId).toBeNull();
       expect(latest.waitResponse).toBe(true);
       await act(async () => {
@@ -2807,7 +2812,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
         toThreadMessages(latest.messages, latest.waitResponse, undefined, [], latest.streamingExchangeId).find(
           (row) => row.role === "assistant",
         );
-      expect(reply()?.streamPhase).toBe("provisional_reply");
+      expect(reply()?.streamPhase?.kind).toBe("provisional_reply");
       await act(async () => {
         stream.push({ kind: "execution_error", rank: 4, message: "Failed", support_error_ref: "ref" });
       });

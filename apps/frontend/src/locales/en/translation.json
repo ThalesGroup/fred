@@ -3869,6 +3869,8 @@
       },
       "thinking": "Thinking...",
       "preparingContent": "Preparing content",
+      "preparingFormat": "Preparing {{format}} content",
+      "preparingDiagram": "Preparing the diagram",
       "tabular": {
         "catalogForDocument": "Reading the summary of document “{{name}}”.",
         "catalogForWorkbook": "Reading the workbook summary.",

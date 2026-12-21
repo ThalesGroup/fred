@@ -508,11 +508,36 @@ async def test_preparation_is_one_transient_signal_before_each_content_round() -
         "preparing_content",
         "create_spreadsheet",
     ]
-    assert all(
-        event.detail is None
-        for event in collected
-        if isinstance(event, StatusRuntimeEvent)
+    assert [
+        event.detail for event in collected if isinstance(event, StatusRuntimeEvent)
+    ] == ["PowerPoint", "Excel"]
+
+
+@pytest.mark.asyncio
+async def test_preparation_follows_format_changes_without_repeating_the_same_format() -> (
+    None
+):
+    names = (
+        "build_presentation",
+        "fill_ppt_template",
+        "write_document",
+        "edit_document",
+        "render_html_artifact",
+        "create_technical_diagram",
     )
+    events: list[object] = []
+    for index, name in enumerate(names):
+        chunk = AIMessageChunk(
+            content="",
+            tool_call_chunks=[
+                {"name": name, "args": "", "id": f"tool-{index}", "index": index}
+            ],
+        )
+        events.append(("messages", _messages_frame(chunk)))
+    collected = await _run_stream(events, available_tool_names=names)
+    assert [
+        event.detail for event in collected if isinstance(event, StatusRuntimeEvent)
+    ] == ["PowerPoint", "Word", "HTML", "diagram"]
 
 
 @pytest.mark.asyncio

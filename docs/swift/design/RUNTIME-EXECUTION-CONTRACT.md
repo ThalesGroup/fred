@@ -5916,11 +5916,12 @@ answer, approval and model-context semantics are unchanged. Conversation search
 includes the explicitly marked assistant text. Technical replay and OpenAI
 compatibility retain the existing thought projection.
 
-**Live content preparation.** The shared ReAct and Deep executor emits one
-`status` event with `status="preparing_content"` per model round when a
-top-level streamed call names an available content tool. The allowlist in
-`react_runtime.py` covers presentation, spreadsheet, document, HTML and
-technical diagram creation. The signal carries no arguments or tool name.
+**Live content preparation.** The shared ReAct and Deep executor emits a
+`status` event with `status="preparing_content"` when a top-level streamed
+call names an available content tool. Its `detail` contains only the format
+from the allowlist in `react_runtime.py` (`PowerPoint`, `Excel`, `Word`, `HTML`
+or `diagram`). Within one model round, only a change of format emits another
+event. The signal carries no arguments or tool name.
 It reserves no history rank and has no effect on tool counts, timing, approval
 or execution. Providers that only emit completed messages can skip this phase.
 Clients can ignore the status. The completed model message remains the sole

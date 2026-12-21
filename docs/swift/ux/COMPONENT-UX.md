@@ -752,8 +752,11 @@ displays the full label immediately.
 
 With no outstanding call, a 1.5 second pause in provisional prose shows
 Thinking below the paragraph. A live `preparing_content` status switches
-that line to Preparing content immediately. Without a paragraph it uses the
-current activity header. Both labels use the existing wave. Neither adds a
+that line to a pencil and a format label such as Preparing PowerPoint content.
+An absent or unknown format falls back to Preparing content. Without a paragraph
+the status uses the current activity header. Work steps, activity headers
+and expanded tool names use the large label token. Both waiting states use
+the existing wave. Neither adds a
 tool, a history entry or a duration. Text, an actual call, a confirmation
 request or the end of the stream clears the temporary indication.
 

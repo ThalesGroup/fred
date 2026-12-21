@@ -87,10 +87,10 @@ La ligne indique **En attente de confirmation** lors d'une demande de validation
 Sélectionnez-la pour déplier le détail de cette activité.
 
 Si le texte s'interrompt pendant plus d'une seconde et demie sans outil actif,
-**Réflexion en cours...** apparaît sous le dernier paragraphe. Dès que la
-préparation d'un PowerPoint, d'un classeur Excel, d'un document Word, d'une
-page HTML ou d'un diagramme est annoncée, **Préparation du contenu** prend
-le relais. Le nom de l'outil remplace cette indication à son démarrage.
+**Réflexion en cours...** apparaît sous le dernier paragraphe. Quand le modèle
+prépare un livrable, un crayon accompagne le format annoncé (PowerPoint,
+Excel, Word, HTML ou diagramme). Par exemple, **Préparation du contenu Excel**
+laisse place au nom de l'outil dès qu'il démarre.
 Certains modèles annoncent l'outil seulement quand son contenu est prêt.
 
 Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,

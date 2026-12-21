@@ -26,7 +26,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { ChatMessage, VectorSearchHit } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RawUiPart } from "@rework/types/parts";
-import type { ThreadMessage } from "@rework/types/thread";
+import type { ContentPreparation, ThreadMessage } from "@rework/types/thread";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
 import { toEmailHtml, toPlainText, writeRichClipboard } from "@rework/utils/clipboardUtils";
 import { useCopyConfirmation } from "@hooks/useCopyConfirmation";
@@ -96,7 +96,7 @@ function ReplyWaitStatus({
 }: {
   text: string;
   traceMessages: ChatMessage[];
-  preparing: boolean;
+  preparing?: ContentPreparation;
 }) {
   const [pausedText, setPausedText] = useState<string>();
   useEffect(() => {
@@ -264,7 +264,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   if (!hasContent) return null;
 
   const waitingAfterText = isStreaming && streamPhase && text.trim().length > 0 && !pendingToolCallIds?.length;
-  const preparingContent = streamPhase === "preparing_content";
+  const preparingContent = streamPhase?.kind === "preparing_content" ? streamPhase : undefined;
   const replyContent = (
     <>
       <AssistantMessage
@@ -391,7 +391,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                       activityMode
                       turnOpen={turnOpen}
                       replyTextVisible={running && text.trim().length > 0}
-                      preparingContent={running && preparingContent && !waitingAfterText}
+                      preparingContent={running && !waitingAfterText ? preparingContent : undefined}
                       showCollapsedReasoningPreview={activitySections.length === 1}
                       showInitialSkillPins={index === 0}
                       showActivityTourAnchor={false}
