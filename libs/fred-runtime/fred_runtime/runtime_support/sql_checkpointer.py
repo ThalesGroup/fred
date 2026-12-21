@@ -29,12 +29,20 @@ conversation continuity survive executor rebuilds and process boundaries.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator, Iterator, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterator,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import Any, cast
@@ -60,6 +68,7 @@ from langgraph.checkpoint.base import (
     Checkpoint,
     CheckpointMetadata,
     CheckpointTuple,
+    DeltaChannelHistory,
     get_checkpoint_id,
     get_checkpoint_metadata,
 )
@@ -71,12 +80,14 @@ from sqlalchemy import (
     Integer,
     LargeBinary,
     MetaData,
+    Row,
     String,
     Table,
     and_,
     case,
     delete,
     desc,
+    literal,
     literal_column,
     or_,
     select,
@@ -85,10 +96,16 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import Connection
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import func
+from sqlalchemy.sql.elements import ColumnElement
 
 from fred_runtime.runtime_support.checkpoints import (
+    DEEP_CONTEXT_SUMMARY_CHANNEL,
+    GRAPH_CONTEXT_SUMMARY_CHANNEL,
+    GRAPH_INPUT_PARENT_KEY,
+    REACT_CONTEXT_SUMMARY_CHANNEL,
     TURN_BINDING_KEY,
     active_checkpoint_write,
     active_managed_checkpoint_session,
@@ -148,6 +165,14 @@ async def _can_write_checkpoint(conn: AsyncConnection, thread_id: str) -> bool:
 
 class _BatchClaimUnavailable(Exception):
     pass
+
+
+class CheckpointHeadChanged(ValueError):
+    """A session operation lost its expected completed checkpoint."""
+
+
+class GraphInputHeadChanged(CheckpointHeadChanged):
+    """The Graph turn must rebuild its carried state from the new checkpoint."""
 
 
 class FredSqlCheckpointer(BaseCheckpointSaver[str]):
@@ -386,7 +411,10 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
     def get_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:  # type: ignore[override]
         raise _sync_checkpointer_error("get_tuple")
 
-    async def aget_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:  # type: ignore[override]
+    async def aget_tuple(  # type: ignore[override]
+        self, config: RunnableConfig, *, channels: Collection[str] | None = None
+    ) -> CheckpointTuple | None:
+        """Read a checkpoint, with an optional projection for context inspection."""
         async with self.phase("v2_checkpoint_get_tuple"):
             await self._ensure_tables()
             configurable = _configurable(config)
@@ -435,29 +463,37 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                         (row.checkpoint_type, bytes(row.checkpoint_blob))
                     ),
                 )
-                channel_values = await self._load_channel_values(
+                channel_versions = checkpoint.get("channel_versions", {})
+                if channels is not None:
+                    channel_versions = {
+                        key: version
+                        for key, version in channel_versions.items()
+                        if key in channels
+                    }
+                channel_rows = await self._load_channel_rows(
                     conn,
                     thread_id=thread_id,
                     checkpoint_ns=checkpoint_ns,
-                    channel_versions=checkpoint.get("channel_versions", {}),
+                    channel_versions=channel_versions,
                 )
+                writes = self.writes_table.c
+                writes_query = select(self.writes_table).where(
+                    writes.thread_id == thread_id,
+                    writes.checkpoint_ns == checkpoint_ns,
+                    writes.checkpoint_id == checkpoint_id,
+                )
+                if channels is not None:
+                    writes_query = writes_query.where(writes.channel == "__interrupt__")
                 writes_result = await conn.execute(
-                    select(self.writes_table)
-                    .where(
-                        and_(
-                            self.writes_table.c.thread_id == thread_id,
-                            self.writes_table.c.checkpoint_ns == checkpoint_ns,
-                            self.writes_table.c.checkpoint_id == checkpoint_id,
-                        )
-                    )
-                    .order_by(
-                        self.writes_table.c.task_path,
-                        self.writes_table.c.task_id,
-                        self.writes_table.c.idx,
-                    )
+                    writes_query.order_by(writes.task_path, writes.task_id, writes.idx)
                 )
                 writes_rows = writes_result.fetchall()
 
+            channel_values = (
+                self._decode_channel_values(channel_rows)
+                if channels is None
+                else await asyncio.to_thread(self._decode_channel_values, channel_rows)
+            )
             resolved_config = (
                 config
                 if explicit_checkpoint_id
@@ -501,6 +537,128 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
         limit=None,
     ) -> Iterator[CheckpointTuple]:  # type: ignore[override]
         raise _sync_checkpointer_error("list")
+
+    async def aload_message_history(
+        self, snapshot: CheckpointTuple
+    ) -> DeltaChannelHistory:
+        """Read only the message deltas on the selected checkpoint's lineage."""
+        configurable = _configurable(snapshot.config)
+        thread = str(configurable["thread_id"])
+        namespace = str(configurable.get("checkpoint_ns", ""))
+        parent = (
+            get_checkpoint_id(snapshot.parent_config)
+            if snapshot.parent_config
+            else None
+        )
+        c, b, w = self.checkpoints_table.c, self.blobs_table.c, self.writes_table.c
+        scope = (c.thread_id == thread, c.checkpoint_ns == namespace)
+        write_batches: list[list[tuple[str, str, Any]]] = []
+        history: DeltaChannelHistory = {"writes": []}
+        channel = "messages"
+        while parent is not None:
+            lineage = (
+                select(
+                    c.checkpoint_id,
+                    c.parent_checkpoint_id,
+                    c.checkpoint_type,
+                    c.checkpoint_blob,
+                    literal(1).label("depth"),
+                )
+                .where(*scope, c.checkpoint_id == parent)
+                .cte(recursive=True)
+            )
+            lineage = lineage.union_all(
+                select(
+                    c.checkpoint_id,
+                    c.parent_checkpoint_id,
+                    c.checkpoint_type,
+                    c.checkpoint_blob,
+                    lineage.c.depth + 1,
+                ).where(
+                    *scope,
+                    c.checkpoint_id == lineage.c.parent_checkpoint_id,
+                    lineage.c.depth < 64,
+                )
+            )
+
+            async with self.store.begin() as conn:
+                rows = (
+                    await conn.execute(select(lineage).order_by(lineage.c.depth))
+                ).all()
+                if not rows:
+                    break
+                parent = rows[-1].parent_checkpoint_id
+                versions = await asyncio.to_thread(
+                    lambda: [
+                        self.serde.loads_typed(
+                            (row.checkpoint_type, bytes(row.checkpoint_blob))
+                        )["channel_versions"].get(channel)
+                        for row in rows
+                    ]
+                )
+                version_depths: dict[str, int] = {}
+                for row, version in zip(rows, versions, strict=True):
+                    if version is not None:
+                        version_depths.setdefault(str(version), row.depth)
+                seed = None
+                if version_depths:
+                    depth = case(version_depths, value=b.version).label("depth")
+                    seed = (
+                        await conn.execute(
+                            select(b.value_type, b.value_blob, depth)
+                            .where(
+                                b.thread_id == thread,
+                                b.checkpoint_ns == namespace,
+                                b.channel == channel,
+                                b.value_type != "empty",
+                                b.version.in_(version_depths),
+                            )
+                            .order_by(depth)
+                            .limit(1)
+                        )
+                    ).first()
+                included = rows if seed is None else rows[: seed.depth]
+                depths = {row.checkpoint_id: row.depth for row in included}
+                writes = (
+                    await conn.execute(
+                        select(
+                            w.checkpoint_id,
+                            w.task_id,
+                            w.value_type,
+                            w.value_blob,
+                        )
+                        .where(
+                            w.thread_id == thread,
+                            w.checkpoint_ns == namespace,
+                            w.channel == channel,
+                            w.checkpoint_id.in_(depths),
+                        )
+                        .order_by(w.task_path, w.task_id, w.idx)
+                    )
+                ).all()
+
+            def decode() -> list[tuple[str, str, Any]]:
+                return [
+                    (
+                        row.task_id,
+                        channel,
+                        self.serde.loads_typed((row.value_type, bytes(row.value_blob))),
+                    )
+                    for row in sorted(
+                        writes, key=lambda row: -depths[row.checkpoint_id]
+                    )
+                ]
+
+            write_batches.append(await asyncio.to_thread(decode))
+            if seed is not None:
+                history["seed"] = await asyncio.to_thread(
+                    self.serde.loads_typed, (seed.value_type, bytes(seed.value_blob))
+                )
+                break
+        history["writes"] = [
+            write for batch in reversed(write_batches) for write in batch
+        ]
+        return history
 
     async def alist(
         self,
@@ -620,12 +778,50 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
             )
         return (metadata or {}).get(TURN_BINDING_KEY) or {}
 
+    async def _lock_maintenance_head(
+        self,
+        conn: AsyncConnection,
+        thread_id: str,
+        checkpoint_ns: str,
+        expected_head: str,
+        *,
+        nowait: bool = True,
+    ) -> ColumnElement[datetime]:
+        """Serialize maintenance on the observed row, then check the current head."""
+        table = self.checkpoints_table.c
+        scope = (table.thread_id == thread_id, table.checkpoint_ns == checkpoint_ns)
+        expected = (*scope, table.checkpoint_id == expected_head)
+        try:
+            locked = await conn.scalar(
+                select(table.checkpoint_id)
+                .where(*expected)
+                .with_for_update(nowait=nowait)
+            )
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "55P03":
+                raise CheckpointHeadChanged() from exc
+            raise
+        latest = await conn.scalar(
+            select(table.checkpoint_id)
+            .where(*scope)
+            .order_by(desc(table.created_at), desc(table.checkpoint_id))
+            .limit(1)
+        )
+        if locked is None or latest != expected_head:
+            raise CheckpointHeadChanged()
+        # Preserve the database timestamp representation, including SQLite's precision.
+        return select(table.created_at).where(*expected).scalar_subquery()
+
     async def aput(
         self,
         config: RunnableConfig,
         checkpoint: Checkpoint,
         metadata: CheckpointMetadata,
         new_versions: Any,
+        *,
+        expected_head: str | None = None,
+        write_maintenance_receipt: Callable[[AsyncConnection], Awaitable[None]]
+        | None = None,
     ):  # type: ignore[override]
         async with self.phase("v2_checkpoint_put"):
             await self._ensure_tables()
@@ -652,10 +848,60 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 pool_wait_ms = (time.monotonic() - pool_wait_start) * 1000.0
                 sql_start = time.monotonic()
                 if not await _can_write_checkpoint(conn, thread_id):
+                    if expected_head is not None:
+                        raise CheckpointHeadChanged()
                     return _make_config(
                         thread_id=thread_id,
                         checkpoint_ns=checkpoint_ns,
                         checkpoint_id=checkpoint_id,
+                    )
+                parent_created_at = None
+                if expected_head is not None:
+                    if checkpoint_id <= expected_head:
+                        raise CheckpointHeadChanged()
+                    # A concurrent chat checkpoint must take precedence over maintenance.
+                    parent_created_at = await self._lock_maintenance_head(
+                        conn, thread_id, checkpoint_ns, expected_head
+                    )
+                parent_id = configurable.get("checkpoint_id")
+                graph_parent = configurable.get(GRAPH_INPUT_PARENT_KEY)
+                if (
+                    expected_head is None
+                    and not checkpoint_ns
+                    and metadata.get("source") == "input"
+                    and isinstance(graph_parent, str)
+                ):
+                    if parent_id != graph_parent:
+                        raise GraphInputHeadChanged(
+                            "The graph context changed while starting the turn."
+                        )
+                    try:
+                        await self._lock_maintenance_head(
+                            conn, thread_id, checkpoint_ns, graph_parent, nowait=False
+                        )
+                    except CheckpointHeadChanged as exc:
+                        raise GraphInputHeadChanged(
+                            "The graph context changed while starting the turn."
+                        ) from exc
+                elif (
+                    parent_id is not None
+                    and expected_head is None
+                    and not checkpoint_ns
+                    and conn.dialect.name == "postgresql"
+                    and active_managed_checkpoint_session.get() is not None
+                ):
+                    # A normal child insert participates in the same lock as maintenance.
+                    root = self.checkpoints_table.c
+                    parent_id = func.coalesce(
+                        select(root.checkpoint_id)
+                        .where(
+                            root.thread_id == thread_id,
+                            root.checkpoint_ns == "",
+                            root.checkpoint_id == parent_id,
+                        )
+                        .with_for_update(read=True, key_share=True)
+                        .scalar_subquery(),
+                        parent_id,
                     )
                 for channel, version in new_versions.items():
                     stored_type, stored_blob = (
@@ -684,13 +930,20 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                         "thread_id": thread_id,
                         "checkpoint_ns": checkpoint_ns,
                         "checkpoint_id": checkpoint_id,
-                        "parent_checkpoint_id": configurable.get("checkpoint_id"),
+                        "parent_checkpoint_id": parent_id,
                         "checkpoint_type": str(checkpoint_type),
                         "checkpoint_blob": checkpoint_blob,
                         "metadata_json": metadata_json,
+                        **(
+                            {"created_at": parent_created_at}
+                            if parent_created_at is not None
+                            else {}
+                        ),
                     },
                     pk_cols=["thread_id", "checkpoint_ns", "checkpoint_id"],
                 )
+                if write_maintenance_receipt is not None:
+                    await write_maintenance_receipt(conn)
                 record_persist_metrics(
                     self._kpi,
                     store="checkpoint",
@@ -704,6 +957,22 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 and not checkpoint_ns
             ):
                 observation.checkpoint_id = checkpoint_id
+                if any(
+                    channel in new_versions and values.get(channel)
+                    for channel in (
+                        REACT_CONTEXT_SUMMARY_CHANNEL,
+                        DEEP_CONTEXT_SUMMARY_CHANNEL,
+                    )
+                ):
+                    observation.context_compacted = True
+                if (
+                    observation.track_graph_summary
+                    and GRAPH_CONTEXT_SUMMARY_CHANNEL in new_versions
+                ):
+                    summary = values.get(GRAPH_CONTEXT_SUMMARY_CHANNEL)
+                    if summary and summary != observation.graph_summary:
+                        observation.context_compacted = True
+                    observation.graph_summary = summary
             # Best-effort owner/age index write — see _record_thread_owner.
             # MUST run after the checkpoint transaction commits (its own tx) and
             # MUST NEVER raise: a failed owner write cannot fail a user's turn.
@@ -1565,16 +1834,16 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
         # Keep lexical ordering stable while avoiding accidental collisions.
         return f"{next_v:032}.{secrets.token_hex(8)}"
 
-    async def _load_channel_values(
+    async def _load_channel_rows(
         self,
         conn,
         *,
         thread_id: str,
         checkpoint_ns: str,
         channel_versions: dict[str, Any],
-    ) -> dict[str, Any]:
+    ) -> Sequence[Row[Any]]:
         if not channel_versions:
-            return {}
+            return ()
         conditions = [
             and_(
                 self.blobs_table.c.channel == str(channel),
@@ -1591,17 +1860,13 @@ class FredSqlCheckpointer(BaseCheckpointSaver[str]):
                 )
             )
         )
-        rows = result.fetchall()
-        loaded: dict[tuple[str, str], tuple[bool, Any]] = {}
-        for row in rows:
-            if str(row.value_type) == "empty":
-                continue
-            loaded[(str(row.channel), str(row.version))] = (
-                True,
-                self.serde.loads_typed((str(row.value_type), bytes(row.value_blob))),
-            )
+        return result.fetchall()
+
+    def _decode_channel_values(self, rows: Sequence[Row[Any]]) -> dict[str, Any]:
         return {
-            str(channel): loaded[(str(channel), str(version))][1]
-            for channel, version in channel_versions.items()
-            if (str(channel), str(version)) in loaded
+            str(row.channel): self.serde.loads_typed(
+                (str(row.value_type), bytes(row.value_blob))
+            )
+            for row in rows
+            if row.value_type != "empty"
         }

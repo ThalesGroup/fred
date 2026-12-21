@@ -45,19 +45,28 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import pytest
-from fred_core.history.history_schema import TraceFailureCategory
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult
 from fred_core.kpi.kpi_writer import KPIWriter
 from fred_core.kpi.kpi_writer_structures import KPIEvent
-from fred_runtime.app.execution_diagnostics import classify_terminal_failure
 from fred_runtime.react.react_stream_adapter import extract_interrupt_request
 from fred_runtime.react.react_tool_loop import (
-    _V2_MAX_HISTORY_CHARS,
-    _V2_MAX_HISTORY_MESSAGES,
     build_tool_loop_compiled_react_agent,
 )
+from fred_runtime.runtime_support.context_compaction import (
+    _SUMMARY_PROMPT,
+    UNKNOWN_INPUT_TOKENS,
+    _message_tokens,
+    _summary_input,
+)
+from fred_runtime.runtime_support.context_summary_prompt import (
+    CONTEXT_SUMMARY_INSTRUCTIONS,
+)
+from fred_runtime.runtime_support.model_metadata import (
+    CONTEXT_COMPACTION_THRESHOLD_METADATA,
+)
 from fred_runtime.runtime_support.trace_payloads import serialize_model_output
+from fred_runtime.runtime_support.turn_steering import steered_human_message
 from fred_runtime.support.thinking import content_to_text
 from fred_runtime.support.tool_loop import ChatTurnTooLargeError
 from fred_sdk.contracts.context import (
@@ -67,6 +76,7 @@ from fred_sdk.contracts.context import (
     RuntimeContext,
 )
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -152,6 +162,7 @@ def _compile_agent(
     kpi: object | None = None,
     max_tool_calls_per_turn: int | None = None,
     tool_call_text_recovery_enabled: bool = True,
+    checkpointer: Checkpointer | None = None,
 ) -> Any:
     selected_tools = tools if tools is not None else [update_ticket, get_info]
     return build_tool_loop_compiled_react_agent(
@@ -163,7 +174,7 @@ def _compile_agent(
             enabled=approval_enabled,
             always_require_tools=always_require_tools,
         ),
-        checkpointer=cast(Checkpointer, InMemorySaver()),
+        checkpointer=checkpointer or InMemorySaver(),
         definition=cast(ReActAgentDefinition, _FakeDefinition()),
         available_tool_names={tool.name for tool in selected_tools},
         kpi=cast(Any, kpi),
@@ -693,87 +704,217 @@ async def test_reasoning_blocks_are_stripped_from_replayed_history() -> None:
     assert replayed_ai[0].content == "visible first answer"
 
 
-# ---------------------------------------------------------------------------
-# History trim to the human boundary
-# ---------------------------------------------------------------------------
-
-
 @pytest.mark.asyncio
-async def test_history_is_trimmed_to_human_boundary() -> None:
-    model = RecordingModel(script=[AIMessage(content="trimmed answer")])
+async def test_large_context_fits_the_selected_model_above_the_old_limit() -> None:
+    model = RecordingModel(profile={"max_input_tokens": 256_000})
     agent = _compile_agent(model, approval_enabled=False)
-
-    # Build strictly more than the bounded window (`_V2_MAX_HISTORY_MESSAGES`) so
-    # trimming actually fires, regardless of the exact configured window size.
-    # Assertions are derived from the constant rather than hard-coded, so tuning
-    # the window (e.g. 10 → 500 for tabular workflows) does not silently break
-    # this regression: it still guards the two invariants that matter — the
-    # payload is capped at the window, and it always starts on a HumanMessage so
-    # it never begins mid tool-call/result pair.
-    pairs = _V2_MAX_HISTORY_MESSAGES // 2 + 5  # → 2*pairs + 1 messages, > window
-    history: list[BaseMessage] = []
-    for i in range(1, pairs + 1):  # H1 A1 ... H_pairs A_pairs
-        history.append(HumanMessage(f"question {i}"))
-        history.append(AIMessage(content=f"answer {i}"))
-    history.append(HumanMessage(f"question {pairs + 1}"))
-
-    await _drive(agent, {"messages": history}, "t-trim")
-
-    assert len(model.calls) == 1
-    model_input = model.calls[0]
-    non_system = [m for m in model_input if not isinstance(m, SystemMessage)]
-    # Trimmed to the last `_V2_MAX_HISTORY_MESSAGES`, then advanced forward to the
-    # first HumanMessage in that window.
-    assert 0 < len(non_system) <= _V2_MAX_HISTORY_MESSAGES
-    assert isinstance(non_system[0], HumanMessage)
-    # The window is a contiguous suffix of the original history (the latest turn,
-    # "question {pairs + 1}", is always preserved).
-    assert [m.content for m in non_system] == [
-        m.content for m in history[len(history) - len(non_system) :]
-    ]
-    assert non_system[-1].content == f"question {pairs + 1}"
-
-
-# ---------------------------------------------------------------------------
-# History trim by size budget (#2350) — a companion to the message-count trim
-# above: a handful of large messages can blow the char budget while staying
-# far under `_V2_MAX_HISTORY_MESSAGES`, which never engages on message count
-# alone.
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_history_is_trimmed_by_char_budget() -> None:
-    model = RecordingModel(script=[AIMessage(content="trimmed answer")])
-    agent = _compile_agent(model, approval_enabled=False)
-
-    # Few messages (far under `_V2_MAX_HISTORY_MESSAGES`), but each one large
-    # enough that the total blows past `_V2_MAX_HISTORY_CHARS` — the exact
-    # shape of the field incident this guards against (a `write_document`
-    # tool output ballooning input tokens while message count stayed ~60).
-    big = "x" * (_V2_MAX_HISTORY_CHARS // 3 + 1000)
     history: list[BaseMessage] = [
-        HumanMessage(f"q1 {big}"),
-        AIMessage(content=f"a1 {big}"),
-        HumanMessage(f"q2 {big}"),
-        AIMessage(content=f"a2 {big}"),
-        HumanMessage("current question"),
+        message
+        for index in range(260)
+        for message in (HumanMessage(f"question {index}"), AIMessage(f"answer {index}"))
     ]
+    text = "x" * 210_000
+    history.append(HumanMessage(text))
 
-    await _drive(agent, {"messages": history}, "t-char-trim")
+    await _drive(agent, {"messages": history}, "t-large-window")
 
     assert len(model.calls) == 1
-    model_input = model.calls[0]
-    non_system = [m for m in model_input if not isinstance(m, SystemMessage)]
-    total_chars = sum(len(str(m.content)) for m in non_system)
-    assert total_chars <= _V2_MAX_HISTORY_CHARS
-    assert isinstance(non_system[0], HumanMessage)
-    # The latest turn is always preserved.
-    assert non_system[-1].content == "current question"
+    assert [m.content for m in model.calls[0] if not isinstance(m, SystemMessage)] == [
+        m.content for m in history
+    ]
 
 
 @pytest.mark.asyncio
-async def test_history_is_trimmed_by_char_budget_from_tool_call_arguments() -> None:
+async def test_summary_covers_a_bounded_prefix_of_a_large_history() -> None:
+    model = RecordingModel(
+        profile={"max_input_tokens": 60_000},
+        script=[AIMessage("Rolling summary"), AIMessage("Answer")],
+    )
+    agent = _compile_agent(model, approval_enabled=False)
+    history = [
+        message
+        for i in range(25)
+        for message in (
+            HumanMessage(
+                f"Request {i} from the original audit plan " + "x" * 2500,
+                id=f"user-{i}",
+            ),
+            AIMessage(f"Answer {i} " + "y" * 2500, id=f"answer-{i}"),
+        )
+    ]
+    history.append(HumanMessage("Continue the audit"))
+
+    await _drive(agent, {"messages": history}, "t-partial-history")
+
+    assert len(model.calls) == 2
+    summary_input = model.calls[0][-1].text
+    snapshot = await agent.aget_state(
+        {"configurable": {"thread_id": "t-partial-history"}}
+    )
+    through = snapshot.values["context_summary"]["through_message_id"]
+    covered = int(through.removeprefix("answer-"))
+    assert "Request 0 from the original audit plan" in summary_input
+    assert 0 < covered < 23
+    assert f"Answer {covered} " in summary_input
+    assert f"Answer {covered + 1} " not in summary_input
+    assert "Continue the audit" in model.calls[-1][-1].text
+
+
+def test_summary_reserves_context_for_extraction_instructions() -> None:
+    budget = 4_000
+    history = [
+        message
+        for i in range(5)
+        for message in (
+            HumanMessage("Question " + "x" * 460, id=f"question-{i}"),
+            AIMessage("Answer " + "y" * 460, id=f"answer-{i}"),
+        )
+    ]
+    turns = [(i, i + 2) for i in range(0, len(history), 2)]
+    summary_input = _summary_input(history, turns, None, budget)
+    assert summary_input is not None
+    assert (
+        _message_tokens([_SUMMARY_PROMPT, HumanMessage(summary_input.text)]) <= budget
+    )
+
+
+@pytest.mark.asyncio
+async def test_auto_summary_reserves_context_for_downstream_system_instructions() -> (
+    None
+):
+    budget = 4_000
+    model = RecordingModel(
+        profile={"max_input_tokens": budget},
+        script=[AIMessage("Rolling summary"), AIMessage("Answer")],
+    )
+    agent = _compile_agent(model, tools=[], approval_enabled=False)
+    history = [
+        message
+        for i in range(200)
+        for message in (
+            HumanMessage("x" * 10, id=f"question-{i}"),
+            AIMessage("y" * 10, id=f"answer-{i}"),
+        )
+    ]
+    history.append(HumanMessage("Continue the audit"))
+
+    await _drive(agent, {"messages": history}, "t-small-summary-budget")
+
+    assert len(model.calls) == 2
+    assert CONTEXT_SUMMARY_INSTRUCTIONS in model.calls[0][0].text
+    assert _message_tokens(model.calls[0]) <= budget
+
+
+@pytest.mark.asyncio
+async def test_compaction_keeps_selected_skills_and_pending_opening_on_a_smaller_model() -> (
+    None
+):
+    model = RecordingModel(profile={"max_input_tokens": 6_000})
+    agent = _compile_agent(model, approval_enabled=False)
+    history = [
+        HumanMessage("prepare the report"),
+        AIMessage("Prior report " + "x" * 24_000),
+        HumanMessage(
+            "Use the user-selected audit procedure", id="skill:exchange:audit"
+        ),
+        HumanMessage(
+            "continue with this procedure",
+            id="steered:pending",
+            additional_kwargs={"fred_turn_start": True},
+        ),
+        steered_human_message("inline", "include the conversion totals"),
+    ]
+
+    await _drive(agent, {"messages": history}, "t-pending-with-skill")
+
+    (messages,) = model.calls
+    content = [
+        message.text for message in messages if not isinstance(message, SystemMessage)
+    ]
+    assert content[0] == "prepare the report"
+    assert content[1].startswith("Prior report ")
+    assert content[1].endswith("[Earlier message excerpt]")
+    assert content[2:4] == [
+        "Use the user-selected audit procedure",
+        "continue with this procedure",
+    ]
+    assert "include the conversion totals" in content[-1]
+
+
+@pytest.mark.asyncio
+async def test_context_overflow_retries_once_with_less_history() -> None:
+    class OverflowModel(RecordingModel):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            if not self.calls:
+                self.calls.append(list(messages))
+                raise ContextOverflowError(
+                    "Provider refused the request's input length"
+                )
+            return super()._generate(messages, stop, run_manager, **kwargs)
+
+    model = OverflowModel(script=[AIMessage("recovered")])
+    agent = _compile_agent(model, approval_enabled=False)
+    history = [
+        HumanMessage("read the CSV"),
+        AIMessage(content="", tool_calls=[_tool_call("read_csv", {}, "csv")]),
+        ToolMessage(content="x" * 8000, tool_call_id="csv"),
+        AIMessage("workbook plan"),
+        HumanMessage("continue"),
+    ]
+
+    await _drive(agent, {"messages": history}, "t-overflow")
+
+    assert len(model.calls) == 2
+    assert any(isinstance(message, ToolMessage) for message in model.calls[0])
+    assert [m.text for m in model.calls[-1] if not isinstance(m, SystemMessage)] == [
+        "read the CSV",
+        "workbook plan",
+        "continue",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_compaction_preserves_the_plan_after_large_completed_tool_output() -> (
+    None
+):
+    model = RecordingModel(profile={"max_input_tokens": 32_000})
+    agent = _compile_agent(model, approval_enabled=False)
+    history: list[BaseMessage] = [
+        HumanMessage("Build a workbook for the audit"),
+        AIMessage("I will use the given column order"),
+        HumanMessage("Read the input CSV"),
+        AIMessage(content="", tool_calls=[_tool_call("read_csv", {}, "read-csv")]),
+        ToolMessage(content="x" * 377_760, tool_call_id="read-csv", name="read_csv"),
+        AIMessage("Next I will build the workbook in the agreed order"),
+        HumanMessage("Yes, go ahead"),
+    ]
+
+    model.script = [
+        AIMessage("The audit workbook requires the agreed column order"),
+        AIMessage("Done"),
+    ]
+    await _drive(agent, {"messages": history}, "t-completed-csv")
+
+    assert len(model.calls) == 2
+    assert [m.content for m in model.calls[-1] if not isinstance(m, SystemMessage)] == [
+        "Summary of earlier completed turns. Resolve references through current tools.\n\n"
+        "The audit workbook requires the agreed column order",
+        "Read the input CSV",
+        "Next I will build the workbook in the agreed order",
+        "Yes, go ahead",
+    ]
+    snapshot = await agent.aget_state(
+        {"configurable": {"thread_id": "t-completed-csv"}}
+    )
+    assert any(
+        isinstance(m, ToolMessage) and len(m.text) == 377_760
+        for m in snapshot.values["messages"]
+    )
+    assert snapshot.values["context_summary"]["thread_id"] == "t-completed-csv"
+
+
+@pytest.mark.asyncio
+async def test_compaction_counts_large_tool_call_arguments() -> None:
     """
     Regression for the exact field incident, found missing in PR review: a
     tool-calling AIMessage's own `content` is typically empty — the real
@@ -788,7 +929,7 @@ async def test_history_is_trimmed_by_char_budget_from_tool_call_arguments() -> N
     # counted, the trim MUST engage on the next turn (this is the regression
     # check — under the pre-fix code, an all-empty-`content` history like
     # this one measured as ~0 chars and the trim never engaged at all).
-    huge_doc = "x" * (_V2_MAX_HISTORY_CHARS + 20_000)
+    huge_doc = "x" * (UNKNOWN_INPUT_TOKENS * 2)
     model = RecordingModel(script=[AIMessage(content="ok")])
     agent = _compile_agent(model, approval_enabled=False)
 
@@ -828,23 +969,24 @@ async def test_history_is_trimmed_by_char_budget_from_tool_call_arguments() -> N
 
 
 @pytest.mark.asyncio
-async def test_current_turn_alone_over_char_budget_fails_cleanly() -> None:
+async def test_current_turn_alone_over_token_budget_fails_cleanly() -> None:
     """
-    When the CURRENT turn's own content already exceeds the char budget, no
+    When the current turn already exceeds the token budget, no
     amount of trimming older history can help — the turn must fail with a
     clean, structured error instead of a raw provider context-length crash.
     """
     model = RecordingModel(script=[AIMessage(content="unreachable")])
     agent = _compile_agent(model, approval_enabled=False)
 
-    oversized = "x" * (_V2_MAX_HISTORY_CHARS + 1)
+    oversized = "x" * (UNKNOWN_INPUT_TOKENS * 2)
     history: list[BaseMessage] = [HumanMessage(oversized)]
 
     with pytest.raises(ChatTurnTooLargeError) as exc_info:
         await _drive(agent, {"messages": history}, "t-char-too-big")
 
-    assert exc_info.value.limit_chars == _V2_MAX_HISTORY_CHARS
-    assert exc_info.value.actual_chars > _V2_MAX_HISTORY_CHARS
+    assert exc_info.value.limit == UNKNOWN_INPUT_TOKENS
+    assert exc_info.value.unit == "tokens"
+    assert exc_info.value.actual > UNKNOWN_INPUT_TOKENS
     # Never echo the oversized content back.
     assert oversized not in str(exc_info.value)
     assert model.calls == []
@@ -853,7 +995,7 @@ async def test_current_turn_alone_over_char_budget_fails_cleanly() -> None:
 @pytest.mark.asyncio
 async def test_oversized_reasoning_trace_is_budgeted_after_rehoming() -> None:
     """
-    Regression (found in PR review): the char budget must run AFTER
+    The token count must run after
     `thread_reasoning_within_open_turn`, not before. A `thinking` block's
     own text isn't visible to `_message_char_len` as structured reasoning
     content — only once rehomed into ordinary `content` text does its size
@@ -864,7 +1006,7 @@ async def test_oversized_reasoning_trace_is_budgeted_after_rehoming() -> None:
     model = RecordingModel(script=[AIMessage(content="unreachable")])
     agent = _compile_agent(model, approval_enabled=False)
 
-    huge_reasoning = "x" * (_V2_MAX_HISTORY_CHARS + 20_000)
+    huge_reasoning = "x" * (UNKNOWN_INPUT_TOKENS * 2)
     history: list[BaseMessage] = [
         HumanMessage("investigate the contract"),
         # Open-turn reasoning (after the last HumanMessage) — invisible to a
@@ -875,46 +1017,130 @@ async def test_oversized_reasoning_trace_is_budgeted_after_rehoming() -> None:
     with pytest.raises(ChatTurnTooLargeError) as exc_info:
         await _drive(agent, {"messages": history}, "t-reasoning-too-big")
 
-    assert exc_info.value.actual_chars > _V2_MAX_HISTORY_CHARS
+    assert exc_info.value.actual > UNKNOWN_INPUT_TOKENS
     assert model.calls == []
 
 
 @pytest.mark.asyncio
-async def test_oversized_trailing_tool_result_fails_cleanly_not_silently_empty() -> (
-    None
-):
-    """
-    Regression (found in PR review): when the latest ToolMessage alone
-    exceeds the char budget (e.g. one huge RAG result), the reverse-scan
-    trim keeps only that lone ToolMessage — a window with no preceding
-    AIMessage(tool_calls) in it, which `_advance_to_safe_boundary` treats as
-    entirely orphaned and collapses to `[]`. Measuring the now-empty result
-    would silently pass the budget check and call the model with NO
-    messages at all — worse than a raw crash. It must fail with
-    `ChatTurnTooLargeError` instead.
-    """
-    model = RecordingModel(script=[AIMessage(content="unreachable")])
-    agent = _compile_agent(model, approval_enabled=False)
+@pytest.mark.parametrize("input_limit,threshold", [(6000, 85), (30000, 50)])
+async def test_tool_result_crosses_budget_before_automatic_compaction(
+    input_limit, threshold
+) -> None:
+    executions = 0
+    result = "Audit evidence " + "x" * 24_000
 
-    huge_result = "x" * (_V2_MAX_HISTORY_CHARS + 20_000)
+    @tool
+    def search_corpus() -> str:
+        """Return a large result for the active exchange."""
+        nonlocal executions
+        executions += 1
+        return result
+
+    model = RecordingModel(
+        profile={"max_input_tokens": input_limit},
+        metadata={CONTEXT_COMPACTION_THRESHOLD_METADATA: threshold},
+        script=[
+            AIMessage(
+                content="", tool_calls=[_tool_call("search_corpus", {}, "large-result")]
+            ),
+            AIMessage("Summary of the first exchange"),
+            AIMessage("Final answer"),
+        ],
+    )
+    agent = _compile_agent(model, tools=[search_corpus], approval_enabled=False)
+    config = {"configurable": {"thread_id": "t-tool-compaction-progress"}}
+    history = [
+        HumanMessage("Prepare the audit plan", id="user-1"),
+        AIMessage("Retain the audit template.", id="reply-1"),
+        HumanMessage("Choose the report format", id="user-2"),
+        AIMessage("Use a Word document.", id="reply-2"),
+        HumanMessage("Search the corpus.", id="user-3"),
+    ]
+
+    progress = [
+        (update.detail, executions)
+        async for mode, update in agent.astream(
+            {"messages": history}, config=config, stream_mode=["custom", "updates"]
+        )
+        if mode == "custom"
+        and getattr(update, "status", None) == "context_compaction_progress"
+    ]
+
+    assert executions == 1
+    assert progress == [("started", 1), ("finished", 1)]
+    assert len(model.calls) == 3
+    assert CONTEXT_SUMMARY_INSTRUCTIONS in model.calls[1][0].text
+    preview = next(m for m in model.calls[-1] if isinstance(m, ToolMessage))
+    assert preview.tool_call_id == "large-result"
+    if input_limit == 6000:
+        assert "read_context_tool_result" in preview.text
+        assert len(preview.text) < len(result)
+    else:
+        assert preview.text == result
+    snapshot = await agent.aget_state(config)
+    assert snapshot.values["context_summary"]["through_message_id"] == "reply-1"
+    saved = next(m for m in snapshot.values["messages"] if isinstance(m, ToolMessage))
+    assert saved.text == result
+
+
+@pytest.mark.asyncio
+async def test_large_active_result_keeps_its_call_and_can_be_read_in_pages() -> None:
+    model = RecordingModel(
+        script=[
+            AIMessage(
+                content="",
+                tool_calls=[
+                    _tool_call(
+                        "read_context_tool_result",
+                        {"message_id": "result", "offset": 1000},
+                        "read-page",
+                    ),
+                ],
+            ),
+            AIMessage("Finished"),
+        ]
+    )
+    agent = _compile_agent(model, approval_enabled=False)
+    large_result = "x" * 2500 + "target evidence" + "x" * (UNKNOWN_INPUT_TOKENS * 2)
+    previous_plan = "Use the audit plan. " + "x" * 3200 + " Save as final-report.docx."
     history: list[BaseMessage] = [
+        HumanMessage("prepare the audit plan"),
+        AIMessage(previous_plan),
         HumanMessage("search the corpus"),
         AIMessage(
             content="",
             tool_calls=[_tool_call("search_documents", {"query": "corpus"}, "c-rag")],
         ),
-        ToolMessage(content=huge_result, tool_call_id="c-rag", name="search_documents"),
+        ToolMessage(
+            id="result",
+            content=large_result,
+            tool_call_id="c-rag",
+            name="search_documents",
+        ),
     ]
 
-    with pytest.raises(ChatTurnTooLargeError) as exc_info:
-        await _drive(agent, {"messages": history}, "t-tool-result-too-big")
+    await _drive(agent, {"messages": history}, "t-tool-result")
 
-    assert exc_info.value.actual_chars > _V2_MAX_HISTORY_CHARS
+    first = [m for m in model.calls[0] if not isinstance(m, SystemMessage)]
+    assert [m.content for m in first[:3]] == [
+        "prepare the audit plan",
+        previous_plan,
+        "search the corpus",
+    ]
+    call, tool_result = first[3:5]
+    assert isinstance(call, AIMessage) and call.tool_calls[0]["id"] == "c-rag"
+    assert isinstance(tool_result, ToolMessage) and tool_result.tool_call_id == "c-rag"
+    assert "read_context_tool_result" in tool_result.text
+    assert "target evidence" in model.calls[-1][-1].text
+    snapshot = await agent.aget_state({"configurable": {"thread_id": "t-tool-result"}})
     assert (
-        classify_terminal_failure(exc_info.value, "execution")
-        == TraceFailureCategory.CONTEXT_LIMIT
+        next(m for m in snapshot.values["messages"] if m.id == "result").content
+        == large_result
     )
-    assert model.calls == []
+    assert (
+        "search_documents"
+        not in snapshot.values["messages"][-1].response_metadata["tools"]
+    )
 
 
 class _RecordingKPIStore(BaseKPIStore):
@@ -951,7 +1177,6 @@ def _install_recording_kpi_writer() -> tuple[_RecordingKPIStore, KPIWriter]:
 async def test_current_turn_too_large_emits_a_kpi_counter() -> None:
     """
     `agent.turn_rejected_total` is the production signal for whether
-    `_V2_MAX_HISTORY_CHARS` is well-tuned (#2350) — same shape as the
     sibling `agent.tool_failed_total` counter in `ToolObservabilityMiddleware`
     (status/error_code/exception_type dims, `KPIActor(type="system")`), so it
     reaches Grafana through the same allow-listed labels without needing a
@@ -961,7 +1186,7 @@ async def test_current_turn_too_large_emits_a_kpi_counter() -> None:
     model = RecordingModel(script=[AIMessage(content="unreachable")])
     agent = _compile_agent(model, approval_enabled=False, kpi=kpi)
 
-    oversized = "x" * (_V2_MAX_HISTORY_CHARS + 1)
+    oversized = "x" * (UNKNOWN_INPUT_TOKENS * 2)
     with pytest.raises(ChatTurnTooLargeError):
         await _drive(agent, {"messages": [HumanMessage(oversized)]}, "t-kpi")
 
@@ -1446,10 +1671,13 @@ async def test_mixed_mistral_fragments_execute_and_pair_two_calls() -> None:
         "mistral-mixed-two-queries",
     )
 
-    assert [call["args"]["sql"] for call in invocations] == [
+    expected_queries = [
         "SELECT COUNT(*) FROM fake_fleet",
         "SELECT COUNT(*) FROM fake_vehicles",
     ]
+    assert Counter(call["args"]["sql"] for call in invocations) == Counter(
+        expected_queries
+    )
     messages = _update_messages(updates)
     recovered = [
         message
@@ -1457,6 +1685,7 @@ async def test_mixed_mistral_fragments_execute_and_pair_two_calls() -> None:
         if isinstance(message, AIMessage) and message.tool_calls
     ]
     assert len(recovered) == 1
+    assert [call["args"]["sql"] for call in recovered[0].tool_calls] == expected_queries
     call_ids = [call["id"] for call in recovered[0].tool_calls]
     result_ids = [
         message.tool_call_id for message in messages if isinstance(message, ToolMessage)

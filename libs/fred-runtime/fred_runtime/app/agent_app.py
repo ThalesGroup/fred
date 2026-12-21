@@ -97,6 +97,7 @@ from fred_core.history.history_schema import (
     ContentPolicyContext,
     HitlRequestPart,
     HitlResponsePart,
+    MessagePart,
     TextPart,
     TraceFailureCategory,
 )
@@ -293,6 +294,8 @@ from fred_runtime.execution_errors import UserFacingExecutionError
 from fred_runtime.graph.graph_executor import GraphExecutor
 from fred_runtime.graph.graph_runtime import GraphRuntime
 from fred_runtime.model_routing import ModelProvider, RoutedChatModelFactory
+from fred_runtime.model_routing.authz import usable_model_capability_ids
+from fred_runtime.model_routing.contracts import ModelNotUsableError
 from fred_runtime.react.react_runtime import ReActRuntime
 from fred_runtime.runtime_support.authority import (
     AuthorityLostError,
@@ -300,6 +303,7 @@ from fred_runtime.runtime_support.authority import (
     RunStopError,
 )
 from fred_runtime.runtime_support.checkpoints import (
+    CONTEXT_COMPACTED_STATUS,
     CheckpointWriteObservation,
     active_checkpoint_write,
     active_managed_checkpoint_session,
@@ -310,6 +314,13 @@ from fred_runtime.runtime_support.checkpoints import (
 )
 from fred_runtime.runtime_support.content_policy import (
     content_policy_error_from_exception,
+)
+from fred_runtime.runtime_support.context_operations import (
+    ContextReplyUnavailable,
+    ContextSummaryUnavailable,
+    ConversationContextRequest,
+    ConversationContextUsage,
+    operate_conversation_context,
 )
 from fred_runtime.runtime_support.conversation_editing import (
     EDITING_VERSIONS_KEY,
@@ -335,7 +346,10 @@ from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
     parse_batched_human_answers,
 )
-from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
+from fred_runtime.runtime_support.sql_checkpointer import (
+    CheckpointHeadChanged,
+    FredSqlCheckpointer,
+)
 from fred_runtime.runtime_support.turn_steering import turn_messages
 from fred_runtime.skills.catalog import PlatformSkills
 
@@ -651,6 +665,7 @@ def _build_chat_model_factory(config: AgentPodConfig) -> ChatModelFactoryPort:
         resolver=ModelRoutingResolver(policy),
         catalog=catalog,
         catalog_verified=catalog_verified,
+        context_compaction_threshold_percent=config.ai.context_compaction_threshold_percent,
     )
 
 
@@ -3178,6 +3193,120 @@ async def _authorize_and_resolve(
     return internal_req, target
 
 
+async def _operate_managed_context(
+    body: ConversationContextRequest,
+    request: RuntimeExecuteRequest,
+    target: _ResolvedExecutionTarget,
+    container: PodApplicationContext,
+    *,
+    commit_before: float | None,
+) -> ConversationContextUsage:
+    """Resolve the authorized model and operate on its own checkpoint."""
+    category = target.definition.execution_category
+    graph_compaction = (
+        isinstance(target.definition, GraphAgentDefinition)
+        and target.definition.context_compaction_enabled
+    )
+    if (
+        category not in (ExecutionCategory.REACT, ExecutionCategory.DEEP)
+        and not graph_compaction
+    ):
+        raise HTTPException(404, "react_context_unavailable")
+    config = get_runtime_context().config
+    checkpointer = config.checkpointer
+    factory = config.chat_model_factory
+    if not isinstance(checkpointer, FredSqlCheckpointer) or not isinstance(
+        factory, RoutedChatModelFactory
+    ):
+        raise HTTPException(404, "react_context_unavailable")
+
+    user_id = request.effective_user_id() or "unknown"
+    session_id = request.effective_session_id()
+    history = config.history_store
+    if session_id:
+        if not isinstance(history, PostgresHistoryStore):
+            raise HTTPException(404, "react_context_unavailable")
+        instance_id = await history.session_agent_instance_id(
+            session_id, user_id=user_id
+        )
+        if instance_id is None:
+            session_id = None
+        elif instance_id != body.agent_instance_id:
+            raise HTTPException(409, "session_agent_mismatch")
+    team_id = target.team_id or request.effective_team_id()
+    ids = (
+        await usable_model_capability_ids(config.rebac_engine, team_id)
+        if team_id
+        else None
+    )
+    binding = BoundRuntimeContext(
+        runtime_context=(request.runtime_context or RuntimeContext()).model_copy(
+            update={
+                "agent_instance_id": body.agent_instance_id,
+                "session_id": session_id,
+            }
+        ),
+        portable_context=PortableContext(
+            request_id=str(current_context().get("request_id") or uuid4()),
+            correlation_id=str(current_context().get("correlation_id") or uuid4()),
+            actor=user_id,
+            tenant="default",
+            environment=PortableEnvironment.DEV,
+            session_id=session_id,
+            user_id=user_id,
+            team_id=team_id,
+            agent_id=target.definition.agent_id,
+        ),
+        usable_model_ids=tuple(ids) if ids is not None else None,
+        platform_chat_model_binding=target.platform_chat_model_binding,
+        pod_chat_default_profile_id=target.pod_chat_default_profile_id,
+        platform_chat_model_fallback=target.platform_chat_model_fallback,
+        pod_chat_fallback_profile_id=target.pod_chat_fallback_profile_id,
+        confirmed_removed_chat_profiles=target.confirmed_removed_chat_profiles,
+        team_disabled_model_ids=target.team_disabled_model_ids,
+        recommended_chat_profile_id=target.tuning.recommended_chat_profile_id
+        if target.tuning
+        else None,
+    )
+    try:
+        model, _ = factory.build_for_chat(definition=target.definition, binding=binding)
+        deep_backend = None
+        if category == ExecutionCategory.DEEP:
+            filesystem = _build_conversation_filesystem(binding)
+            if filesystem is None:
+                raise HTTPException(404, "react_context_unavailable")
+            deep_backend, _ = build_conversation_filesystem(filesystem)
+        return await operate_conversation_context(
+            checkpointer,
+            model,
+            binding,
+            compact=body.compact,
+            deep_backend=deep_backend,
+            graph_agent_instance_id=body.agent_instance_id
+            if graph_compaction
+            else None,
+            commit_before=commit_before,
+            kpi=container.get_kpi_writer(),
+            tracer=build_default_tracer() if body.compact else None,
+            mark_compacted=partial(
+                history.mark_context_compacted_after_reply,
+                session_id=session_id,
+                user_id=user_id,
+                agent_instance_id=body.agent_instance_id,
+            )
+            if body.compact and session_id and isinstance(history, PostgresHistoryStore)
+            else None,
+        )
+    except (CheckpointHeadChanged, ManagedSessionWriteBusy) as exc:
+        raise HTTPException(409, "context_busy") from exc
+    except ContextReplyUnavailable as exc:
+        raise HTTPException(409, "context_reply_unavailable") from exc
+    except ContextSummaryUnavailable as exc:
+        raise HTTPException(502, "context_summary_unavailable") from exc
+    except ModelNotUsableError as exc:
+        raise HTTPException(403, "context_model_unavailable") from exc
+
+
 def _validate_resolved_team(
     request: RuntimeExecuteRequest,
     resolved_team_id: str | None,
@@ -3791,11 +3920,15 @@ class _HistoryRanker:
             if payload.get("message_id") == self.pending_message_id:
                 return _HistoryPositions(row=self.opening_rank)
             return _HistoryPositions(row=self._take())
-        if kind == "status" and isinstance(payload.get("skill_load"), dict):
-            load_id = payload["skill_load"].get("load_id")
-            if isinstance(load_id, str) and load_id not in self.skill_load_ids:
-                self.skill_load_ids.add(load_id)
+        if kind == "status":
+            if payload.get("status") == CONTEXT_COMPACTED_STATUS:
                 return _HistoryPositions(row=self._take())
+            load = payload.get("skill_load")
+            if isinstance(load, dict):
+                load_id = load.get("load_id")
+                if isinstance(load_id, str) and load_id not in self.skill_load_ids:
+                    self.skill_load_ids.add(load_id)
+                    return _HistoryPositions(row=self._take())
         if kind in ("tool_call", "tool_result", "node_error") or (
             kind == "execution_error" and payload.get("support_error_ref")
         ):
@@ -4082,6 +4215,7 @@ async def _write_turn_history(
     allow_publication: bool = True,
     turn_options: Mapping[str, Mapping[str, Any]] | None = None,
     continue_exchange: bool = False,
+    compaction_committed: bool = False,
 ) -> int | None:
     """
     Persist one agent turn to the history store.
@@ -4293,6 +4427,13 @@ async def _write_turn_history(
         pending_message_id=pending_message_id,
         previously_pending_occurrence_ids=previously_pending_occurrence_ids,
     )
+    # A stopped stream can close after the checkpoint commits and before its status is sent.
+    if compaction_committed and not any(
+        payload.get("kind") == "status"
+        and payload.get("status") == CONTEXT_COMPACTED_STATUS
+        for payload in payloads
+    ):
+        payloads = [*payloads, {"kind": "status", "status": CONTEXT_COMPACTED_STATUS}]
     final_payload: dict[str, Any] | None = None
     for payload in payloads:
         kind = payload.get("kind")
@@ -4308,24 +4449,28 @@ async def _write_turn_history(
             if observe_saved_rank and isinstance(rank_value, int):
                 delivered_rank = max(delivered_rank or 0, rank_value)
             continue
-        elif kind == "status" and isinstance(payload.get("skill_load"), dict):
-            from fred_sdk.contracts.skills import SkillLoadAttribution
+        elif kind == "status" and positions.row is not None:
+            status_parts: list[MessagePart] = []
+            if payload.get("status") == CONTEXT_COMPACTED_STATUS:
+                status_metadata = ChatMetadata(context_compaction="automatic")
+            else:
+                from fred_sdk.contracts.skills import SkillLoadAttribution
 
-            attribution = SkillLoadAttribution.model_validate(payload["skill_load"])
-            if positions.row is None:
-                continue
+                attribution = SkillLoadAttribution.model_validate(payload["skill_load"])
+                status_parts.append(TextPart(text=attribution.name))
+                status_metadata = ChatMetadata.model_validate(
+                    {"extras": {"skill_load": attribution.model_dump(mode="json")}}
+                )
             messages.append(
                 ChatMessage(
                     session_id=session_id,
                     exchange_id=exchange_id,
-                    rank=positions.require_row(),
+                    rank=positions.row,
                     timestamp=datetime.now(timezone.utc),
                     role=Role.system,
                     channel=Channel.system_note,
-                    parts=[TextPart(text=attribution.name)],
-                    metadata=ChatMetadata.model_validate(
-                        {"extras": {"skill_load": attribution.model_dump(mode="json")}}
-                    ),
+                    parts=status_parts,
+                    metadata=status_metadata,
                 )
             )
         elif kind == "tool_call":
@@ -4794,9 +4939,19 @@ def _parse_turn_outcome(
     error = next(
         (p for p in reversed(payloads) if p.get("kind") == "execution_error"), None
     )
-    token_usage: dict[str, Any] | None = final.get("token_usage") if final else None
+    usage_event = final or next(
+        (
+            p
+            for p in payloads
+            if p.get("kind") == "awaiting_human" and p.get("token_usage")
+        ),
+        None,
+    )
+    token_usage: dict[str, Any] | None = (
+        usage_event.get("token_usage") if usage_event else None
+    )
     return _TurnOutcome(
-        model_name=final.get("model_name") if final else None,
+        model_name=usage_event.get("model_name") if usage_event else None,
         finish_reason="error"
         if error is not None
         else ((final.get("finish_reason") or "") if final else ""),
@@ -5417,6 +5572,9 @@ async def _stream(
                         and (checkpoint is None or not checkpoint.failed),
                         turn_options=request.turn_options,
                         continue_exchange=request.interrupted_action == "continue",
+                        compaction_committed=bool(
+                            checkpoint and checkpoint.context_compacted
+                        ),
                     )
                 )
 
@@ -6375,8 +6533,6 @@ async def _iterate_runtime_event_payloads_inner(
     # teamless request.
     usable_model_ids: tuple[str, ...] | None = None
     if resolved_team_id is not None:
-        from ..model_routing import usable_model_capability_ids
-
         rebac = get_runtime_context().config.rebac_engine
         ids = await usable_model_capability_ids(rebac, resolved_team_id)
         usable_model_ids = tuple(ids) if ids is not None else None
@@ -8875,6 +9031,48 @@ def _build_agent_router(
         else:
             deleted = await cp.adelete_thread(session_id)
         return {"deleted": deleted}
+
+    @router.post(
+        "/context",
+        operation_id="conversation_context",
+        dependencies=[Depends(_declare_grant_parameters)],
+    )
+    async def conversation_context(
+        body: ConversationContextRequest,
+        http_request: Request,
+        authenticated_user: KeycloakUser | AssertedUser | None = Depends(
+            _execution_subject
+        ),
+        container: PodApplicationContext = Depends(get_pod_container),
+    ) -> ConversationContextUsage:
+        """Inspect or compact a supported managed session without starting a chat turn."""
+        commit_before = time.monotonic() + 30 if body.compact else None
+        if body.compact and not body.session_id:
+            raise HTTPException(422, "context_session_required")
+        try:
+            request = body.execution_target()
+        except ValueError as exc:
+            raise HTTPException(422, "invalid_context_request") from exc
+        access_token = (
+            http_request.headers.get("Authorization", "")
+            .removeprefix("Bearer ")
+            .strip()
+            or None
+        )
+        _, target = await _authorize_and_resolve(
+            request,
+            authenticated_user=authenticated_user,
+            container=container,
+            registry=registry,
+            access_token=access_token,
+            capability_registry=_capability_registry_of(http_request),
+        )
+        try:
+            return await _operate_managed_context(
+                body, request, target, container, commit_before=commit_before
+            )
+        finally:
+            _discard_run_record(target.credential_provider)
 
     @router.post(
         "/execute",

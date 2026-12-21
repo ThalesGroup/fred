@@ -17,8 +17,11 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
+from contextvars import ContextVar
+from dataclasses import dataclass
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.messages import BaseMessage
 
 from fred_runtime.common.session_vision import (
@@ -32,7 +35,18 @@ from fred_runtime.common.session_vision import (
     without_image_descriptions,
 )
 from fred_runtime.react.react_tool_binding import is_builtin_read_image
-from fred_runtime.support.tool_loop import total_char_len
+from fred_runtime.support.tool_loop import ChatTurnTooLargeError, total_char_len
+
+
+@dataclass
+class VisionRequestRetry:
+    used: bool = False
+
+
+# LangChain can run compaction in a child task of the vision middleware.
+vision_request_retry: ContextVar[VisionRequestRetry | None] = ContextVar(
+    "vision_request_retry", default=None
+)
 
 
 class VisionAttachmentsMiddleware(AgentMiddleware):
@@ -44,6 +58,7 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
         vision: SessionVision | None = None,
         max_history_chars: int | None = None,
         include_turn_images: bool = True,
+        retry_context_overflow: bool = False,
     ) -> None:
         super().__init__()
         if vision is None:
@@ -53,6 +68,7 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
         self._vision = vision
         self._max_history_chars = max_history_chars
         self._include_turn_images = include_turn_images
+        self._retry_context_overflow = retry_context_overflow
 
     async def reserved_chars(self, messages: Sequence[BaseMessage] = ()) -> int:
         return images_chars(
@@ -101,6 +117,8 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
         tools = request.tools
         if self._vision.covers_all_readable(images):
             tools = [tool for tool in tools if not is_builtin_read_image(tool)]
+        retry = VisionRequestRetry() if self._retry_context_overflow else None
+        retry_scope = vision_request_retry.set(retry)
         try:
             return await handler(
                 request.override(
@@ -111,7 +129,20 @@ class VisionAttachmentsMiddleware(AgentMiddleware):
                     else None,
                 )
             )
-        except Exception as exc:
-            if not self._vision.retry_without_images(exc, images):
+        except ChatTurnTooLargeError:
+            if retry is None:
                 raise
+            self._vision.release()
             return await handler(request)
+        except Exception as exc:
+            if retry is not None and retry.used:
+                raise
+            if retry is not None and isinstance(exc, ContextOverflowError):
+                self._vision.release()
+            elif not self._vision.retry_without_images(exc, images):
+                raise
+            if retry is not None:
+                retry.used = True
+            return await handler(request)
+        finally:
+            vision_request_retry.reset(retry_scope)

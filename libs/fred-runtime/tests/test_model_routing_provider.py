@@ -39,8 +39,10 @@ real to check against.
 
 from __future__ import annotations
 
+import httpx
 import pytest
 from fred_core.common import ModelConfiguration
+from fred_runtime.model_routing.catalog import ModelCatalog
 from fred_runtime.model_routing.contracts import (
     ModelCapability,
     ModelNotUsableError,
@@ -51,11 +53,17 @@ from fred_runtime.model_routing.contracts import (
     ModelSelectionSource,
     TeamRoutingProfileDriftError,
 )
-from fred_runtime.model_routing.provider import ModelProvider, RoutedChatModelFactory
+from fred_runtime.model_routing.provider import (
+    ModelProvider,
+    RoutedChatModelFactory,
+    _react_input_limit,
+)
 from fred_runtime.model_routing.resolver import ModelRoutingResolver
+from fred_runtime.runtime_support.context_compaction import compaction_threshold_percent
 from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
+    REACT_INPUT_LIMIT_METADATA,
 )
 from fred_runtime.support.reasoning_replay import replays_native_reasoning
 from fred_sdk.contracts.capability.manifest import model_capability_id
@@ -67,6 +75,7 @@ from fred_sdk.contracts.context import (
     RuntimeContext,
 )
 from fred_sdk.contracts.models import AgentDefinition, ExecutionCategory
+from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, ToolMessage
@@ -184,6 +193,136 @@ def _factory(
     *, resolver: object, provider: ModelProvider | None = None
 ) -> RoutedChatModelFactory:
     return RoutedChatModelFactory(resolver=resolver, provider=provider)  # type: ignore[arg-type]
+
+
+def test_routed_model_carries_the_pod_compaction_threshold() -> None:
+    factory = RoutedChatModelFactory(
+        resolver=ModelRoutingResolver(_policy()),
+        provider=_RecordingProvider(),
+        context_compaction_threshold_percent=42,
+    )
+    for model_factory in (factory, factory.with_provider(_RecordingProvider())):
+        result, _ = model_factory.build_for_chat(
+            definition=_agent_definition(), binding=_binding()
+        )
+        assert compaction_threshold_percent(result) == 42
+
+
+def test_routed_model_uses_the_smaller_served_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _ProviderWithNativeProfile(_RecordingProvider):
+        def build_model(self, model_config, *, capability):
+            return FakeListChatModel(
+                responses=["ok"], profile={"max_input_tokens": 128_000}
+            )
+
+    monkeypatch.setenv("OPENAI_API_KEY", "offline-test")
+    manual = _profile("manual", name="same-wire-name").model_copy(
+        update={"context_window_tokens": 128_000, "max_output_tokens": 2048}
+    )
+    matching = manual.model_copy(
+        update={
+            "model": _model_config(
+                name="same-wire-name",
+                settings={"base_url": "https://gateway.example/v1/"},
+            )
+        }
+    )
+    other = manual.model_copy(
+        update={
+            "profile_id": "unrelated-endpoint",
+            "model": _model_config(
+                name="same-wire-name", settings={"base_url": "https://other.example/v1"}
+            ),
+        }
+    )
+    catalog = ModelCatalog.model_validate(
+        {
+            "profiles": (matching, other),
+            "default_profile_by_capability": {"chat": "manual"},
+            "discovery": [
+                {"source_id": "gateway", "base_url": "https://gateway.example/v1"}
+            ],
+        }
+    ).resolve_discovery(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": "same-wire-name",
+                            "max_model_len": 32_768,
+                            "max_input_tokens": 30_000,
+                            "max_output_tokens": 2048,
+                        },
+                    ]
+                },
+            )
+        )
+    )
+    factory = RoutedChatModelFactory(
+        resolver=ModelRoutingResolver(catalog.to_policy()),
+        provider=_ProviderWithNativeProfile(),
+        catalog=catalog,
+    )
+    model, _ = factory.build_for_chat(
+        definition=_agent_definition(), binding=_binding()
+    )
+    assert (model.metadata or {}).get(REACT_INPUT_LIMIT_METADATA) == 30_000
+    assert model.profile == {"max_input_tokens": 128_000}
+    other_model, _ = factory.build_for_chat(
+        definition=_agent_definition(),
+        binding=_binding(),
+        profile_id="unrelated-endpoint",
+    )
+    assert (other_model.metadata or {}).get(REACT_INPUT_LIMIT_METADATA) == 125_952
+    binding = ModelBinding.model_validate(
+        {
+            "provider": "openai",
+            "name": "same-wire-name",
+            "settings": {"base_url": "https://gateway.example/v1"},
+        }
+    )
+    forced_model, selection = factory.build_for_chat(
+        definition=_agent_definition(),
+        binding=_binding(platform_chat_model_binding=binding),
+    )
+    assert selection.source == ModelSelectionSource.PLATFORM_BINDING
+    assert (forced_model.metadata or {}).get(REACT_INPUT_LIMIT_METADATA) == 30_000
+
+
+def test_nominal_token_limit_is_not_used_for_a_gateway_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("OPENAI_API_BASE", raising=False)
+    monkeypatch.setenv("OPENAI_BASE_URL", "https://gateway.invalid/v1")
+    openai_model = ChatOpenAI(
+        model="gpt-4.1-mini",
+        api_key=SecretStr("offline-test"),
+        profile={"max_input_tokens": 1_047_576},
+    )
+    assert (
+        _react_input_limit(openai_model, _model_config(name="gpt-4.1-mini"), None)
+        is None
+    )
+
+    monkeypatch.delenv("ANTHROPIC_API_URL", raising=False)
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "https://gateway.invalid")
+    claude = ChatAnthropic(
+        model_name="claude-sonnet-4-6",
+        api_key=SecretStr("offline-test"),
+        profile={"max_input_tokens": 1_000_000},
+        timeout=None,
+        stop=None,
+    )
+    assert (
+        _react_input_limit(
+            claude, _model_config(provider="anthropic", name="claude-sonnet-4-6"), None
+        )
+        is None
+    )
 
 
 def test_mistral_replay_is_selected_per_profile_on_a_shared_model() -> None:

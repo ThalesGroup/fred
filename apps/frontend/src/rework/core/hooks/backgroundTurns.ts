@@ -52,6 +52,7 @@ export type LiveTurn = {
   /** Null while detached; `messages` is then the turn's own copy of the thread. */
   host: TurnHost | null;
   messages: ChatMessage[];
+  contextCompacting?: boolean;
   /** The turn ended on a question for the user (human input or interrupted run). */
   awaitingInput?: boolean;
   waitingForContentExplanation?: boolean;
@@ -130,6 +131,21 @@ export type TurnStatus = "running" | "awaiting_input" | null;
 export function useTurnStatus(sessionId: string): TurnStatus {
   return useSyncExternalStore(subscribeRunning, () =>
     running.has(sessionId) ? "running" : awaitingInput.has(sessionId) ? "awaiting_input" : null,
+  );
+}
+
+export function setTurnContextCompacting(turn: LiveTurn, compacting: boolean): void {
+  if (running.get(turn.sessionId) !== turn || Boolean(turn.contextCompacting) === compacting) return;
+  turn.contextCompacting = compacting;
+  notifyRunning();
+}
+
+/** Live progress in this tab, including detached turns. */
+export function useTurnContextCompacting(sessionId: string | null): boolean {
+  return useSyncExternalStore(
+    subscribeRunning,
+    () => sessionId !== null && Boolean(running.get(sessionId)?.contextCompacting),
+    () => false,
   );
 }
 

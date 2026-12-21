@@ -713,6 +713,13 @@ class ConversationTurn(FrozenModel):
     agent_name: str | None = None
 
 
+class ConversationMemorySummary(FrozenModel):
+    """Summary of completed exchanges retained in a graph checkpoint."""
+
+    text: str
+    summarized_turns: int = Field(gt=0)
+
+
 class ConversationalState(BaseModel):
     """
     Opt-in mixin that grants a graph state class cross-turn memory.
@@ -728,6 +735,19 @@ class ConversationalState(BaseModel):
     """
 
     conversation_history: tuple[ConversationTurn, ...] = ()
+    conversation_summary: ConversationMemorySummary | None = None
+
+    def conversation_context_turns(self) -> tuple[ConversationTurn, ...]:
+        """Carry the summary as labeled context when seeding another agent."""
+        if self.conversation_summary is None:
+            return self.conversation_history
+        return (
+            ConversationTurn(
+                user_message="[Summary of earlier completed exchanges]",
+                agent_response=self.conversation_summary.text,
+            ),
+            *self.conversation_history,
+        )
 
 
 class PortableEnvironment(str, Enum):

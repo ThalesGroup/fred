@@ -102,6 +102,12 @@ from fred_runtime.common.session_vision import (
 )
 from fred_runtime.model_routing.provider import RoutedChatModelFactory
 from fred_runtime.runtime_support.authority import RunStopError
+from fred_runtime.runtime_support.checkpoints import (
+    CONTEXT_COMPACTED_STATUS,
+    CONTEXT_COMPACTION_PROGRESS,
+    active_checkpoint_write,
+)
+from fred_runtime.runtime_support.context_compaction import ContextSummaryUsage
 
 # Everything imported from `react_langchain_adapter` below is SDK-bound glue.
 # Read it as one boundary:
@@ -121,6 +127,7 @@ from fred_runtime.skills.catalog import PlatformSkills, build_skills_middleware
 from fred_runtime.support.reasoning_replay import with_openai_reasoning
 from fred_runtime.support.thinking import content_to_text
 
+from .middleware.context_compaction import read_context_tool_result
 from .middleware.tool_call_recovery import (
     MAX_TOOL_CALL_RECOVERY_CHARS,
     MAX_TOOL_CALL_RECOVERY_NAME_CHARS,
@@ -553,6 +560,25 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
             phase_timer_ctx = nullcontext()
 
         sequence = 0
+        compaction_reported = False
+
+        def committed_compaction_notices() -> tuple[StatusRuntimeEvent, ...]:
+            nonlocal sequence, compaction_reported
+            observation = active_checkpoint_write.get()
+            if (
+                compaction_reported
+                or observation is None
+                or observation.thread_id != config.session_id
+                or not observation.context_compacted
+            ):
+                return ()
+            compaction_reported = True
+            notice = StatusRuntimeEvent(
+                sequence=sequence, status=CONTEXT_COMPACTED_STATUS
+            )
+            sequence += 1
+            return (notice,)
+
         last_assistant_message: ReActMessage | None = None
         collected_sources: tuple[VectorSearchHit, ...] = ()
         collected_ui_parts: tuple[UiPart, ...] = ()
@@ -729,6 +755,14 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
             closed = _close_model_native_thought(conclusion="Error")
             if closed is not None:
                 events.append(closed)
+            events.extend(committed_compaction_notices())
+            return events
+
+        def _complete_model_events() -> list[RuntimeEvent]:
+            # The answer may arrive as a complete message without a text delta.
+            closed = _close_model_native_thought()
+            events: list[RuntimeEvent] = [closed] if closed is not None else []
+            events.extend(committed_compaction_notices())
             return events
 
         def observe_model_call(call_usage: dict[str, int] | None) -> None:
@@ -799,21 +833,24 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                     break
                 mode, update = _split_stream_event_mode(raw_event)
 
-                if mode == "custom" and (
-                    isinstance(update, SteeredUserMessageRuntimeEvent)
-                    or isinstance(update, StatusRuntimeEvent)
-                    and update.skill_load is not None
-                ):
-                    yield update.model_copy(update={"sequence": sequence})
-                    sequence += 1
+                if mode == "custom":
+                    if isinstance(update, ContextSummaryUsage):
+                        total_token_usage = _sum_token_usage(
+                            total_token_usage, update.usage
+                        )
+                    elif isinstance(update, SteeredUserMessageRuntimeEvent) or (
+                        isinstance(update, StatusRuntimeEvent)
+                        and (
+                            update.skill_load is not None
+                            or update.status == CONTEXT_COMPACTION_PROGRESS
+                        )
+                    ):
+                        yield update.model_copy(update={"sequence": sequence})
+                        sequence += 1
                     continue
 
                 if mode == "messages":
-                    # Token usage is deliberately not read here: "updates" mode
-                    # (below) delivers the same completed AIMessage exactly
-                    # once per model call and is the sole accumulation point —
-                    # also reading it from these streaming chunks would double
-                    # -count every call into total_token_usage.
+                    # The completed model message in "updates" carries usage once.
                     model_name, _, finish_reason = _runtime_metadata_from_stream_event(
                         update
                     )
@@ -1174,12 +1211,8 @@ class _TransportBackedReActExecutor(Executor[ReActInput, ReActOutput]):
                             sanitize_tool_name=_sanitize_tool_name,
                         )
 
-            # Close a model-native reasoning block that never saw answer text
-            # (e.g. the answer arrived via an updates AIMessage, not a delta).
-            closed = _close_model_native_thought()
-            if closed is not None:
-                yield closed
-
+            for event in _complete_model_events():
+                yield event
             if awaiting_requests:
                 for index, request in enumerate(awaiting_requests):
                     yield AwaitingHumanRuntimeEvent(
@@ -1498,7 +1531,7 @@ class ReActRuntime(AgentRuntime[ReActAgentDefinition, ReActInput, ReActOutput]):
             binding=binding,
             services=self.services,
             runtime_class_name=type(self).__name__,
-            available_tool_names=available_tool_names,
+            available_tool_names=(*available_tool_names, read_context_tool_result.name),
             model_name=_extract_model_name_from_object(self._model),
         )
 

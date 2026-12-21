@@ -79,7 +79,6 @@ class _RecordingTracer(Tracer):
         parent: Span | None = None,
         **kwargs: object,
     ) -> Span:
-        del parent
         span = _RecordingSpan()
         self.calls.append(
             {
@@ -87,6 +86,7 @@ class _RecordingTracer(Tracer):
                 "context": context,
                 "attributes": dict(attributes or {}),
                 "span": span,
+                "parent": parent,
             }
         )
         return span

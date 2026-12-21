@@ -78,6 +78,7 @@ security:
 
 ai:
   knowledge_flow_url: "http://localhost:8111/knowledge-flow/v1"
+  context_compaction_threshold_percent: 85
   timeout:
     connect: 20
     read: 60

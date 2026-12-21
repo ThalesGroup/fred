@@ -992,6 +992,20 @@
       "previewEmpty": "This prompt is empty.",
       "previewError": "This prompt cannot be shown. It may have been deleted, or you may no longer have access to it."
     },
+    "contextUsage": {
+      "label": "Context window",
+      "detail": "{{used}} k used of {{budget}} k ({{remaining}} remaining)",
+      "hint": "Estimated size of the history kept for the next reply. Compaction can free up space.",
+      "automaticProgress": "Automatic compaction in progress...",
+      "manualProgress": "Manual compaction in progress...",
+      "automaticNotice": "Context compacted automatically",
+      "manualNotice": "Context compacted manually",
+      "alreadyCompact": "There is no earlier context to compact",
+      "busy": "Wait until the current turn or approval finishes",
+      "replyUnavailable": "Compaction requires a saved reply with a checkpoint",
+      "unavailable": "Context compaction is unavailable in this conversation",
+      "failed": "The conversation context could not be compacted"
+    },
     "commandMenu": {
       "ariaLabel": "Available commands",
       "sections": {
@@ -1004,6 +1018,7 @@
       "actions": {
         "new": "New conversation with the same agent",
         "fork": "Branch from the latest reply",
+        "compact": "Compact this conversation's context",
         "clear": "Delete this conversation and start over"
       },
       "loading": "Loading commands…",
@@ -1046,8 +1061,13 @@
       "received_other": "{{count, number}} tokens received",
       "sent_one": "{{count, number}} token sent",
       "sent_other": "{{count, number}} tokens sent",
-      "total_one": "Total: {{count, number}} token",
-      "total_other": "Total: {{count, number}} tokens"
+      "total_one": "{{count, number}} token processed",
+      "total_other": "{{count, number}} tokens processed",
+      "input": "Input {{count, number}}",
+      "inputWithCache": "Input {{count, number}} (including {{cached, number}} cached)",
+      "output": "Output {{count, number}}",
+      "breakdownUnavailable": "The input and output breakdown is incomplete for this total.",
+      "totalHint": "Cumulative tokens processed across the model calls recorded in this conversation. History counts each time it is sent."
     },
     "attachFiles": "Attach files",
     "attachmentChip": {
@@ -6832,7 +6852,7 @@
         },
         "menu": {
           "title": "The command list",
-          "body": "Prompts and skills are added to your message. With /, selecting /new, /fork or /clear under Commands runs it immediately. Deletion requires confirmation."
+          "body": "Prompts and skills are added to your message. With /, choosing /new, /fork or /clear runs it immediately. Deletion requires confirmation. When /compact is available, it summarizes earlier exchanges. The chat shows when compaction starts and finishes, whether you started it or it ran automatically. Hover over the ring to see how much space the retained history takes up."
         },
         "skill": {
           "title": "Use a skill",

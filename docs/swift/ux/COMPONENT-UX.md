@@ -6197,6 +6197,30 @@ approval steps. It never enters the runtime message queue. Stopping the turn
 or leaving the conversation drops the command. If the last checkpoint remains unavailable,
 show an error without falling back to an older reply.
 
+The composer displays a context usage ring when the ReAct, Deep or opted-in
+Graph session supports compaction. Hover or keyboard focus shows the estimated
+tokens in the retained history, the routed model's input budget and the
+percentage remaining. In a Graph conversation the estimate covers shared
+conversation memory that can be used by multiple workflow steps. Refresh
+at completed-turn boundaries, at a model change and after explicit compaction.
+Each result belongs to the conversation and model that requested it.
+The header shows tokens processed by adding the reported totals across the
+conversation's recorded model calls. The tooltip shows input and output when
+they reconcile with the recorded totals. Cache reads appear in the input row.
+Reply badges can estimate the input added by each turn. Cached prompt tokens
+still occupy input space in the context window.
+
+`/compact` runs in place on an idle conversation. While the summary runs, the
+thread shows a live status labeled automatic or manual, with a centered label
+between two thin lines across the message lane. The in-progress label uses a
+spinner and the primary color. A confirmed compaction uses a summary icon and
+a neutral text color. Successful manual compaction adds a notice after the
+latest reply. A committed automatic compaction adds a notice before the
+corresponding reply. These notices are
+part of the transcript and survive reload. Forking the reply before a manual
+compaction starts before its notice. The latest exchange, attachments and
+visible messages stay available.
+
 Clicking a conversation action or selecting it with `Enter` or `Tab` runs it
 immediately through the same handler as a typed command. Typing the complete
 name closes the menu and waits for submission, even when a longer prompt matches. Inline text

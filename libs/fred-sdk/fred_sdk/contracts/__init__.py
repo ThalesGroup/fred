@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     )
     from .context import (
         ConversationalState,
+        ConversationMemorySummary,
         ConversationTurn,
         GeoPart,
         LinkKind,
@@ -100,6 +101,7 @@ _LAZY: dict[str, str] = {
     "chat_part_kind": "fred_sdk.contracts.capability",
     # Conversational memory / context / UI parts
     "ConversationalState": "fred_sdk.contracts.context",
+    "ConversationMemorySummary": "fred_sdk.contracts.context",
     "ConversationTurn": "fred_sdk.contracts.context",
     "GeoPart": "fred_sdk.contracts.context",
     "LinkKind": "fred_sdk.contracts.context",
@@ -164,6 +166,7 @@ __all__ = [
     "UploadedFile",
     "chat_part_kind",
     # Conversational memory
+    "ConversationMemorySummary",
     "ConversationTurn",
     "ConversationalState",
     # Context / UI parts

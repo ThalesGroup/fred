@@ -280,9 +280,6 @@
   }
 }
 
-/* Conversation-wide billed total. Just the number: the per-message badges
-   carry the in/out breakdown, and repeating it here made the header a second
-   place to read the same decomposition (#2403). */
 .conversationTokens {
   min-width: 0;
   overflow: hidden;
@@ -293,6 +290,18 @@
   user-select: none;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.conversationTokenDetails {
+  display: grid;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-xs) var(--spacing-s);
+  max-inline-size: 34ch;
+}
+
+.conversationTokenHint {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
 }
 
 /* ── Conversation stage — positioning context for the outline rail ───────

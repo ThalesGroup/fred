@@ -43,15 +43,14 @@ from fred_runtime.react.middleware import (
     build_react_platform_middleware_frame,
 )
 from fred_runtime.react.react_runtime import ReActRuntime
-from fred_runtime.react.react_tool_loop import (
-    _V2_MAX_HISTORY_CHARS,
-    build_tool_loop_compiled_react_agent,
-)
+from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
 from fred_runtime.runtime_support.authority import (
     AuthorityLostError,
     DelegationUnavailableError,
     RunStopError,
 )
+from fred_runtime.runtime_support.context_compaction import _message_tokens
+from fred_runtime.runtime_support.llm_diagnostics import REACT_INPUT_LIMIT_METADATA
 from fred_runtime.support.thinking import content_to_text
 from fred_runtime.support.tool_loop import ChatTurnTooLargeError
 from fred_sdk.contracts.context import (
@@ -63,12 +62,14 @@ from fred_sdk.contracts.context import (
 )
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     BaseMessage,
     HumanMessage,
     SystemMessage,
+    ToolMessage,
 )
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langchain_core.tools import tool
@@ -732,7 +733,7 @@ def _photo(index: int) -> SessionImage:
 
 
 @pytest.mark.asyncio
-async def test_a_long_history_is_trimmed_to_leave_room_for_the_images() -> None:
+async def test_a_long_history_is_compacted_to_leave_room_for_the_images() -> None:
     history: list[BaseMessage] = []
     for turn in range(10):
         history += [
@@ -740,31 +741,55 @@ async def test_a_long_history_is_trimmed_to_leave_room_for_the_images() -> None:
             AIMessage(content=f"a{turn} " + "y" * 9_500),
         ]
     history.append(HumanMessage(content="And this photo?"))
-    without = ScriptedModel(script=[AIMessage(content="ok")])
+    budget = 175_000
+    without = ScriptedModel(
+        script=[AIMessage(content="ok")], profile={"max_input_tokens": budget}
+    )
     await _agent(without, FakeSource([]), InMemorySaver()).ainvoke(
         {"messages": history}, {"configurable": {"thread_id": "t-plain"}}
     )
     assert len(without.calls[0]) == len(history) + 1
 
-    model = ScriptedModel(script=[AIMessage(content="ok")])
+    model = ScriptedModel(
+        script=[
+            AIMessage(content="A summary of the earlier turns"),
+            AIMessage(content="ok"),
+        ],
+        profile={"max_input_tokens": budget},
+    )
     source = FakeSource([_photo(i) for i in range(5)])
     await _agent(model, source, InMemorySaver()).ainvoke(
         {"messages": history}, {"configurable": {"thread_id": "t-budget"}}
     )
-    sent = [m for m in model.calls[0] if not isinstance(m, SystemMessage)]
+    sent = [m for m in model.calls[-1] if not isinstance(m, SystemMessage)]
     assert len(sent) < len(history)
     humans = [m for m in sent if isinstance(m, HumanMessage)]
     assert len(_image_urls(humans[-1])) == 5
     assert all(not _image_urls(message) for message in humans[:-1])
-    reserved = 5 * image_chars(_png(1568, 1568))
-    text = sum(len(content_to_text(m.content)) for m in sent)
-    assert text + reserved <= _V2_MAX_HISTORY_CHARS
+    assert _message_tokens(model.calls[-1]) <= budget
 
 
 def _plan_image() -> SessionImage:
     return SessionImage(
         name="plan.png", document_uid="u-plan", data=_png(750, 100), mime="image/png"
     )
+
+
+@pytest.mark.asyncio
+async def test_token_budget_preserves_the_request_when_pixels_do_not_fit() -> None:
+    model = ScriptedModel(
+        script=[AIMessage("ok")],
+        profile={"max_input_tokens": 30_000},
+        metadata={REACT_INPUT_LIMIT_METADATA: 3_000},
+    )
+    await _agent(model, FakeSource([_plan_image()]), InMemorySaver()).ainvoke(
+        {"messages": [HumanMessage("What is in this image?")]},
+        {"configurable": {"thread_id": "t-small-vision-budget"}},
+    )
+    (call,) = model.calls
+    (question,) = [message for message in call if isinstance(message, HumanMessage)]
+    assert question.text == "What is in this image?"
+    assert _image_urls(question) == []
 
 
 async def _turn(
@@ -833,6 +858,64 @@ def _provider_error(status: int) -> Exception:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("has_completed_turn", "typed_overflow"),
+    [(False, False), (False, True), (True, False)],
+)
+async def test_context_overflow_with_pixels_retries_at_most_once(
+    has_completed_turn: bool,
+    typed_overflow: bool,
+) -> None:
+    class RejectingVisionModel(ScriptedModel):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            if not has_completed_turn and not any(_image_urls(m) for m in messages):
+                return super()._generate(messages, stop, run_manager, **kwargs)
+            self.calls.append(list(messages))
+            if typed_overflow:
+                raise ContextOverflowError("maximum context length")
+            provider_payload = {"error": {"code": "context_length_exceeded"}}
+            response = httpx.Response(
+                400,
+                request=httpx.Request(
+                    "POST", "https://model.invalid/v1/chat/completions"
+                ),
+                json=provider_payload,
+            )
+            raise openai.BadRequestError(
+                "maximum context length",
+                response=cast(Any, response),
+                body=provider_payload,
+            )
+
+    model = RejectingVisionModel(profile={"max_input_tokens": 30_000})
+    graph = _agent(model, FakeSource([_plan_image()]), InMemorySaver())
+    messages = [HumanMessage("What is in this image?")]
+    config = {"configurable": {"thread_id": "t-vision-overflow"}}
+    if has_completed_turn:
+        history = [
+            HumanMessage("Read the weather data"),
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "weather", "name": "get_weather", "args": {"city": "Lyon"}}
+                ],
+            ),
+            ToolMessage(content="x" * 8000, tool_call_id="weather"),
+            AIMessage("I have the weather data"),
+        ]
+        with pytest.raises(ContextOverflowError):
+            await graph.ainvoke({"messages": [*history, *messages]}, config)
+    else:
+        result = await graph.ainvoke({"messages": messages}, config)
+        assert result["messages"][-1].text == "done"
+
+    assert [
+        any(_image_urls(m) for m in call if isinstance(m, HumanMessage))
+        for call in model.calls
+    ] == [True, has_completed_turn]
+
+
+@pytest.mark.asyncio
 async def test_a_provider_refusing_the_images_gets_the_turn_without_pixels(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -864,6 +947,7 @@ def _run_stop() -> Exception:
     [
         *((_provider_error(status), True) for status in (401, 403, 429, 500, 503)),
         (_provider_error(400), False),  # nothing to drop
+        (ContextOverflowError("maximum context length"), True),
         (_run_stop(), True),  # never retried without pixels
     ],
 )

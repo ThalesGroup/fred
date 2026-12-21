@@ -131,6 +131,28 @@ class TestParseTurnOutcome:
         assert outcome.final_content is None
         assert outcome.finish_reason == ""
 
+    def test_hitl_usage_is_reported_for_the_completed_calls(self) -> None:
+        payloads = [
+            *_hitl_payloads()[:-1],
+            {
+                "kind": "awaiting_human",
+                "model_name": "model",
+                "token_usage": {
+                    "input_tokens": 60,
+                    "output_tokens": 20,
+                    "total_tokens": 80,
+                },
+            },
+            {"kind": "awaiting_human"},
+        ]
+        outcome = _parse_turn_outcome(payloads, time.monotonic())
+        assert outcome.model_name == "model"
+        assert outcome.token_usage == {
+            "input_tokens": 60,
+            "output_tokens": 20,
+            "total_tokens": 80,
+        }
+
     def test_total_ms_is_non_negative(self) -> None:
         ts = time.monotonic()
         outcome = _parse_turn_outcome([], ts)

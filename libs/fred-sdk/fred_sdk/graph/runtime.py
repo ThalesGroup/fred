@@ -35,6 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from ..contracts.context import (
     AgentInvocationResult,
     BoundRuntimeContext,
+    ConversationalState,
     ConversationTurn,
     InvocationScope,
     ToolInvocationResult,
@@ -207,14 +208,25 @@ class GraphNodeContext(Protocol):
     def emit_assistant_delta(self, delta: str) -> None:
         raise NotImplementedError()
 
+    @property
+    def conversation_memory(self) -> ConversationalState | None:
+        """The latest conversation memory, including any summary prepared in this node."""
+        return None
+
+    @property
+    def context_compaction_enabled(self) -> bool:
+        """Whether this graph uses token-based conversational memory."""
+        return False
+
     async def invoke_model(
         self,
         messages: list[BaseMessage],
         *,
         image_document_uids: Sequence[str] = (),
         include_turn_images: bool = False,
+        include_conversation_history: bool = False,
     ) -> BaseMessage:
-        """Include image references, or opt in to the user's new or selected images."""
+        """Optionally include the managed conversational memory before the current messages."""
         raise NotImplementedError()
 
     async def invoke_structured_model(
@@ -224,6 +236,7 @@ class GraphNodeContext(Protocol):
         *,
         image_document_uids: Sequence[str] = (),
         include_turn_images: bool = False,
+        include_conversation_history: bool = False,
     ) -> BaseModel:
         raise NotImplementedError()
 

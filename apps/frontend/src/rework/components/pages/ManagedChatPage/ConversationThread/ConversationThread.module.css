@@ -1,0 +1,38 @@
+.contextNotice {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: var(--spacing-s);
+  margin: 0;
+  min-block-size: var(--spacing-l);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small-emphasized);
+}
+
+.contextNotice::before,
+.contextNotice::after {
+  flex: 1;
+  background: var(--outline-variant);
+  min-inline-size: var(--spacing-2xs);
+  block-size: 1px;
+  content: "";
+}
+
+.contextNotice[data-in-progress="true"] {
+  color: var(--primary);
+}
+
+.contextNoticeLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  min-inline-size: 0;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.contextNoticeLabel > span {
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 16px;
+}

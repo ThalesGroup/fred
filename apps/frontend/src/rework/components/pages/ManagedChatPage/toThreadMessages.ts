@@ -56,6 +56,10 @@ function isPauseMetadata(m: ChatMessage): boolean {
   return m.channel === "system_note" && m.metadata?.extras?.pause_metadata === true;
 }
 
+function isAutomaticCompaction(message: ChatMessage): boolean {
+  return message.channel === "system_note" && message.metadata?.context_compaction === "automatic";
+}
+
 function hasLegacyPauseMetadata(m: ChatMessage): boolean {
   const metadata = m.metadata;
   return (
@@ -190,35 +194,8 @@ export function hitlResponseKey(choiceId: string): string | null {
   return null;
 }
 
-/**
- * What a turn genuinely ADDED, as opposed to what it was billed (#2403).
- *
- * Within a conversation the context only grows, so a turn's new input is the
- * context it ends with minus the context the PREVIOUS turn ended with. That
- * span covers the previous answer as it is re-sent, the new question, and the
- * growth from this turn's tool rounds. Everything else in the billed figure is
- * older history being re-sent — real cost, shown in the header, but not new.
- *
- * The anchor is the previous `contextTokens` ALONE — deliberately not
- * `+ output(T-1)`. Adding the previous turn's output assumes all of it comes
- * back in the next prompt, and it does not: reasoning tokens are counted in
- * `output_tokens` but dropped from replay (`checkpoint_hygiene.py` —
- * "reasoning from closed turns is dropped"). That over-subtracted by however
- * much the model had reasoned, understating the turn and, on a short answer
- * with a long reasoning block, driving the figure negative. Live case: a turn
- * whose two tool rows read +2254 and +332 displayed 2534 new input tokens —
- * the parts visibly exceeded the whole.
- *
- * The previous answer therefore counts as output when produced and as input
- * when re-sent. That is not double counting: both are real, at different
- * rates.
- *
- * `previousContextTokens` is `0` before the first turn (nothing in context
- * yet, so a first turn's whole prompt is genuinely new) and `null` once the
- * chain is broken by a turn that reported no `contextTokens` — there, the
- * honest answer is "unknown", and the caller falls back to the billed total
- * rather than subtracting a stale anchor and understating the turn.
- */
+// Compare the reported context at the ends of successive turns. Anchor the
+// delta to the previous input because replay can omit part of its output.
 export function marginalTokenUsage(
   contextTokens: number | null | undefined,
   billed: TokenUsage | null,
@@ -232,35 +209,26 @@ export function marginalTokenUsage(
     input_tokens: newInput,
     output_tokens: billed.output_tokens,
     total_tokens: newInput + billed.output_tokens,
-    // Deliberately no cache_read_tokens: caching is a property of a whole
-    // prompt, not of a delta. The header still reports it.
   };
 }
 
-/**
- * Conversation-level total for the chat header (#2403).
- *
- * Sums exactly what the per-message badges show, so the header reconciles with
- * the thread: a reader adding up the messages lands on the header figure.
- * Summing the provider's per-call usage there instead put 72 595 above two
- * messages reading 16 871 and 3 136 — the same parts-versus-whole mismatch
- * that made the per-tool badges unreadable, one level up.
- *
- * Because each turn's displayed input is `contextTokens(T) - contextTokens(T-1)`,
- * the sum telescopes to `contextTokens(last) + every output` — the tokens the
- * conversation actually holds.
- */
-export function conversationTokenTotals(messages: ThreadMessage[]): TokenUsage {
-  const total: TokenUsage = { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
+export function conversationTokenTotals(messages: ThreadMessage[]) {
+  const total: TokenUsage & { hasCompleteBreakdown: boolean } = {
+    input_tokens: 0,
+    output_tokens: 0,
+    total_tokens: 0,
+    hasCompleteBreakdown: true,
+  };
 
-  for (const message of messages) {
-    // Same fallback the badge applies: a turn with no marginal figure shows
-    // its billed one, so the header must add the same number the reader sees.
-    const shown = message.marginalTokenUsage ?? message.tokenUsage;
-    if (!shown) continue;
-    total.input_tokens += shown.input_tokens;
-    total.output_tokens += shown.output_tokens;
-    total.total_tokens += shown.total_tokens;
+  for (const { tokenUsage, cacheReadTokens, incompleteTokenBreakdown } of messages) {
+    if (!tokenUsage) continue;
+    total.input_tokens += tokenUsage.input_tokens;
+    total.output_tokens += tokenUsage.output_tokens;
+    total.total_tokens += tokenUsage.total_tokens;
+    total.hasCompleteBreakdown &&= !incompleteTokenBreakdown;
+    if (cacheReadTokens !== undefined) {
+      total.cache_read_tokens = (total.cache_read_tokens ?? 0) + cacheReadTokens;
+    }
   }
 
   return total;
@@ -411,7 +379,10 @@ export function toThreadMessages(
       });
     }
 
-    let traceMessages = msgs.filter((m) => isTraceChannel(m.channel) && !isPauseMetadata(m));
+    const contextCompactedBefore = msgs.some(isAutomaticCompaction);
+    let traceMessages = msgs.filter(
+      (m) => isTraceChannel(m.channel) && !isPauseMetadata(m) && !isAutomaticCompaction(m),
+    );
     const resolvedCallIds = new Set(
       traceMessages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_result" ? [p.call_id] : []))),
     );
@@ -554,21 +525,39 @@ export function toThreadMessages(
       }
     }
 
-    if (traceMessages.length > 0 || finalMessages.length > 0 || metadataMessages.length > 0 || streamingHere) {
+    if (
+      traceMessages.length > 0 ||
+      finalMessages.length > 0 ||
+      metadataMessages.length > 0 ||
+      contextCompactedBefore ||
+      streamingHere
+    ) {
       const sources: VectorSearchHit[] = [];
       const sourceKeys = new Set<string>();
       const uiParts: RawUiPart[] = [];
       const partKeys = new Set<string>();
       let tokenUsage: TokenUsage | null = null;
+      let incompleteTokenBreakdown = false;
+      let cacheReadTokens: number | undefined;
       let contextTokens: number | null = null;
       for (const message of metadataMessages) {
         const meta = message.metadata;
         if (meta?.token_usage) {
           const usage = meta.token_usage;
           tokenUsage ??= { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
-          tokenUsage.input_tokens += usage.input_tokens ?? 0;
-          tokenUsage.output_tokens += usage.output_tokens ?? 0;
-          tokenUsage.total_tokens += usage.total_tokens ?? 0;
+          const inputTokens = usage.input_tokens ?? 0;
+          const outputTokens = usage.output_tokens ?? 0;
+          const directionalTotal = inputTokens + outputTokens;
+          // History defaults omitted totals to zero.
+          const reportedTotal = usage.total_tokens || directionalTotal;
+          tokenUsage.input_tokens += inputTokens;
+          tokenUsage.output_tokens += outputTokens;
+          tokenUsage.total_tokens += reportedTotal;
+          incompleteTokenBreakdown ||= reportedTotal !== directionalTotal;
+          const cached = usage.cache_read_tokens;
+          if (cached != null && cached >= 0 && cached <= inputTokens) {
+            cacheReadTokens = (cacheReadTokens ?? 0) + cached;
+          }
         }
         if (typeof meta?.context_tokens === "number") {
           contextTokens = meta.context_tokens;
@@ -602,6 +591,10 @@ export function toThreadMessages(
         ),
         role: "assistant",
         forkExchangeId: typeof forkExchangeId === "string" ? forkExchangeId : lastFinal?.exchange_id,
+        ...(contextCompactedBefore ? { contextCompactedBefore } : {}),
+        ...(finalMessages.some((message) => message.metadata?.context_compacted_after === true)
+          ? { contextCompactedAfter: true }
+          : {}),
         ...(forkFinalRank != null && msgs.every((message) => message.rank <= forkFinalRank)
           ? { inheritedLocalDocuments }
           : {}),
@@ -612,6 +605,8 @@ export function toThreadMessages(
         sources,
         uiParts,
         tokenUsage,
+        incompleteTokenBreakdown,
+        cacheReadTokens,
         contextTokens,
         marginalTokenUsage: marginal,
       });

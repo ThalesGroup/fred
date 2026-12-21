@@ -36,6 +36,7 @@ from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 
 from .checkpoint_hygiene import CheckpointHygieneMiddleware
+from .context_compaction import ContextCompactionMiddleware
 from .current_date import CurrentDateMiddleware
 from .dynamic_prompt import DynamicPromptMiddleware
 from .hitl import FredHitlMiddleware
@@ -54,7 +55,7 @@ def build_react_platform_middleware_frame(
     available_tool_names: Collection[str],
     tracer: TracerPort | None,
     kpi: BaseKPIWriter | None,
-    max_history_messages: int | None,
+    max_history_messages: int | None = None,
     max_history_chars: int | None = None,
     max_tool_calls_per_turn: int | None = None,
     tool_call_text_recovery_enabled: bool = True,
@@ -86,7 +87,9 @@ def build_react_platform_middleware_frame(
     if session_images is not None and not isinstance(session_images, SessionVision):
         session_images = SessionVision.for_binding(session_images, binding)
     vision = (
-        VisionAttachmentsMiddleware(vision=session_images) if session_images else None
+        VisionAttachmentsMiddleware(vision=session_images, retry_context_overflow=True)
+        if session_images
+        else None
     )
     frame: list[AgentMiddleware] = [
         CheckpointHygieneMiddleware(
@@ -115,6 +118,7 @@ def build_react_platform_middleware_frame(
         *skills_middleware,
         # --- CAPABILITY BLOCK INSERTION SLOT (#1973, RFC §5.3) ---
         *capability_middleware,
+        ContextCompactionMiddleware(binding=binding, kpi=kpi),
         # Just outside tracing on purpose: every retried attempt is then a real
         # span and a real latency sample, while hygiene, prompt and capability
         # middleware are computed once for the whole retried call.

@@ -115,6 +115,7 @@ class SessionHistoryRow(Base):
     agent_instance_id: Mapped[str | None] = mapped_column(String, nullable=True)
     parts_json: Mapped[list | None] = mapped_column(JsonColumn, nullable=True)
     metadata_json: Mapped[dict | None] = mapped_column(JsonColumn, nullable=True)
+    context_compacted_after: Mapped[bool | None]
     message_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     delivery_state: Mapped[str | None] = mapped_column(String(16), nullable=True)
     fork_checkpoint_id: Mapped[str | None] = mapped_column(String, nullable=True)

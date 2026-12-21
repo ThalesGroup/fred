@@ -1274,8 +1274,11 @@ class GraphAgentDefinition(AgentDefinition, ABC):
     def output_model(self) -> type[BaseModel]:
         """Return the typed final output model produced by the graph runtime."""
 
+    context_compaction_enabled: ClassVar[bool] = False
+    """Opt into token-based compaction of ConversationalState in fred-runtime."""
+
     conversation_history_max_turns: ClassVar[int] = 20
-    """Maximum number of prior turns carried forward. Oldest-first truncation."""
+    """Oldest-first turn limit when context compaction is disabled."""
 
     @abstractmethod
     def build_initial_state(
@@ -1294,13 +1297,15 @@ class GraphAgentDefinition(AgentDefinition, ABC):
         """
         Return the set of state field names that carry forward across turns.
 
-        The default includes ``conversation_history`` when the state model
-        declares it (i.e. inherits from ``ConversationalState``).  Override to
+        The default includes conversation history and its summary when declared
+        by ``ConversationalState``. Override to
         add agent-specific continuity fields.
         """
         state_fields = self.state_model().model_fields
         if "conversation_history" in state_fields:
-            return frozenset({"conversation_history"})
+            return frozenset(
+                {"conversation_history", "conversation_summary"} & state_fields.keys()
+            )
         return frozenset()
 
     def build_turn_state(
@@ -1336,14 +1341,21 @@ class GraphAgentDefinition(AgentDefinition, ABC):
             updates: dict[str, object] = {}
             for field_name in shared:
                 value = getattr(previous_state, field_name)
-                if field_name == "conversation_history":
+                if (
+                    field_name == "conversation_history"
+                    and not self.context_compaction_enabled
+                ):
                     value = tuple(value[-max_turns:])
                 updates[field_name] = value
             return base.model_copy(update=updates) if updates else base
 
         if invocation_turns and "conversation_history" in carry_fields:
             return base.model_copy(
-                update={"conversation_history": tuple(invocation_turns[-max_turns:])}
+                update={
+                    "conversation_history": invocation_turns
+                    if self.context_compaction_enabled
+                    else tuple(invocation_turns[-max_turns:])
+                }
             )
 
         return base

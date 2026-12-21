@@ -66,7 +66,12 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.exc import DBAPIError, IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+)
 from sqlalchemy.sql import Executable
 
 from fred_core.history.base_history_store import BaseHistoryStore
@@ -90,6 +95,7 @@ from fred_core.history.history_schema import (
     TraceFailureCategory,
 )
 from fred_core.history.managed_session_erasure import (
+    ManagedSessionWriteBusy,
     close_managed_session_write_fence,
     managed_session_key,
     managed_session_writes_allowed,
@@ -724,6 +730,7 @@ class PostgresHistoryStore(BaseHistoryStore):
                     metadata = ChatMetadata.model_validate(md_raw)
                 except ValidationError:
                     metadata = ChatMetadata()
+                metadata.context_compacted_after = row.context_compacted_after
                 # The persisted target identifies the graph thread on history reads.
                 if row.channel == Channel.hitl_request.value and row.agent_instance_id:
                     metadata.agent_id = row.agent_instance_id
@@ -1399,19 +1406,61 @@ class PostgresHistoryStore(BaseHistoryStore):
                 {"session_id": session_id},
             )
 
-    async def session_agent_instance_id(self, session_id: str) -> str | None:
+    async def session_agent_instance_id(
+        self, session_id: str, *, user_id: str | None = None
+    ) -> str | None:
+        """Resolve the managed instance, optionally scoped to its verified owner."""
+        row = SessionHistoryRow
+        query = select(row.agent_instance_id).where(
+            row.session_id == session_id, row.agent_instance_id.is_not(None)
+        )
+        if user_id is not None:
+            query = query.where(row.user_id == user_id)
         async with self._sessions() as session:
             return (
-                await session.execute(
-                    select(SessionHistoryRow.agent_instance_id)
-                    .where(
-                        SessionHistoryRow.session_id == session_id,
-                        SessionHistoryRow.agent_instance_id.is_not(None),
-                    )
-                    .order_by(SessionHistoryRow.rank < 0, SessionHistoryRow.rank)
-                    .limit(1)
-                )
+                await session.execute(query.order_by(row.rank < 0, row.rank).limit(1))
             ).scalar_one_or_none()
+
+    async def mark_context_compacted_after_reply(
+        self,
+        conn: AsyncConnection,
+        reply_checkpoint_id: str,
+        *,
+        session_id: str,
+        user_id: str,
+        agent_instance_id: str,
+    ) -> int | None:
+        """Place the notice after the published reply represented by the checkpoint."""
+        row = cast(Table, SessionHistoryRow.__table__)
+        scope = (
+            row.c.session_id == session_id,
+            row.c.user_id == user_id,
+            row.c.agent_instance_id == agent_instance_id,
+        )
+        reply_rank = (
+            select(row.c.rank)
+            .where(
+                *scope,
+                row.c.role == Role.assistant.value,
+                row.c.channel == Channel.final.value,
+                row.c.fork_checkpoint_id == reply_checkpoint_id,
+            )
+            .order_by(row.c.rank.desc())
+            .limit(1)
+            .with_for_update(nowait=True)
+            .scalar_subquery()
+        )
+        try:
+            return await conn.scalar(
+                update(row)
+                .where(*scope, row.c.rank == reply_rank)
+                .values(context_compacted_after=True)
+                .returning(row.c.rank)
+            )
+        except DBAPIError as exc:
+            if getattr(exc.orig, "sqlstate", None) == "55P03":
+                raise ManagedSessionWriteBusy() from exc
+            raise
 
     async def managed_sessions(
         self, user_id: str | None, session_ids: list[str]

@@ -78,6 +78,9 @@ class FakeGraphNodeContext:
     See the module docstring for why this exists and how to use it.
     """
 
+    context_compaction_enabled = False
+    conversation_memory = None
+
     def __init__(
         self,
         *,
@@ -164,6 +167,7 @@ class FakeGraphNodeContext:
         *,
         image_document_uids: Sequence[str] = (),
         include_turn_images: bool = False,
+        include_conversation_history: bool = False,
     ) -> Any:
         if not self._structured_results:
             raise AssertionError(

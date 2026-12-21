@@ -45,6 +45,15 @@ its own, press **Enter** to run it.
   the previous one from the conversation list.
 - `/fork` branches from the latest assistant reply. The original conversation
   remains available.
+- `/compact` summarizes earlier exchanges in a supported conversation, even
+  before automatic compaction is needed, and keeps the latest exchange in full.
+  Availability is indicated by the context window ring in the composer.
+  Wait for the current response
+  or approval to finish before using it. The original messages and documents
+  stay accessible. The chat shows manual compaction in progress and confirms
+  when it succeeds.
+  If the last reply has no checkpoint, continue the conversation before using
+  `/compact`.
 - `/clear` asks for confirmation before deleting the conversation and starting
   over with the same agent. Support access is revoked. History, checkpoints,
   attachments and generated files are erased according to your space's
@@ -56,7 +65,7 @@ the reply or leaving the conversation cancels the command. If branching is
 unavailable on the latest reply, you see an error. Earlier replies are never
 selected automatically.
 
-`$new`, `$fork` and `$clear` can still invoke prompts or skills with those names.
+`$new`, `$fork`, `$compact` and `$clear` can still invoke prompts or skills with those names.
 They never trigger conversation actions.
 
 ## Run a command

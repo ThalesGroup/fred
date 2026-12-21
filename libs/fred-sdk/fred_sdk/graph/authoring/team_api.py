@@ -345,7 +345,12 @@ def _make_member_step(spec: AgentSpec) -> GraphStepHandler:
                 f"Work already completed by your teammates:\n\n{prior_context}"
             )
 
-        history_block = _format_conversation_history(state.conversation_history)
+        managed_history = getattr(context, "context_compaction_enabled", False)
+        history_block = (
+            ""
+            if managed_history
+            else _format_conversation_history(state.conversation_context_turns())
+        )
         system_prompt = f"Your role: {spec.role}\n\n{spec.instructions}"
         if history_block:
             system_prompt = f"{system_prompt}\n\n[Prior conversation]\n{history_block}"
@@ -355,6 +360,7 @@ def _make_member_step(spec: AgentSpec) -> GraphStepHandler:
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             fallback_text=f"[{spec.name} produced no output]",
+            include_conversation_history=managed_history,
         )
 
         new_result = TeamMemberResult(agent_name=spec.name, output=output)
@@ -420,7 +426,7 @@ def _make_agent_invoke_step(spec: AgentSpec) -> GraphStepHandler:
         result = await context.invoke_agent(
             agent_id=agent_ref,
             message=state.user_message,
-            prior_turns=state.conversation_history,
+            prior_turns=state.conversation_context_turns(),
         )
         output = (
             result.content
@@ -470,7 +476,12 @@ def _make_route_coordinator_step(
             next_member=member_names[0],
             reasoning="fallback: first member",
         )
-        history_block = _format_conversation_history(state.conversation_history)
+        managed_history = getattr(context, "context_compaction_enabled", False)
+        history_block = (
+            ""
+            if managed_history
+            else _format_conversation_history(state.conversation_context_turns())
+        )
         user_prompt = f"Request: {state.user_message}"
         if history_block:
             user_prompt = (
@@ -484,6 +495,7 @@ def _make_route_coordinator_step(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             fallback_output=fallback,
+            include_conversation_history=managed_history,
         )
         route = decision.next_member
         if route not in member_names:
@@ -633,7 +645,12 @@ def _make_coordinator_step(
     @typed_node(TeamState)
     async def _coordinator(state: TeamState, context: GraphNodeContext) -> StepResult:
         prior_context = _format_prior_results(state.results)
-        history_block = _format_conversation_history(state.conversation_history)
+        managed_history = getattr(context, "context_compaction_enabled", False)
+        history_block = (
+            ""
+            if managed_history
+            else _format_conversation_history(state.conversation_context_turns())
+        )
         history_prefix = (
             f"[Prior conversation]\n{history_block}\n\n" if history_block else ""
         )
@@ -661,6 +678,7 @@ def _make_coordinator_step(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
             fallback_output=fallback,
+            include_conversation_history=managed_history,
         )
 
         # Guard: only accept known member names or "done".

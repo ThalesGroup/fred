@@ -138,12 +138,14 @@ class TracingKpiMiddleware(AgentMiddleware):
         kpi: BaseKPIWriter | None,
         binding: BoundRuntimeContext,
         role: str = "root",
+        parent: SpanPort | None = None,
     ) -> None:
         super().__init__()
         self._tracer = tracer
         self._kpi = kpi
         self._binding = binding
         self._role = "child" if role == "child" else "root"
+        self._parent = parent
 
     async def awrap_model_call(
         self,
@@ -217,7 +219,7 @@ class TracingKpiMiddleware(AgentMiddleware):
                             "llm_call_id": observation.call_id,
                             "llm_role": self._role,
                         },
-                        parent=active_agent_span.get(),
+                        parent=self._parent or active_agent_span.get(),
                     )
                     attach_capture_reference(span, call_id=observation.call_id)
                     for key, value in sizes.items():

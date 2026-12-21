@@ -59,6 +59,10 @@ from fred_runtime.capabilities.assembly import (
 from fred_runtime.common.session_vision import VISION_HISTORY_MAX_CHARS, SessionVision
 from fred_runtime.conversation_filesystem import ConversationFilesystemService
 from fred_runtime.deep.concat_files import ConcatFilesMiddleware
+from fred_runtime.deep.context_compaction import (
+    DeepContextSummarizationMiddleware,
+    build_child_summarization,
+)
 from fred_runtime.deep.conversation_backend import ConversationNamespaceBackend
 from fred_runtime.deep.conversation_port import DeepConversationFilesystemPort
 from fred_runtime.react.middleware.checkpoint_hygiene import CheckpointHygieneMiddleware
@@ -407,8 +411,12 @@ def _create_compiled_deep_agent(
     )
     if child_policy is not None:
         child_permissions = skills_permissions(child_permissions, child_policy.skills)
-    parent_middleware = list(middleware)
-    child_middleware = list(subagent_middleware)
+    tracing = next((m for m in middleware if isinstance(m, TracingKpiMiddleware)), None)
+    parent_middleware = [
+        *middleware,
+        DeepContextSummarizationMiddleware(model, backend, tracing=tracing),
+    ]
+    child_middleware = [*subagent_middleware, build_child_summarization(model, backend)]
     if skills is not None:
         # DeepAgents replaces its native skills slot by name, preserving hooks
         # and ordering on both the parent and our explicit child graph.

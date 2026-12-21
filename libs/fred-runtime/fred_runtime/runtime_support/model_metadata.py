@@ -34,6 +34,9 @@ from __future__ import annotations
 from fred_core.history.history_schema import FinishReason, coerce_finish_reason
 from langchain_core.messages import AIMessageChunk, BaseMessage
 
+DEFAULT_CONTEXT_COMPACTION_THRESHOLD_PERCENT = 85
+CONTEXT_COMPACTION_THRESHOLD_METADATA = "fred_context_compaction_threshold_percent"
+
 
 def runtime_metadata_from_stream_event(
     raw_event: object,

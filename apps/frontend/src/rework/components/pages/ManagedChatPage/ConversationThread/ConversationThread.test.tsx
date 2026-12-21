@@ -17,6 +17,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("@rework/core/hooks/backgroundTurns", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@rework/core/hooks/backgroundTurns")>()),
+  useTurnContextCompacting: vi.fn(() => false),
+}));
 vi.mock("@shared/organisms/ChatMessagesArea/ChatMessagesArea", () => ({
   ChatMessagesArea: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
@@ -59,10 +63,82 @@ vi.mock("@shared/molecules/HitlPrompt/HitlPrompt.tsx", () => ({
   ),
 }));
 
+import { useTurnContextCompacting } from "@rework/core/hooks/backgroundTurns";
 import { ConversationThread } from "./ConversationThread";
 import { toThreadMessages } from "../toThreadMessages";
 import type { AssistantTurn } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import type { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
+
+it.each(["manual", "automatic"] as const)("labels an in-flight %s compaction in the conversation", (kind) => {
+  const manual = kind === "manual";
+  vi.mocked(useTurnContextCompacting).mockReturnValueOnce(!manual);
+  const html = renderToStaticMarkup(
+    <ConversationThread
+      messages={[]}
+      sessionId="session"
+      pendingHitl={null}
+      isLoading={false}
+      isStreaming={false}
+      manualCompacting={manual}
+      scrollContainerRef={createRef<HTMLDivElement>()}
+      onHitlAnswer={() => {}}
+      hitlFreeText=""
+      onHitlFreeTextChange={() => {}}
+    />,
+  );
+  expect(html).toContain(`chatbot.contextUsage.${kind}Progress`);
+  expect(html).toContain('data-in-progress="true"');
+  expect(html).not.toContain("chatbot.contextUsage.manualNotice");
+  expect(html).not.toContain("chatbot.contextUsage.automaticNotice");
+});
+
+it("shows the automatic and manual compaction notices on either side of the forkable reply", () => {
+  const exchange = { session_id: "session", exchange_id: "exchange", timestamp: new Date().toISOString() };
+  const messages = toThreadMessages(
+    [
+      {
+        ...exchange,
+        rank: 4,
+        role: "system",
+        channel: "system_note",
+        parts: [],
+        metadata: { context_compaction: "automatic" },
+      },
+      {
+        ...exchange,
+        rank: 5,
+        role: "assistant",
+        channel: "final",
+        parts: [{ type: "text", text: "Here is the answer." }],
+        metadata: { context_compacted_after: true },
+      },
+    ],
+    false,
+  );
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).toMatchObject({ forkExchangeId: "exchange", traceMessages: [], historyRanks: [5] });
+
+  const html = renderToStaticMarkup(
+    <ConversationThread
+      messages={messages}
+      sessionId="session"
+      pendingHitl={null}
+      isLoading={false}
+      isStreaming={false}
+      scrollContainerRef={createRef<HTMLDivElement>()}
+      onHitlAnswer={() => {}}
+      hitlFreeText=""
+      onHitlFreeTextChange={() => {}}
+    />,
+  );
+  const automatic = html.indexOf("chatbot.contextUsage.automaticNotice");
+  const reply = html.indexOf("data-trace-ranks");
+  const manual = html.indexOf("chatbot.contextUsage.manualNotice");
+  expect(automatic).toBeGreaterThanOrEqual(0);
+  expect(reply).toBeGreaterThan(automatic);
+  expect(manual).toBeGreaterThan(reply);
+  expect(html.match(/data-in-progress="false"/g)).toHaveLength(2);
+});
 
 it("links only images on the sent turn to previews in the current inventory", () => {
   const sent = [

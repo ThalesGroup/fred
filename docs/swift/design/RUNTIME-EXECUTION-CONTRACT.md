@@ -353,7 +353,7 @@ Every implementation and review must preserve these invariants:
 | MCP activation | **Needs load evidence (P1)** — sequential cold discovery, token-scoped pod cache, no singleflight | [TURN-02](../reviews/performance/2026-07-26-agent-turn-core/TURN-02-mcp-cold-path-and-cache-scope.md) |
 | ReAct/Deep model/tool boundary | **Mostly meets design** — canonical KPI/audit middleware and per-tool ReBAC; the authorization cost needs an explicit stage metric and load budget | [core review](../reviews/performance/2026-07-26-agent-turn-core/README.md) |
 | Graph model/tool boundary | **Gap (P1)** — bypasses canonical LLM/tool KPI, tool audit, and per-call ReBAC | [TURN-03](../reviews/performance/2026-07-26-agent-turn-core/TURN-03-graph-runtime-observability-and-authz.md) |
-| Turn resource budgets | **Partially fixed** — ReAct now has a size-based model-input budget alongside the message-count window (§8.52, 2026-08-13) and a shipped tool-call cap (`apps/fred-agents/tool_pacing.py`, 2026-08-01); **Gap (P1) remains** for Deep, Graph, persisted-checkpoint compaction, and the unused parallel-call policy | [TURN-04](../reviews/performance/2026-07-26-agent-turn-core/TURN-04-turn-resource-bounds.md), [#2343](https://github.com/ThalesGroup/fred/issues/2343) |
+| Turn resource budgets | **Partially fixed** - ReAct uses a model-specific token budget and an optional tool-call cap. Active checkpoint storage and Graph resource bounds need separate work. | [ReAct model-aware context](#8130-react-model-aware-context-2026-12-17), [#2833](https://github.com/ThalesGroup/fred/issues/2833) |
 | SSE/history lifecycle | **Needs load evidence (P2)** — full payload buffering and unbounded fire-and-forget persistence tasks | [TURN-05](../reviews/performance/2026-07-26-agent-turn-core/TURN-05-sse-buffering-and-history-backpressure.md) |
 | Pod/SQL admission | **Needs load evidence (P1)** — Uvicorn limit unset; shared async SQL pool defaults to 15 maximum connections | [TURN-06](../reviews/performance/2026-07-26-agent-turn-core/TURN-06-admission-and-sql-capacity.md) |
 | Token refresh | **Fixed offline 2026-08-07** — the refresh is async, coalesced and bounded; the synchronous helper was removed (§8.48). The pod-level forced-expiry proof is still owed and cannot run until delegated refresh is reachable again | [TURN-07](../reviews/performance/2026-07-26-agent-turn-core/TURN-07-sync-token-refresh-in-async-path.md) |
@@ -3445,9 +3445,10 @@ limits and HTTP 413 remain outside issue #2253.
 
 ### 8.53 ✅ ReAct model-input size budget, in addition to the message-count trim — TURN-04 partial (#2350, 2026-08-13)
 
-**ReAct-only slice of TURN-04's "turn resource bounds" finding** (full finding
-still open for Deep and Graph, and for persisted-checkpoint compaction — see
-[#2343](https://github.com/ThalesGroup/fred/issues/2343)). Field incident
+**Original ReAct slice of TURN-04's "turn resource bounds" finding**
+([#2343](https://github.com/ThalesGroup/fred/issues/2343)). Section 8.130
+covers the subsequent checkpoint-based compaction work for ReAct and Deep.
+Field incident
 (2026-08-12, `mistral-small-2603`): a session stayed at ~25 turns, far under
 `_V2_MAX_HISTORY_MESSAGES = 500`, while a 115k-character tool result followed
 a few turns later by a 22k-character generated document pushed one call's
@@ -4553,14 +4554,10 @@ shows status, duration and recorded SQL/results without tool token badges or a
 model-usage explanation paragraph. No tokenizer or additional provider request
 is introduced.
 
-**The conversation header sums what the messages display, not the invoice.**
-Summing billed usage there put `72 595` above two messages badged `16 871` and
-`3 136` — the same parts-versus-whole mismatch as the tool rows, one level up.
-`conversationTokenTotals` (`toThreadMessages.ts`) now adds the per-message
-figures, so the thread reconciles with its header; because each turn
-contributes `contextTokens(T) − contextTokens(T−1)`, that sum telescopes to
-`contextTokens(last) + every output` — the tokens the conversation actually
-holds. The billed total is still computed and surfaced, in the header tooltip.
+The conversation header sums the reported totals recorded across model calls.
+Its tooltip shows input and output when they reconcile with those totals and
+includes cache reads in the input.
+See the [chat UX](../ux/COMPONENT-UX.md) for the display behavior.
 
 The per-message figure is derived, not transported:
 `new_input(T) = context_tokens(T) − context_tokens(T−1)`.
@@ -8049,3 +8046,117 @@ resource. Tool discovery and calls use the same resource-bound HTTP auth.
 Unavailable OAuth servers are omitted from discovery while independently
 authorized tools stay available. First-party delegation remains the authority
 for the run lifetime.
+
+### 8.130 ReAct model-aware context (2026-12-17)
+
+The routed chat model's effective input limit drives ReAct's model request.
+See the [catalog configuration](../platform/MODEL_CONFIGURATION.md#chat-context-capacity).
+ReAct counts estimated tokens after prompt, attachment and tool middleware.
+It prepares a reduced request near the configured percentage of the input limit
+(85 by default) and retries a recognized provider overflow once when it can
+reduce history or remove pixels.
+When the active request exceeds the available budget, the error carries sizes
+in tokens. An oversized active tool result can be previewed and read in pages
+from the current turn's checkpointed tool messages.
+
+ReAct preserves the current user turn, including selected skills, steering
+and tool-call identities. It keeps the latest completed request and answer
+when they fit and can use excerpts when the model budget is smaller. It can
+summarize earlier turns. The summary call uses the routed model, standard
+model tracing and a 20-second deadline. Its output stays outside the reply
+stream. Provider-reported usage from the summary contributes to turn totals.
+A failed attempt can continue with the projected recent messages if they fit.
+`agent.context_summary_total` records summary outcomes.
+
+ReAct writes a bounded summary to a private checkpoint channel with the
+owning thread ID and the final message ID covered by the summary. Resuming
+the thread uses this state alongside the original messages and pending
+tool approvals. A conversation fork inherits the selected checkpoint and
+its messages. The destination thread builds its own summary when needed,
+using the conversation through the selected reply. Exact document
+restoration reads the original checkpoint messages. Large tool results remain
+in their original tool messages, with bounded text in legacy assistant metadata.
+This projection reduces model input and adds a bounded value to the checkpoint.
+Storage retention and fan-out from long checkpoint chains remain part of #2833.
+
+Managed ReAct, Deep and opted-in Graph conversations expose `POST /agents/context`
+for context measurement and explicit compaction. The route uses the managed execution authorization and
+model routing. Its estimate covers retained conversation messages and uses the
+routed model's input budget. `/compact` can summarize a bounded prefix below the
+automatic threshold while keeping the latest completed exchange. Each pod can
+configure that threshold using `ai.context_compaction_threshold_percent` (85 by
+default, 1 to 99).
+
+The command writes a private checkpoint update and leaves the original
+messages and reply anchors available. It checks the completed head at commit
+time. A newer chat checkpoint takes precedence over maintenance. An open
+interrupt or unfinished exchange makes the command unavailable.
+
+A root checkpoint commit that writes a new conversation summary emits the
+`context_compacted` status before the terminal turn event. The transcript
+stores it as a `system_note` row with `metadata.context_compaction` set to
+`automatic`. Manual compaction sets `context_compacted_after` on the reply
+published for the observed checkpoint in the same SQL transaction as its
+checkpoint update. If that reply is unavailable, the transaction rolls back. The
+route returns `compaction_after_rank` so the chat can place the notice at
+once. Neither operation creates a reply anchor. Fork copies an automatic
+notice inside its transcript prefix and a manual notice only for replies
+strictly earlier than the selected reply.
+
+Deep uses its native `SummarizationMiddleware` and the selected model's routed
+input budget before model calls, including after a tool returns. The root
+middleware reports progress while the native summary runs. `/compact` calls
+Deep's native `compact_conversation` tool outside the chat graph with a forced
+threshold and retains the latest exchange. The maintenance checkpoint stores
+Deep's summary event and archive identifier. The tool acknowledgement stays
+outside the transcript. A manual recovery file gets its own path within the
+conversation and links to the previous archive section when one exists. A
+rejected checkpoint update discards the new file. Fork inherits the native
+summary at its selected checkpoint and drops the link to the source archive,
+which may include later exchanges. The copied transcript retains the original
+messages available at that reply.
+
+Graph compaction is an explicit authoring option on `GraphAgentDefinition`
+(`context_compaction_enabled`, default `False`). It requires a bound chat model
+and `ConversationalState`. The existing turn-count limit applies to graphs with
+compaction disabled. For opted-in graphs, the current checkpoint carries
+`conversation_summary` and the retained `conversation_history`. Only that
+memory is summarized, and the most recent completed exchange is preserved.
+
+Graph checks the pod's `ai.context_compaction_threshold_percent` (85% by default)
+inside its entry node after the turn's input
+checkpoint is written, and before calls to the SDK model helpers that request
+`include_conversation_history=True`. The latter include the current messages
+and structured-output schema in their estimate. One summary attempt is allowed
+per execution request. A checkpointed LangGraph task records its decision and
+result, including checks below the threshold and unsuccessful attempts, for
+HITL replay. Memory preparation and tool task creation share ordered admission
+within a node; model and tool execution can still overlap. Graph authors must
+preserve the order of task initiation when a paused node is replayed. The
+runtime counts the usage of calls executed during each request. When a smaller
+model or a large current prompt leaves insufficient room for the full memory,
+only the outgoing history projection is reduced, keeping the recorded exchanges
+for subsequent turns. An oversized current prompt still returns a context
+limit error. If a summary cannot reduce the memory and the older exchanges
+alone exceed the model's input budget at entry, the turn reports a context
+limit error instead of accumulating further unsummarized exchanges. The latest
+exchange can still use a bounded outgoing projection. The context indicator
+measures shared conversation memory; individual nodes can use different
+prompts. Physical checkpoint retention also applies to Graph history.
+
+Manual Graph compaction uses the concrete graph thread ID (session and agent
+instance). A compact-enabled graph checks its expected parent when committing
+a fresh input checkpoint. If a maintenance update advances the head before the
+input checkpoint, the graph rebuilds its carried state from the new checkpoint.
+Maintenance and the first input checkpoint participate in the same SQL head
+lock. Fork retains the memory from its selected reply checkpoint alongside the
+workflow state and the existing document and approval contracts.
+
+The conversation summary calls in root ReAct, Graph and Deep use shared context extraction
+instructions with the native Deep sections for session intent, summary,
+artifacts and next steps. The instructions preserve confirmed artifact and
+workbook references, exact facts needed for continuation, and outstanding data
+retrieval. A summary can carry excerpts and scoped tool-result references, so
+the instructions require an explicit record of missing data and available
+recovery references. ReAct and Graph reserve the instructions' token cost in the
+summary input budget and request an output within the checkpoint size bound.

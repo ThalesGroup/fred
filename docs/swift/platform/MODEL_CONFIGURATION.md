@@ -67,6 +67,7 @@ default_profile_by_capability:
 profiles:
   - profile_id: default.chat.mistral
     capability: chat
+    context_window_tokens: 256000
     model:
       provider: openai
       name: mistral-medium-latest
@@ -81,6 +82,47 @@ Profile ids are opaque identifiers: use readable names, but do not rely on a
 `chat.` prefix for behavior. The declared `capability: chat` is authoritative.
 Do not duplicate chat profiles as `language` profiles; `language` has no active
 first-party routing consumer.
+
+### Chat context capacity
+
+Set `context_window_tokens` on each chat profile to the total window served by
+its deployment. Set `max_input_tokens` when the endpoint has a separate input
+limit and `max_output_tokens` when the output ceiling is known. The router
+reserves output within the total window and applies the lower input limit.
+ReAct and the conversation's Deep Agent use that input budget. Deep applies
+its native compaction policy and falls back to its native model profile when
+the router has no resolved limit.
+These fields belong beside `capability`, outside `model.settings`.
+
+The pod's Fred Runtime configuration controls automatic compaction for ReAct,
+Deep (including its native subagent), and opted-in Graph agents:
+
+```yaml
+ai:
+  context_compaction_threshold_percent: 85
+```
+
+The threshold accepts integer percentages from 1 to 99 and defaults to 85.
+Manual `/compact` works independently of this threshold. Input limits and Deep's
+native overflow protection still apply. Without known capacity, Deep scales
+its native fixed-token threshold by the configured percentage.
+
+A configured discovery source can report `context_length`, `max_model_len` or
+`max_context_length`, as well as separate input and output limits. A smaller
+reported limit applies to profiles for the same provider, endpoint and wire
+model. Discovery runs with the existing catalog refresh. For a gateway whose
+discovery omits these fields, declare the actual served window in its catalog.
+When a platform binding matches the provider, endpoint and wire model of a
+catalog entry, it can use that entry's limits.
+Without a trusted input limit, ReAct uses a 16,000-token input budget.
+
+The bundled catalog and Fred Helm values declare the published ceilings.
+Custom ConfigMaps or chart overlays can set smaller limits for their routes.
+[OpenAI model catalog](https://developers.openai.com/api/docs/models) ·
+[Mistral limits](https://docs.mistral.ai/resources/known-limitations) ·
+[Mistral Large 4](https://docs.mistral.ai/models/mistral-large-4-0) ·
+[Claude context windows](https://platform.claude.com/docs/en/build-with-claude/context-windows) ·
+[Ollama Mistral](https://ollama.com/library/mistral)
 
 ## Knowledge Flow Backend
 

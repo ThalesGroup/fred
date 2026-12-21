@@ -93,6 +93,18 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({ url: `/pod/v1/agents/checkpoints/${queryArg.sessionId}` }),
     }),
+    conversationContext: build.mutation<ConversationContextApiResponse, ConversationContextApiArg>({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/context`,
+        method: "POST",
+        body: queryArg.conversationContextRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
     draftAgentPodV1AgentsCreationAssistantDraftPost: build.mutation<
       DraftAgentPodV1AgentsCreationAssistantDraftPostApiResponse,
       DraftAgentPodV1AgentsCreationAssistantDraftPostApiArg
@@ -464,6 +476,13 @@ export type GetCheckpointThreadPodV1AgentsCheckpointsSessionIdGetApiResponse =
   /** status 200 Successful Response */ CheckpointThreadDetail;
 export type GetCheckpointThreadPodV1AgentsCheckpointsSessionIdGetApiArg = {
   sessionId: string;
+};
+export type ConversationContextApiResponse = /** status 200 Successful Response */ ConversationContextUsage;
+export type ConversationContextApiArg = {
+  person?: string | null;
+  run?: string | null;
+  agent?: string | null;
+  conversationContextRequest: ConversationContextRequest;
 };
 export type DraftAgentPodV1AgentsCreationAssistantDraftPostApiResponse =
   /** status 200 Successful Response */ AgentDraftResult;
@@ -866,6 +885,20 @@ export type CheckpointEntry = {
 export type CheckpointThreadDetail = {
   checkpoints: CheckpointEntry[];
   session_id: string;
+};
+export type ConversationContextUsage = {
+  compaction_after_rank?: number | null;
+  input_budget_tokens: number;
+  outcome?: "measured" | "compacted" | "already_compact";
+  used_tokens: number;
+};
+export type ConversationContextRequest = {
+  agent_instance_id: string;
+  chat_default_profile_id?: string | null;
+  chat_profile_id?: string | null;
+  compact?: boolean;
+  session_id?: string | null;
+  team_id: string;
 };
 export type AgentDraftResult = {
   /** Recommended capabilities, always a subset of the request's. */
@@ -1622,6 +1655,8 @@ export type ChatMetadata = {
   content_notice?: ContentNotice | null;
   content_policy_explanation?: ("review_sharing" | "contact_support") | null;
   content_policy_reason?: "thales_data_protection" | null;
+  context_compacted_after?: boolean | null;
+  context_compaction?: "automatic" | null;
   context_tokens?: number | null;
   finish_reason?: FinishReason | null;
   latency_ms?: number | null;
@@ -2144,6 +2179,7 @@ export const {
   useDeleteCheckpointThreadPodV1AgentsCheckpointsSessionIdDeleteMutation,
   useGetCheckpointThreadPodV1AgentsCheckpointsSessionIdGetQuery,
   useLazyGetCheckpointThreadPodV1AgentsCheckpointsSessionIdGetQuery,
+  useConversationContextMutation,
   useDraftAgentPodV1AgentsCreationAssistantDraftPostMutation,
   useEvaluateAgentMutation,
   useExecuteAgentMutation,
