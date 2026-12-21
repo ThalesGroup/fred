@@ -76,6 +76,17 @@ function hitlRequestPart(m: ChatMessage): HitlRequestPart | undefined {
   return m.parts?.[0] as HitlRequestPart | undefined;
 }
 
+// Only atomic batches explicitly link ungated calls to the approval decision.
+function approvalSiblingIds(raw: unknown): string[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const ids: unknown = JSON.parse(raw);
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
 function hitlResponsePart(m: ChatMessage): HitlResponsePart | undefined {
   return m.parts?.[0] as HitlResponsePart | undefined;
 }
@@ -127,11 +138,13 @@ export function pendingHitlToolCallIds(
   pendingHitlTabs: readonly RuntimeAwaitingHumanEvent[] = [],
 ): string[] {
   const prompts = pendingHitlTabs.length ? pendingHitlTabs : pendingHitl ? [pendingHitl] : [];
-  return prompts.flatMap(({ payload }) =>
-    payload.stage === "agent_question" && payload.occurrence_id
-      ? [payload.occurrence_id]
-      : (payload.pending_calls ?? []).flatMap(({ tool_call_id }) => (tool_call_id ? [tool_call_id] : [])),
-  );
+  return prompts.flatMap(({ payload }) => {
+    if (payload.stage === "agent_question" && payload.occurrence_id) return [payload.occurrence_id];
+    const ids = (payload.pending_calls ?? []).flatMap(({ tool_call_id }) => (tool_call_id ? [tool_call_id] : []));
+    return payload.stage === "tool_approval"
+      ? ids.concat(approvalSiblingIds(payload.metadata?.approval_sibling_call_ids))
+      : ids;
+  });
 }
 
 // Only confirmed pending questions (or legacy unannotated history) offer actions.
@@ -147,6 +160,7 @@ export function reconstructPendingHitls(messages: ChatMessage[]): RuntimeAwaitin
     .flatMap(({ request }) => {
       const part = hitlRequestPart(request);
       if (!part || (part.resume_status && part.resume_status !== "pending")) return [];
+      const siblings: unknown = request.metadata?.extras?.approval_sibling_call_ids;
       return [
         {
           type: "awaiting_human" as const,
@@ -158,6 +172,10 @@ export function reconstructPendingHitls(messages: ChatMessage[]): RuntimeAwaitin
             choices: part.choices ?? [],
             free_text: part.free_text ?? false,
             stage: part.stage ?? null,
+            metadata:
+              part.stage === "tool_approval" && typeof siblings === "string"
+                ? { approval_sibling_call_ids: siblings }
+                : undefined,
             interrupt_id: part.interrupt_id ?? null,
             occurrence_id: part.occurrence_id ?? null,
             pending_calls: (part.pending_calls ?? []).map((c) => ({
@@ -491,11 +509,16 @@ export function toThreadMessages(
           requestPart?.stage === "tool_approval" &&
           requestPart.pending_calls?.some((call) => call.tool_call_id && traceCallIds.has(call.tool_call_id)),
       );
+      const siblingIds =
+        requestPart?.stage === "tool_approval"
+          ? approvalSiblingIds(hitlReqMsg.metadata?.extras?.approval_sibling_call_ids)
+          : [];
       const pairId = requestPart?.occurrence_id ?? String(hitlReqMsg.rank);
       const resumeStatus = !hitlRespMsg ? requestPart?.resume_status : undefined;
       const inactive = resumeStatus === "unavailable" || resumeStatus === "unknown";
       if (inactive) {
         const callIds = new Set((requestPart?.pending_calls ?? []).map((call) => call.tool_call_id));
+        for (const id of siblingIds) callIds.add(id);
         if (requestPart?.stage === "agent_question" && requestPart.occurrence_id) {
           callIds.add(requestPart.occurrence_id);
         }
@@ -545,18 +568,24 @@ export function toThreadMessages(
       if (hitlRespMsg) {
         const responsePart = hitlResponsePart(hitlRespMsg);
         if (responsePart?.choice_id === "cancel") {
-          for (const call of requestPart?.pending_calls ?? []) {
-            if (!call.tool_call_id) continue;
-            refusedCallIds.add(call.tool_call_id);
-            if (resolvedCallIds.has(call.tool_call_id)) continue;
+          const refused = (requestPart?.pending_calls ?? []).map((call) => call.tool_call_id);
+          if (pairedApproval) {
+            for (const id of siblingIds) {
+              if (traceCallIds.has(id) && !resolvedCallIds.has(id)) refused.push(id);
+            }
+          }
+          for (const callId of refused) {
+            if (!callId) continue;
+            refusedCallIds.add(callId);
+            if (resolvedCallIds.has(callId)) continue;
             traceMessages.push({
               ...hitlRespMsg,
               role: "tool",
               channel: "tool_result",
-              parts: [{ type: "tool_result", call_id: call.tool_call_id, ok: false, content: "" }],
+              parts: [{ type: "tool_result", call_id: callId, ok: false, content: "" }],
               metadata: { extras: { cancelled_by_user: true } },
             });
-            resolvedCallIds.add(call.tool_call_id);
+            resolvedCallIds.add(callId);
           }
         }
         result.push({

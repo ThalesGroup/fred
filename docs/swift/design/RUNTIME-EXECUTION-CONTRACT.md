@@ -2561,6 +2561,14 @@ both `libs/fred-runtime`'s OpenAPI spec and the frontend's generated
 `runtimeOpenApi.ts` were regenerated (`make update-runtime-api`) — see the
 new `PendingToolCall` type there.
 
+For mixed ReAct and Deep batches, the gate adds only the ungated call IDs to
+`metadata.approval_sibling_call_ids` as a JSON string (request metadata holds
+scalars). The live and stored request keep this hint in `metadata.extras`.
+The trace shows those calls waiting for the decision. A refusal marks the
+corresponding unresolved calls in the same trace as cancelled too.
+Other parallel calls and the approval choices stay unchanged. Older requests
+without the hint retain the gated-call behavior.
+
 The approval `question`/`title` text is generic ("Confirm 3 tool
 executions"/lists the N tool names) rather than merging per-call
 `HitlSpec.question` overrides (#1973) — no in-tree capability sets one today,

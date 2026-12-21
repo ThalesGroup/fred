@@ -2175,6 +2175,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
           ...hitlEvent.payload,
           stage: "tool_approval",
           question: "Execute Summarize Document?",
+          metadata: { approval_sibling_call_ids: '["read"]', unrelated: "not stored" },
           choices: [
             { id: "proceed", label: "Continue" },
             { id: "cancel", label: "Cancel" },
@@ -2187,7 +2188,9 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       });
 
       expect(latest.messages.filter((message) => message.channel === "hitl_request")).toHaveLength(1);
-      expect(latest.messages.find((message) => message.channel === "hitl_request")?.parts[0]).toMatchObject({
+      const request = latest.messages.find((message) => message.channel === "hitl_request");
+      expect(request?.metadata?.extras).toEqual({ approval_sibling_call_ids: '["read"]' });
+      expect(request?.parts[0]).toMatchObject({
         stage: "tool_approval",
         interrupt_id: "interrupt-a",
       });

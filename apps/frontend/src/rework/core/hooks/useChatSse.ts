@@ -270,6 +270,13 @@ async function runtimeHttpError(response: Response): Promise<RuntimeHttpError> {
 
 export type RuntimeHitlPayload = HumanInputRequest;
 
+function approvalTraceMetadata(request: RuntimeHitlPayload) {
+  const siblings = request.metadata?.approval_sibling_call_ids;
+  return request.stage === "tool_approval" && typeof siblings === "string"
+    ? { extras: { approval_sibling_call_ids: siblings } }
+    : undefined;
+}
+
 export type HitlBatchAnswer = {
   event: RuntimeAwaitingHumanEvent;
   answer: string | boolean | undefined;
@@ -844,6 +851,7 @@ export function useChatSse(
               timestamp: ts,
               role: "system",
               channel: "hitl_request",
+              metadata: approvalTraceMetadata(event.request),
               parts: [
                 {
                   type: "hitl_request",
@@ -1814,6 +1822,7 @@ export function useChatSse(
                     timestamp,
                     role: "system",
                     channel: "hitl_request",
+                    metadata: approvalTraceMetadata(itemPayload),
                     parts: [
                       {
                         type: "hitl_request",

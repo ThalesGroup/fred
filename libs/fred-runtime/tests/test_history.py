@@ -542,7 +542,11 @@ def test_write_turn_history_handles_awaiting_human_and_node_error() -> None:
             "kind": "awaiting_human",
             "request": {
                 "question": "Approve deployment?",
-                "stage": "approve",
+                "stage": "tool_approval",
+                "metadata": {
+                    "approval_sibling_call_ids": '["read-1"]',
+                    "unrelated": "not stored",
+                },
                 "title": "Confirm",
                 "choices": [
                     {"id": "yes", "label": "Yes, deploy"},
@@ -610,6 +614,7 @@ def test_write_turn_history_handles_awaiting_human_and_node_error() -> None:
     assert len(hitl_part.pending_calls) == 1
     assert hitl_part.pending_calls[0].tool_call_id == "call-1"
     assert hitl_part.pending_calls[0].tool_name == "extract_from_document"
+    assert messages[1].metadata.extras == {"approval_sibling_call_ids": '["read-1"]'}
 
     assert messages[2].role == Role.system
     assert messages[2].channel == Channel.error
