@@ -1081,6 +1081,7 @@
     }
   },
   "chatbot": {
+    "links": { "unverified": "Link not provided by Fred" },
     "fork": {
       "queued": "Branching will start after the current turn and earlier queued messages finish. Stop cancels this request.",
       "latestUnavailable": "The latest reply is unavailable for branching. No branch was created.",

@@ -1081,6 +1081,7 @@
     }
   },
   "chatbot": {
+    "links": { "unverified": "Lien non fourni par Fred" },
     "fork": {
       "queued": "La bifurcation démarrera après le tour courant et les messages déjà en attente. Arrêter annule cette demande.",
       "latestUnavailable": "La dernière réponse ne permet pas de bifurquer. Aucune branche n'a été créée.",

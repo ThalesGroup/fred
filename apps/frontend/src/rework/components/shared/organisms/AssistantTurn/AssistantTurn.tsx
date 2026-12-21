@@ -173,6 +173,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         searchMatch={searchMatch}
         isStreaming={isStreaming}
         uiParts={artifactParts}
+        sources={sources}
         localLinksAsText={localLinksAsText}
         onSourceClick={!localLinksAsText && uiSources.length > 0 ? setActiveSourceIndex : undefined}
       />

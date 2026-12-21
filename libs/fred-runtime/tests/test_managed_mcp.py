@@ -368,6 +368,100 @@ async def test_tool_errors_and_credential_echo_are_redacted():
         assert error.value.__context__ is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status,category,code",
+    [
+        (400, "request", "invalid_arguments"),
+        (422, "request", "invalid_arguments"),
+        (401, "configuration", "authentication_required"),
+        (403, "configuration", "misconfigured"),
+        (429, "unavailable", "rate_limited"),
+        (500, "unavailable", "service_error"),
+        (503, "unavailable", "service_busy"),
+        (504, "unavailable", "timeout"),
+    ],
+)
+async def test_managed_http_errors_preserve_category_without_raw_context(
+    status: int, category: str, code: str
+) -> None:
+    request = httpx2.Request("POST", "https://tools.invalid/mcp?token=synthetic-secret")
+
+    async def fail(**_):
+        raise httpx2.HTTPStatusError(
+            "HTTP failure: Bearer synthetic-secret",
+            request=request,
+            response=httpx2.Response(status, request=request),
+        )
+
+    with pytest.raises(managed_mcp.ManagedMcpError) as caught:
+        await managed_mcp._guard_call(
+            fail, ["synthetic-secret"], binding=binding(), tool_name="search"
+        )()
+    error = caught.value
+    assert error.__context__ is None and error.__cause__ is None
+    assert error.failure is not None
+    assert error.failure.code == code
+    assert error.failure.status == status
+    assert error.failure._runtime_log_fields["mcp_category"] == category
+    assert "synthetic-secret" not in error.user_message("fr")
+    assert "synthetic-secret" not in str(error.failure._runtime_log_fields)
+
+
+@pytest.mark.asyncio
+async def test_managed_diagnostics_are_redacted_before_truncation() -> None:
+    from langchain_core.tools import ToolException
+
+    secret = "synthetic-secret"  # pragma: allowlist secret - disposable test canary
+
+    async def fail(**_):
+        raise ToolException("x" * 2040 + secret + "y" * 4096)
+
+    with pytest.raises(managed_mcp.ManagedMcpError) as caught:
+        await managed_mcp._guard_call(
+            fail, [secret], binding=binding(), preserve_tool_errors=True
+        )()
+    assert caught.value.failure is not None
+    diagnostic = caught.value.failure._runtime_log_fields["mcp_message"]
+    assert isinstance(diagnostic, str)
+    assert len(diagnostic) <= 2049
+    assert "synthetic" not in diagnostic
+    assert caught.value.__context__ is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "kind,category,code",
+    [
+        ("timeout", "unavailable", "timeout"),
+        ("arguments", "request", "invalid_arguments"),
+        ("oauth", "configuration", "authentication_required"),
+    ],
+)
+async def test_managed_wrapped_failures_keep_their_known_cause(kind, category, code):
+    from fred_runtime.common.mcp_http_auth import MCPOAuthUnavailable
+    from mcp.shared.exceptions import MCPError
+
+    causes = {
+        "timeout": httpx2.ReadTimeout("Read timed out"),
+        "arguments": MCPError(code=-32602, message="Invalid query"),
+        "oauth": MCPOAuthUnavailable(),
+    }
+
+    async def fail(**_):
+        raise ExceptionGroup("transport wrapper", [causes[kind]])
+
+    with pytest.raises(managed_mcp.ManagedMcpError) as caught:
+        await managed_mcp._guard_call(
+            fail, binding=binding(), preserve_tool_errors=True
+        )()
+    assert caught.value.failure is not None
+    assert caught.value.failure.code == code
+    assert caught.value.failure._runtime_log_fields["mcp_category"] == category
+    assert "transport wrapper" not in caught.value.user_message("en")
+    assert caught.value.__context__ is None
+
+
 def test_native_mcp_catalog_cannot_claim_central_identity():
     from fred_sdk.resources.mcp import McpCatalog
 

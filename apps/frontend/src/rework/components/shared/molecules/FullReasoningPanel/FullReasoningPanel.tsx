@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useAnswerLinkRenderer } from "@shared/molecules/MarkdownRenderer/useAnswerLinkRenderer";
 import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon";
@@ -48,12 +49,13 @@ const ReasoningBlock = memo(function ReasoningBlock({
   /** Set when the block said nothing new, shown in place of its text. */
   restatedLabel: string | null;
 }) {
+  const linkRenderer = useAnswerLinkRenderer();
   return (
     <div className={styles.block}>
       {restatedLabel ? (
         <span className={styles.restated}>{restatedLabel}</span>
       ) : (
-        <MarkdownRenderer text={text} streaming={streaming} externalImagesAsLinks />
+        <MarkdownRenderer linkRenderer={linkRenderer} text={text} streaming={streaming} externalImagesAsLinks />
       )}
       {durationMs != null && !streaming && <span className={styles.duration}>{formatLatencyMs(durationMs)}</span>}
     </div>

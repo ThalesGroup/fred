@@ -725,3 +725,23 @@ it.each(["unavailable", "unknown"] as const)("renders %s history as a notice wit
   expect(html).not.toContain("chatbot.skipHitlQuestion");
   expect(html.includes("rework.hitlPrompt.retryAvailability")).toBe(status === "unknown");
 });
+
+it("keeps only external links active in model questions", () => {
+  const doc = document.createElement("div");
+  doc.innerHTML = renderToStaticMarkup(
+    <HitlPrompt
+      event={{
+        ...event,
+        payload: { ...event.payload, question: "[Invented](/team/x/managed-chat/id) [Web](https://example.com)" },
+      }}
+      onAnswer={() => undefined}
+    />,
+  );
+  expect(doc.textContent).toContain("Invented");
+  const links = doc.querySelectorAll("a");
+  expect(links).toHaveLength(1);
+  expect(links[0].href).toBe("https://example.com/");
+  expect(links[0].target).toBe("_blank");
+});
+
+vi.mock("../../../../../common/config", () => ({ getConfig: () => ({ frontend_basename: "/fred" }) }));

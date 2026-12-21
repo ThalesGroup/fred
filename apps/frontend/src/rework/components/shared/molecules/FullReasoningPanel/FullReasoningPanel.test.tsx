@@ -46,9 +46,9 @@ vi.mock("../ChatSidePanel/ChatSidePanel", () => ({
     </aside>
   ),
 }));
-vi.mock("../MarkdownRenderer/MarkdownRenderer", () => ({
-  MarkdownRenderer: ({ text }: { text: string }) => <div data-markdown>{text}</div>,
-}));
+vi.mock("../../../../../common/config", () => ({ getConfig: () => ({ frontend_basename: "/fred" }) }));
+vi.mock("../MermaidBlock/MermaidBlock", () => ({ MermaidBlock: () => null }));
+vi.mock("../MindMapBlock", () => ({ MindMapBlock: () => null }));
 vi.mock("@shared/atoms/Tooltip/Tooltip", () => ({
   Tooltip: ({ text, children }: { text: string; children: ReactNode }) => <span data-tooltip={text}>{children}</span>,
 }));
@@ -139,4 +139,21 @@ describe("FullReasoningPanel", () => {
     expect(computed.calls).toBe(0);
     act(() => root.unmount());
   });
+});
+
+it("does not navigate model-invented reasoning links", () => {
+  const html = render(true, [
+    MESSAGES[0],
+    {
+      ...MESSAGES[1],
+      parts: [{ type: "text", text: "[Invented](/team/x/managed-chat/id) [Web](https://example.com)" }],
+    },
+  ]);
+  const doc = document.createElement("div");
+  doc.innerHTML = html;
+  expect(doc.textContent).toContain("Invented");
+  const links = doc.querySelectorAll("a");
+  expect(links).toHaveLength(1);
+  expect(links[0].href).toBe("https://example.com/");
+  expect(links[0].target).toBe("_blank");
 });
