@@ -9850,9 +9850,7 @@ def create_agent_app(
                 ("keycloak refresh pool", aclose_token_refresh_client),
             ]
             if mcp_oauth is not None:
-                cleanup_steps.append(
-                    ("MCP OAuth pool", mcp_oauth.protocol.client.aclose)
-                )
+                cleanup_steps.append(("MCP OAuth pool", mcp_oauth.protocol.aclose))
             for label, close in cleanup_steps:
                 try:
                     await close()

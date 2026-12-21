@@ -97,6 +97,7 @@ async def local_mcp(
             base_url=issuer,
             required_scopes=["read"],
             client_registration_options=ClientRegistrationOptions(
+                enabled=True,
                 valid_scopes=["read", "offline_access"],
             ),
         )
@@ -213,13 +214,24 @@ class PingModel(BaseChatModel):
 
 @pytest.mark.integration
 @pytest.mark.asyncio
+@pytest.mark.parametrize("automatic", [True, False])
 async def test_personal_mcp_oauth_round_trip(
     local_mcp: tuple[str, str, InMemoryOAuthProvider],
+    automatic: bool,
     minimal_config: AgentPodConfig,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fred_url, issuer, provider = local_mcp
+    settings = (
+        {}
+        if automatic
+        else {
+            "settings": {
+                "oauth": {"issuer": issuer, "client_id": CLIENT_ID, "scopes": ["read"]}
+            }
+        }
+    )
     catalog = McpCatalog.model_validate(
         {
             "servers": [
@@ -229,13 +241,7 @@ async def test_personal_mcp_oauth_round_trip(
                     "url": f"{issuer}mcp",
                     "transport": "streamable_http",
                     "auth_mode": "oauth",
-                    "settings": {
-                        "oauth": {
-                            "issuer": issuer,
-                            "client_id": CLIENT_ID,
-                            "scopes": ["read"],
-                        }
-                    },
+                    **settings,
                 }
             ],
         }
@@ -282,14 +288,14 @@ async def test_personal_mcp_oauth_round_trip(
         fred = agent_app.create_agent_app({agent.agent_id: agent}, config)
         fred.dependency_overrides[get_current_user] = _signed_in_person
         async with fred.router.lifespan_context(fred):
-            await _exercise_connection(fred, fred_url, provider)
+            await _exercise_connection(fred, fred_url, provider, automatic)
     finally:
         set_runtime_context(previous_runtime)
         set_delegation_runtime(previous_delegation)
 
 
 async def _exercise_connection(
-    fred: FastAPI, fred_url: str, provider: InMemoryOAuthProvider
+    fred: FastAPI, fred_url: str, provider: InMemoryOAuthProvider, automatic: bool
 ) -> None:
     alice = {"Authorization": "Bearer alice"}
     bob = {"Authorization": "Bearer bob"}
@@ -306,6 +312,21 @@ async def _exercise_connection(
             timeout=5, trust_env=fred_url.startswith("https:")
         ) as mcp_browser,
     ):
+        document = await first.get(f"{RUNTIME_PATH}/agents/mcp-oauth/client.json")
+        if fred_url.startswith("https:"):
+            assert document.status_code == 200
+            assert document.json() == {
+                "client_id": str(document.request.url),
+                "client_name": "Fred",
+                "redirect_uris": [
+                    f"{fred_url}{RUNTIME_PATH}/agents/mcp-oauth/callback"
+                ],
+                "token_endpoint_auth_method": "none",
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+            }
+        else:
+            assert document.status_code == 404
         initial = await first.get(CONNECTIONS, params=INSTANCE, headers=alice)
         assert initial.status_code == 200
         assert initial.json() == [
@@ -330,6 +351,9 @@ async def _exercise_connection(
                 DefaultCookiePolicy(secure_protocols=("http",))
             )
         authorization_url = httpx2.URL(start.json()["authorization_url"])
+        client_id = authorization_url.params["client_id"]
+        assert (client_id != CLIENT_ID) is automatic
+        assert set(provider.clients) == {CLIENT_ID, client_id}
         assert authorization_url.params["scope"].split() == ["read", "offline_access"]
         assert authorization_url.params["prompt"] == "consent"
         authorization = await mcp_browser.get(authorization_url)

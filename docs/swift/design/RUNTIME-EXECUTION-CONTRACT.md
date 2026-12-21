@@ -8122,3 +8122,18 @@ does not fit, the builder can continue it on up to six compatible slides in
 image order. The deck's stored plan records its published workspace
 path and the hashes of its library images. A targeted edit recovers those
 images from the published deck if the effective library has changed.
+
+### 8.131 External MCP OAuth discovery (2026-12-19)
+
+For `auth_mode: oauth` on a Streamable HTTP URL, omitting `settings.oauth`
+selects authorization code with PKCE. The runtime validates resource metadata
+and resolves one issuer. It uses a configured client first, then an HTTPS
+Client ID Metadata Document (CIMD), then public Dynamic Client Registration
+(DCR). ID-JAG keeps its explicit confidential registration.
+
+Automatic grants bind the runtime callback base as well as the person and
+resource. The encrypted pending state fixes the issuer, client and redirect
+URI. Issuers without response `iss` support use issuer-specific redirect URIs.
+The same client is used on refresh. Replicas share public registrations under
+a bounded SQL lease. Each user keeps an independent grant. See the
+[operator guide](../ops/migrations/mcp-oauth-discovery.md).

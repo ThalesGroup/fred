@@ -2022,10 +2022,10 @@ export type CapabilityCatalogEntry = {
 };
 export type ClientAuthMode = "user_token" | "no_token" | "delegated" | "oauth";
 export type McpoAuthConfiguration = {
-  client_id: string;
+  client_id?: string | null;
   client_secret_env?: string | null;
   flow?: "authorization_code" | "id_jag";
-  issuer: string;
+  issuer?: string | null;
   scopes?: string[];
 };
 export type McpServerSettings = {
