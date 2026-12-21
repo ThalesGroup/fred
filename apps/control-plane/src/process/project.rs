@@ -989,7 +989,12 @@ pub(super) async fn assign_project_process_roles(
         .chain(draft.iter().flat_map(|d| d.roles.iter()))
         .map(|r| r.key.as_str())
         .collect();
-    let roles = check_roles(&mut tx, space.id, &body.role_assignments, &declared).await?;
+    let updates = check_roles(&mut tx, space.id, &body.role_assignments, &declared).await?;
+    // Merge into the locked row: omitted roles keep their holders; an explicit
+    // empty list clears only that role. Distinct role edits cannot erase each other.
+    let mut roles = row.role_assignments.0;
+    roles.retain(|role, _| !body.role_assignments.contains_key(role));
+    roles.extend(updates);
     sqlx::query(
         "update process_instance set role_assignments = $2, updated_at = clock_timestamp()
          where space_id = $1",

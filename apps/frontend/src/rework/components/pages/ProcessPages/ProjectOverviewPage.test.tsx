@@ -13,6 +13,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import type { ProcessRoleEditing } from "./ProcessRoleAssign";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -29,6 +30,7 @@ const server = vi.hoisted(() => ({
   // The project shown, and whether the server has answered for it yet.
   project: "project-1",
   fetching: false,
+  rolePatches: [] as Record<string, string[]>[],
 }));
 const access = vi.hoisted(() => ({ settled: true, offered: true, allowed: true }));
 const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
@@ -46,7 +48,7 @@ const projectProcess = (spaceId = server.project) => ({
   draft_yaml: (server.projects[spaceId] ?? server).yaml,
   draft_revision: (server.projects[spaceId] ?? server).revision,
   draft_diagnostics: [],
-  role_assignments: {},
+  role_assignments: { lead: ["alice", "bob"], reviewer: ["carol"] },
   state_revision: 1,
   status: "running",
   view: {
@@ -146,7 +148,17 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
       { isLoading: false },
     ],
     useProcessApplyMutation: mutation,
-    useProcessAssignRolesMutation: mutation,
+    useProcessAssignRolesMutation: () => [
+      ({
+        assignProcessRolesRequest,
+      }: {
+        assignProcessRolesRequest: { role_assignments: Record<string, string[]> };
+      }) => {
+        server.rolePatches.push(assignProcessRolesRequest.role_assignments);
+        return unwrapped(async () => projectProcess());
+      },
+      { isLoading: false },
+    ],
     useProcessAssociateMutation: mutation,
     useProcessOpenActivityPageMutation: mutation,
     useProcessPreviewApplyMutation: mutation,
@@ -167,13 +179,21 @@ vi.mock("./ProjectProcessView", () => ({
   ProjectProcessView: ({
     onAdjust,
     onLaunchAgent,
+    roleEditing,
   }: {
     onAdjust?: () => void;
+    roleEditing?: ProcessRoleEditing;
     onLaunchAgent?: (activityKey: string, agent: { ref: string; agent_instance_id: string }) => void;
   }) => (
     <>
       <button type="button" onClick={onAdjust}>
         adjust
+      </button>
+      <button type="button" onClick={() => roleEditing?.onAssign("lead", ["bob"])}>
+        remove Alice
+      </button>
+      <button type="button" onClick={() => roleEditing?.onAssign("lead", [])}>
+        clear lead
       </button>
       {(["rediger", "bpu"] as const).map((key) => (
         <button
@@ -209,6 +229,7 @@ beforeEach(() => {
   server.missing = false;
   server.project = "project-1";
   server.fetching = false;
+  server.rolePatches = [];
   Object.assign(access, { settled: true, offered: true, allowed: true });
   acted.requests = [];
   navigate.mockClear();
@@ -425,4 +446,13 @@ it("waits for the answer about another project before sending a reader to its ag
   server.fetching = false;
   act(() => root.render(<ProjectOverviewPage />));
   expect(container.textContent).toBe("navigate:/team/project-2/agents");
+});
+
+it("sends only the changed role, keeping an explicit empty list when clearing it", async () => {
+  act(() => button("remove Alice").click());
+  await settle();
+  expect(server.rolePatches).toEqual([{ lead: ["bob"] }]);
+  act(() => button("clear lead").click());
+  await settle();
+  expect(server.rolePatches).toEqual([{ lead: ["bob"] }, { lead: [] }]);
 });

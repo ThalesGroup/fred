@@ -51,6 +51,10 @@ async fn process_team_publication_project_instance_and_decisions() {
         sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'editor','member'),($1,'editor','editor'),($1,'reader','member')")
             .bind(id).execute(&pool).await.unwrap();
     }
+    for space in [org, team, project] {
+        sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'alice','member'),($1,'alice','editor'),($1,'bob','member'),($1,'bob','editor')")
+            .bind(space).execute(&pool).await.unwrap();
+    }
     let identity = IdentityServer::start().await;
     let mut config: Configuration =
         serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
@@ -426,6 +430,110 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(assigned.0, 200, "{assigned:?}");
     assert!(unassigned_warnings(&assigned.1).is_empty());
 
+    // A role can have several writers. Removing or adding one preserves the rest.
+    for holders in [
+        json!(["alice", "bob"]),
+        json!(["bob"]),
+        json!(["bob", "editor"]),
+    ] {
+        let changed = call(
+            "editor",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": {"chef_offre": holders}}),
+        )
+        .await;
+        assert_eq!(changed.0, 200, "{changed:?}");
+        assert_eq!(changed.1["role_assignments"]["chef_offre"], holders);
+        assert_eq!(
+            changed.1["role_assignments"]["direction"],
+            json!(["editor"])
+        );
+    }
+    // Both clients read the same old map; each sends only the role it changed.
+    // The row lock must merge these overlapping requests in either order.
+    let old = assigned.1["role_assignments"].clone();
+    let mut alice_snapshot = old.clone();
+    let mut bob_snapshot = old;
+    alice_snapshot["direction"] = json!(["alice"]);
+    bob_snapshot["chef_offre"] = json!(["alice", "bob"]);
+    let (alice, bob) = tokio::join!(
+        call(
+            "alice",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": {"direction": alice_snapshot["direction"]}})
+        ),
+        call(
+            "bob",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": {"chef_offre": bob_snapshot["chef_offre"]}})
+        ),
+    );
+    assert_eq!(alice.0, 200, "{alice:?}");
+    assert_eq!(bob.0, 200, "{bob:?}");
+    let expected = json!({"direction": ["alice"], "chef_offre": ["alice", "bob"]});
+    assert_eq!(
+        call("editor", "GET", instance.clone(), Value::Null).await.1["role_assignments"],
+        expected,
+    );
+    // Omission changes nothing; invalid assignments and non-writers fail atomically.
+    let untouched = call(
+        "editor",
+        "PUT",
+        format!("{instance}/roles"),
+        json!({"role_assignments": {}}),
+    )
+    .await;
+    assert_eq!(untouched.0, 200, "{untouched:?}");
+    assert_eq!(untouched.1["role_assignments"], expected);
+    for (actor, patch, status) in [
+        ("reader", json!({"chef_offre": []}), 403),
+        (
+            "editor",
+            json!({"chef_offre": [], "direction": ["reader"]}),
+            422,
+        ),
+        ("editor", json!({"chef_offre": [], "unknown": []}), 422),
+    ] {
+        let denied = call(
+            actor,
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": patch}),
+        )
+        .await;
+        assert_eq!(denied.0, status, "{denied:?}");
+        assert_eq!(
+            call("editor", "GET", instance.clone(), Value::Null).await.1["role_assignments"],
+            expected,
+        );
+    }
+    let cleared = call(
+        "editor",
+        "PUT",
+        format!("{instance}/roles"),
+        json!({"role_assignments": {"chef_offre": []}}),
+    )
+    .await;
+    assert_eq!(cleared.0, 200, "{cleared:?}");
+    assert_eq!(
+        cleared.1["role_assignments"],
+        json!({"direction": ["alice"]})
+    );
+    assert_eq!(
+        call(
+            "editor",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": assignments})
+        )
+        .await
+        .0,
+        200,
+    );
+
     // Actions: idempotent per request id, revision-checked, role-checked.
     let act =
         |actor: &'static str, body: Value| call(actor, "POST", format!("{instance}/actions"), body);
@@ -624,7 +732,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         "editor",
         "PUT",
         format!("{instance}/roles"),
-        json!({"role_assignments": {}}),
+        json!({"role_assignments": {"chef_offre": [], "direction": []}}),
     )
     .await;
     assert_eq!(emptied.0, 200, "{emptied:?}");

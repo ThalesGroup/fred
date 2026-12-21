@@ -404,6 +404,8 @@ pub struct ApplyProcessRequest {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AssignProcessRolesRequest {
+    /// Replace holders of the supplied roles only; omitted roles stay unchanged.
+    /// An empty list clears that role. Holders must be project writers.
     #[schema(value_type = std::collections::HashMap<String, Vec<String>>)]
     pub role_assignments: RoleAssignments,
 }

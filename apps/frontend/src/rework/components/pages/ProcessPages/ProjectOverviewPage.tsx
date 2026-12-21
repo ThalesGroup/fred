@@ -299,10 +299,7 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
   // One role changes in place; a role may be left without a member.
   const assignRole = (role: string, ids: string[]) => {
     if (!process) return;
-    const assignments = Object.fromEntries(
-      Object.entries({ ...process.role_assignments, [role]: ids }).filter(([, holders]) => holders.length > 0),
-    );
-    assignRoles({ spaceId, assignProcessRolesRequest: { role_assignments: assignments } })
+    assignRoles({ spaceId, assignProcessRolesRequest: { role_assignments: { [role]: ids } } })
       .unwrap()
       .then(store)
       .catch(failure(t("rework.processes.errors.roles")));

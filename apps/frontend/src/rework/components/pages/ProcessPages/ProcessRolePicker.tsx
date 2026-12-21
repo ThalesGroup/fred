@@ -28,59 +28,70 @@ export interface ProcessRolePickerProps {
 export const unassignedRoles = (roles: ProcessRoleOption[], assignments: ProcessRoleAssignments) =>
   roles.filter((role) => role.decides && !(assignments[role.key]?.length > 0));
 
-/** One line per business role: its members as chips and a picker to add one. */
-export function ProcessRolePicker({ roles, members, assignments, onChange, nameOf }: ProcessRolePickerProps) {
+interface ProcessRolePickerRowProps {
+  role: ProcessRoleOption;
+  members: ProcessMember[];
+  ids: string[];
+  onChange?: (ids: string[]) => void;
+  nameOf?: (id: string) => string;
+}
+
+/** Shared multi-holder control for association and in-place assignment. */
+export function ProcessRolePickerRow({ role, members, ids, onChange, nameOf }: ProcessRolePickerRowProps) {
   const { t } = useTranslation();
   const known = new Map(members.map((member) => [member.id, member.name]));
   const name = (id: string) => known.get(id) ?? nameOf?.(id) ?? id;
-  const setRole = (role: string, ids: string[]) => onChange({ ...assignments, [role]: ids });
+  const free = members.filter((member) => !ids.includes(member.id));
+  return (
+    <div className={styles.role}>
+      <span className={styles.roleName}>{role.name}</span>
+      <div className={styles.roleMembers}>
+        {ids.map((id) => (
+          <Chip
+            key={id}
+            label={name(id)}
+            onRemove={onChange ? () => onChange(ids.filter((item) => item !== id)) : undefined}
+            removeAriaLabel={t("rework.processes.associate.removeMember", { name: name(id) })}
+          />
+        ))}
+        {ids.length === 0 && (
+          <span className={role.decides ? styles.error : styles.muted}>
+            {role.decides ? t("rework.processes.associate.noMemberDeciding") : t("rework.processes.associate.external")}
+          </span>
+        )}
+        {onChange && free.length > 0 && (
+          <div className={styles.memberSelect}>
+            <Select<string>
+              size="xs"
+              compact
+              placeholder={t("rework.processes.associate.addMember")}
+              ariaLabel={t("rework.processes.associate.addMemberTo", { role: role.name })}
+              options={free.map((member) => ({ value: member.id, key: member.id, label: member.name }))}
+              onChange={(id) => onChange([...ids, id])}
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
 
+/** One line per business role: its members as chips and a picker to add one. */
+export function ProcessRolePicker({ roles, members, assignments, onChange, nameOf }: ProcessRolePickerProps) {
+  const { t } = useTranslation();
   return (
     <section className={styles.section} aria-label={t("rework.processes.associate.roles")}>
       <span className={styles.kicker}>{t("rework.processes.associate.roles")}</span>
-      {roles.map((role) => {
-        const ids = assignments[role.key] ?? [];
-        const free = members.filter((member) => !ids.includes(member.id));
-        return (
-          <div key={role.key} className={styles.role}>
-            <span className={styles.roleName}>{role.name}</span>
-            <div className={styles.roleMembers}>
-              {ids.map((id) => (
-                <Chip
-                  key={id}
-                  label={name(id)}
-                  onRemove={() =>
-                    setRole(
-                      role.key,
-                      ids.filter((item) => item !== id),
-                    )
-                  }
-                  removeAriaLabel={t("rework.processes.associate.removeMember", { name: name(id) })}
-                />
-              ))}
-              {ids.length === 0 && (
-                <span className={role.decides ? styles.error : styles.muted}>
-                  {role.decides
-                    ? t("rework.processes.associate.noMemberDeciding")
-                    : t("rework.processes.associate.external")}
-                </span>
-              )}
-              {free.length > 0 && (
-                <div className={styles.memberSelect}>
-                  <Select<string>
-                    size="xs"
-                    compact
-                    placeholder={t("rework.processes.associate.addMember")}
-                    ariaLabel={t("rework.processes.associate.addMemberTo", { role: role.name })}
-                    options={free.map((member) => ({ value: member.id, key: member.id, label: member.name }))}
-                    onChange={(id) => setRole(role.key, [...ids, id])}
-                  />
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })}
+      {roles.map((role) => (
+        <ProcessRolePickerRow
+          key={role.key}
+          role={role}
+          members={members}
+          ids={assignments[role.key] ?? []}
+          onChange={(ids) => onChange({ ...assignments, [role.key]: ids })}
+          nameOf={nameOf}
+        />
+      ))}
       <span className={styles.muted}>{t("rework.processes.associate.rolesHelp")}</span>
     </section>
   );
