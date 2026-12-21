@@ -13,6 +13,7 @@ import {
 } from "@rework/components/pages/ManagedChatPage/ConversationThread/WorkStepsGroup";
 import { upsertOne } from "@rework/core/hooks/chatSseUtils";
 import { ASSISTANT_PROGRESS_THOUGHT_TITLE } from "@rework/utils/assistantProgress";
+import { fullReasoning } from "@shared/molecules/FullReasoningPanel/fullReasoning";
 import { TraceDrawerProvider } from "@shared/molecules/ThoughtTrace/traceDrawerContext";
 import { AssistantTurn } from "./AssistantTurn";
 
@@ -239,6 +240,29 @@ describe("assistant progress messages", () => {
     });
     expect(statusLabels()).toEqual([]);
     expect(workToggles()).toHaveLength(0);
+  });
+
+  it("keeps a simple reflection live and in the reasoning panel without adding work steps to the answer", async () => {
+    const start = [user, thought(1, "plan", "Consider the question.")];
+    await render(start, true);
+    expect(host.textContent).toContain("Consider the question.");
+    const complete = [...start, message(2, { parts: [{ type: "text", text: "Hello!" }] })];
+    await render(complete, false);
+    expect(visibleProse()).toEqual(["Hello!"]);
+    expect(workToggles()).toHaveLength(0);
+    expect(host.querySelector('[data-tour="chat-trace-activity"]')).toBeNull();
+    expect(host.textContent).not.toContain("Consider the question.");
+    expect(fullReasoning(toThreadMessages(complete, false))[0].steps).toMatchObject([
+      { kind: "reasoning", text: "Consider the question." },
+    ]);
+  });
+
+  it("keeps a confirmed progress message accessible even without a tool call", async () => {
+    const update = thought(1, "progress", "I checked the notes.", true);
+    await render([user, update, message(2, { parts: [{ type: "text", text: "Done." }] })], false);
+    expect(workToggles()).toHaveLength(1);
+    await act(async () => workToggles()[0].click());
+    expect(visibleProse()).toEqual(["I checked the notes.", "Done."]);
   });
 
   it("places confirmed progress before its independently collapsible activity", async () => {

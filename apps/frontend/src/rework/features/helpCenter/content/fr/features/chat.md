@@ -106,6 +106,9 @@ le travail effectué avant une clarification. Le volet s'ouvre et se ferme
 en douceur. Vos précisions restent visibles. Dépliez **Étapes de travail**
 pour retrouver l'historique des activités.
 
+Si la réflexion est la seule activité, la réponse finale s'affiche sans le volet
+**Étapes de travail**. Le raisonnement reste accessible depuis la barre latérale.
+
 Jusqu'au premier message d'avancement, l'activité repliée affiche le début du
 dernier raisonnement disponible. Les trois premières lignes restent lisibles
 au fil de l'arrivée du texte. Sélectionnez l'aperçu pour ouvrir le raisonnement

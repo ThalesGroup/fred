@@ -2208,6 +2208,9 @@ messages, the final answer, sources, artifacts and the usage footer stay visible
 Expanding the steps restores the activity disclosure choices. Interrupted
 and paused exchanges keep their work visible, and search navigation opens the
 fold containing a match. Late tool results stay with the original call.
+Reasoning alone leaves no **Work steps** control on a completed reply.
+The full reasoning panel retains the trace. Confirmed progress remains
+accessible even when there are no tool calls.
 
 #### Open UX issues
 

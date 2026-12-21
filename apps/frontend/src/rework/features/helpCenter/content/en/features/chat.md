@@ -97,6 +97,9 @@ disclosure immediately above the reply groups the activities and progress
 messages, including work before a clarification. It opens and closes smoothly.
 Your clarifications stay visible. Select **Work steps** to revisit the activity history.
 
+If the only activity was reasoning, the completed reply has no **Work steps**
+section. You can still open the reasoning from the sidebar.
+
 Until the first progress message, the collapsed activity shows the beginning
 of the latest available reasoning. The first three lines remain readable as
 more text arrives. Select the preview to open the full reasoning in the side

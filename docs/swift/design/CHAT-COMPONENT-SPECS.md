@@ -180,6 +180,8 @@ and fade together on completion or manual collapse. They stop receiving
 input immediately. Manual expansion restores the segments with the reverse
 transition. Search reveals its match immediately. Reduced motion skips both
 transitions.
+When reasoning was the only activity, the completed answer has no work
+disclosure. The full reasoning panel still includes the recorded reasoning.
 The clarifications, final answer and its outputs remain visible. Incomplete and paused exchanges keep
 their work accessible, and a search hit opens the fold containing the match.
 The active section

@@ -7,7 +7,7 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import type { ThreadMessage } from "@rework/types/thread";
 import { isTraceTurnOpen } from "@rework/utils/activitySections";
 import { isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
-import { groupTraceEntries } from "@rework/utils/traceUtils";
+import { groupTraceEntries, isReasoningEntry } from "@rework/utils/traceUtils";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { AssistantWorkDisclosure } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import styles from "./WorkStepsGroup.module.css";
@@ -39,12 +39,6 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
     const assistants = rows.filter((row) => row.role === "assistant");
     const rank = assistants.find((row) => row.completedReplyRank != null)?.completedReplyRank ?? null;
     const anchored = new Set(rows.flatMap((row) => (row.activityAnchor ? [row.activityAnchor.assistantId] : [])));
-    const workRows = assistants.filter(
-      (row) =>
-        anchored.has(row.id) ||
-        (row.isIntermediateReply && Boolean(row.text || row.sources.length || row.uiParts.length)) ||
-        (rank == null ? row.traceMessages.length > 0 : groupTraceEntries(row.traceMessages).length > 0),
-    );
     const terminal =
       rank != null &&
       !assistants.some(
@@ -52,6 +46,15 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
           isTraceTurnOpen(row.traceMessages, row.isStreaming, pendingToolCallIds) ||
           row.traceMessages.some((message) => message.channel === "error"),
       );
+    const workRows = assistants.filter((row) => {
+      if (anchored.has(row.id) || (row.isIntermediateReply && (row.text || row.sources.length || row.uiParts.length)))
+        return true;
+      if (!terminal) return row.traceMessages.length > 0;
+      // Progress shares the thought channel, but remains part of the visible work history.
+      return groupTraceEntries(row.traceMessages).some(
+        (entry) => !isReasoningEntry(entry) || isCompletedAssistantProgress(entry.message),
+      );
+    });
     return { completionRank: terminal ? rank : null, workRows };
   }, [rows, pendingToolCallIds]);
   const workIds = useMemo(() => new Set(workRows.map((row) => row.id)), [workRows]);
