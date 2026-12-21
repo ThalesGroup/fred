@@ -242,6 +242,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "TeamDirectory",
     "SpaceMembers",
     "MySpaces",
+    "OrganizationRegistry",
     "SpaceAccess",
     "Folders",
     "Documents",
@@ -1196,6 +1197,18 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 2_000_000 };
       };
     },
+    organizationRegistry: { providesTags: ["OrganizationRegistry"] },
+    deleteSpace: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: [
+        "OrganizationRegistry",
+        "MySpaces",
+        "TeamDirectory",
+        "SpaceAccess",
+        "SpaceMembers",
+        "Marketplaces",
+      ],
+    },
     createOrganization: { extraOptions: { retryUnauthorized: false } },
     updateOrganization: {
       extraOptions: { retryUnauthorized: false },
@@ -1446,6 +1459,7 @@ export const {
   usePreflightMutation,
   useImportBlueprintMutation,
   useOrganizationRegistryQuery,
+  useDeleteSpaceMutation,
   useSearchOrganizationCandidatesQuery,
   useCreateOrganizationMutation,
   useGetOrganizationQuery,

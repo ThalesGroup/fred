@@ -1,14 +1,21 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
+import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
+import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
-import { useOrganizationRegistryQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { normalizeApiError } from "@core/errors/normalizeApiError";
+import {
+  useDeleteSpaceMutation,
+  useOrganizationRegistryQuery,
+} from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { Space } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import OrganizationFormDialog from "./OrganizationFormDialog";
 import styles from "../AdminTeamsPage/AdminTeamsPage.module.css";
@@ -21,7 +28,40 @@ export default function OrganizationsPage() {
   const registry = useOrganizationRegistryQuery({ after }, { skip: !access.isAdmin, refetchOnMountOrArgChange: true });
   // `null`: closed; `"create"`: a new organization; an organization: its edit.
   const [form, setForm] = useState<Space | "create" | null>(null);
+  const [deleting, setDeleting] = useState<Space | null>(null);
+  const [deleteError, setDeleteError] = useState<string>();
+  const [deleteSpace, { isLoading: isDeleting }] = useDeleteSpaceMutation();
+  const deletePending = useRef(false);
+  const createButton = useRef<HTMLButtonElement>(null);
+  const { showSuccess } = useToast();
   const page = !registry.isError && !registry.isFetching ? registry.currentData : undefined;
+  const deleteKeys = "rework.organizations.deleteOrganization";
+  const canDelete =
+    access.isAdmin && !access.isError && !access.isLoading && !(access.isFetching && !access.currentData);
+
+  const handleDelete = async () => {
+    if (!deleting || deletePending.current || !canDelete) return;
+    deletePending.current = true;
+    setDeleteError(undefined);
+    try {
+      // Organization deletion uses the existing retention policy, never immediate purge.
+      await deleteSpace({ id: deleting.id }).unwrap();
+      showSuccess({ summary: t(`${deleteKeys}.successSummary`, { name: deleting.name }) });
+      // Finish the dialog's focus restoration before focusing a surviving control.
+      flushSync(() => {
+        setDeleting(null);
+        setCursors([undefined]);
+      });
+      createButton.current?.focus();
+    } catch (error) {
+      const { status } = normalizeApiError(error);
+      const reason =
+        status === 403 ? "forbidden" : status === 404 ? "notFound" : status === 409 ? "conflict" : "fallback";
+      setDeleteError(`${deleteKeys}.errors.${reason}`);
+    } finally {
+      deletePending.current = false;
+    }
+  };
 
   // A new organization can land on any page: go back to the first one. An edit patches
   // the cached rows itself.
@@ -39,6 +79,7 @@ export default function OrganizationsPage() {
         actions={
           access.isAdmin && (
             <Button
+              ref={createButton}
               color="primary"
               variant="filled"
               size="medium"
@@ -98,6 +139,23 @@ export default function OrganizationsPage() {
                     />
                   ),
                 },
+                {
+                  label: "",
+                  size: "4rem",
+                  cellRenderer: (organization) => (
+                    <IconButton
+                      variant="icon"
+                      size="medium"
+                      color="error"
+                      icon={{ category: "outlined", type: "delete" }}
+                      aria-label={t(`${deleteKeys}.openAria`, { name: organization.name })}
+                      onClick={() => {
+                        setDeleteError(undefined);
+                        setDeleting(organization);
+                      }}
+                    />
+                  ),
+                },
               ]}
             />
           )}
@@ -132,6 +190,27 @@ export default function OrganizationsPage() {
           onClose={() => setForm(null)}
         />
       )}
+      <ConfirmationDialog
+        open={!!deleting}
+        title={t(`${deleteKeys}.title`, { name: deleting?.name })}
+        message={t(`${deleteKeys}.message`)}
+        details={
+          <>
+            <p>{t(`${deleteKeys}.documentsHint`)}</p>
+            {deleteError && <p role="alert">{t(deleteError)}</p>}
+          </>
+        }
+        criticalAction
+        confirmLabel={t(isDeleting ? "common.loading" : `${deleteKeys}.submit`)}
+        cancelLabel={t("common.cancel")}
+        confirmDisabled={isDeleting || !canDelete}
+        showCancel={!isDeleting}
+        dismissible={!isDeleting}
+        onConfirm={() => void handleDelete()}
+        onCancel={() => {
+          if (!deletePending.current) setDeleting(null);
+        }}
+      />
     </div>
   );
 }

@@ -381,6 +381,13 @@ uniqueness is rechecked under the platform lock before guarded publication.
 Retired organizations reserve their name until cleanup, and are absent from the list.
 Organization creation does not create a personal space.
 
+The platform console offers deletion from each organization row after an explicit
+confirmation naming the organization and explaining the impact on its descendants.
+It uses the existing space retirement endpoint and retention policy, without immediate purge. Source
+documents and pending source uploads in any descendant block acceptance, including
+documents awaiting physical cleanup. The console refreshes the registry and
+organization choices after the request; acceptance is not completion of cleanup.
+
 ## Provisioning people and spaces
 
 The ZIP explicitly declares identities, organizations, teams, projects and roles.

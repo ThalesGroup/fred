@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   result: { isLoading: false },
   submit: vi.fn(),
   update: vi.fn(),
+  remove: vi.fn(),
+  deletion: { isLoading: false },
   detail: { currentData: undefined as unknown, isError: false, error: undefined as unknown },
   detailQuery: vi.fn(),
   showError: vi.fn(),
@@ -37,6 +39,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async 
     },
     useCreateOrganizationMutation: () => [h.submit, h.result],
     useUpdateOrganizationMutation: () => [h.update, { isLoading: false }],
+    useDeleteSpaceMutation: () => [h.remove, h.deletion],
     // A cold cache: the detail arrives from a request made after the dialog mounted.
     useGetOrganizationQuery: (args, options) => {
       h.detailQuery(args, options);
@@ -96,6 +99,8 @@ beforeEach(() => {
     isFetching: false,
   });
   h.result.isLoading = false;
+  h.deletion.isLoading = false;
+  h.remove.mockReturnValue({ unwrap: () => Promise.resolve({ status: "queued" }) });
   Object.assign(h.detail, { currentData: DETAIL, isError: false, error: undefined });
   h.update.mockReturnValue({
     unwrap: () => Promise.resolve({ ...DETAIL, organization: { id: "a", name: "Renamed" } }),
@@ -253,4 +258,94 @@ it("keeps the edit open and explains a refusal in plain words", async () => {
   });
   expect(h.showSuccess).not.toHaveBeenCalled();
   expect(dialog()).not.toBeNull();
+});
+
+const DELETE = "rework.organizations.deleteOrganization.submit";
+const deleteDialog = () => document.body.querySelector('[role="alertdialog"]');
+const deleteButton = (label: string) =>
+  [...deleteDialog()!.querySelectorAll("button")].find((b) => b.textContent?.endsWith(label))!;
+const openDelete = () =>
+  act(() =>
+    host
+      .querySelector<HTMLButtonElement>('[aria-label="rework.organizations.deleteOrganization.openAria Demo"]')!
+      .click(),
+  );
+
+it("names the organization in the confirmation and allows cancellation without deleting", () => {
+  render();
+  openDelete();
+  expect(deleteDialog()!.textContent).toContain("rework.organizations.deleteOrganization.title Demo");
+  expect(deleteDialog()!.textContent).toContain("rework.organizations.deleteOrganization.documentsHint");
+  expect(document.activeElement).toBe(deleteButton("common.cancel"));
+  expect(h.remove).not.toHaveBeenCalled();
+  act(() => deleteButton("common.cancel").click());
+  expect(deleteDialog()).toBeNull();
+  expect(h.remove).not.toHaveBeenCalled();
+});
+
+it("accepts deletion through the normal lifecycle and returns to the first page", async () => {
+  h.registry.currentData.next_cursor = "next";
+  render();
+  act(() => button("dataTable.pagination.next")!.click());
+  openDelete();
+  await act(async () => deleteButton(DELETE).click());
+  expect(h.remove).toHaveBeenCalledExactlyOnceWith({ id: "a" });
+  expect(h.query).toHaveBeenLastCalledWith({ after: undefined }, expect.anything());
+  expect(h.showSuccess).toHaveBeenCalledWith({
+    summary: "rework.organizations.deleteOrganization.successSummary Demo",
+  });
+  expect(deleteDialog()).toBeNull();
+  expect(document.activeElement).toBe(button(OPEN));
+});
+
+it("does not submit twice or dismiss the confirmation while deletion is pending", async () => {
+  let finish!: (value: unknown) => void;
+  h.remove.mockReturnValue({ unwrap: () => new Promise((resolve) => (finish = resolve)) });
+  render();
+  openDelete();
+  act(() => {
+    deleteButton(DELETE).click();
+    deleteButton(DELETE).click();
+    deleteButton("common.cancel").click();
+  });
+  expect(h.remove).toHaveBeenCalledTimes(1);
+  expect(deleteDialog()).not.toBeNull();
+  h.deletion.isLoading = true;
+  render();
+  expect(deleteButton("common.loading").disabled).toBe(true);
+  act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(deleteDialog()).not.toBeNull();
+  await act(async () => finish({ status: "queued" }));
+  expect(deleteDialog()).toBeNull();
+});
+
+it.each([
+  [403, "forbidden"],
+  [404, "notFound"],
+  [409, "conflict"],
+  [503, "fallback"],
+  ["FETCH_ERROR", "fallback"],
+])("keeps the confirmation open after refusal %s without claiming success", async (status, reason) => {
+  h.remove.mockReturnValue({ unwrap: () => Promise.reject({ status }) });
+  render();
+  openDelete();
+  await act(async () => deleteButton(DELETE).click());
+  expect(deleteDialog()!.querySelector('[role="alert"]')!.textContent).toBe(
+    `rework.organizations.deleteOrganization.errors.${reason}`,
+  );
+  expect(h.showSuccess).not.toHaveBeenCalled();
+  act(() => deleteButton("common.cancel").click());
+  openDelete();
+  expect(deleteDialog()!.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("disables a pending confirmation when platform authority is lost", () => {
+  render();
+  openDelete();
+  h.access.isAdmin = false;
+  render();
+  expect(host.querySelector('[aria-label="rework.organizations.deleteOrganization.openAria Demo"]')).toBeNull();
+  expect(deleteButton(DELETE).disabled).toBe(true);
+  act(() => deleteButton(DELETE).click());
+  expect(h.remove).not.toHaveBeenCalled();
 });

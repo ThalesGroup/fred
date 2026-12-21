@@ -7163,6 +7163,20 @@
       "admin": "Organization admin",
       "searchFailed": "User search failed.",
       "accountsHint": "Choose people who already have an account. One person can hold both roles. These roles give no access to content.",
+      "deleteOrganization": {
+        "openAria": "Delete {{name}}",
+        "title": "Delete organization “{{name}}”?",
+        "message": "This action cannot be undone. The organization, its teams, projects and personal spaces will immediately become inaccessible. Their data will be cleaned up in the background according to the platform’s retention periods. User accounts will be kept. The organization’s name will remain reserved until cleanup is complete.",
+        "documentsHint": "Uploaded documents and pending uploads must first be deleted from all these spaces. Wait for their cleanup to finish before deleting the organization.",
+        "submit": "Delete organization",
+        "successSummary": "Deletion of organization {{name}} accepted.",
+        "errors": {
+          "forbidden": "Only a platform administrator can delete this organization.",
+          "notFound": "This organization no longer exists. Close this dialog to view the refreshed list.",
+          "conflict": "Deletion is blocked: documents or uploads are still present, or another deletion is in progress. Delete the documents first and wait for cleanup to finish.",
+          "fallback": "Deletion could not be confirmed. Close this dialog and check the organization list before trying again."
+        }
+      },
       "editOrganization": {
         "openAria": "Edit {{name}}",
         "title": "Edit organization",

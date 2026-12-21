@@ -7163,6 +7163,20 @@
       "admin": "Admin de l'organisation",
       "searchFailed": "La recherche d'utilisateurs a échoué.",
       "accountsHint": "Choisissez des personnes qui ont déjà un compte. Une même personne peut tenir les deux rôles. Ces rôles ne donnent accès à aucun contenu.",
+      "deleteOrganization": {
+        "openAria": "Supprimer {{name}}",
+        "title": "Supprimer l’organisation « {{name}} » ?",
+        "message": "Cette action est irréversible. L’organisation, ses équipes, ses projets et ses espaces personnels deviendront immédiatement inaccessibles. Le nettoyage de leurs données se poursuivra en arrière-plan selon les délais de conservation de la plateforme. Les comptes utilisateurs seront conservés. Le nom de l’organisation restera réservé jusqu’à la fin du nettoyage.",
+        "documentsHint": "Les documents déposés et les imports en attente doivent d’abord être supprimés dans tous ces espaces. Attendez la fin de leur nettoyage avant de supprimer l’organisation.",
+        "submit": "Supprimer l’organisation",
+        "successSummary": "Suppression de l’organisation {{name}} prise en compte.",
+        "errors": {
+          "forbidden": "Seul un administrateur de la plateforme peut supprimer cette organisation.",
+          "notFound": "Cette organisation n’existe plus. Fermez cette fenêtre pour consulter la liste actualisée.",
+          "conflict": "La suppression est bloquée : des documents ou des imports sont encore présents, ou une autre suppression est en cours. Supprimez d’abord les documents et attendez la fin du nettoyage.",
+          "fallback": "La suppression n’a pas pu être confirmée. Fermez cette fenêtre et vérifiez la liste des organisations avant une nouvelle tentative."
+        }
+      },
       "editOrganization": {
         "openAria": "Modifier {{name}}",
         "title": "Modifier l'organisation",
