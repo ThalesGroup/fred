@@ -100,6 +100,7 @@ from fred_capability_ppt_filler.builder.image_library import (
     IMAGES_SLOT,
     MAX_IMAGE_BYTES,
     ImageLibrary,
+    ImageLibraryUnavailable,
     LibraryImage,
     image_library,
     unmatched_words,
@@ -1540,7 +1541,8 @@ def build_search_images_tool(library: ImageLibrary) -> BaseTool:
             return (
                 "The image library is unavailable: build the deck without its images."
             )
-        found = search_library(images, query)
+        # Up to 2,000 entries are tokenised: about 0.1 s of CPU kept off the event loop.
+        found = await asyncio.to_thread(search_library, images, query)
         if not found:
             return (
                 f"No image matches '{query}'. Try other English words, or "
