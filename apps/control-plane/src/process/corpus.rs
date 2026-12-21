@@ -303,13 +303,57 @@ async fn folder_tree(
         )
         .await?;
         next.decisions_folder_id = Some(decisions);
+        // Plan against one snapshot: earlier writes must not change later choices.
+        let existing: BTreeMap<Uuid, String> = sqlx::query_as::<_, (Uuid, String)>(
+            "select id, name from folder where space_id = $1 and parent_id = $2
+                and id = any($3) and deletion_id is null",
+        )
+        .bind(space)
+        .bind(decisions)
+        .bind(mapped.checkpoints.values().copied().collect::<Vec<_>>())
+        .fetch_all(&mut *conn)
+        .await?
+        .into_iter()
+        .collect();
+        let mut names = BTreeSet::new();
         for checkpoint in filing {
+            let plain = folder_name(&checkpoint.name)?;
+            let mut name = plain.clone();
+            // Keep an assigned suffix when another checkpoint releases the plain name.
+            // Each retained key (removed ones included) reserves at most two names:
+            // its old name and its planned name. This bounds every assigned suffix.
+            if let Some(current) = mapped
+                .checkpoints
+                .get(&checkpoint.key)
+                .and_then(|id| existing.get(id))
+                .filter(|current| *current != &plain)
+            {
+                for number in (2..).take(2 * mapped.checkpoints.len()) {
+                    let numbered = folder_name(&crate::documents::names::numbered(&plain, number))?;
+                    if &numbered == current {
+                        name = numbered;
+                        break;
+                    }
+                }
+            }
+            let mut number = 2;
+            loop {
+                let reserved = mapped
+                    .checkpoints
+                    .iter()
+                    .any(|(key, id)| key != &checkpoint.key && existing.get(id) == Some(&name));
+                if !reserved && names.insert(name.clone()) {
+                    break;
+                }
+                name = folder_name(&crate::documents::names::numbered(&plain, number))?;
+                number += 1;
+            }
             let id = folder(
                 conn,
                 space,
                 Some(decisions),
                 mapped.checkpoints.get(&checkpoint.key).copied(),
-                &checkpoint.name,
+                &name,
                 pass,
             )
             .await?;

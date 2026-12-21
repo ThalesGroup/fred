@@ -1205,17 +1205,9 @@ async fn act_in_transaction(
         })
         .map(|item| item.work.key.as_str())
         .collect();
+    let mut pages = row.wiki_pages.0.clone();
     if !started.is_empty() {
-        let pages = corpus::pages(
-            &mut *tx,
-            space.id,
-            &user.uid,
-            &def,
-            &row.wiki_pages,
-            &started,
-        )
-        .await?;
-        corpus::store(&mut *tx, space.id, None, &pages).await?;
+        pages = corpus::pages(&mut *tx, space.id, &user.uid, &def, &pages, &started).await?;
     }
     let target_key = request.target.as_deref().unwrap_or_default();
     // A leaf's finish and reopening go on its page; a checkpoint's decision and its
@@ -1253,8 +1245,7 @@ async fn act_in_transaction(
         }
         _ => {}
     }
-    if !follow_ups.is_empty() {
-        let mut pages = row.wiki_pages.0.clone();
+    if !started.is_empty() || !follow_ups.is_empty() {
         for (page, event) in follow_ups {
             pages = corpus::follow_up(
                 &mut *tx,

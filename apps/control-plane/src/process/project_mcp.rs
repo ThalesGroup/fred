@@ -563,17 +563,16 @@ async fn deliverables_folders(
             name: name(&document),
         });
     }
-    let mut refer = |(key, id): (String, Uuid)| {
+    let refer = |(key, id): (String, Uuid)| {
         let path = paths.get(&id)?.clone();
-        let mut documents = held.remove(&id).unwrap_or_default();
+        let documents = held.get(&id).map(Vec::as_slice).unwrap_or_default();
         let more = documents.len().saturating_sub(LISTED_PER_FOLDER);
-        documents.truncate(LISTED_PER_FOLDER);
         Some((
             key,
             FolderRef {
                 id,
                 path,
-                documents,
+                documents: documents.iter().take(LISTED_PER_FOLDER).cloned().collect(),
                 more,
             },
         ))
@@ -582,13 +581,9 @@ async fn deliverables_folders(
         .work
         .into_iter()
         .filter_map(|(key, f)| Some((key, f.deliverables_folder_id?)))
-        .filter_map(&mut refer)
+        .filter_map(&refer)
         .collect();
-    let checkpoints = folders
-        .checkpoints
-        .into_iter()
-        .filter_map(&mut refer)
-        .collect();
+    let checkpoints = folders.checkpoints.into_iter().filter_map(refer).collect();
     Ok((work, checkpoints))
 }
 
