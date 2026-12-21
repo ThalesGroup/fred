@@ -108,8 +108,12 @@ class BaseVectorStore(ABC):
         return True
 
     @abstractmethod
-    def add_documents(self, documents: List[Document], *, ids: Optional[List[str]] = None) -> List[str]:
-        """Upsert chunks; return assigned ids (prefer stable chunk_uids)."""
+    def add_documents(self, documents: List[Document], *, ids: Optional[List[str]] = None, overwrite: bool = True) -> List[str]:
+        """Return every assigned ID, including existing chunks.
+
+        Default writes upsert. For immutable generation IDs, overwrite=False only
+        inserts missing chunks; existing content and metadata are retained.
+        """
         raise NotImplementedError
 
     @abstractmethod
@@ -122,7 +126,7 @@ class BaseVectorStore(ABC):
         raise NotImplementedError("This vector store does not support published chunk verification.")
 
     def set_chunk_facts(self, *, document_uid: str, chunk_ids: List[str], facts: Mapping[str, Any]) -> None:
-        """Write Control Plane's search facts (inclusion, placement) on a published generation's chunks; unsupported stores reject it."""
+        """Write search facts atomically only over older/equal `retrieval_revision`; unsupported stores reject it."""
         raise NotImplementedError("This vector store does not support published chunk inclusion.")
 
     def set_document_retrievable(self, *, document_uid: str, value: bool) -> None:  # pragma: no cover - optional capability

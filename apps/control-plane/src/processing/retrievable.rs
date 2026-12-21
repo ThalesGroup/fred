@@ -28,6 +28,7 @@ pub struct SetRetrievable {
 /// The document's last inclusion command, stored in its `retrieval_*` columns.
 struct Command {
     id: Uuid,
+    revision: i64,
     /// The person whose request it is, authorized until a writer applies it; none for a
     /// move's re-projection, which carries out a move already authorized.
     actor: Option<String>,
@@ -37,18 +38,20 @@ struct Command {
 }
 type Columns = (
     Option<Uuid>,
+    i64,
     Option<String>,
     Option<bool>,
     Option<ProjectionPhase>,
     Option<bool>,
 );
-const COMMAND: &str = "select retrieval_id, retrieval_actor, retrieval_target, retrieval_phase, retrieval_confirmed from document where id=$1";
+const COMMAND: &str = "select retrieval_id, retrieval_revision, retrieval_actor, retrieval_target, retrieval_phase, retrieval_confirmed from document where id=$1";
 fn command(columns: Columns) -> Option<Command> {
-    let (Some(id), actor, Some(target), Some(phase), Some(confirmed)) = columns else {
+    let (Some(id), revision, actor, Some(target), Some(phase), Some(confirmed)) = columns else {
         return None;
     };
     Some(Command {
         id,
+        revision,
         actor,
         target,
         phase,
@@ -79,6 +82,8 @@ pub struct RetrievalWork {
     pub organization_id: Uuid,
     pub corpus_generation: Option<Uuid>,
     pub operation_id: Uuid,
+    /// Monotone document-local order enforced atomically by the projection store.
+    pub retrieval_revision: i64,
     pub manifest: Manifest,
     pub retrievable: bool,
     /// The document's current space and folder path (`/<id>/…/`, empty for an
@@ -303,6 +308,7 @@ impl Processing {
             document_id: id,
             organization_id,
             operation_id: operation,
+            retrieval_revision: c.revision,
             manifest: store::manifest(&self.pool, &published).await?,
             retrievable: c.target,
             space_id,
@@ -393,7 +399,7 @@ async fn start(
 ) -> AppResult<Vec<Uuid>> {
     // The database runs local and organization used-byte accounting.
     let started: Vec<Uuid> = sqlx::query_scalar(
-        "update document d set retrieval_id=gen_random_uuid(), retrieval_actor=$2,
+        "update document d set retrieval_id=gen_random_uuid(), retrieval_revision=retrieval_revision+1, retrieval_actor=$2,
             retrieval_target=coalesce($3, d.retrievable), retrieval_phase='ready', retrieval_confirmed=false
          from generation g
          where d.id=any($1) and g.id=d.published_generation and cardinality(g.vector_ordinals)>0

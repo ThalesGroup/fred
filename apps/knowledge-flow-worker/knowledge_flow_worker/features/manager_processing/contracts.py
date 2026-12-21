@@ -152,6 +152,7 @@ class RetrievalWork(Contract):
     document_id: UUID
     organization_id: UUID
     operation_id: UUID
+    retrieval_revision: int = Field(ge=1)
     manifest: Manifest
     retrievable: bool
     # The document's current placement, which its chunks carry for search to narrow candidates.
@@ -161,9 +162,9 @@ class RetrievalWork(Contract):
     phase: Literal["ready", "writing", "applied", "failed"]
 
     @property
-    def facts(self) -> dict[str, bool | str]:
+    def facts(self) -> dict[str, bool | str | int]:
         """What the chunks carry of Control Plane's facts: inclusion and placement."""
-        return {"retrievable": self.retrievable, "space_id": str(self.space_id), "folder_path": self.folder_path}
+        return {"retrievable": self.retrievable, "space_id": str(self.space_id), "folder_path": self.folder_path, "retrieval_revision": self.retrieval_revision}
 
 
 class RetrievalConfirmation(Contract):

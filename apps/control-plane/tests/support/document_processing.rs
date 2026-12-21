@@ -3997,6 +3997,12 @@ async fn an_abandoned_inclusion_command_ends_failed() {
     use control_plane::processing::retrievable::{RetrievalAbandon, RetrievalStep, SetRetrievable};
     let (d, p) = Box::pin(setup()).await;
     let (moved, operation) = reprojecting(&d, "abandoned.pdf").await;
+    let revision = p
+        .retrieval_work(moved, operation)
+        .await
+        .unwrap()
+        .retrieval_revision;
+    assert!(revision > 0);
     p.confirm_retrievable(moved, retrieval_step(operation, RetrievalStep::Claim))
         .await
         .unwrap();
@@ -4032,6 +4038,13 @@ async fn an_abandoned_inclusion_command_ends_failed() {
         .await
         .unwrap();
     assert_ne!(again, operation);
+    assert_eq!(
+        p.retrieval_work(moved, again)
+            .await
+            .unwrap()
+            .retrieval_revision,
+        revision + 1
+    );
     assert_eq!(
         command_state(&d, moved).await,
         (Some("ready".to_owned()), true, false)

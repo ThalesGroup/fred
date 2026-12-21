@@ -111,7 +111,7 @@ def test_descriptor_placement_overrides_extractor_values_on_every_chunk(descript
 
     if attachment:
         descriptor = Descriptor.model_validate({**descriptor.model_dump(), "folder_id": None, "folder_path": None, "session_id": uuid4()})
-    forged = {"organization_id": "forged", "space_id": "forged", "folder_path": "/forged/", "session_id": "forged"}
+    forged = {"organization_id": "forged", "space_id": "forged", "folder_path": "/forged/", "session_id": "forged", "retrieval_revision": 999}
     placement = _placement(descriptor)
     store = SimpleNamespace()
 
@@ -143,6 +143,7 @@ def test_placement_distinguishes_drive_and_conversation(descriptor):
         "space_id": str(descriptor.space_id),
         "folder_path": descriptor.folder_path,
         "session_id": "",
+        "retrieval_revision": 0,
     }
     session = uuid4()
     attachment = Descriptor.model_validate({**descriptor.model_dump(), "folder_id": None, "folder_path": None, "session_id": session})
@@ -150,6 +151,7 @@ def test_placement_distinguishes_drive_and_conversation(descriptor):
         "organization_id": str(descriptor.organization_id),
         "space_id": str(descriptor.space_id),
         "session_id": str(session),
+        "retrieval_revision": 0,
     }
 
 
@@ -1381,7 +1383,7 @@ def test_a_manager_call_failure_keeps_a_bounded_cause(failure, cause):
     assert cleanup._cause(error.value) == cause
 
 
-@pytest.mark.parametrize("corruption", [None, "missing", "duplicate", "unexpected", "text", "chunk_uid", "document_uid", "retrievable", "space_id", "session_id", "folder_path"])
+@pytest.mark.parametrize("corruption", [None, "missing", "duplicate", "unexpected", "text", "chunk_uid", "document_uid", "retrievable", "space_id", "session_id", "folder_path", "retrieval_revision"])
 def test_vector_verification_batches_exact_content_and_placement(descriptor, tmp_path, journal, corruption):
     descriptor = descriptor.model_copy(update={"max_chunks": 1001, "max_output_bytes": 1000000})
     saved = {}

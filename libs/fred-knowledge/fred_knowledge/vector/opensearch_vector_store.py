@@ -29,6 +29,7 @@ from langchain_community.vectorstores import OpenSearchVectorSearch
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from opensearchpy import NotFoundError, OpenSearch, OpenSearchException, RequestError, RequestsHttpConnection, Transport, TransportError
+from opensearchpy.helpers import bulk
 
 from fred_knowledge.text.base_text_splitter import BaseTextSplitter
 from fred_knowledge.vector.base_vector_store import CHUNK_ID_FIELD, AnnHit, BaseVectorHit, BaseVectorStore, FullTextHit, HybridHit, SearchFilter
@@ -836,6 +837,7 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
         ids: List[str],
         retry_attempt: int = 0,
         split_chunk_size: Optional[int] = None,
+        overwrite: bool = True,
     ) -> List[str]:
         """
         Why:
@@ -878,11 +880,13 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
                 documents=documents[:split_index],
                 ids=ids[:split_index],
                 split_chunk_size=split_chunk_size,
+                overwrite=overwrite,
             )
             right_ids = self._add_documents_with_adaptive_batching(
                 documents=documents[split_index:],
                 ids=ids[split_index:],
                 split_chunk_size=split_chunk_size,
+                overwrite=overwrite,
             )
             return left_ids + right_ids
 
@@ -909,7 +913,21 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
             observer = vector_write_observer.get()
             if observer is not None:
                 ids = observer.before_write(documents, ids)
-            assigned_ids = list(self._lc.add_documents(documents, ids=ids))
+            if overwrite:
+                assigned_ids = list(self._lc.add_documents(documents, ids=ids))
+            else:
+                # The manifest's IDs are immutable in this corpus. A late rebuild may
+                # fill missing chunks, but never replace a newer inclusion or placement.
+                embeddings = self._embeddings.embed_documents([document.page_content for document in documents])
+                requests = [
+                    {"_op_type": "create", "_index": self._index, "_id": identifier, "vector_field": embedding, "text": document.page_content, "metadata": document.metadata}
+                    for document, embedding, identifier in zip(documents, embeddings, ids, strict=True)
+                ]
+                _, failures = bulk(self._client, requests, raise_on_error=False, max_chunk_bytes=1024 * 1024)
+                if any(next(iter(failure.values())).get("status") != 409 for failure in failures):
+                    raise RuntimeError("Immutable chunk insertion failed.")
+                self._client.indices.refresh(index=self._index)
+                assigned_ids = list(ids)
             logger.info(
                 "batch attempt succeeded index=%s batch_size=%s assigned=%s retry_attempt=%s split_chunk_size=%s",
                 self._index,
@@ -971,6 +989,7 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
                         documents=split_documents,
                         ids=split_ids,
                         split_chunk_size=next_chunk_size,
+                        overwrite=overwrite,
                     )
 
                 split_index = max(1, len(documents) // 2)
@@ -987,11 +1006,13 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
                     documents=documents[:split_index],
                     ids=ids[:split_index],
                     split_chunk_size=split_chunk_size,
+                    overwrite=overwrite,
                 )
                 right_ids = self._add_documents_with_adaptive_batching(
                     documents=documents[split_index:],
                     ids=ids[split_index:],
                     split_chunk_size=split_chunk_size,
+                    overwrite=overwrite,
                 )
                 return left_ids + right_ids
 
@@ -1014,11 +1035,12 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
                     ids=ids,
                     retry_attempt=next_attempt,
                     split_chunk_size=split_chunk_size,
+                    overwrite=overwrite,
                 )
 
             raise
 
-    def add_documents(self, documents: List[Document], *, ids: Optional[List[str]] = None) -> List[str]:
+    def add_documents(self, documents: List[Document], *, ids: Optional[List[str]] = None, overwrite: bool = True) -> List[str]:
         """
         Why:
             Fred stores chunk vectors idempotently with stable ids so re-ingestion of the
@@ -1085,6 +1107,7 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
                     self._add_documents_with_adaptive_batching(
                         documents=batch_documents,
                         ids=batch_ids,
+                        overwrite=overwrite,
                     )
                 )
                 start = end
@@ -1188,13 +1211,20 @@ class OpenSearchVectorStoreAdapter(BaseVectorStore):
                     raise RuntimeError("Published chunk inclusion does not match.")
 
     def set_chunk_facts(self, *, document_uid: str, chunk_ids: List[str], facts: Mapping[str, Any]) -> None:
+        revision = facts["retrieval_revision"]
+        if type(revision) is not int or revision < 1:
+            raise ValueError("A positive retrieval revision is required.")
         for offset in range(0, len(chunk_ids), 500):
             ids = chunk_ids[offset : offset + 500]
             response = self._client.update_by_query(
                 index=self._index,
                 body={
                     "query": {"bool": {"filter": [{"ids": {"values": ids}}, {"term": {"metadata.document_uid": document_uid}}]}},
-                    "script": {"source": "ctx._source.metadata.putAll(params.facts)", "lang": "painless", "params": {"facts": dict(facts)}},
+                    "script": {
+                        "source": "if (!ctx._source.metadata.containsKey('retrieval_revision') || ctx._source.metadata.retrieval_revision <= params.facts.retrieval_revision) { ctx._source.metadata.putAll(params.facts); } else { ctx.op = 'noop'; }",
+                        "lang": "painless",
+                        "params": {"facts": dict(facts)},
+                    },
                 },
                 params={"refresh": "true"},
             )
