@@ -12,6 +12,31 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-/** "DANIEL" or "daniel" -> "Daniel", "JEAN-PIERRE" -> "Jean-Pierre". */
-export const capitalizeName = (name: string): string =>
-  name.toLowerCase().replace(/(^|[\s'-])\p{L}/gu, (letter) => letter.toUpperCase());
+// Separators include typographic apostrophes and Unicode hyphens some directories emit.
+const SEPARATOR = /[\s'’\-‐‑]+/u;
+const PART_START = /(^|[\s'’\-‐‑])\p{L}/gu;
+// Name particles stay lowercase after the first word: "Jean de la Fontaine", "Charles d'Artagnan".
+const PARTICLES = new Set(["de", "du", "des", "la", "le", "d", "van", "von", "der", "di", "da"]);
+
+const isParticle = (part: string): boolean => PARTICLES.has(part.toLowerCase());
+
+/** "DANIEL", "tEST-MAJ test" or "JEAN DE LA FONTAINE" -> "Daniel", "Test-Maj Test", "Jean de la Fontaine". */
+export const capitalizeName = (name: string): string => {
+  const lower = name.toLowerCase();
+  // Mixed case whose every part starts with a capital ("JoAnne", "Daniel DUPONT") is a deliberate spelling.
+  const deliberate =
+    name !== lower &&
+    name !== name.toUpperCase() &&
+    name.split(SEPARATOR).every((part) => isParticle(part) || part.charAt(0) === part.charAt(0).toUpperCase());
+  if (deliberate) return name;
+  const capitalized = lower.replace(PART_START, (letter) => letter.toUpperCase());
+  return capitalized
+    .split(" ")
+    .map((word, index) => {
+      if (index === 0) return word;
+      if (isParticle(word)) return word.toLowerCase();
+      // "D'Artagnan" after the first word reads "d'Artagnan".
+      return /^d['’]/iu.test(word) ? word.charAt(0).toLowerCase() + word.slice(1) : word;
+    })
+    .join(" ");
+};
