@@ -314,6 +314,27 @@ describe("assistant progress messages", () => {
     expect(workToggles()).toHaveLength(1);
   });
 
+  it.each([
+    message(1, {
+      role: "system",
+      channel: "system_note",
+      metadata: { extras: { skill_load: { name: "notes", origin: "user", child: false, load_id: "pin:notes" } } },
+    }),
+    thought(1, "progress", "I checked the notes.", true),
+  ])("keeps the tool-free preview outside folded $channel steps", async (step) => {
+    const reflection = thought(2, "plan", "Check the summary.");
+    await render([user, step, reflection, message(3, { parts: [{ type: "text", text: "Done." }] })], false);
+    const [work] = workToggles();
+    expect(work.getAttribute("aria-expanded")).toBe("false");
+    const preview = host.querySelector<HTMLButtonElement>('[data-trace-entry-key="thought:plan"]')!;
+    expect(preview.closest("[hidden], [inert]")).toBeNull();
+    await act(async () => work.click());
+    expect(host.querySelectorAll('[data-trace-entry-key="thought:plan"]')).toHaveLength(1);
+    expect(host.querySelector('button[aria-label="rework.chatTrace.openActivityReasoning"]')).toBeNull();
+    await act(async () => preview.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: reflection });
+  });
+
   it("keeps a confirmed progress message accessible even without a tool call", async () => {
     const update = thought(1, "progress", "I checked the notes.", true);
     await render([user, update, message(2, { parts: [{ type: "text", text: "Done." }] })], false);

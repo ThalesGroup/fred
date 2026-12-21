@@ -44,7 +44,7 @@ import type { TokenUsage } from "@rework/types/conversation";
 import styles from "./AssistantTurn.module.css";
 import { forkResources } from "./forkResources";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
-import { groupTraceEntries, textOf, toolActivityRuns, toolCallId } from "@rework/utils/traceUtils";
+import { groupTraceEntries, isReasoningEntry, textOf, toolActivityRuns, toolCallId } from "@rework/utils/traceUtils";
 import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
 import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activitySections";
 
@@ -144,7 +144,21 @@ export const AssistantTurn = memo(function AssistantTurn({
   const workHadFocus = useRef(false);
 
   // All hooks before any conditional returns.
-  const activitySections = useMemo(() => splitAssistantActivity(traceMessages), [traceMessages]);
+  const separatePreview = workDisclosure?.keepReasoningPreview && workDisclosure.foldable;
+  const { activitySections, replyReasoning } = useMemo(() => {
+    const activitySections = splitAssistantActivity(traceMessages);
+    if (!separatePreview) return { activitySections };
+
+    // A pinned skill or progress message can fold even when the exchange has no tool calls.
+    const last = activitySections[activitySections.length - 1];
+    const replyReasoning: ChatMessage[] = [];
+    last.messages = last.messages.filter((message) => {
+      if (!isReasoningEntry({ kind: "solo", message })) return true;
+      replyReasoning.push(message);
+      return false;
+    });
+    return { activitySections, replyReasoning };
+  }, [traceMessages, separatePreview]);
   const turnOpen = useMemo(
     () => isTraceTurnOpen(traceMessages, isStreaming, pendingToolCallIds),
     [isStreaming, pendingToolCallIds, traceMessages],
@@ -415,6 +429,9 @@ export const AssistantTurn = memo(function AssistantTurn({
           </div>
         </div>
       )}
+      {replyReasoning?.length ? (
+        <ThoughtTrace messages={replyReasoning} done activityMode keepReasoningPreview />
+      ) : null}
       {!isIntermediateReply && replyContent}
 
       {selected && (
