@@ -109,10 +109,11 @@ Pendant le travail, vous pouvez lire jusqu'à trois lignes du début du dernier
 raisonnement disponible sous l'activité en cours, même après un message
 d'avancement ou quand les outils sont dépliés. Sélectionnez cet aperçu pour
 ouvrir le panneau de droite. L'aperçu disparaît pendant la consultation de ce
-raisonnement et à la fin de la réponse.
+raisonnement.
 
-Si la réflexion est la seule activité, **Voir le raisonnement** ouvre le
-panneau directement, sans volet **Étapes de travail**.
+Si la réflexion est la seule activité, l'aperçu reste au-dessus de la réponse,
+y compris dans l'historique, sans volet **Étapes de travail**. Si un outil a
+été appelé, l'aperçu disparaît à la fin de la réponse.
 
 Lorsque plusieurs outils travaillent en parallèle, l'en-tête affiche
 uniquement le dernier outil démarré encore actif. Dépliez l'activité pour

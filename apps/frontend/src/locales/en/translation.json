@@ -6869,7 +6869,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "If Work steps appears below a message, expand it to revisit activities and progress updates. Open an activity to see the calls and their outcomes. When available, View reasoning appears above the calls or directly in the chat for reasoning-only replies."
+          "body": "Expand Work steps to revisit activities and progress updates. Open an activity to see the calls, their outcomes and the View reasoning link. If reasoning was the only activity, select its preview above the answer to read the details in the right-hand panel."
         },
         "title": {
           "title": "Rename the conversation",

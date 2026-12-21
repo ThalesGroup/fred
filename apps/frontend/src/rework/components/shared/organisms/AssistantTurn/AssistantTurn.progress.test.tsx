@@ -242,24 +242,76 @@ describe("assistant progress messages", () => {
     expect(workToggles()).toHaveLength(0);
   });
 
-  it("keeps a simple reflection live and in the reasoning panel without adding work steps to the answer", async () => {
+  it("keeps the live preview above a completed tool-free answer and opens the full reasoning on click", async () => {
     const start = [user, thought(1, "plan", "Consider the question.")];
     await render(start, true);
-    expect(host.textContent).toContain("Consider the question.");
+    const preview = host.querySelector<HTMLButtonElement>('[data-trace-entry-key="thought:plan"]')!;
+    expect(preview.textContent).toBe("Consider the question.");
     const complete = [...start, message(2, { parts: [{ type: "text", text: "Hello!" }] })];
     await render(complete, false);
     expect(visibleProse()).toEqual(["Hello!"]);
     expect(workToggles()).toHaveLength(0);
-    const direct = host.querySelector<HTMLButtonElement>(
-      'button[aria-label="rework.chatTrace.openActivityReasoning"]',
-    )!;
-    expect(direct.textContent).toBe("rework.chatTrace.openActivityReasoning");
-    await act(async () => direct.click());
+    expect(headers()).toEqual([preview]);
+    expect(preview.compareDocumentPosition(progressRows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.textContent).not.toContain("rework.chatTrace.openActivityReasoning");
+    await act(async () => preview.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: start[1] });
-    expect(host.textContent).not.toContain("Consider the question.");
     expect(fullReasoning(toThreadMessages(complete, false))[0].steps).toMatchObject([
       { kind: "reasoning", text: "Consider the question." },
     ]);
+  });
+
+  it("previews only the latest readable block in history and keeps the complete detail in the side panel", async () => {
+    const longText = "Check the summary. ".repeat(100);
+    const messages = [
+      user,
+      thought(1, "intro", "Read the question."),
+      thought(2, "detail", longText),
+      thought(3, "empty", ""),
+      message(4, { parts: [{ type: "text", text: "Done." }] }),
+    ];
+    await render(messages, false);
+    const [preview] = headers();
+    expect(headers()).toHaveLength(1);
+    expect(preview.textContent).toMatch(/^Check the summary\..*\.\.\.$/);
+    expect(host.textContent).not.toContain("Read the question.");
+    await act(async () => preview.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: messages[2] });
+    const detail = fullReasoning(toThreadMessages(messages, false), false, "thought:detail");
+    expect(detail[0].steps).toMatchObject([{ text: "Read the question." }, { text: longText }]);
+  });
+
+  it("does not keep a preview when a tool ran before a progress update or a queued clarification", async () => {
+    const earlier = [user, call(1, "read"), result(2, "read"), thought(3, "progress", "I found the notes.", true)];
+    const clarification = message(4, { role: "user", parts: [{ type: "text", text: "Only October." }] });
+    const final = [
+      thought(5, "detail", "Check the dates."),
+      message(6, { parts: [{ type: "text", text: "Here are the notes." }] }),
+    ];
+    for (const start of [earlier, [...earlier, clarification]]) {
+      await render([...start, ...final], false);
+      expect(host.querySelector('[data-trace-entry-key="thought:detail"]')).toBeNull();
+      expect(visibleProse()).toEqual(["Here are the notes."]);
+    }
+  });
+
+  it("only keeps a preview for a confirmed answer, independent of tools from another exchange", async () => {
+    const previous = [
+      user,
+      call(1, "read"),
+      result(2, "read"),
+      message(3, { parts: [{ type: "text", text: "Done." }] }),
+    ];
+    const next = [
+      ...previous,
+      { ...user, rank: 4, exchange_id: "next" },
+      { ...thought(5, "new", "Check the summary."), exchange_id: "next" },
+    ];
+    await render(next, false);
+    expect(host.textContent).not.toContain("Check the summary.");
+    await render([...next, message(6, { exchange_id: "next", parts: [{ type: "text", text: "Hello!" }] })], false);
+    expect(host.querySelector('[data-trace-entry-key="thought:new"]')?.textContent).toBe("Check the summary.");
+    expect(workToggles()).toHaveLength(1);
   });
 
   it("keeps a confirmed progress message accessible even without a tool call", async () => {

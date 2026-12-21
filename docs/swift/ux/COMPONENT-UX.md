@@ -772,12 +772,11 @@ During a running or paused turn, the current activity shows the beginning of
 its latest readable reasoning below the calls, even when expanded or following
 a progress message. The preview keeps up to three lines stable as text streams.
 It retains the prior block until a new one has content. Selecting it opens the
-activity's reasoning panel and hides the matching preview. The preview returns
-if the panel closes during that activity and disappears on completion.
+activity's reasoning panel and hides the matching preview. Closing the panel
+restores the preview for a live activity or a completed reasoning-only reply.
 
 When reasoning is available, **View reasoning** is the first row above the
-calls in the expanded activity. It also provides direct access after a
-reasoning-only response. Focus can return to this action or the activity toggle
+calls in the expanded activity. Focus can return to this action or the activity toggle
 when the preview disappears. The completed title uses the existing call names
 and action classification, with compact combinations for retrieval and file creation.
 
@@ -2213,8 +2212,10 @@ Expanding the steps restores the activity disclosure choices. Interrupted
 and paused exchanges keep their work visible, and search navigation opens the
 fold containing a match. Late tool results stay with the original call.
 Reasoning alone leaves no **Work steps** control on a completed reply.
-**View reasoning** opens the trace directly in that case. Confirmed progress
-remains accessible even when there are no tool calls.
+The same clickable three-line preview stays above the answer in chat and
+history. A call anywhere in the exchange, including before a clarification,
+disables the completed preview. Confirmed progress remains accessible even
+when there are no tool calls.
 
 #### Open UX issues
 

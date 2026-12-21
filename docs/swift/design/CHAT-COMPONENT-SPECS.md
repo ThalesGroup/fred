@@ -178,8 +178,8 @@ between them stay adjacent. The work within a segment shrinks and fades on
 completion or manual collapse and stops receiving input immediately. Manual expansion restores the segments with the reverse
 transition. Search reveals its match immediately. Reduced motion skips both
 transitions.
-When reasoning was the only activity, the completed answer has no work
-disclosure. **View reasoning** opens the recorded reasoning directly.
+When reasoning was the only activity, the completed answer retains its
+clickable preview above the response without a work disclosure.
 The clarifications, final answer and its outputs remain visible. Incomplete and paused exchanges keep
 their work accessible, and a search hit opens the fold containing the match.
 The active section
@@ -259,7 +259,8 @@ The active or paused section shows up to three lines from the start of its
 latest readable reasoning, including before the first tool and after progress.
 The preview stays below the activity whether its calls are open or closed.
 Selecting the preview opens the right-hand panel for that activity. The preview
-disappears while its reasoning is open and when the reply is complete.
+disappears while its reasoning is open. If any tool ran in the exchange,
+including before a clarification, the preview disappears on completion.
 The panel interleaves reasoning blocks with compact call rows in message
 order. The activity's completed title is computed from its recorded calls in
 `toolActivitySummary.ts`. The same action classification powers its icons.

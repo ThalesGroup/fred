@@ -6869,7 +6869,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Si Étapes de travail apparaît sous un message, dépliez ce volet pour retrouver les activités et les messages d'avancement. Ouvrez une activité pour voir les appels et leur état. Le lien Voir le raisonnement apparaît au-dessus des appels ou directement dans le chat en cas de réflexion seule."
+          "body": "Dépliez Étapes de travail pour retrouver les activités et les messages d'avancement. Ouvrez une activité pour voir les appels, leur état et le lien Voir le raisonnement. Si la réflexion est la seule activité, sélectionnez son aperçu au-dessus de la réponse pour lire le détail dans le panneau de droite."
         },
         "title": {
           "title": "Renommer la conversation",

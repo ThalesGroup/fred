@@ -100,11 +100,11 @@ Two messages with no activity between them stay together.
 While work is in progress, up to three lines from the start of the latest
 available reasoning appear below the current activity, even after a progress
 message or when tools are expanded. Select the preview to open the right-hand
-panel. The preview disappears while that reasoning is open and when the reply
-is complete.
+panel. The preview disappears while that reasoning is open.
 
-If reasoning was the only activity, **View reasoning** opens the panel
-directly without a **Work steps** section.
+If reasoning was the only activity, the preview stays above the answer, even
+in history, without a **Work steps** section. If a tool ran, the preview
+disappears when the reply is complete.
 
 When calls overlap, the header shows only the most recently started tool
 that is still running. Expand the activity to see each call on its own row.

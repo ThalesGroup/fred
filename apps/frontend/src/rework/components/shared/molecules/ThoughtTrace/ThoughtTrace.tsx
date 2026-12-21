@@ -61,6 +61,7 @@ interface ThoughtTraceProps {
   /** The managed chat presents tools in a flat list, with reasoning in its side panel. */
   activityMode?: boolean;
   turnOpen?: boolean;
+  keepReasoningPreview?: boolean;
   replyTextVisible?: boolean;
   preparingContent?: ContentPreparation;
   showInitialSkillPins?: boolean;
@@ -95,6 +96,7 @@ export function ThoughtTrace({
   partialHistory = false,
   activityMode = false,
   turnOpen,
+  keepReasoningPreview = false,
   replyTextVisible = false,
   preparingContent,
   showInitialSkillPins = true,
@@ -172,14 +174,15 @@ export function ThoughtTrace({
   const reasoningId = `${traceId}-reasoning`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
+  const reasoningOnly = firstReasoning && activityEntries.length === 0;
   // Late parallel results can animate an earlier activity. Only the current one owns the preview.
-  const showLiveReasoning =
+  const showReasoningPreview =
     activityMode &&
-    (!done || awaitingConfirmation) &&
+    (!done || awaitingConfirmation || (keepReasoningPreview && reasoningOnly)) &&
     !(reasoningScope && entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
   const latestReasoning = useMemo(
-    () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
-    [entries, initialSkillCount, showLiveReasoning],
+    () => (showReasoningPreview ? latestReasoningPreview(entries, initialSkillCount) : undefined),
+    [entries, initialSkillCount, showReasoningPreview],
   );
   // The replay keeps its numbered timeline. Only an opened replay needs semantic preview reduction.
   const rows = useMemo<TraceRow[]>(
@@ -191,7 +194,6 @@ export function ThoughtTrace({
     [entries, expanded, partialHistory, getDocumentReadSteps],
   );
   const showHeader = activityEntries.length > 0 || (activityMode && running && !replyTextVisible);
-  const reasoningOnly = firstReasoning && activityEntries.length === 0;
   const canExpand = activityEntries.length > 0 && !alwaysExpanded;
   const standalonePreparation = preparing && !canExpand;
   const rememberFocus = useTraceRowFocusReturn(disclosureId, reasoningId);

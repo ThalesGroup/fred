@@ -384,6 +384,21 @@ describe("chat activity trace", () => {
     expect(document.activeElement).toBe(header());
   });
 
+  it("restores the saved preview and its focus when the matching reasoning panel closes", () => {
+    const messages = [reasoning("plan", "Check the summary.")];
+    const saved = { done: true, alwaysExpanded: false, keepReasoningPreview: true };
+    show(messages, saved, { entryKey: "thought:another" });
+    const preview = reasoningRow("plan")!;
+    preview.focus();
+    show(messages, saved, { entryKey: "thought:plan" });
+    expect(host.textContent).not.toContain("Check the summary.");
+    expect(document.activeElement).toBe(reasoningAction());
+    show(messages, saved);
+    expect(reasoningRow("plan")?.textContent).toBe("Check the summary.");
+    expect(document.activeElement).toBe(reasoningRow("plan"));
+    expect(reasoningAction()).toBeNull();
+  });
+
   it("keeps authored titles and conclusions inside the same bounded live preview", () => {
     const entry = {
       ...reasoning("authored", "Read the documents."),

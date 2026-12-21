@@ -50,6 +50,7 @@ import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activityS
 
 export interface AssistantWorkDisclosure {
   hasWork: boolean;
+  keepReasoningPreview?: boolean;
   foldable: boolean;
   collapsed: boolean;
   navigating?: boolean;
@@ -360,7 +361,8 @@ export const AssistantTurn = memo(function AssistantTurn({
         >
           <div className={styles.workStepsContent}>
             {activitySections.map((section, index) => {
-              const running = isStreaming && index === activitySections.length - 1;
+              const lastSection = index === activitySections.length - 1;
+              const running = isStreaming && lastSection;
               const firstCardIndex = nextCardIndex;
               while (
                 activityCards &&
@@ -390,6 +392,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                       done={!running}
                       activityMode
                       turnOpen={turnOpen}
+                      keepReasoningPreview={lastSection && workDisclosure?.keepReasoningPreview}
                       replyTextVisible={running && text.trim().length > 0}
                       preparingContent={running && !waitingAfterText ? preparingContent : undefined}
                       showInitialSkillPins={index === 0}

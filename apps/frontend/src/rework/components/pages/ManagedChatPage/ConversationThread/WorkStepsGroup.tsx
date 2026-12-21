@@ -7,7 +7,7 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import type { ThreadMessage } from "@rework/types/thread";
 import { isTraceTurnOpen } from "@rework/utils/activitySections";
 import { isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
-import { groupTraceEntries, isReasoningEntry } from "@rework/utils/traceUtils";
+import { groupTraceEntries, isReasoningEntry, isToolCall } from "@rework/utils/traceUtils";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { AssistantWorkDisclosure } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import styles from "./WorkStepsGroup.module.css";
@@ -31,7 +31,7 @@ interface WorkStepsGroupProps {
 }
 
 export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMessage }: WorkStepsGroupProps) {
-  const { completionRank, segments } = useMemo(() => {
+  const { completionRank, segments, previewReply } = useMemo(() => {
     // Completion belongs to the exchange, but each user message starts its own disclosure.
     const segments: ThreadMessage[][] = [];
     for (const row of rows) {
@@ -41,15 +41,17 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
     }
     const assistants = rows.filter((row) => row.role === "assistant");
     const rank = assistants.find((row) => row.completedReplyRank != null)?.completedReplyRank ?? null;
+    const reply = rank == null ? undefined : assistants.find((row) => row.historyRanks?.includes(rank));
     const terminal =
-      rank != null &&
-      assistants.some((row) => row.historyRanks?.includes(rank)) &&
+      reply &&
       !assistants.some(
         (row) =>
           isTraceTurnOpen(row.traceMessages, row.isStreaming, pendingToolCallIds) ||
           row.traceMessages.some((message) => message.channel === "error"),
       );
-    return { completionRank: terminal ? rank : null, segments };
+    // A tool may belong to an earlier activity or precede a queued clarification.
+    const previewReply = terminal && !assistants.some((row) => row.traceMessages.some(isToolCall)) ? reply : undefined;
+    return { completionRank: terminal ? rank : null, segments, previewReply };
   }, [rows, pendingToolCallIds]);
 
   return segments.map((segment) => (
@@ -57,6 +59,7 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
       key={segment[0].id}
       rows={segment}
       completionRank={completionRank}
+      previewReply={previewReply}
       searchMatch={searchMatch}
       renderMessage={renderMessage}
     />
@@ -66,9 +69,10 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
 function WorkSegment({
   rows,
   completionRank,
+  previewReply,
   searchMatch,
   renderMessage,
-}: Omit<WorkStepsGroupProps, "pendingToolCallIds"> & { completionRank: number | null }) {
+}: Omit<WorkStepsGroupProps, "pendingToolCallIds"> & { completionRank: number | null; previewReply?: ThreadMessage }) {
   const { t } = useTranslation();
   const id = useId();
   const toggleId = `${id}-toggle`;
@@ -84,7 +88,7 @@ function WorkSegment({
       }
       if (completionRank == null) return row.traceMessages.length > 0;
       const entries = groupTraceEntries(row.traceMessages);
-      // Reasoning alone keeps its direct link. A progress message is a work step.
+      // Reasoning alone needs no work disclosure. A progress message is a work step.
       hasSteps ||= entries.some((entry) => !isReasoningEntry(entry) || isCompletedAssistantProgress(entry.message));
       return entries.length > 0;
     });
@@ -150,6 +154,7 @@ function WorkSegment({
             row.role === "assistant"
               ? {
                   hasWork: workIds.has(row.id),
+                  keepReasoningPreview: row === previewReply,
                   foldable: foldable && workIds.has(row.id),
                   collapsed: foldable && workIds.has(row.id) && !expanded,
                   navigating,

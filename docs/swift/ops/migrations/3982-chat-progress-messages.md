@@ -52,8 +52,10 @@ visible. Two consecutive messages without intervening activity stay adjacent.
 
 Check that the latest readable reasoning preview appears under the current
 activity, expanded or collapsed, even after progress. It disappears when its
-panel opens or the reply ends. A reasoning-only reply retains a direct
-**View reasoning** action without a work disclosure.
+panel opens or a reply involving tools ends. For a reasoning-only reply, check
+that the same preview remains above the answer after reload, without a work
+disclosure. Selecting it opens the right-hand panel. Closing the panel
+restores the preview.
 
 When streamed text pauses for 1.5 seconds without an active tool, check for
 **Thinking...** below it. On a provider that streams the presentation tool
