@@ -269,7 +269,25 @@ describe("ConversationThread HITL input policy wiring", () => {
     const html = renderToStaticMarkup(
       <ConversationThread
         messages={[
-          { id: "turn", role: "assistant", text: "", traceMessages: [], isStreaming: false, sources: [], uiParts: [] },
+          {
+            id: "previous",
+            role: "assistant",
+            text: "",
+            traceMessages: [],
+            isStreaming: false,
+            sources: [],
+            uiParts: [],
+          },
+          {
+            id: "turn:assistant",
+            workGroupId: "turn",
+            role: "assistant",
+            text: "",
+            traceMessages: [],
+            isStreaming: false,
+            sources: [],
+            uiParts: [],
+          },
         ]}
         pendingHitl={events[0]}
         pendingHitlTabs={events}
@@ -281,7 +299,7 @@ describe("ConversationThread HITL input policy wiring", () => {
         onHitlFreeTextChange={() => {}}
       />,
     );
-    expect(html).toContain('data-pending-tools="first,second"');
+    expect(html.match(/data-pending-tools="first,second"/g)).toHaveLength(1);
   });
 });
 

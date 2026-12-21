@@ -31,7 +31,7 @@ import { UserTurn } from "@shared/organisms/UserTurn/UserTurn";
 import { AssistantTurn, type AssistantWorkDisclosure } from "@shared/organisms/AssistantTurn/AssistantTurn";
 import { ChatMessagesArea } from "@shared/organisms/ChatMessagesArea/ChatMessagesArea";
 import type { SkillSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import { hitlResponseKey, pendingHitlToolCallIds } from "../toThreadMessages";
+import { hitlResponseKey, pendingToolsByExchange } from "../toThreadMessages";
 import { TraceIncidentShare } from "../TraceIncidentShare";
 import { ContentPolicyNotice, TechnicalFailureNotice } from "./ContentPolicyNotice";
 import { groupWorkSteps, WorkStepsGroup } from "./WorkStepsGroup";
@@ -132,8 +132,8 @@ export const ConversationThread = memo(function ConversationThread({
     }
     return { imagePreviews: previews, sessionAttachmentIds: ids };
   }, [sessionId, sessionAttachments, hasAttachmentInventory]);
-  const pendingToolCallIds = useMemo(
-    () => pendingHitlToolCallIds(pendingHitl, pendingHitlTabs),
+  const pendingByExchange = useMemo(
+    () => pendingToolsByExchange(pendingHitl, pendingHitlTabs),
     [pendingHitl, pendingHitlTabs],
   );
 
@@ -253,7 +253,7 @@ export const ConversationThread = memo(function ConversationThread({
           isStreaming={msg.isStreaming}
           streamPhase={msg.streamPhase}
           isIntermediateReply={msg.isIntermediateReply}
-          pendingToolCallIds={pendingToolCallIds}
+          pendingToolCallIds={pendingByExchange.get(msg.workGroupId ?? msg.id)}
           activityCards={activityCards?.map(({ rank, message }) => ({
             rank,
             id: message.id,
@@ -291,7 +291,7 @@ export const ConversationThread = memo(function ConversationThread({
         <WorkStepsGroup
           key={group.id}
           rows={group.rows}
-          pendingToolCallIds={pendingToolCallIds}
+          pendingToolCallIds={pendingByExchange.get(group.id)}
           searchMatch={searchMatch}
           renderMessage={(msg, work) =>
             msg.activityAnchor && activityMessagesByTurn.has(msg.activityAnchor.assistantId)

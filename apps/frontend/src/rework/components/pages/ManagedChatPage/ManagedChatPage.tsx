@@ -42,7 +42,6 @@ import {
   isReasoningEntry,
   skillFileReadOf,
   skillLoadOf,
-  traceEntryKey,
   traceSelection,
   type TraceEntry,
   type TraceSelection,
@@ -74,7 +73,7 @@ import {
 import { useOpenSessionId } from "../../../features/capabilities/useOpenSessionId";
 import PromptSelectionChatPanel from "@shared/molecules/PromptSelectionChatPanel/PromptSelectionChatPanel.tsx";
 import type { CommandDescriptor } from "../../../../slices/runtime/runtimeOpenApi";
-import { conversationTokenTotals, pendingHitlToolCallIds } from "./toThreadMessages";
+import { conversationTokenTotals, pendingToolsByExchange } from "./toThreadMessages";
 import { isTraceTurnOpen } from "@rework/utils/activitySections";
 import { useChatAutoScroll } from "../../../core/hooks/useChatAutoScroll";
 import { useRefetchOnWindowFocus } from "../../../core/hooks/crossSessionRefresh";
@@ -130,7 +129,7 @@ type ActivePushDrawer =
   | { kind: "document-scope" }
   | { kind: "prompt-library" }
   | { kind: "debug" }
-  | { kind: "full-reasoning"; entryKey: string }
+  | ({ kind: "full-reasoning" } & TraceSelection)
   // Carries the turn's own stored text: the prompt is overwritten on edit
   // and gone once deleted, so it cannot be re-fetched by id.
   | { kind: "command-prompt"; text: string; command: string | null; promptName: string | null }
@@ -205,7 +204,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
           openSkill(skill.name);
         } else if (isReasoningEntry(entry)) {
           setSelectedTrace(null);
-          setActivePushDrawer({ kind: "full-reasoning", entryKey: traceEntryKey(entry) });
+          setActivePushDrawer({ kind: "full-reasoning", ...traceSelection(entry) });
         } else {
           setSelectedTrace(traceSelection(entry));
         }
@@ -445,10 +444,11 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         selectedTrace,
       )
     : null;
-  const pendingToolCallIds = useMemo(
-    () => pendingHitlToolCallIds(chat.pendingHitl, chat.pendingHitlTabs),
+  const pendingByExchange = useMemo(
+    () => pendingToolsByExchange(chat.pendingHitl, chat.pendingHitlTabs),
     [chat.pendingHitl, chat.pendingHitlTabs],
   );
+  const pendingToolCallIds = selectedTrace && pendingByExchange.get(selectedTrace.exchangeId);
   const selectedTraceOwner =
     selectedTraceEntry?.kind === "combo"
       ? chat.threadMessages.find((row) => row.traceMessages.includes(selectedTraceEntry.call))
@@ -1370,8 +1370,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 open={activePushDrawer?.kind === "full-reasoning"}
                 onClose={() => setActivePushDrawer((v) => (v?.kind === "full-reasoning" ? null : v))}
                 thread={chat.threadMessages}
-                scopeEntryKey={activePushDrawer?.kind === "full-reasoning" ? activePushDrawer.entryKey : undefined}
-                pendingToolCallIds={pendingToolCallIds}
+                scopeEntryKey={reasoningScope?.entryKey}
+                pendingToolCallIds={reasoningScope && pendingByExchange.get(reasoningScope.exchangeId)}
               />
 
               {(isAdmin || chat.sessionId) && (

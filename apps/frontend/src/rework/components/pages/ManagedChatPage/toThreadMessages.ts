@@ -133,18 +133,27 @@ function groupByExchange(messages: ChatMessage[]): { order: string[]; groups: Ma
   return { order, groups };
 }
 
-export function pendingHitlToolCallIds(
+export function pendingToolsByExchange(
   pendingHitl: RuntimeAwaitingHumanEvent | null,
   pendingHitlTabs: readonly RuntimeAwaitingHumanEvent[] = [],
-): string[] {
+): ReadonlyMap<string, readonly string[]> {
   const prompts = pendingHitlTabs.length ? pendingHitlTabs : pendingHitl ? [pendingHitl] : [];
-  return prompts.flatMap(({ payload }) => {
-    if (payload.stage === "agent_question" && payload.occurrence_id) return [payload.occurrence_id];
-    const ids = (payload.pending_calls ?? []).flatMap(({ tool_call_id }) => (tool_call_id ? [tool_call_id] : []));
-    return payload.stage === "tool_approval"
-      ? ids.concat(approvalSiblingIds(payload.metadata?.approval_sibling_call_ids))
-      : ids;
-  });
+  const byExchange = new Map<string, string[]>();
+  for (const { exchange_id, payload } of prompts) {
+    const ids = byExchange.get(exchange_id) ?? [];
+    if (payload.stage === "agent_question" && payload.occurrence_id) {
+      ids.push(payload.occurrence_id);
+    } else {
+      for (const call of payload.pending_calls ?? []) {
+        if (call.tool_call_id) ids.push(call.tool_call_id);
+      }
+      if (payload.stage === "tool_approval") {
+        ids.push(...approvalSiblingIds(payload.metadata?.approval_sibling_call_ids));
+      }
+    }
+    byExchange.set(exchange_id, ids);
+  }
+  return byExchange;
 }
 
 // Only confirmed pending questions (or legacy unannotated history) offer actions.

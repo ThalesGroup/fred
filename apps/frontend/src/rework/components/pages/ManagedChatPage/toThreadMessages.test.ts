@@ -27,7 +27,7 @@ import {
 } from "../../../utils/traceUtils";
 import {
   hitlResponseKey,
-  pendingHitlToolCallIds,
+  pendingToolsByExchange,
   reconstructPendingHitl,
   reconstructPendingHitls,
   toThreadMessages,
@@ -1004,9 +1004,9 @@ describe("persisted tool refusals", () => {
     request.metadata = { extras: { approval_sibling_call_ids: '["read"]' } };
     const pending = reconstructPendingHitl([request]);
     expect(pending?.payload.pending_calls?.map((call) => call.tool_call_id)).toEqual(["call-1"]);
-    expect(pendingHitlToolCallIds(pending)).toEqual(["call-1", "read"]);
+    expect(pendingToolsByExchange(pending).get("e1")).toEqual(["call-1", "read"]);
     request.metadata = { extras: { approval_sibling_call_ids: "invalid" } };
-    expect(pendingHitlToolCallIds(reconstructPendingHitl([request]))).toEqual(["call-1"]);
+    expect(pendingToolsByExchange(reconstructPendingHitl([request])).get("e1")).toEqual(["call-1"]);
   });
 
   it("restores all calls of one refused batch without duplicating IDs", () => {
