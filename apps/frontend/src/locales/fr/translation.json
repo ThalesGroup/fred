@@ -7832,6 +7832,8 @@
       }
     },
     "projectCreation": {
+      "created": "Projet « {{name}} » créé.",
+      "processNeedsCreator": "Appliquer un processus nécessite un accès en écriture au projet. Ajoutez-vous aux responsables, ou choisissez aucun processus et laissez un responsable l'appliquer plus tard.",
       "title": "Nouveau projet",
       "ownerRequired": "Le projet doit avoir au moins un responsable.",
       "notEligible": "Une personne choisie n'est plus membre de l'équipe.",
@@ -8633,6 +8635,8 @@
         "toCreate": "À créer",
         "toCreateHint": "Cet agent sera créé dans le projet par l'assistant",
         "missing": "Introuvable",
+        "notAdded": "Non ajouté",
+        "notAddedHint": "Cet agent n'a pas été ajouté au projet. Ajoutez-le depuis la page Agents du projet.",
         "missingHint": "Agent introuvable ou désactivé : l'activité reste réalisable sans lui",
         "toValidate": "À valider",
         "toValidateHint": "L'agent existe mais son engagement doit être validé avant qu'il puisse servir",

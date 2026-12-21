@@ -169,6 +169,45 @@ fn small_fixture_is_valid() {
 }
 
 #[test]
+fn structural_names_reject_controls_but_guidance_and_descriptions_keep_lines() {
+    for (name, path) in [
+        ("Réponse à appel d'offres", "name"),
+        ("Chef d'offre", "roles[0].name"),
+        ("Dossier de consultation (DCE)", "expected[0].name"),
+        ("Juriste marchés publics", "agents[0].name"),
+        ("Qualification Go / No-Go", "phases[0].name"),
+        ("Analyser le DCE", "phases[0].activities[0].name"),
+        (
+            "Synthèse du DCE",
+            "phases[0].activities[0].deliverables[0].name",
+        ),
+    ] {
+        for control in ["\\n", "\\t", "\\u007f"] {
+            let yaml = SPEC_EXAMPLE.replacen(
+                &format!("name: {name}"),
+                &format!("name: \"Before{control}after\""),
+                1,
+            );
+            let report = parse_process(&yaml, ProcessScope::Team);
+            let diagnostic = find(&report, "invalid_name");
+            assert_eq!(diagnostic.path, path);
+            assert!(diagnostic.line.is_some());
+            assert!(!report.is_valid());
+        }
+    }
+    let yaml = SMALL.replace("name: Go, needs", "name: \"Go\\nNo-Go\", needs");
+    assert_eq!(
+        find(&parse_process(&yaml, ProcessScope::Team), "invalid_name").path,
+        "checkpoints[1].name"
+    );
+    let yaml = SMALL.replace(
+        "guidance: Draft carefully.",
+        "guidance: \"Draft carefully.\\nThen check.\\tAgain.\"\n        description: \"First line.\\nSecond line.\"",
+    );
+    assert!(parse_process(&yaml, ProcessScope::Team).is_valid());
+}
+
+#[test]
 fn unreadable_and_unknown_keys_are_located() {
     let report = parse_process("schema: 2\nkey: [x\n", ProcessScope::Team);
     assert_eq!(report.definition, None);

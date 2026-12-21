@@ -164,8 +164,11 @@ function toDeliverables(value: unknown): ProcessDeliverable[] {
   });
 }
 
-function toWork(item: Record<string, unknown>, key: string, name: string): ProcessWork {
-  return {
+function toWork(item: Record<string, unknown>, key: string, name: string, ancestors: Set<object>): ProcessWork {
+  // Aliases may reuse a work item, but may not make its activities contain itself.
+  if (ancestors.has(item)) throw new Error("Cyclic YAML aliases cannot define process activities.");
+  ancestors.add(item);
+  const work: ProcessWork = {
     key,
     name,
     description: asText(item.description),
@@ -177,19 +180,21 @@ function toWork(item: Record<string, unknown>, key: string, name: string): Proce
     inputs: asTexts(item.inputs),
     deliverables: toDeliverables(item.deliverables),
     updates: asTexts(item.updates),
-    activities: asList(item.activities).map(toActivity),
+    activities: asList(item.activities).map((activity) => toActivity(activity, ancestors)),
     checkpoints: asList(item.checkpoints).map(toCheckpoint),
   };
+  ancestors.delete(item);
+  return work;
 }
 
-function toActivity(value: unknown): ProcessActivity {
+function toActivity(value: unknown, ancestors: Set<object>): ProcessActivity {
   const { key, name, item } = named(value);
-  return { ...toWork(item, key, name), required: item.required !== false };
+  return { ...toWork(item, key, name, ancestors), required: item.required !== false };
 }
 
 function toPhase(value: unknown): ProcessPhase {
   const { key, name, item } = named(value);
-  return { ...toWork(item, key, name), optional: item.optional === true };
+  return { ...toWork(item, key, name, new Set()), optional: item.optional === true };
 }
 
 function toCheckpoint(value: unknown): ProcessCheckpoint {
@@ -215,54 +220,61 @@ export function parseProcessYaml(text: string): ProcessParseResult {
     const line = first.linePos?.[0]?.line;
     return { ok: false, error: { message: first.message.split("\n")[0], line } };
   }
-  const root = document.toJS() as unknown;
-  if (!root || typeof root !== "object" || Array.isArray(root)) {
-    return { ok: false, error: { message: "The process must be a YAML mapping.", line: 1 } };
-  }
-  const data = asRecord(root);
-  const completion = data.completion === undefined ? undefined : asRecord(data.completion);
-  return {
-    ok: true,
-    definition: {
-      schema: typeof data.schema === "number" ? data.schema : 0,
-      key: asText(data.key) ?? "",
-      name: asText(data.name) ?? "",
-      description: asText(data.description),
-      guidance: asText(data.guidance),
-      roles: asList(data.roles).map((entry) => {
-        const role = named(entry);
-        return {
-          key: role.key,
-          name: role.name,
-          description: asText(role.item.description),
-          guidance: asText(role.item.guidance),
-        };
-      }),
-      expected: asList(data.expected).map((entry) => {
-        const expected = named(entry);
-        return { key: expected.key, name: expected.name, description: asText(expected.item.description) };
-      }),
-      agents: asList(data.agents).map((entry) => {
-        const agent = named(entry);
-        return {
-          key: agent.key,
-          name: agent.name,
-          mission: asText(agent.item.mission),
-          brief: asText(agent.item.brief),
-          team_agent: asText(agent.item.team_agent),
-          instructions: asText(agent.item.instructions),
-          skills: asTexts(agent.item.skills),
-          knowledge: asText(agent.item.knowledge),
-        };
-      }),
-      phases: asList(data.phases).map(toPhase),
-      checkpoints: asList(data.checkpoints).map(toCheckpoint),
-      completion: completion && {
-        criteria: asTexts(completion.criteria),
-        deliverables: asTexts(completion.deliverables),
+  try {
+    const root = document.toJS() as unknown;
+    if (!root || typeof root !== "object" || Array.isArray(root)) {
+      return { ok: false, error: { message: "The process must be a YAML mapping.", line: 1 } };
+    }
+    const data = asRecord(root);
+    const completion = data.completion === undefined ? undefined : asRecord(data.completion);
+    return {
+      ok: true,
+      definition: {
+        schema: typeof data.schema === "number" ? data.schema : 0,
+        key: asText(data.key) ?? "",
+        name: asText(data.name) ?? "",
+        description: asText(data.description),
+        guidance: asText(data.guidance),
+        roles: asList(data.roles).map((entry) => {
+          const role = named(entry);
+          return {
+            key: role.key,
+            name: role.name,
+            description: asText(role.item.description),
+            guidance: asText(role.item.guidance),
+          };
+        }),
+        expected: asList(data.expected).map((entry) => {
+          const expected = named(entry);
+          return { key: expected.key, name: expected.name, description: asText(expected.item.description) };
+        }),
+        agents: asList(data.agents).map((entry) => {
+          const agent = named(entry);
+          return {
+            key: agent.key,
+            name: agent.name,
+            mission: asText(agent.item.mission),
+            brief: asText(agent.item.brief),
+            team_agent: asText(agent.item.team_agent),
+            instructions: asText(agent.item.instructions),
+            skills: asTexts(agent.item.skills),
+            knowledge: asText(agent.item.knowledge),
+          };
+        }),
+        phases: asList(data.phases).map(toPhase),
+        checkpoints: asList(data.checkpoints).map(toCheckpoint),
+        completion: completion && {
+          criteria: asTexts(completion.criteria),
+          deliverables: asTexts(completion.deliverables),
+        },
       },
-    },
-  };
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: { message: error instanceof Error ? error.message.split("\n")[0] : "Invalid process YAML." },
+    };
+  }
 }
 
 /** A step of the flow: a phase, or a checkpoint between phases. */
@@ -410,19 +422,8 @@ export function resolveAgent(
 // Edits on the YAML Document. Each helper takes the YAML text and returns the
 // new text; a target that does not exist leaves the text unchanged.
 
-/** What a name or description edit points at. */
-export type ProcessNodeRef =
-  | { kind: "process" }
-  | { kind: "role"; key: string }
-  | { kind: "phase"; key: string }
-  | { kind: "checkpoint"; key: string }
-  | { kind: "activity"; key: string }
-  | { kind: "deliverable"; key: string };
-
 /** An edit the Vue tab emits; `applyProcessEdit` turns it into new YAML text. */
 export type ProcessViewEdit =
-  | { kind: "set_name"; target: ProcessNodeRef; value: string }
-  | { kind: "set_description"; target: ProcessNodeRef; value: string }
   /** `after`: the phase, or the activity among its siblings, the checkpoint comes after. */
   | { kind: "add_checkpoint"; after: string; name: string }
   | { kind: "remove_checkpoint"; checkpointKey: string }
@@ -481,25 +482,6 @@ function producers(document: Document): YAMLMap[] {
   return [...work(document), ...checkpoints(document)];
 }
 
-function findNode(document: Document, target: ProcessNodeRef): YAMLMap | undefined {
-  switch (target.kind) {
-    case "process":
-      return isMap(document.contents) ? document.contents : undefined;
-    case "role":
-      return findByKey(document.get("roles"), target.key);
-    case "phase":
-      return findByKey(document.get("phases"), target.key);
-    case "checkpoint":
-      return checkpoints(document).find((map) => keyOf(map) === target.key);
-    case "activity":
-      return activities(document).find((map) => keyOf(map) === target.key);
-    case "deliverable":
-      return producers(document)
-        .map((producer) => findByKey(producer.get("deliverables"), target.key))
-        .find(Boolean);
-  }
-}
-
 /** Sets `field`, inserting a new key right after `after` (else at the end). */
 function setAfter(document: Document, map: YAMLMap, field: string, value: unknown, after: string) {
   if (map.has(field)) {
@@ -516,29 +498,6 @@ function edit(text: string, change: (document: Document) => boolean): string {
   const document = parseDocument(text);
   if (document.errors.length > 0) return text;
   return change(document) ? write(document) : text;
-}
-
-/** Sets a name; an empty name is refused (the key stays required). */
-export function setName(text: string, target: ProcessNodeRef, value: string): string {
-  const name = value.trim();
-  return edit(text, (document) => {
-    const node = findNode(document, target);
-    if (!node || !name) return false;
-    setAfter(document, node, "name", name, "key");
-    return true;
-  });
-}
-
-/** Sets a description, placed after the name; an empty one removes the key. */
-export function setDescription(text: string, target: ProcessNodeRef, value: string): string {
-  const description = value.trim();
-  return edit(text, (document) => {
-    const node = findNode(document, target);
-    if (!node) return false;
-    if (!description) return node.delete("description");
-    setAfter(document, node, "description", description, "name");
-    return true;
-  });
 }
 
 /** The items of a list of references, whatever its style. */
@@ -700,10 +659,6 @@ function pruneDeliverable(document: Document, deliverableKey: string) {
 /** Applies an edit emitted by the Vue tab. */
 export function applyProcessEdit(text: string, change: ProcessViewEdit): string {
   switch (change.kind) {
-    case "set_name":
-      return setName(text, change.target, change.value);
-    case "set_description":
-      return setDescription(text, change.target, change.value);
     case "add_checkpoint":
       return addCheckpoint(text, change.after, change.name);
     case "remove_checkpoint":

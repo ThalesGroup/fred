@@ -1482,6 +1482,15 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
         lifecycle: Default::default(),
     });
 
+    // A direct team reference survives association while its agent is disabled.
+    let team_agent = Uuid::new_v4();
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,logical_name,display_name,enabled,tuning,created_by)
+        values($1,$2,$3,'fixture','fred.github.assistant','analyste-ao','Analyst',false,'{}','editor')")
+        .bind(team_agent)
+        .bind(team)
+        .bind(template_id(org, "fixture", "fred.github.assistant"))
+        .execute(&pool).await.unwrap();
+
     let associated = request(
         &app,
         &identity,
@@ -1586,6 +1595,64 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
     assert_eq!(disabled["awaiting_validation"], false, "{disabled}");
     assert_eq!(disabled["missing"], true);
     assert!(disabled["agent_instance_id"].is_null());
+    let read_team_agent = || async {
+        let read = request(
+            &app,
+            &identity,
+            Some("editor"),
+            "GET",
+            &format!("/spaces/{project}/process"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(read.0, 200, "{read:?}");
+        let agent = read.1["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["reference"] == "team/analyste-ao")
+            .unwrap()
+            .clone();
+        (agent, read.1["draft_diagnostics"].clone())
+    };
+    let (waiting, _) = read_team_agent().await;
+    assert_eq!(waiting["awaiting_validation"], true);
+    assert_eq!(waiting["missing"], true);
+    sqlx::query("update agent_instance set enabled = true, usage_validated_at = now(), usage_validated_by = 'editor' where agent_instance_id = $1")
+        .bind(team_agent).execute(&pool).await.unwrap();
+    let (unlinked, diagnostics) = read_team_agent().await;
+    assert_eq!(unlinked["agent_instance_id"], json!(team_agent));
+    assert_eq!(unlinked["awaiting_validation"], false);
+    assert_eq!(unlinked["missing"], true);
+    assert!(diagnostics.as_array().unwrap().iter().any(|d| {
+        d["message"]
+            .as_str()
+            .unwrap()
+            .contains("not added to this project")
+    }));
+    let links: i64 =
+        sqlx::query_scalar("select count(*) from project_team_agent where project_space_id = $1")
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(links, 0, "Reading must not add team agents to the project");
+    let refused = request(&app, &identity, Some("editor"), "POST",
+        &format!("/spaces/{project}/sessions"),
+        json!({"session_id": Uuid::new_v4(), "agent_instance_id": team_agent, "agent_configuration_revision": 1})).await;
+    assert_eq!(refused.0, 404, "{refused:?}");
+    let added = request(
+        &app,
+        &identity,
+        Some("editor"),
+        "PUT",
+        &format!("/spaces/{project}/agent-instances/inherited/{team_agent}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(added.0, 204, "{added:?}");
+    let (linked, _) = read_team_agent().await;
+    assert_eq!(linked["missing"], false);
     pod_task.abort();
 }
 

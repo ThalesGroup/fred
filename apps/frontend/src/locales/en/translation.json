@@ -7832,6 +7832,8 @@
       }
     },
     "projectCreation": {
+      "created": "Project \"{{name}}\" created.",
+      "processNeedsCreator": "Applying a process requires write access to the project. Include yourself among its owners, or choose no process and let an owner apply it later.",
       "title": "New project",
       "ownerRequired": "The project needs at least one owner.",
       "notEligible": "A selected person is no longer a member of the team.",
@@ -8633,6 +8635,8 @@
         "toCreate": "To create",
         "toCreateHint": "The assistant will create this agent in the project",
         "missing": "Not found",
+        "notAdded": "Not added",
+        "notAddedHint": "This agent has not been added to the project. Add it from the project Agents page.",
         "missingHint": "Agent not found or disabled: the activity can still be done without it",
         "toValidate": "To validate",
         "toValidateHint": "The agent exists but its Commitments must be validated before it can serve",

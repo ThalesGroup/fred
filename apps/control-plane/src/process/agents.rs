@@ -38,6 +38,7 @@ struct AgentRow {
     /// Created disabled (by a process) and never validated: its Engagement
     /// review is still due.
     awaiting_validation: bool,
+    linked: bool,
 }
 
 /// Resolves every agent reference of `def` as seen from `space` by `subject`:
@@ -72,7 +73,10 @@ pub(super) async fn resolve(
     let rows: Vec<AgentRow> = sqlx::query_as(
         "select a.agent_instance_id, a.space_id, a.logical_name, a.display_name, a.description,
                 a.tuning->>'role' as role, a.enabled,
-                (not a.enabled and a.usage_validated_at is null) as awaiting_validation
+                (not a.enabled and a.usage_validated_at is null) as awaiting_validation,
+                ($4::uuid is null or a.space_id = $4 or exists(
+                    select 1 from project_team_agent l
+                    where l.project_space_id = $4 and l.agent_instance_id = a.agent_instance_id)) as linked
          from agent_instance a join agent_template_policy policy
              on policy.template_id = a.template_id and policy.organization_id = $3
          where a.space_id = any($1) and a.logical_name = any($2) and a.platform_role is null",
@@ -80,6 +84,7 @@ pub(super) async fn resolve(
     .bind(&readable)
     .bind(&names)
     .bind(space.organization)
+    .bind(project)
     .fetch_all(pool)
     .await?;
     let mut seen = BTreeSet::new();
@@ -122,8 +127,8 @@ pub(super) async fn resolve(
             ));
             continue;
         }
-        // An enabled agent serves; one awaiting its Engagement review is shown
-        // as such (with its id, to reach its page); any other is missing.
+        // An enabled agent serves only when the project added it. Keep the
+        // Engagement review visible even before that link exists.
         let row = owner.and_then(|owner| {
             rows.iter().find(|r| {
                 r.space_id == owner
@@ -144,7 +149,7 @@ pub(super) async fn resolve(
                     .and_then(|r| r.role.clone())
                     .filter(|role| !role.trim().is_empty()),
                 origin,
-                missing: row.is_none() || awaiting_validation,
+                missing: row.is_none_or(|r| !r.enabled || !r.linked),
                 awaiting_validation,
             },
         ));
@@ -165,6 +170,11 @@ pub(super) fn warnings(yaml: &str, resolved: &[(String, ResolvedAgent)]) -> Vec<
                 if agent.awaiting_validation {
                     format!(
                         "Agent `{}` exists but its Engagement must be validated on its page before it can serve.",
+                        agent.reference
+                    )
+                } else if agent.agent_instance_id.is_some() {
+                    format!(
+                        "Agent `{}` is not added to this project. Add it from the project Agents page.",
                         agent.reference
                     )
                 } else {

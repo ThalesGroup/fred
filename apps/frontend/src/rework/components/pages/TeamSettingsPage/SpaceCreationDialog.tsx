@@ -87,6 +87,8 @@ export default function SpaceCreationDialog({
   const nameValid = [...trimmedName].length > 0 && [...trimmedName].length <= MAX_TEAM_NAME_LENGTH;
   const descriptionValid = isValidTeamDescription(description);
   const hasOwner = owners.length > 0;
+  const creatorIsOwner = owners.some((owner) => owner.user.id === KeyCloakService.GetUserId());
+  const processNeedsCreator = !!chosen && !creatorIsOwner;
   const busy = steps !== undefined;
 
   const processOptions: SelectOption<string>[] = [
@@ -127,7 +129,7 @@ export default function SpaceCreationDialog({
     if (busy || !access.allowed) return;
     setAttempted(true);
     setError(undefined);
-    if (!nameValid || !descriptionValid || !hasOwner) return;
+    if (!nameValid || !descriptionValid || !hasOwner || processNeedsCreator) return;
     setSteps(stepLabels.map((_, index) => (index === 0 ? "running" : "waiting")));
     let spaceId: string;
     try {
@@ -161,9 +163,9 @@ export default function SpaceCreationDialog({
       return;
     }
     if (!mounted.current) return;
-    if (!project) {
-      showSuccess({ summary: t("rework.teamCreation.created", { name: trimmedName }) });
-      // The creator may have chosen somebody else and have no access to the team.
+    if (!project || !creatorIsOwner) {
+      showSuccess({ summary: t(`${keys}.created`, { name: trimmedName }) });
+      // Creating for others grants no access to the new space.
       onClose();
       return;
     }
@@ -198,7 +200,7 @@ export default function SpaceCreationDialog({
       confirmLabel={t("rework.create")}
       onConfirm={() => void submit()}
       // Removing the last owner leaves nobody to manage the project: creation waits for one.
-      confirmDisabled={!hasOwner || !access.allowed}
+      confirmDisabled={!hasOwner || !access.allowed || processNeedsCreator}
       onCancel={onClose}
       busy={busy}
       maxWidth={project ? 960 : 640}
@@ -275,6 +277,11 @@ export default function SpaceCreationDialog({
               </span>
             )}
           </div>
+          {processNeedsCreator && (
+            <span role="alert" className={`${styles.error} ${styles.fullRow}`}>
+              {t("rework.projectCreation.processNeedsCreator")}
+            </span>
+          )}
           {error && (
             <span role="alert" className={`${styles.error} ${styles.fullRow}`}>
               {error}

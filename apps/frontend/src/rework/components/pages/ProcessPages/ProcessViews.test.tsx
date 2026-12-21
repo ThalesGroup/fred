@@ -1542,6 +1542,25 @@ it("shows an agent awaiting its Engagement review as to validate, with a way to 
   expect(container.querySelector("button")).toBeNull();
 });
 
+it("explains an unlinked team agent and does not offer a chat", () => {
+  const agent = {
+    ref: "team/helper",
+    agent_instance_id: "a-1",
+    space_id: "team-1",
+    display_name: "Helper",
+    origin: "team" as const,
+    missing: true,
+  };
+  act(() => root.render(<ProcessAgentCard agent={agent} onChat={vi.fn()} />));
+  expect(container.textContent).toContain("rework.processes.agent.notAdded");
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    container.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+  });
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("rework.processes.agent.notAddedHint");
+  expect(container.querySelector("button")).toBeNull();
+});
+
 it("resizes the panel from its handle's keyboard, within its bounds, over the graph's end", () => {
   localStorage.removeItem("process-detail:width");
   const wide = vi.spyOn(window, "matchMedia").mockImplementation(
