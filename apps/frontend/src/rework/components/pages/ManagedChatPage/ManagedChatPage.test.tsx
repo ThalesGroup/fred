@@ -922,8 +922,7 @@ describe("ManagedChatPage new conversation action", () => {
       act(() => meter()?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
       const tooltip = document.querySelector('[role="tooltip"]');
       expect(tooltip?.querySelector("strong")?.textContent).toBe("chatbot.contextUsage.label");
-      expect(tooltip?.textContent).toContain("3 k / 6 k (50% remaining)");
-      expect(tooltip?.textContent).toContain("chatbot.contextUsage.hint");
+      expect(tooltip?.textContent).toBe("chatbot.contextUsage.label3 k / 6 k (50% remaining)");
 
       act(() => window.dispatchEvent(new Event("focus")));
       const previousMeasurement: AbortSignal = usage.mock.lastCall?.[3];

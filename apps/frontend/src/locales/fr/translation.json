@@ -995,7 +995,6 @@
     "contextUsage": {
       "label": "Fenêtre de contexte",
       "detail": "{{used}} k utilisés sur {{budget}} k ({{remaining}} restant)",
-      "hint": "Taille estimée de l'historique conservé pour le prochain échange. La compaction peut libérer de la place.",
       "automaticProgress": "Compaction automatique en cours...",
       "manualProgress": "Compaction manuelle en cours...",
       "automaticNotice": "Contexte compacté automatiquement",

@@ -995,7 +995,6 @@
     "contextUsage": {
       "label": "Context window",
       "detail": "{{used}} k used of {{budget}} k ({{remaining}} remaining)",
-      "hint": "Estimated size of the history kept for the next reply. Compaction can free up space.",
       "automaticProgress": "Automatic compaction in progress...",
       "manualProgress": "Manual compaction in progress...",
       "automaticNotice": "Context compacted automatically",

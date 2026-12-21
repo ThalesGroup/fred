@@ -24,7 +24,6 @@ export const ContextUsageRing = memo(function ContextUsageRing({ usage }: { usag
         <span className={styles.detail}>
           <strong>{title}</strong>
           <span>{detail}</span>
-          <span className={styles.hint}>{t("chatbot.contextUsage.hint")}</span>
         </span>
       }
     >

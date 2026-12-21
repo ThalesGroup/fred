@@ -26,9 +26,3 @@
   gap: var(--spacing-2xs);
   padding: var(--spacing-xs) var(--spacing-s);
 }
-
-.hint {
-  max-inline-size: 32ch;
-  color: var(--on-surface-retreat);
-  font: var(--font-body-small);
-}
