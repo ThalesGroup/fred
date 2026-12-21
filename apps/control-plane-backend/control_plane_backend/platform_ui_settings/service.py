@@ -40,9 +40,6 @@ from control_plane_backend.platform_ui_settings.store import (
 )
 from control_plane_backend.product.dependencies import ProductServiceDependencies
 
-# Fields saved on their own by the admin switches, without touching the themes.
-_SWITCH_FIELDS = {"onboarding_tour_enabled", "capitalize_user_names"}
-
 
 async def _require_manage_platform(
     deps: ProductServiceDependencies, user: KeycloakUser
@@ -60,7 +57,6 @@ def _to_settings(stored: StoredPlatformUiSettings | None) -> PlatformUiSettings:
         default_theme=stored.default_theme,
         hidden_themes=stored.hidden_themes,
         onboarding_tour_enabled=stored.onboarding_tour_enabled,
-        capitalize_user_names=stored.capitalize_user_names,
         updated_by=stored.updated_by,
         updated_at=stored.updated_at,
     )
@@ -80,20 +76,16 @@ async def set_platform_ui_settings(
     deps: ProductServiceDependencies,
 ) -> PlatformUiSettings:
     await _require_manage_platform(deps, user)
-    fields = request.model_fields_set
     stored = await deps.get_platform_ui_settings_store().set(
         default_theme=request.default_theme,
         hidden_themes=request.hidden_themes,
         onboarding_tour_enabled=(
             request.onboarding_tour_enabled
-            if "onboarding_tour_enabled" in fields
+            if "onboarding_tour_enabled" in request.model_fields_set
             else None
         ),
-        capitalize_user_names=(
-            request.capitalize_user_names if "capitalize_user_names" in fields else None
-        ),
         updated_by=user.uid,
-        update_themes=not fields or not fields <= _SWITCH_FIELDS,
+        update_themes=request.model_fields_set != {"onboarding_tour_enabled"},
     )
     emit_audit_log(
         "platform.ui_settings.updated",
@@ -101,7 +93,6 @@ async def set_platform_ui_settings(
         default_theme=stored.default_theme,
         hidden_themes=stored.hidden_themes,
         onboarding_tour_enabled=stored.onboarding_tour_enabled,
-        capitalize_user_names=stored.capitalize_user_names,
     )
     return _to_settings(stored)
 

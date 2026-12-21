@@ -59,10 +59,6 @@ class PlatformUiSettingsRow(Base):
     onboarding_tour_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
-    # On: badly cased OIDC first and full names display as "Daniel Dupont".
-    capitalize_user_names: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=False, server_default=false()
-    )
     # Opaque mode id: the frontend falls back to "classic" for one it does not ship.
     home_layout: Mapped[str] = mapped_column(
         String(32), nullable=False, default="classic", server_default="classic"

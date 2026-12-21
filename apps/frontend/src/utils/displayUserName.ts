@@ -12,21 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { areUserNamesCapitalized } from "../common/config";
 import { KeyCloakService } from "../security/KeycloakService";
 import { capitalizeName } from "./capitalizeName";
 
-// The signed-in user's OIDC names as displayed: "DANIEL" shows as "Daniel" only when the platform switch is on.
-const format = (name: string): string => (areUserNamesCapitalized() ? capitalizeName(name) : name);
+// The signed-in user's OIDC names as displayed: some identity providers send "DANIEL", shown as "Daniel".
 
 /** First name for greetings, or undefined when the token has none. */
 export const displayGivenName = (): string | undefined => {
   const name = KeyCloakService.GetUserGivenName()?.trim();
-  return name ? format(name) : undefined;
+  return name ? capitalizeName(name) : undefined;
 };
 
 /** Full name for the profile menu, avatars and account pages, or null when the token has none. */
 export const displayFullName = (): string | null => {
   const name = KeyCloakService.GetUserFullName()?.trim();
-  return name ? format(name) : null;
+  return name ? capitalizeName(name) : null;
 };

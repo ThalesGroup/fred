@@ -5818,10 +5818,6 @@
       "tutorial": {
         "title": "Offer the platform guide automatically",
         "hint": "Changes take effect when users open or reload the page. New users can start Getting started after accepting the terms for the first time. Existing users outside that tour are guided once to the Discover entry in their profile menu. The Discover tab opens once when a new tour is available. Everyone can open Discover from their profile."
-      },
-      "userNames": {
-        "title": "Format user names",
-        "hint": "Shows the signed-in user's first and full name properly cased: “DANIEL DUPONT” or “tEST-MAJ” become “Daniel Dupont” and “Test-Maj”. Particles stay lowercase (“Jean de la Fontaine”) and deliberate mixed-case names such as “JoAnne” stay as they are. When off, names are shown exactly as the directory provides them. Takes effect when users open or reload the page."
       }
     },
     "platformPrompt": {

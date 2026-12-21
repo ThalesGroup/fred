@@ -67,14 +67,12 @@ export default function UiSettingsPage() {
   const [defaultTheme, setDefaultTheme] = useState<string>(availableUiThemes()[0]);
   const [hidden, setHidden] = useState<string[]>([]);
   const [tourEnabled, setTourEnabled] = useState(false);
-  const [capitalizeNames, setCapitalizeNames] = useState(false);
   const [serverError, setServerError] = useState<string | undefined>();
   useEffect(() => {
     if (!data) return;
     setDefaultTheme(storedDefault(data));
     setHidden(storedHidden(data));
     setTourEnabled(data.onboarding_tour_enabled ?? false);
-    setCapitalizeNames(data.capitalize_user_names ?? false);
   }, [data]);
 
   // Ids stored by another frontend version: kept as they are on save.
@@ -89,7 +87,6 @@ export default function UiSettingsPage() {
     if (request.default_theme != null) setDefaultTheme(request.default_theme);
     if (request.hidden_themes) setHidden(request.hidden_themes);
     if (request.onboarding_tour_enabled !== undefined) setTourEnabled(request.onboarding_tour_enabled);
-    if (request.capitalize_user_names !== undefined) setCapitalizeNames(request.capitalize_user_names);
     try {
       await save({ setPlatformUiSettingsRequest: request }).unwrap();
     } catch (error: unknown) {
@@ -97,7 +94,6 @@ export default function UiSettingsPage() {
         setDefaultTheme(storedDefault(data));
         setHidden(storedHidden(data));
         setTourEnabled(data.onboarding_tour_enabled ?? false);
-        setCapitalizeNames(data.capitalize_user_names ?? false);
       }
       setServerError(normalizeApiError(error).detail);
       showError({ summary: t("rework.uiSettings.saveFailed") });
@@ -223,21 +219,6 @@ export default function UiSettingsPage() {
           disabled={locked}
           onChange={(event) => persist({ onboarding_tour_enabled: event.target.checked })}
           aria-label={t("rework.uiSettings.tutorial.title")}
-        />
-      </section>
-
-      <section className={styles.section} aria-labelledby="user-names-settings-title">
-        <div className={styles.sectionText}>
-          <h2 id="user-names-settings-title" className={styles.sectionTitle}>
-            {t("rework.uiSettings.userNames.title")}
-          </h2>
-          <p className={styles.hint}>{t("rework.uiSettings.userNames.hint")}</p>
-        </div>
-        <Switch
-          checked={capitalizeNames}
-          disabled={locked}
-          onChange={(event) => persist({ capitalize_user_names: event.target.checked })}
-          aria-label={t("rework.uiSettings.userNames.title")}
         />
       </section>
 

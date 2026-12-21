@@ -5882,8 +5882,6 @@ export type FrontendConfig = {
   ui_themes?: FrontendUiThemes | null;
   /** Document-start setting for automatic tutorial offers. Eligible first-time terms acceptance offers Getting started; other accounts receive Discover once. */
   onboarding_tour_enabled?: boolean;
-  /** Display the signed-in user's OIDC first and full names properly cased ("DANIEL DUPONT" as "Daniel Dupont"). Off shows them exactly as the identity provider sends them. */
-  capitalize_user_names?: boolean;
 };
 export type ManagedAgentUiHints = {
   multiline?: boolean;
@@ -7449,8 +7447,6 @@ export type PlatformUiSettings = {
   hidden_themes?: string[];
   /** Whether new documents can offer the tutorial automatically. Users can open it from the profile menu either way. */
   onboarding_tour_enabled?: boolean;
-  /** Whether the signed-in user's OIDC first and full names display properly cased ("DANIEL DUPONT" as "Daniel Dupont"). Mixed case with capitalized parts, such as "JoAnne", is kept. */
-  capitalize_user_names?: boolean;
   updated_by?: string | null;
   /** Null when the settings were never saved. */
   updated_at?: string | null;
@@ -7459,7 +7455,6 @@ export type SetPlatformUiSettingsRequest = {
   default_theme?: string | null;
   hidden_themes?: string[];
   onboarding_tour_enabled?: boolean;
-  capitalize_user_names?: boolean;
 };
 export type AdminFeaturedAgent = {
   agent_instance_id: string;

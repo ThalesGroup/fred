@@ -17,37 +17,26 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   givenName: null as string | null,
   fullName: null as string | null,
-  switchOn: false,
 }));
 
 vi.mock("../security/KeycloakService", () => ({
   KeyCloakService: { GetUserGivenName: () => state.givenName, GetUserFullName: () => state.fullName },
 }));
-vi.mock("../common/config", () => ({ areUserNamesCapitalized: () => state.switchOn }));
 
 import { displayFullName, displayGivenName } from "./displayUserName";
 
 describe("displayGivenName", () => {
   beforeEach(() => {
     state.givenName = null;
-    state.fullName = null;
-    state.switchOn = false;
   });
 
-  it("shows the OIDC given name as is while the switch is off", () => {
+  it("formats the OIDC given name", () => {
     state.givenName = " DANIEL ";
-    expect(displayGivenName()).toBe("DANIEL");
-  });
-
-  it("formats the given name once the switch is on", () => {
-    state.givenName = "DANIEL";
-    state.switchOn = true;
     expect(displayGivenName()).toBe("Daniel");
   });
 
   it.each([null, "", "   "])("returns undefined for a missing name %j", (name) => {
     state.givenName = name;
-    state.switchOn = true;
     expect(displayGivenName()).toBeUndefined();
   });
 });
@@ -55,22 +44,14 @@ describe("displayGivenName", () => {
 describe("displayFullName", () => {
   beforeEach(() => {
     state.fullName = null;
-    state.switchOn = false;
   });
 
-  it("shows the OIDC full name as is while the switch is off", () => {
+  it("formats the OIDC full name", () => {
     state.fullName = "tEST-MAJ test";
-    expect(displayFullName()).toBe("tEST-MAJ test");
-  });
-
-  it("formats the full name once the switch is on", () => {
-    state.fullName = "tEST-MAJ test";
-    state.switchOn = true;
     expect(displayFullName()).toBe("Test-Maj Test");
   });
 
   it("returns null for a missing name", () => {
-    state.switchOn = true;
     expect(displayFullName()).toBeNull();
   });
 });

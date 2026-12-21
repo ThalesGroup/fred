@@ -93,15 +93,6 @@ async def test_store_round_trips_and_overwrites_the_single_row(
     )
     assert switch_only.default_theme == "cobalt"
     assert switch_only.onboarding_tour_enabled is False
-    assert switch_only.capitalize_user_names is False
-    names_on = await store.set(
-        default_theme=None,
-        hidden_themes=[],
-        updated_by="f",
-        capitalize_user_names=True,
-        update_themes=False,
-    )
-    assert (names_on.default_theme, names_on.capitalize_user_names) == ("cobalt", True)
     assert second.updated_at is not None
 
 
@@ -165,16 +156,13 @@ class _MemoryStore:
         hidden_themes,
         updated_by,
         onboarding_tour_enabled,
-        capitalize_user_names,
         update_themes,
     ):
         self.writes += 1
-        self.update_themes = update_themes
         return SimpleNamespace(
             default_theme=default_theme,
             hidden_themes=hidden_themes,
             onboarding_tour_enabled=onboarding_tour_enabled or False,
-            capitalize_user_names=capitalize_user_names or False,
             updated_by=updated_by,
             updated_at=None,
         )
@@ -233,22 +221,6 @@ async def test_platform_admin_reads_defaults_then_writes() -> None:
         "u",
     )
     assert saved.onboarding_tour_enabled is False
-    assert saved.capitalize_user_names is False
-    assert store.update_themes is True
-
-
-@pytest.mark.asyncio
-async def test_a_switch_only_request_keeps_the_themes() -> None:
-    store = _MemoryStore()
-    deps = _deps(_RoleRebac(OrganizationPermission.CAN_MANAGE_PLATFORM), store)
-
-    saved = await set_platform_ui_settings(
-        user=_user(),
-        request=SetPlatformUiSettingsRequest(capitalize_user_names=True),
-        deps=deps,
-    )
-    assert saved.capitalize_user_names is True
-    assert store.update_themes is False
 
 
 async def _frontend_config(tmp_path: Path, saved: dict | None) -> dict:
@@ -308,18 +280,6 @@ async def test_public_config_reports_the_guided_tour_switch(tmp_path: Path) -> N
         {"default_theme": None, "hidden_themes": [], "onboarding_tour_enabled": True},
     )
     assert payload["onboarding_tour_enabled"] is True
-
-
-@pytest.mark.asyncio
-async def test_public_config_reports_the_given_name_switch(tmp_path: Path) -> None:
-    never_saved = await _frontend_config(tmp_path, None)
-    assert never_saved["capitalize_user_names"] is False
-    (tmp_path / "ui.sqlite3").unlink()
-    payload = await _frontend_config(
-        tmp_path,
-        {"default_theme": None, "hidden_themes": [], "capitalize_user_names": True},
-    )
-    assert payload["capitalize_user_names"] is True
 
 
 @pytest.mark.asyncio

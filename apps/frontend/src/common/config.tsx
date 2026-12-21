@@ -41,7 +41,6 @@ export interface UserAuthConfig {
 export interface AppConfig {
   platform_access_enabled: boolean;
   onboarding_tour_enabled: boolean;
-  capitalize_user_names: boolean;
   frontend_basename: string;
   feature_flags: Record<string, boolean>;
   properties: Record<string, string>;
@@ -233,7 +232,6 @@ const loadPublicConfig = async (): Promise<
     | "ui_themes"
     | "platform_access_enabled"
     | "onboarding_tour_enabled"
-    | "capitalize_user_names"
   >
 > => {
   const res = await fetch(FRONTEND_CONFIG_URL, { cache: "no-store" });
@@ -254,7 +252,6 @@ const loadPublicConfig = async (): Promise<
     },
     platform_access_enabled: payload.platform_access_enabled ?? false,
     onboarding_tour_enabled: payload.onboarding_tour_enabled ?? false,
-    capitalize_user_names: payload.capitalize_user_names ?? false,
     gcu_version: payload.gcu_version ?? null,
     // Rolling-compatibility fallback only: a control-plane deployed before
     // `root_bootstrap_required` existed omits the field, so this re-derives
@@ -290,9 +287,6 @@ export const getPlatformUiThemes = (): PlatformUiThemes | null => config?.ui_the
 
 /** Snapshot automatic onboarding once per page load so admin changes never interrupt an open tab. */
 export const isAutomaticOnboardingEnabled = (): boolean => config?.onboarding_tour_enabled ?? false;
-
-/** Platform switch read once per page load, like the onboarding one. */
-export const areUserNamesCapitalized = (): boolean => config?.capitalize_user_names ?? false;
 
 /**
  * Read one static frontend property by key.

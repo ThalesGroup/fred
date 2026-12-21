@@ -207,14 +207,6 @@ class FrontendConfig(BaseModel):
             "terms acceptance offers Getting started; other accounts receive Discover once."
         ),
     )
-    capitalize_user_names: bool = Field(
-        default=False,
-        description=(
-            "Display the signed-in user's OIDC first and full names properly cased "
-            '("DANIEL DUPONT" as "Daniel Dupont"). Off shows them exactly as the '
-            "identity provider sends them."
-        ),
-    )
 
 
 class AgentTemplateSummary(BaseModel):
