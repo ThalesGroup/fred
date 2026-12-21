@@ -382,7 +382,13 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
     try {
       const next = await apply({
         spaceId,
-        applyProcessRequest: { base_revision: preview.draft_revision, create_agents: createAgents },
+        applyProcessRequest: {
+          base_revision: preview.draft_revision,
+          expected_state_revision: preview.state_revision,
+          expected_plan: preview.plan,
+          expected_corpus: preview.corpus,
+          create_agents: createAgents,
+        },
       }).unwrap();
       store(next);
       setPreview(null);

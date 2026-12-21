@@ -1294,6 +1294,7 @@ async fn propose(
         ActionRequest::LinkDeliverable {
             deliverable_key: deliverable.key.clone(),
             document_id: input.document_id,
+            expected_document_id: current,
         },
         AgentActionPreview {
             link: Some(link),

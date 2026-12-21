@@ -18,6 +18,14 @@ fn work_in<'v>(view: &'v Value, number: &str) -> &'v Value {
         .unwrap_or_else(|| panic!("no work {number} in {view}"))
 }
 
+/// Acceptance echoes the revision and consequences actually reviewed by the person.
+pub(super) fn apply_body(preview: &Value) -> Value {
+    json!({"base_revision": preview["draft_revision"],
+        "expected_state_revision": preview["state_revision"],
+        "expected_plan": preview["plan"], "expected_corpus": preview["corpus"],
+        "create_agents": []})
+}
+
 const EXAMPLE: &str =
     include_str!("../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml");
 
@@ -535,16 +543,19 @@ async fn process_team_publication_project_instance_and_decisions() {
     );
 
     // Actions: idempotent per request id, revision-checked, role-checked.
+    let revision = call("editor", "GET", instance.clone(), Value::Null).await.1["state_revision"]
+        .as_i64()
+        .unwrap();
     let act =
         |actor: &'static str, body: Value| call(actor, "POST", format!("{instance}/actions"), body);
     let start = json!({"request_id": Uuid::new_v4(), "action": "start_activity",
-        "target": "analyser_dce", "expected_state_revision": 1});
+        "target": "analyser_dce", "expected_state_revision": revision});
     let started = act("editor", start.clone()).await;
     assert_eq!(started.0, 200, "{started:?}");
-    assert_eq!(started.1["state_revision"], 2);
+    assert_eq!(started.1["state_revision"], revision + 1);
     let retried = act("editor", start.clone()).await;
     assert_eq!(retried.0, 200, "{retried:?}");
-    assert_eq!(retried.1["state_revision"], 2);
+    assert_eq!(retried.1["state_revision"], revision + 1);
     // Starting an activity creates its page under its phase page, once.
     let analyser_page = started.1["wiki_pages"]["work"]["analyser_dce"].clone();
     assert_eq!(
@@ -593,13 +604,13 @@ async fn process_team_publication_project_instance_and_decisions() {
     reused["action"] = json!("finish_activity");
     assert_eq!(act("editor", reused).await.0, 409);
     let stale = json!({"request_id": Uuid::new_v4(), "action": "finish_activity",
-        "target": "analyser_dce", "expected_state_revision": 1});
+        "target": "analyser_dce", "expected_state_revision": revision});
     assert_eq!(act("editor", stale).await.0, 409);
     assert_eq!(
         act(
             "reader",
             json!({"request_id": Uuid::new_v4(), "action": "finish_activity",
-            "target": "analyser_dce", "expected_state_revision": 2})
+            "target": "analyser_dce", "expected_state_revision": revision + 1})
         )
         .await
         .0,
@@ -608,7 +619,7 @@ async fn process_team_publication_project_instance_and_decisions() {
     let finished = act(
         "editor",
         json!({"request_id": Uuid::new_v4(), "action": "finish_activity",
-        "target": "analyser_dce", "expected_state_revision": 2}),
+        "target": "analyser_dce", "expected_state_revision": revision + 1}),
     )
     .await;
     assert_eq!(finished.0, 200, "{finished:?}");
@@ -635,7 +646,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         format!("{notes}\n## Suivi automatique\n\n{validated_line}\n"),
     )
     .await;
-    let mut revision = 3;
+    let mut revision = finished.1["state_revision"].as_i64().unwrap();
     for action in ["reopen_activity", "finish_activity"] {
         let done = act(
             "editor",
@@ -783,7 +794,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         "editor",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": 2, "create_agents": []}),
+        apply_body(&preview.1),
     )
     .await;
     assert_eq!(done.0, 200, "{done:?}");
@@ -815,6 +826,13 @@ async fn process_team_publication_project_instance_and_decisions() {
     // Roles reassigned while an application runs: the application is refused.
     // The test holds the instance row, lets the application read the process
     // and wait for that row, then changes the roles before releasing it.
+    let preview = call(
+        "editor",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
     let mut holder = pool.begin().await.unwrap();
     sqlx::query("select 1 from process_instance where space_id = $1 for update")
         .bind(project)
@@ -825,7 +843,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         "editor",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": done.1["draft_revision"], "create_agents": []}),
+        apply_body(&preview.1),
     );
     let reassign = async {
         for _ in 0..500 {
@@ -2433,11 +2451,18 @@ checkpoints:
     )
     .await;
     assert_eq!(saved.0, 200, "{saved:?}");
+    let preview = call(
+        "lead",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
     let applied = call(
         "lead",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
+        apply_body(&preview.1),
     )
     .await;
     assert_eq!(applied.0, 200, "{applied:?}");
@@ -2684,7 +2709,7 @@ checkpoints:
         "editor",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
+        apply_body(&editor.1),
     )
     .await;
     assert_eq!(applied.0, 200, "{applied:?}");

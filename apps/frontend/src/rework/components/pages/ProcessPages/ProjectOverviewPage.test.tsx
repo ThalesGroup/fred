@@ -13,6 +13,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SPEC_EXAMPLE_YAML } from "./process.testUtils";
+import type { ApplyProcessRequest, ProcessApplyPreview } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { ProcessRoleEditing } from "./ProcessRoleAssign";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -31,6 +32,9 @@ const server = vi.hoisted(() => ({
   project: "project-1",
   fetching: false,
   rolePatches: [] as Record<string, string[]>[],
+  preview: undefined as ProcessApplyPreview | undefined,
+  applications: [] as ApplyProcessRequest[],
+  applyConflict: false,
 }));
 const access = vi.hoisted(() => ({ settled: true, offered: true, allowed: true }));
 const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
@@ -147,7 +151,15 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
       },
       { isLoading: false },
     ],
-    useProcessApplyMutation: mutation,
+    useProcessApplyMutation: () => [
+      ({ applyProcessRequest }: { applyProcessRequest: ApplyProcessRequest }) =>
+        unwrapped(async () => {
+          server.applications.push(applyProcessRequest);
+          if (server.applyConflict) throw { status: 409 };
+          return projectProcess();
+        }),
+      { isLoading: false },
+    ],
     useProcessAssignRolesMutation: () => [
       ({
         assignProcessRolesRequest,
@@ -161,7 +173,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
     ],
     useProcessAssociateMutation: mutation,
     useProcessOpenActivityPageMutation: mutation,
-    useProcessPreviewApplyMutation: mutation,
+    useProcessPreviewApplyMutation: () => [() => unwrapped(async () => server.preview), { isLoading: false }],
     useProcessValidateMutation: mutation,
   };
 });
@@ -209,7 +221,13 @@ vi.mock("./ProjectProcessView", () => ({
 }));
 vi.mock("./ProcessAssistantPanel", () => ({ ProcessAssistantPanel: () => null }));
 vi.mock("./LinkDeliverableDialog", () => ({ LinkDeliverableDialog: () => null }));
-vi.mock("./ApplyToProjectDialog", () => ({ ApplyToProjectDialog: () => null }));
+vi.mock("./ApplyToProjectDialog", () => ({
+  ApplyToProjectDialog: ({ onApply }: { onApply: (agents: string[]) => void }) => (
+    <button type="button" onClick={() => onApply([])}>
+      accept preview
+    </button>
+  ),
+}));
 vi.mock("./AssociateProcessDialog", () => ({ AssociateProcessDialog: () => null }));
 vi.mock("@shared/molecules/DocumentPreviewDrawer/DocumentPreviewDrawer", () => ({ default: () => null }));
 
@@ -230,6 +248,9 @@ beforeEach(() => {
   server.project = "project-1";
   server.fetching = false;
   server.rolePatches = [];
+  server.preview = undefined;
+  server.applications = [];
+  server.applyConflict = false;
   Object.assign(access, { settled: true, offered: true, allowed: true });
   acted.requests = [];
   navigate.mockClear();
@@ -455,4 +476,34 @@ it("sends only the changed role, keeping an explicit empty list when clearing it
   act(() => button("clear lead").click());
   await settle();
   expect(server.rolePatches).toEqual([{ lead: ["bob"] }, { lead: [] }]);
+});
+
+it.each([false, true])("applies only the reviewed preview and never retries a conflict (%s)", async (conflict) => {
+  server.yaml = "schema: 2\nkey: simple\nname: Simple\nphases:\n  - { key: work, name: Work }\n";
+  cached.current = projectProcess();
+  server.preview = {
+    draft_revision: 3,
+    state_revision: 7,
+    plan: { direct: [], to_confirm: [], agents_to_create: [], team_agents: [] },
+    corpus: { folders_created: 0, folders_renamed: 1, pages_created: 0, pages_renamed: 0 },
+  };
+  server.applyConflict = conflict;
+  act(() => root.render(<ProjectOverviewPage />));
+  await adjust();
+  await act(async () => button("rework.processes.apply.confirm").click());
+  expect(button("accept preview")).toBeDefined();
+  // The cached view's state_revision is 1; the accepted one is the preview's 7.
+  await act(async () => button("accept preview").click());
+  expect(server.applications).toEqual([
+    {
+      base_revision: 3,
+      expected_state_revision: 7,
+      expected_plan: server.preview.plan,
+      expected_corpus: server.preview.corpus,
+      create_agents: [],
+    },
+  ]);
+  expect(button("accept preview")).toBeUndefined();
+  if (conflict) expect(toast.showWarn).toHaveBeenCalledTimes(1);
+  else expect(toast.showSuccess).toHaveBeenCalledTimes(1);
 });

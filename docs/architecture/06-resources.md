@@ -218,8 +218,10 @@ reopened skipped one to do. Deciding a checkpoint belongs to its `by` roles (any
 writer without one); reopening it to those roles or the project Owner. Links
 never freeze: a link counts only while its document is a live project document,
 so after a deletion the deliverable reads as not linked, while past decisions
-and the journal stay. Applying a draft is never refused: changes touching work
-or a decided checkpoint are listed to confirm. Each activity's Wiki page keeps a
+and the journal stay. Applying a draft lists changes touching work or a decided
+checkpoint for confirmation. If the process or its visible consequences change
+while the person reviews them, application is refused until they refresh and review
+the preview again. Each activity's Wiki page keeps a
 follow-up log of finishes ("Done on … by …") and reopenings, lines written for
 former validations staying, and each phase's page the decisions of the
 checkpoints after it; it never vetoes an action: at the page size limit the

@@ -185,10 +185,14 @@ stores nothing and a retry never makes a second copy. A
 refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
 `quota_exceeded`, `process_refused` with the process's reason…), and
 `content_changed` when what the card named changed since: its folder or parent and its
-name, and, for a deletion or a version, the version it removes or replaces. A decision the proposal no longer takes is a
+name, and, for a deletion or a version, the version it removes or replaces. Folder
+deletion also compares the live subtree identities, parents and names; a deliverable
+link compares the document it would replace. Both checks run in the domain write
+transaction, so a changed preview must be proposed again. A decision the proposal no longer takes is a
 `409` (`agent_action_expired`, `agent_action_closed`, `agent_action_done`,
-`agent_action_in_progress`, `conversation_deleted`). Deleting the conversation
-removes its proposals; the provenance written on a copy stays.
+`agent_action_in_progress`). Human reads and decisions require current conversation
+Read, including historical cards; a deleted conversation returns `404`. Deleting the
+conversation removes its proposals; the provenance written on a copy stays.
 
 ## Authority
 

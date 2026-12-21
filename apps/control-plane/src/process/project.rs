@@ -832,23 +832,34 @@ pub(super) async fn preview_project_process_apply(
     AdmittedUser(user): AdmittedUser,
     ApiPath(space_id): ApiPath<Uuid>,
 ) -> AppResult<Json<ProcessApplyPreview>> {
-    let space = project(&s, &user, space_id, Permission::Write).await?;
-    let mut conn = s.pool.acquire().await?;
-    let row = load(&mut conn, space.id, false).await?;
+    let (mut tx, space) =
+        spaces::governance_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
+    require_kind(&space, SpaceKind::Project)?;
+    let row = load(&mut tx, space.id, true).await?;
+    Ok(Json(apply_preview(&mut tx, &user.uid, &space, &row).await?))
+}
+
+/// Recompute the same visible consequences under the mutation's organization lock.
+async fn apply_preview(
+    conn: &mut PgConnection,
+    uid: &str,
+    space: &Space,
+    row: &InstanceRow,
+) -> AppResult<ProcessApplyPreview> {
     let report = parse(&row.draft_yaml, ProcessScope::Project)?;
     let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
     let corpus = corpus::preview(
-        &mut conn,
+        conn,
         space.id,
-        &user.uid,
+        uid,
         row.language,
         draft,
         &row.folders,
         &row.wiki_pages,
     )
     .await?;
-    let mut plan = plan(&applied(&row)?, draft, &row);
-    for agent in agents::missing_team_agents(&mut conn, &user.uid, &space, draft).await? {
+    let mut plan = plan(&applied(row)?, draft, row);
+    for agent in agents::missing_team_agents(conn, uid, space, draft).await? {
         plan.direct
             .retain(|c| !(c.rule == "team_agent_added" && c.target == agent.key));
         plan.team_agents.retain(|a| a.key != agent.key);
@@ -862,11 +873,12 @@ pub(super) async fn preview_project_process_apply(
             ),
         });
     }
-    Ok(Json(ProcessApplyPreview {
+    Ok(ProcessApplyPreview {
         draft_revision: row.draft_revision,
+        state_revision: row.state_revision,
         plan,
         corpus,
-    }))
+    })
 }
 
 #[utoipa::path(operation_id = "process_apply", post, path = "/spaces/{space_id}/process/apply",
@@ -886,19 +898,24 @@ pub(super) async fn apply_project_process(
     let user = person.token();
     let space = project(&s, user, space_id, Permission::Write).await?;
     let row = load(&mut *s.pool.acquire().await?, space.id, false).await?;
-    if row.draft_revision != body.base_revision {
+    if row.draft_revision != body.base_revision
+        || row.state_revision != body.expected_state_revision
+    {
         return Err(AppError::Conflict(
-            "The draft changed since this revision.".into(),
+            "The process changed since the preview; refresh and review it again.".into(),
         ));
     }
     let report = parse(&row.draft_yaml, ProcessScope::Project)?;
     let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
-    let changes = plan(&applied(&row)?, draft, &row);
     let specs = agents::requested(draft, &body.create_agents)?;
     // Agent preparation calls the pod: no transaction is open meanwhile. Agents are
     // written in the process's language, fixed at its first application.
     let prepared = agents::prepare(&s, user, &space, &headers, row.language, draft, &specs).await?;
-    let (mut tx, space) = mutation(&s, user, space_id).await?;
+    // Corpus writes use the same organization lock: no document, folder or Wiki
+    // change can alter the accepted consequences between this check and commit.
+    let (mut tx, space) =
+        spaces::governance_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
+    require_kind(&space, SpaceKind::Project)?;
     let current = load(&mut tx, space.id, true).await?;
     if current.draft_revision != row.draft_revision
         || current.state_revision != row.state_revision
@@ -908,6 +925,13 @@ pub(super) async fn apply_project_process(
             "The process changed during the application; review it again.".into(),
         ));
     }
+    let preview = apply_preview(&mut tx, &user.uid, &space, &current).await?;
+    if preview.plan != body.expected_plan || preview.corpus != body.expected_corpus {
+        return Err(AppError::Conflict(
+            "The application changed since the preview; refresh and review it again.".into(),
+        ));
+    }
+    let changes = preview.plan;
     let created = agents::save(&mut tx, user, &space, &prepared).await?;
     let team_agents = agents::link_team_agents(&mut tx, &user.uid, &space, draft).await?;
     let yaml = agents::rewrite(&row.draft_yaml, draft, &created, &team_agents)?;
@@ -996,7 +1020,7 @@ pub(super) async fn assign_project_process_roles(
     roles.retain(|role, _| !body.role_assignments.contains_key(role));
     roles.extend(updates);
     sqlx::query(
-        "update process_instance set role_assignments = $2, updated_at = clock_timestamp()
+        "update process_instance set role_assignments = $2, state_revision = state_revision + 1, updated_at = clock_timestamp()
          where space_id = $1",
     )
     .bind(space.id)

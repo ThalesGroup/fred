@@ -377,6 +377,7 @@ pub struct LinkedDocument {
 #[derive(Serialize, ToSchema)]
 pub struct ProcessApplyPreview {
     pub draft_revision: i32,
+    pub state_revision: i32,
     pub plan: ApplyPlan,
     /// What the application does to the project's Resources folders and Wiki pages.
     pub corpus: ProcessCorpusPlan,
@@ -384,7 +385,7 @@ pub struct ProcessApplyPreview {
 
 /// Folders and Wiki pages an application would create or rename; a removed phase
 /// or activity whose folder loses its number counts as a rename.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ProcessCorpusPlan {
     pub folders_created: u32,
     pub folders_renamed: u32,
@@ -396,6 +397,10 @@ pub struct ProcessCorpusPlan {
 #[serde(deny_unknown_fields)]
 pub struct ApplyProcessRequest {
     pub base_revision: i32,
+    /// Revision and visible consequences accepted from the preview; stale input returns 409.
+    pub expected_state_revision: i32,
+    pub expected_plan: ApplyPlan,
+    pub expected_corpus: ProcessCorpusPlan,
     /// Keys of `agents` to create as project agents; the others are dropped.
     #[serde(default)]
     pub create_agents: Vec<String>,
