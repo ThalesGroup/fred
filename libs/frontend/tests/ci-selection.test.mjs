@@ -57,6 +57,18 @@ const publishWorkflowSource = await readFile(
   "utf8",
 );
 const publishWorkflow = parse(publishWorkflowSource);
+const packageWorkflow = parse(
+  await readFile(
+    path.join(repositoryRoot, ".github/workflows/Publish-packages.yml"),
+    "utf8",
+  ),
+);
+const npmWorkflow = parse(
+  await readFile(
+    path.join(repositoryRoot, ".github/workflows/Release-frontend-package.yml"),
+    "utf8",
+  ),
+);
 const changeStep = workflow.jobs["detect-changes"].steps.find(
   ({ id }) => id === "changes",
 );
@@ -123,7 +135,12 @@ test("CI filter exactly covers the declared package input contract", () => {
 test("Node pin changes select frontend validation and all Node jobs read the pin", () => {
   assert(selectsPackageJob([".nvmrc"]));
   assert(selectsFrontendJob([".nvmrc"]));
-  for (const selected of [workflow, publishWorkflow])
+  for (const selected of [
+    workflow,
+    publishWorkflow,
+    packageWorkflow,
+    npmWorkflow,
+  ])
     for (const job of Object.values(selected.jobs))
       for (const step of job.steps ?? [])
         if (step.uses?.startsWith("actions/setup-node@")) {
@@ -229,6 +246,56 @@ test("release-readiness CI provisions isolated consumers before tests", () => {
   assert(consumerProvisionIndex < consumerDependentTestIndex);
 });
 
+test("stable release jobs share npm preparation and isolate the token from previews", () => {
+  const { jobs } = packageWorkflow;
+  const preview = jobs["npm-plan"].steps.find(({ id }) => id === "preview");
+  assert.equal(
+    preview.if,
+    "github.event_name == 'workflow_dispatch' && needs.baseline.outputs.tag == 'initial'",
+  );
+  assert(preview.run.includes("inspectExactVersion"));
+  assert(jobs.ui.if.includes("needs.npm-plan.outputs.ui-preview != 'true'"));
+  assert.deepEqual(jobs.ui.needs, ["npm-plan", "design-tokens"]);
+  assert(jobs.ui.if.includes("needs.design-tokens.result == 'success'"));
+  assert(jobs.ui.if.includes("needs.design-tokens.result == 'skipped'"));
+  for (const workspace of publishWorkflow.on.workflow_dispatch.inputs.package
+    .options) {
+    const job = jobs[workspace];
+    assert.equal(job.uses, "./.github/workflows/Release-frontend-package.yml");
+    assert.deepEqual(job.with, { package: workspace, release: true });
+    assert(
+      job.if.includes(
+        `contains(fromJSON(needs.npm-plan.outputs.packages), '${workspace}')`,
+      ),
+    );
+  }
+  assert.equal(publishWorkflow.jobs.prepare.uses, jobs.ui.uses);
+  assert.equal(publishWorkflow.jobs.prepare.with.release, undefined);
+  assert.equal(npmWorkflow.on.workflow_call.inputs.release.default, false);
+  const { prepare, publish } = npmWorkflow.jobs;
+  assert.equal(prepare.environment, undefined);
+  assert(!JSON.stringify(prepare).includes("secrets."));
+  assert.equal(
+    prepare.steps.find((step) => step.id === "preflight").env.DRY_RUN,
+    "1",
+  );
+  assert.equal(publish.needs, "prepare");
+  assert(publish.if.includes("inputs.release && github.event_name == 'push'"));
+  assert(publish.if.includes("needs.prepare.outputs.state == 'dry-run'"));
+  assert.equal(publish.environment, "npm-release");
+  assert.deepEqual(
+    publish.concurrency,
+    publishWorkflow.jobs.publish.concurrency,
+  );
+  const mutations = publish.steps.filter((step) =>
+    JSON.stringify(step).includes("secrets."),
+  );
+  assert.equal(mutations.length, 1);
+  assert.equal(mutations[0].run, "make publish");
+  assert.equal(mutations[0].env.AUTH_MODE, "token");
+  assert.equal(mutations[0].env.NODE_AUTH_TOKEN, "${{ secrets.NPM_TOKEN }}");
+});
+
 test("release workflow is a thin manual adapter with isolated publishing authority", () => {
   assert.deepEqual(Object.keys(publishWorkflow.on), ["workflow_dispatch"]);
   const publication = publishWorkflow.on.workflow_dispatch.inputs.operation;
@@ -304,14 +371,14 @@ test("release workflow is a thin manual adapter with isolated publishing authori
     ),
   );
   assert(
-    publishWorkflow.jobs.prepare.steps.some(
+    npmWorkflow.jobs.prepare.steps.some(
       (step) =>
         step.run === "make prepare-release" &&
         step.env.PACKAGE === "${{ inputs.package }}",
     ),
   );
   assert.equal(
-    publishWorkflow.jobs.prepare.steps.some(
+    npmWorkflow.jobs.prepare.steps.some(
       (step) => step["working-directory"] === "apps/frontend",
     ),
     false,
@@ -601,9 +668,9 @@ test("selected artifact origin comes from one targeted workflow-run lookup", asy
 });
 
 test("preparation transfers one generated release directory to later operations", () => {
-  const producer = publishWorkflow.jobs.prepare;
+  const producer = npmWorkflow.jobs.prepare;
   const receiver = publishWorkflow.jobs["release-directory"];
-  assert.equal(producer.needs, "authorize");
+  assert.equal(publishWorkflow.jobs.prepare.needs, "authorize");
   assert.deepEqual(receiver.needs, ["authorize", "prepare"]);
   assert.equal(
     producer.steps.find((step) => step.uses === "actions/setup-node@v4").with[

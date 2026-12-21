@@ -1,6 +1,6 @@
 ---
 name: push-release
-description: Prepare a reviewable Fred release PR, validate versions and operator notes, then publish paired code/chart tags only when explicitly authorized. Resolve the current release branch instead of assuming Swift.
+description: Prepare a reviewable Fred release PR, validate versions and operator notes, then request approval of the exact release and capability tags before publishing.
 ---
 
 # Prepare and publish a Fred release
@@ -20,7 +20,8 @@ unrelated work. The release-preparation PR is the only new GitHub work item; do 
 create a tracking issue for release preparation. Never commit preparation directly
 to the release branch or tag a preparation branch.
 
-Run `make release-plan` and use its ancestry-based baseline, maximum impact and
+Run `make release-plan` (with `RELEASE_VERSION=5.0.0-alpha.1` for the first
+Weaver prerelease) and use its ancestry-based baseline, maximum impact and
 minimum eligible version; never choose the largest repository-wide tag. No new
 commits means nothing to release. Resolve missing declarations with accurate
 in-range notes. A historical coverage review must actually inspect the reported
@@ -35,27 +36,29 @@ impact in the retained workflow.
 Use the helper's minimum version (none -> patch, minor -> minor, major -> major).
 Optional activation that needs operator work still affects impact. Validate an
 explicit version through the helper; explain a deliberately larger version at
-sign-off. Release candidates compare to the prior stable baseline and preserve
-the eligible core version on promotion.
+sign-off. Operator reports follow the previous Weaver release, including a
+prerelease. Packages follow only stable Weaver 5.x tags.
 
 ## Prepare coherent release inputs
 
-Use the current Make targets rather than manually drifting package versions:
+For a stable release, run the [package preview](../../../deploy/release-notes/README.md#weaver-package-publication).
+If the package baseline is `initial`, keep the reviewed 5.0.0 versions for all
+19 Python and three npm packages. Do not increment them against the report
+boundary or an alpha. For later stable releases use the package baseline
+from the preview, even when the operator report uses a prerelease.
 
-- `make python-release-plan BASE_TAG=<reported-stable-tag>` identifies changed
+- `make python-release-plan BASE_TAG="$BASE"` identifies changed
   shared packages, capabilities and manifests.
-- `make prepare-python-release BASE_TAG=<reported-stable-tag>` with the reviewed
+- `make prepare-python-release BASE_TAG="$BASE"` with the reviewed
   `CAPABILITY_PACKAGES`, `CAPABILITY_MANIFESTS` and `POD_CHANGED` selections applies
   the independent package patches and relocks affected projects. Inspect target
   arguments before use. Select only affected manifests; retain initial versions
   for new manifests. Do not blindly set every Python package to the Fred version.
 - Check stored configuration compatibility for bumped manifests and any necessary
   upgrade path. Review dependency floors, chart appVersions and lockfile churn.
-- `make publish-libs-dry-run BASE_TAG=<reported-stable-tag>` builds and validates
-  package artifacts without uploading. Actual `make publish-libs BASE_TAG=<reported-stable-tag>` needs separate
-  publication authorization and its own checks against PyPI. Pass the previous
-  stable code tag to both checks so pending packages from earlier releases keep
-  compatible dependency floors while newly prepared packages require current ones.
+- Preserve the `<6` bounds on internal Fred requirements. Review the selected
+  package versions, pending uploads, planned capability tags and npm changes.
+  Keep the versions of individual capability manifests separate.
 
 Prepend the verified release entry to `apps/frontend/public/release.md`, preserving
 its current shape and using the actual date/version. Write concise user outcomes;
@@ -91,16 +94,28 @@ procedures, changed package/manifest versions, actual checks and limitations.
 Wait for required PR CI and developer review; merge only when authorized. No
 implicit vulnerability or load campaign belongs to preparation.
 
-After merge, verify the exact target commit, release inputs and required checks.
-Present that commit, version and publication effects for tag authorization unless
-already explicitly authorized. Publish two annotated tags on the same reviewed
+After merge, fetch current tags and verify the exact target commit, release inputs
+and required checks. Repeat the package preview on the merged SHA for a stable
+release, including `make plan-capability-tags BASE_TAG="$BASE"`. Show the full
+code and chart tag names and a table with each package's previous and proposed
+version, registry action and exact capability tag to create or retain. For
+prereleases, show the pair and state that no packages or capability tags ship.
+
+**Stop and ask for approval of the exact versions and tag names shown, including
+automatic capability tags.** PR or merge approval alone is insufficient. Reuse
+an explicit approval for that exact SHA and list. If either changes, present
+the new plan for validation before creating any tag.
+
+Publish two annotated tags on the same reviewed
 commit: `code/v<version>` for images and `chart/v<version>` for Helm charts.
 A bare `v<version>` does not trigger these workflows. Never overwrite an existing
 tag; inspect its target if it already exists. Push only these two named tags,
 never `git push --tags`. Do not promote to another branch implicitly.
 
-Check the actual tag-triggered runs in `Build-and-push-docker.yml` and
-`Package-and-push-charts.yml`; a branch CI run is not a release build. Report the
-tag commit, run/release links and pending or failed publication stages honestly.
-Tag authorization does not authorize package uploads, deployment or bypassing
-branch protection.
+Check the tag-triggered runs in `Build-and-push-docker.yml` and
+`Package-and-push-charts.yml`. On stable 5.x releases also follow
+`Publish-packages.yml` through completion. CI publishes the approved versions
+and creates capability tags after PyPI succeeds. Verify the new annotated tags
+against the reviewed SHA with `git ls-remote --tags origin 'refs/tags/fred-capability-*/v*^{}'`.
+Report the tag commit, run links and any failures. Deployment and promotion
+to npm `latest` require separate decisions.

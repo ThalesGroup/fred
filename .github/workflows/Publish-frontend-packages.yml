@@ -73,43 +73,9 @@ jobs:
   prepare:
     if: inputs.operation == 'prepare' || ((inputs.operation == 'publish' || inputs.operation == 'verify') && inputs['prepared-run-id'] == '')
     needs: authorize
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - run: npm install --global npm@11.19.0
-      - run: npm ci
-        working-directory: libs/frontend
-      - name: Provision the selected consumer cache
-        if: inputs.package == 'ui' || inputs.package == 'iframe-sdk'
-        env:
-          PACKAGE: ${{ inputs.package }}
-        run: |
-          case "${PACKAGE}" in
-            ui) make consumer-provision-react ;;
-            iframe-sdk) make consumer-provision-iframe-sdk ;;
-            *) exit 1 ;;
-          esac
-        working-directory: libs/frontend
-      - name: Provision Chromium separately
-        run: make browser-install
-        working-directory: libs/frontend
-      - name: Prepare the selected package
-        env:
-          PACKAGE: ${{ inputs.package }}
-        run: make prepare-release
-        working-directory: libs/frontend
-      - name: Retain the portable release directory
-        uses: actions/upload-artifact@v4
-        with:
-          name: frontend-npm-release-${{ inputs.package }}
-          path: libs/frontend/target/releases/${{ inputs.package }}
-          if-no-files-found: error
-          retention-days: 30
+    uses: ./.github/workflows/Release-frontend-package.yml
+    with:
+      package: ${{ inputs.package }}
 
   release-directory:
     if: always() && !cancelled() && needs.authorize.result == 'success' && (inputs.operation == 'publish' || inputs.operation == 'verify') && (needs.prepare.result == 'success' || needs.prepare.result == 'skipped')
