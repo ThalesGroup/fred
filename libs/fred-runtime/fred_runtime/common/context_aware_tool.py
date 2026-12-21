@@ -444,7 +444,6 @@ class ContextAwareTool(BaseTool):
             (self.base_tool.metadata or {}).get("mcp_trusted_service")
             in (
                 "knowledge_flow_tabular",
-                "business_process",
                 "process_authoring",
                 "project_process",
                 "document_organization",

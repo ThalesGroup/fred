@@ -153,7 +153,7 @@
   gap: var(--spacing-xs);
 }
 
-/* The roles dialog: one dropdown per role, stacked. */
+/* The roles dialog: all holders per role, stacked. */
 .roleForm {
   display: flex;
   flex-direction: column;
@@ -169,7 +169,7 @@
   min-width: 0;
 }
 
-/* The dropdown, and its guidance button at the end of the line, level with the field. */
+/* The holders and their guidance button at the end of the line. */
 .roleRow {
   display: flex;
   align-items: flex-end;

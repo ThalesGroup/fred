@@ -1233,7 +1233,6 @@ def _build_runtime_services(
         settings=settings,
         credentials=credential_provider,
         document_scope=mcp_document_scope,
-        business_process="business_process" in effective_capability_ids,
         process_authoring="process_authoring" in effective_capability_ids,
         project_process="project_process" in effective_capability_ids,
         document_organization="document_organization" in effective_capability_ids,

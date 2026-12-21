@@ -18,6 +18,14 @@ fn work_in<'v>(view: &'v Value, number: &str) -> &'v Value {
         .unwrap_or_else(|| panic!("no work {number} in {view}"))
 }
 
+/// Acceptance echoes the revision and consequences actually reviewed by the person.
+pub(super) fn apply_body(preview: &Value) -> Value {
+    json!({"base_revision": preview["draft_revision"],
+        "expected_state_revision": preview["state_revision"],
+        "expected_plan": preview["plan"], "expected_corpus": preview["corpus"],
+        "create_agents": []})
+}
+
 const EXAMPLE: &str =
     include_str!("../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml");
 
@@ -50,6 +58,10 @@ async fn process_team_publication_project_instance_and_decisions() {
         .unwrap();
         sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'editor','member'),($1,'editor','editor'),($1,'reader','member')")
             .bind(id).execute(&pool).await.unwrap();
+    }
+    for space in [org, team, project] {
+        sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'alice','member'),($1,'alice','editor'),($1,'bob','member'),($1,'bob','editor')")
+            .bind(space).execute(&pool).await.unwrap();
     }
     let identity = IdentityServer::start().await;
     let mut config: Configuration =
@@ -426,17 +438,124 @@ async fn process_team_publication_project_instance_and_decisions() {
     assert_eq!(assigned.0, 200, "{assigned:?}");
     assert!(unassigned_warnings(&assigned.1).is_empty());
 
+    // A role can have several writers. Removing or adding one preserves the rest.
+    for holders in [
+        json!(["alice", "bob"]),
+        json!(["bob"]),
+        json!(["bob", "editor"]),
+    ] {
+        let changed = call(
+            "editor",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": {"chef_offre": holders}}),
+        )
+        .await;
+        assert_eq!(changed.0, 200, "{changed:?}");
+        assert_eq!(changed.1["role_assignments"]["chef_offre"], holders);
+        assert_eq!(
+            changed.1["role_assignments"]["direction"],
+            json!(["editor"])
+        );
+    }
+    // Both clients read the same old map; each sends only the role it changed.
+    // The row lock must merge these overlapping requests in either order.
+    let old = assigned.1["role_assignments"].clone();
+    let mut alice_snapshot = old.clone();
+    let mut bob_snapshot = old;
+    alice_snapshot["direction"] = json!(["alice"]);
+    bob_snapshot["chef_offre"] = json!(["alice", "bob"]);
+    let (alice, bob) = tokio::join!(
+        call(
+            "alice",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": {"direction": alice_snapshot["direction"]}})
+        ),
+        call(
+            "bob",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": {"chef_offre": bob_snapshot["chef_offre"]}})
+        ),
+    );
+    assert_eq!(alice.0, 200, "{alice:?}");
+    assert_eq!(bob.0, 200, "{bob:?}");
+    let expected = json!({"direction": ["alice"], "chef_offre": ["alice", "bob"]});
+    assert_eq!(
+        call("editor", "GET", instance.clone(), Value::Null).await.1["role_assignments"],
+        expected,
+    );
+    // Omission changes nothing; invalid assignments and non-writers fail atomically.
+    let untouched = call(
+        "editor",
+        "PUT",
+        format!("{instance}/roles"),
+        json!({"role_assignments": {}}),
+    )
+    .await;
+    assert_eq!(untouched.0, 200, "{untouched:?}");
+    assert_eq!(untouched.1["role_assignments"], expected);
+    for (actor, patch, status) in [
+        ("reader", json!({"chef_offre": []}), 403),
+        (
+            "editor",
+            json!({"chef_offre": [], "direction": ["reader"]}),
+            422,
+        ),
+        ("editor", json!({"chef_offre": [], "unknown": []}), 422),
+    ] {
+        let denied = call(
+            actor,
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": patch}),
+        )
+        .await;
+        assert_eq!(denied.0, status, "{denied:?}");
+        assert_eq!(
+            call("editor", "GET", instance.clone(), Value::Null).await.1["role_assignments"],
+            expected,
+        );
+    }
+    let cleared = call(
+        "editor",
+        "PUT",
+        format!("{instance}/roles"),
+        json!({"role_assignments": {"chef_offre": []}}),
+    )
+    .await;
+    assert_eq!(cleared.0, 200, "{cleared:?}");
+    assert_eq!(
+        cleared.1["role_assignments"],
+        json!({"direction": ["alice"]})
+    );
+    assert_eq!(
+        call(
+            "editor",
+            "PUT",
+            format!("{instance}/roles"),
+            json!({"role_assignments": assignments})
+        )
+        .await
+        .0,
+        200,
+    );
+
     // Actions: idempotent per request id, revision-checked, role-checked.
+    let revision = call("editor", "GET", instance.clone(), Value::Null).await.1["state_revision"]
+        .as_i64()
+        .unwrap();
     let act =
         |actor: &'static str, body: Value| call(actor, "POST", format!("{instance}/actions"), body);
     let start = json!({"request_id": Uuid::new_v4(), "action": "start_activity",
-        "target": "analyser_dce", "expected_state_revision": 1});
+        "target": "analyser_dce", "expected_state_revision": revision});
     let started = act("editor", start.clone()).await;
     assert_eq!(started.0, 200, "{started:?}");
-    assert_eq!(started.1["state_revision"], 2);
+    assert_eq!(started.1["state_revision"], revision + 1);
     let retried = act("editor", start.clone()).await;
     assert_eq!(retried.0, 200, "{retried:?}");
-    assert_eq!(retried.1["state_revision"], 2);
+    assert_eq!(retried.1["state_revision"], revision + 1);
     // Starting an activity creates its page under its phase page, once.
     let analyser_page = started.1["wiki_pages"]["work"]["analyser_dce"].clone();
     assert_eq!(
@@ -485,13 +604,13 @@ async fn process_team_publication_project_instance_and_decisions() {
     reused["action"] = json!("finish_activity");
     assert_eq!(act("editor", reused).await.0, 409);
     let stale = json!({"request_id": Uuid::new_v4(), "action": "finish_activity",
-        "target": "analyser_dce", "expected_state_revision": 1});
+        "target": "analyser_dce", "expected_state_revision": revision});
     assert_eq!(act("editor", stale).await.0, 409);
     assert_eq!(
         act(
             "reader",
             json!({"request_id": Uuid::new_v4(), "action": "finish_activity",
-            "target": "analyser_dce", "expected_state_revision": 2})
+            "target": "analyser_dce", "expected_state_revision": revision + 1})
         )
         .await
         .0,
@@ -500,7 +619,7 @@ async fn process_team_publication_project_instance_and_decisions() {
     let finished = act(
         "editor",
         json!({"request_id": Uuid::new_v4(), "action": "finish_activity",
-        "target": "analyser_dce", "expected_state_revision": 2}),
+        "target": "analyser_dce", "expected_state_revision": revision + 1}),
     )
     .await;
     assert_eq!(finished.0, 200, "{finished:?}");
@@ -527,7 +646,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         format!("{notes}\n## Suivi automatique\n\n{validated_line}\n"),
     )
     .await;
-    let mut revision = 3;
+    let mut revision = finished.1["state_revision"].as_i64().unwrap();
     for action in ["reopen_activity", "finish_activity"] {
         let done = act(
             "editor",
@@ -624,7 +743,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         "editor",
         "PUT",
         format!("{instance}/roles"),
-        json!({"role_assignments": {}}),
+        json!({"role_assignments": {"chef_offre": [], "direction": []}}),
     )
     .await;
     assert_eq!(emptied.0, 200, "{emptied:?}");
@@ -675,7 +794,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         "editor",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": 2, "create_agents": []}),
+        apply_body(&preview.1),
     )
     .await;
     assert_eq!(done.0, 200, "{done:?}");
@@ -707,6 +826,13 @@ async fn process_team_publication_project_instance_and_decisions() {
     // Roles reassigned while an application runs: the application is refused.
     // The test holds the instance row, lets the application read the process
     // and wait for that row, then changes the roles before releasing it.
+    let preview = call(
+        "editor",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
     let mut holder = pool.begin().await.unwrap();
     sqlx::query("select 1 from process_instance where space_id = $1 for update")
         .bind(project)
@@ -717,7 +843,7 @@ async fn process_team_publication_project_instance_and_decisions() {
         "editor",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": done.1["draft_revision"], "create_agents": []}),
+        apply_body(&preview.1),
     );
     let reassign = async {
         for _ in 0..500 {
@@ -1374,6 +1500,15 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
         lifecycle: Default::default(),
     });
 
+    // A direct team reference survives association while its agent is disabled.
+    let team_agent = Uuid::new_v4();
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,logical_name,display_name,enabled,tuning,created_by)
+        values($1,$2,$3,'fixture','fred.github.assistant','analyste-ao','Analyst',false,'{}','editor')")
+        .bind(team_agent)
+        .bind(team)
+        .bind(template_id(org, "fixture", "fred.github.assistant"))
+        .execute(&pool).await.unwrap();
+
     let associated = request(
         &app,
         &identity,
@@ -1478,6 +1613,64 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
     assert_eq!(disabled["awaiting_validation"], false, "{disabled}");
     assert_eq!(disabled["missing"], true);
     assert!(disabled["agent_instance_id"].is_null());
+    let read_team_agent = || async {
+        let read = request(
+            &app,
+            &identity,
+            Some("editor"),
+            "GET",
+            &format!("/spaces/{project}/process"),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(read.0, 200, "{read:?}");
+        let agent = read.1["agents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|a| a["reference"] == "team/analyste-ao")
+            .unwrap()
+            .clone();
+        (agent, read.1["draft_diagnostics"].clone())
+    };
+    let (waiting, _) = read_team_agent().await;
+    assert_eq!(waiting["awaiting_validation"], true);
+    assert_eq!(waiting["missing"], true);
+    sqlx::query("update agent_instance set enabled = true, usage_validated_at = now(), usage_validated_by = 'editor' where agent_instance_id = $1")
+        .bind(team_agent).execute(&pool).await.unwrap();
+    let (unlinked, diagnostics) = read_team_agent().await;
+    assert_eq!(unlinked["agent_instance_id"], json!(team_agent));
+    assert_eq!(unlinked["awaiting_validation"], false);
+    assert_eq!(unlinked["missing"], true);
+    assert!(diagnostics.as_array().unwrap().iter().any(|d| {
+        d["message"]
+            .as_str()
+            .unwrap()
+            .contains("not added to this project")
+    }));
+    let links: i64 =
+        sqlx::query_scalar("select count(*) from project_team_agent where project_space_id = $1")
+            .bind(project)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(links, 0, "Reading must not add team agents to the project");
+    let refused = request(&app, &identity, Some("editor"), "POST",
+        &format!("/spaces/{project}/sessions"),
+        json!({"session_id": Uuid::new_v4(), "agent_instance_id": team_agent, "agent_configuration_revision": 1})).await;
+    assert_eq!(refused.0, 404, "{refused:?}");
+    let added = request(
+        &app,
+        &identity,
+        Some("editor"),
+        "PUT",
+        &format!("/spaces/{project}/agent-instances/inherited/{team_agent}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(added.0, 204, "{added:?}");
+    let (linked, _) = read_team_agent().await;
+    assert_eq!(linked["missing"], false);
     pod_task.abort();
 }
 
@@ -1553,6 +1746,19 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         .bind(org).bind(team).execute(&pool).await.unwrap();
     sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'synthese.pdf','editor',$4,'source')")
         .bind(document).bind(project).bind(livrables).bind(team).execute(&pool).await.unwrap();
+    // More than the MCP preview size; counts and first rows must agree without
+    // materializing all documents in the application.
+    sqlx::query(
+        "insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose)
+        select gen_random_uuid(),$1,$2,'z-' || lpad(i::text,2,'0') || '.pdf','editor',$3,'source'
+        from generate_series(1,14) i",
+    )
+    .bind(project)
+    .bind(livrables)
+    .bind(team)
+    .execute(&pool)
+    .await
+    .unwrap();
     // One conversation per person and space, as a chat opens it.
     let conversation = |owner: &'static str, space: Uuid| {
         let pool = pool.clone();
@@ -1650,6 +1856,42 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
                 && r["yours"] == true),
         "{read:?}"
     );
+
+    let held = &analyse["deliverables_folder"];
+    assert_eq!(held["documents"].as_array().unwrap().len(), 10);
+    assert_eq!(held["more"], 5);
+    assert_eq!(held["documents"][9]["name"], "z-09.pdf");
+    let targeted = tool(
+        "editor",
+        project,
+        editing,
+        "read_process_element",
+        json!({"key":"1.1"}),
+    )
+    .await;
+    assert_eq!(targeted["structuredContent"]["deliverables_folder"], *held);
+
+    // Role guidance needs no folder rows: it must answer even while another
+    // transaction holds that table. Ordinary state loading still derives statuses.
+    let mut locked = pool.begin().await.unwrap();
+    sqlx::query("lock table folder in access exclusive mode")
+        .execute(&mut *locked)
+        .await
+        .unwrap();
+    let role = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        tool(
+            "editor",
+            project,
+            editing,
+            "read_process_element",
+            json!({"key":"role:chef_offre"}),
+        ),
+    )
+    .await;
+    locked.rollback().await.unwrap();
+    let role = role.expect("role guidance must not load folders");
+    assert_eq!(role["structuredContent"]["key"], "chef_offre", "{role}");
 
     // A read-only member reads, and holds no role.
     let read = tool("reader", project, reading, "read_process_state", json!({})).await;
@@ -2209,11 +2451,18 @@ checkpoints:
     )
     .await;
     assert_eq!(saved.0, 200, "{saved:?}");
+    let preview = call(
+        "lead",
+        "POST",
+        format!("{instance}/apply/preview"),
+        Value::Null,
+    )
+    .await;
     let applied = call(
         "lead",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
+        apply_body(&preview.1),
     )
     .await;
     assert_eq!(applied.0, 200, "{applied:?}");
@@ -2460,7 +2709,7 @@ checkpoints:
         "editor",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
+        apply_body(&editor.1),
     )
     .await;
     assert_eq!(applied.0, 200, "{applied:?}");

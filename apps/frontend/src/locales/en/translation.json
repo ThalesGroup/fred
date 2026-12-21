@@ -1042,10 +1042,6 @@
         "tabBadge_other": "{{count}} proposals to review"
       }
     },
-    "business_process": {
-      "name": "Business process",
-      "description": "Build your business process from your documents, refine it together and save it after your confirmation."
-    },
     "technical_diagram": {
       "name": "Technical diagrams",
       "description": "Create and revise native draw.io diagrams in chat.",
@@ -5112,6 +5108,8 @@
         "added": "New version added",
         "restored": "Version restored",
         "processing": "It will replace the current version once analysed.",
+        "checking": "Checking the previous upload before adding another version.",
+        "failed": "This version could not be added. The previous version remains active. Add the file again from Manage versions when ready.",
         "cap": "Only the {{count}} most recent versions are listed."
       }
     },
@@ -7166,6 +7164,20 @@
       "admin": "Organization admin",
       "searchFailed": "User search failed.",
       "accountsHint": "Choose people who already have an account. One person can hold both roles. These roles give no access to content.",
+      "deleteOrganization": {
+        "openAria": "Delete {{name}}",
+        "title": "Delete organization “{{name}}”?",
+        "message": "This action cannot be undone. The organization, its teams, projects and personal spaces will immediately become inaccessible. Their data will be cleaned up in the background according to the platform’s retention periods. User accounts will be kept. The organization’s name will remain reserved until cleanup is complete.",
+        "documentsHint": "Uploaded documents and pending uploads must first be deleted from all these spaces. Wait for their cleanup to finish before deleting the organization.",
+        "submit": "Delete organization",
+        "successSummary": "Deletion of organization {{name}} accepted.",
+        "errors": {
+          "forbidden": "Only a platform administrator can delete this organization.",
+          "notFound": "This organization no longer exists. Close this dialog to view the refreshed list.",
+          "conflict": "Deletion is blocked: documents or uploads are still present, or another deletion is in progress. Delete the documents first and wait for cleanup to finish.",
+          "fallback": "Deletion could not be confirmed. Close this dialog and check the organization list before trying again."
+        }
+      },
       "editOrganization": {
         "openAria": "Edit {{name}}",
         "title": "Edit organization",
@@ -7835,6 +7847,8 @@
       }
     },
     "projectCreation": {
+      "created": "Project \"{{name}}\" created.",
+      "processNeedsCreator": "Applying a process requires write access to the project. Include yourself among its owners, or choose no process and let an owner apply it later.",
       "title": "New project",
       "ownerRequired": "The project needs at least one owner.",
       "notEligible": "A selected person is no longer a member of the team.",
@@ -8536,11 +8550,6 @@
       "visibility": "Private. Given to every agent you talk to.",
       "unavailable": "Your context could not be loaded."
     },
-    "workspace": {
-      "confirmProject": "Editor confirmation saves and uses this business process in this project.",
-      "incompletePack": "Guidance is selected, but reading both document sources and Wiki proposals are not fully configured. Prepare the available tools; unavailable capabilities remain identified in the list.",
-      "prepareTools": "Prepare tools"
-    },
     "processes": {
       "nav": {
         "processes": "Processes",
@@ -8641,6 +8650,8 @@
         "toCreate": "To create",
         "toCreateHint": "The assistant will create this agent in the project",
         "missing": "Not found",
+        "notAdded": "Not added",
+        "notAddedHint": "This agent has not been added to the project. Add it from the project Agents page.",
         "missingHint": "Agent not found or disabled: the activity can still be done without it",
         "toValidate": "To validate",
         "toValidateHint": "The agent exists but its Commitments must be validated before it can serve",
@@ -8944,7 +8955,6 @@
         "title": "Process roles",
         "noMemberFor": "No member for role {{role}}",
         "add": "Add a member to role {{role}}",
-        "none": "Nobody",
         "edit": "Edit roles",
         "close": "Close",
         "more_one": "+{{count}} role",

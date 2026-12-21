@@ -554,7 +554,11 @@ impl Storage {
                 // The run in flight ends first, so the growth it reserved is released
                 // before the version reserves its own.
                 let superseded = super::versions::supersede(&mut tx, document).await?;
-                source.spool.name = replaced.name;
+                // An uploaded version keeps its source filename in the receipt, so the
+                // device can reselect exactly the file used by its request fingerprint.
+                if copy.kind != UploadKind::Upload {
+                    source.spool.name = replaced.name;
+                }
                 let (deletion, _) = services.lifecycle.catalog.resolve(space.id, space.kind);
                 // Where the document is now, under its lock: it may have moved since the
                 // request, and moves no more until its version is published.

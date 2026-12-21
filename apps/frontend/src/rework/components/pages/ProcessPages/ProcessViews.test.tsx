@@ -2,7 +2,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -18,6 +18,7 @@ vi.mock("../../../../hooks/useFrontendProperties", () => ({
 import { ProcessEditorView } from "./ProcessEditorView";
 import { ProcessAgentCard, ProcessAgentChip } from "./ProcessItem";
 import { ProjectProcessView } from "./ProjectProcessView";
+import { ProcessRoleLine } from "./ProcessRoleAssign";
 import {
   ACTIVITY_CARDS_EXAMPLE_YAML,
   DEMO_AGENTS,
@@ -390,17 +391,13 @@ it("assigns roles in place and flags a decision whose role has no member", () =>
   expect(text).toContain("rework.processes.roles.noMemberFor:Direction commerciale");
   // Its label in the summary is flagged too.
   expect(container.querySelector('[data-unassigned="true"]')?.textContent).toContain("Direction commerciale");
-  // Roles show as labels; the dialog offers one dropdown per role, "Personne" empties it.
+  // Every holder has an individual remove action; removing the last leaves the role empty.
   expect(text).toContain("Camille L.");
   act(() => buttonWithText("rework.processes.roles.edit")?.click());
-  const roleSelect = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((button) =>
-    button.textContent?.includes("Camille L."),
+  const remove = document.querySelector<HTMLButtonElement>(
+    '[role="dialog"] button[aria-label="rework.processes.associate.removeMember:Camille L."]',
   );
-  act(() => roleSelect?.click());
-  const nobody = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-    (option) => option.textContent === "rework.processes.roles.none",
-  );
-  act(() => nobody?.click());
+  act(() => remove?.click());
   expect(onAssign).toHaveBeenCalledWith("chef_offre", []);
   // The checkpoint waiting for `direction` still offers to add a member.
   expect(
@@ -412,6 +409,61 @@ it("assigns roles in place and flags a decision whose role has no member", () =>
   );
   act(() => launch?.click());
   expect(onLaunchAgent).toHaveBeenCalledWith("rediger", expect.objectContaining({ agent_instance_id: "agent-1" }));
+});
+
+it("preserves every holder when adding or removing one and blocks edits while busy or read-only", () => {
+  const members = [
+    { id: "alice", name: "Alice" },
+    { id: "bob", name: "Bob" },
+    { id: "carol", name: "Carol" },
+  ];
+  const assigned = vi.fn();
+  function Roles({ busy = false, writable = true }) {
+    const [ids, setIds] = useState(["alice", "bob"]);
+    return (
+      <ProcessRoleLine
+        role={{ key: "lead", name: "Lead" }}
+        decides
+        ids={ids}
+        personName={(id) => members.find((member) => member.id === id)!.name}
+        editing={
+          writable
+            ? {
+                members,
+                busy,
+                onAssign: (role, next) => {
+                  assigned(role, next);
+                  setIds(next);
+                },
+              }
+            : undefined
+        }
+      />
+    );
+  }
+  act(() => root.render(<Roles />));
+  expect(container.textContent).toContain("Alice");
+  expect(container.textContent).toContain("Bob");
+  act(() => buttonWithText("rework.processes.associate.addMemberTo:Lead")!.click());
+  const carol = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent === "Carol",
+  )!;
+  act(() => carol.click());
+  expect(assigned).toHaveBeenLastCalledWith("lead", ["alice", "bob", "carol"]);
+  act(() => buttonWithText("rework.processes.associate.removeMember:Alice")!.click());
+  expect(assigned).toHaveBeenLastCalledWith("lead", ["bob", "carol"]);
+  act(() => root.render(<Roles busy />));
+  expect(buttonWithText("rework.processes.associate.removeMember:Bob")).toBeUndefined();
+  expect(buttonWithText("rework.processes.associate.addMemberTo:Lead")).toBeUndefined();
+  act(() => root.render(<Roles writable={false} />));
+  expect(container.textContent).toContain("Bob");
+  expect(container.textContent).toContain("Carol");
+  expect(container.querySelector("button")).toBeNull();
+  act(() => root.render(<Roles />));
+  act(() => buttonWithText("rework.processes.associate.removeMember:Bob")!.click());
+  act(() => buttonWithText("rework.processes.associate.removeMember:Carol")!.click());
+  expect(assigned).toHaveBeenLastCalledWith("lead", []);
+  expect(container.textContent).toContain("rework.processes.associate.noMemberDeciding");
 });
 
 it("is read-only without role editing and hides the launch of an agent without instance", () => {
@@ -890,7 +942,7 @@ it("opens a parent activity on its progress and who carries it, and its leaves o
   expect(toggle.textContent).toContain("rework.processes.project.guidance");
 });
 
-it("opens a role's guidance from a button beside its dropdown, and none for a role without", () => {
+it("opens a role's guidance from a button beside its holders, and none for a role without", () => {
   act(() =>
     root.render(
       inRouter(
@@ -1487,6 +1539,25 @@ it("shows an agent awaiting its Engagement review as to validate, with a way to 
     ),
   );
   expect(container.textContent).toContain("rework.processes.agent.missing");
+  expect(container.querySelector("button")).toBeNull();
+});
+
+it("explains an unlinked team agent and does not offer a chat", () => {
+  const agent = {
+    ref: "team/helper",
+    agent_instance_id: "a-1",
+    space_id: "team-1",
+    display_name: "Helper",
+    origin: "team" as const,
+    missing: true,
+  };
+  act(() => root.render(<ProcessAgentCard agent={agent} onChat={vi.fn()} />));
+  expect(container.textContent).toContain("rework.processes.agent.notAdded");
+  act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+    container.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+  });
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("rework.processes.agent.notAddedHint");
   expect(container.querySelector("button")).toBeNull();
 });
 

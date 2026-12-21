@@ -393,6 +393,51 @@ it("patches the edited organization into cached registry pages without refetchin
   store.dispatch(api.util.resetApiState());
 });
 
+it("does not refresh and replay a deletion after an uncertain unauthorized response", async () => {
+  const { store, fetch } = setup({ detail: "expired" }, 401);
+  const result = await store.dispatch(api.endpoints.deleteSpace.initiate({ id: "org" }));
+  expect(result).toEqual({ error: { status: 401, data: { detail: "expired" } } });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(KeyCloakService.ensureFreshToken).toHaveBeenCalledExactlyOnceWith(30);
+  store.dispatch(api.util.resetApiState());
+});
+
+it("refreshes the registry pages and organization choices after accepted deletion", async () => {
+  const { store, fetch } = setup({});
+  let deleted = false;
+  const reads: string[] = [];
+  fetch.mockImplementation(async (request: Request) => {
+    if (request.method === "DELETE") {
+      expect(new URL(request.url).pathname).toBe("/control-plane/v1/spaces/org");
+      expect(new URL(request.url).search).toBe("");
+      deleted = true;
+      return new Response(JSON.stringify({ status: "queued" }), { status: 202 });
+    }
+    reads.push(request.url);
+    const items = deleted ? [] : [{ id: "org", name: "Demo", space_id: "org", kind: "organization" }];
+    return new Response(JSON.stringify(request.url.endsWith("/me/spaces") ? items : { items, next_cursor: null }));
+  });
+  const subscriptions = [
+    store.dispatch(api.endpoints.organizationRegistry.initiate({})),
+    store.dispatch(api.endpoints.organizationRegistry.initiate({ after: "cursor" })),
+    store.dispatch(api.endpoints.mySpaces.initiate()),
+    store.dispatch(api.endpoints.marketplaces.initiate({})),
+  ];
+  await Promise.all(subscriptions.map((subscription) => subscription.unwrap()));
+  const initialReads = [...reads];
+  reads.length = 0;
+  await store.dispatch(api.endpoints.deleteSpace.initiate({ id: "org" })).unwrap();
+  await vi.waitFor(() => {
+    expect(reads.sort()).toEqual(initialReads.sort());
+    expect(api.endpoints.organizationRegistry.select({})(store.getState()).data?.items).toEqual([]);
+    expect(api.endpoints.organizationRegistry.select({ after: "cursor" })(store.getState()).data?.items).toEqual([]);
+    expect(api.endpoints.mySpaces.select()(store.getState()).data).toEqual([]);
+    expect(api.endpoints.marketplaces.select({})(store.getState()).data?.items).toEqual([]);
+  });
+  subscriptions.forEach((subscription) => subscription.unsubscribe());
+  store.dispatch(api.util.resetApiState());
+});
+
 describe("Weaver prompt catalog", () => {
   const page = (ids: string[], next_cursor: string | null = null) => ({
     items: ids.map((id) => promptSummaryFixture({ prompt_id: id, logical_name: id })),

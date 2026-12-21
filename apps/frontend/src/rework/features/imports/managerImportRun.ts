@@ -219,13 +219,18 @@ export async function refreshManagerImports(dispatch: ManagerDispatch, spaceId: 
   });
 }
 
-async function pool<T>(items: T[], count: number, run: (item: T) => Promise<void>) {
+async function pool<T, R>(items: T[], count: number, run: (item: T) => Promise<R>): Promise<R[]> {
   let index = 0;
+  const results: R[] = [];
   await Promise.all(
     Array.from({ length: Math.min(count, items.length) }, async () => {
-      while (index < items.length) await run(items[index++]);
+      while (index < items.length) {
+        const next = index++;
+        results[next] = await run(items[next]);
+      }
     }),
   );
+  return results;
 }
 
 async function send(dispatch: ManagerDispatch, actor: string, entry: ManagerImport) {
@@ -257,12 +262,15 @@ async function send(dispatch: ManagerDispatch, actor: string, entry: ManagerImpo
             }),
           )
     ).unwrap();
+    if (receipt.request_key !== entry.key) remove(actor, entry.key);
     record(actor, receipt);
+    return receipt;
   } catch (error) {
     if (managerActor() !== actor) return;
     try {
       const receipt = await lookup(dispatch, actor, entry.key);
       if (!receipt) patch(actor, entry.key, { phase: "failed", error: errorText(error) });
+      return receipt ?? undefined;
     } catch {
       patch(actor, entry.key, { phase: "uncertain", error: errorText(error) });
     }
@@ -281,6 +289,19 @@ export function runManagerImport(
 ) {
   current();
   const actor = owner;
+  // Resolve the previous request by its key before accepting another version. A new
+  // File, even with the same name and size, does not identify the previous intent.
+  if (
+    selected.some(
+      ({ documentId }) =>
+        documentId &&
+        entries.some(
+          (entry) => entry.documentId === documentId && ["queued", "uploading", "uncertain"].includes(entry.phase),
+        ),
+    )
+  ) {
+    throw new Error("upload_in_progress");
+  }
   if (entries.length + selected.length > MAX_ENTRIES) throw new Error("import_capacity");
   const batch = selected.map(({ file, folderId, documentId }): ManagerImport => {
     const key = crypto.randomUUID();
@@ -304,19 +325,36 @@ export function managerFileHeld(key: string) {
   current();
   return files.has(key);
 }
+/** Failed versions are deposited again explicitly. Their candidate bytes enter cleanup. */
+export function managerVersionFailed(key: string) {
+  current();
+  const receipt = entries.find((entry) => entry.key === key)?.receipt;
+  return (
+    !!receipt?.document_id &&
+    (receipt.status === "failed" ||
+      (receipt.status === "stored" &&
+        !!receipt.processing_profile &&
+        !!receipt.content_id &&
+        receipt.content_id !== receipt.document_id &&
+        receipt.processing?.status === "failed"))
+  );
+}
 export function managerCanRetryWithoutFile(key: string) {
   current();
   return (
-    files.has(key) ||
-    entries.some((e) => e.key === key && e.receipt?.status === "stored" && e.receipt.processing?.status === "failed")
+    !managerVersionFailed(key) &&
+    (files.has(key) ||
+      entries.some((e) => e.key === key && e.receipt?.status === "stored" && e.receipt.processing?.status === "failed"))
   );
 }
-/** Whether only the person's device can send this file again: a file they sent, as a document
- * or a version, that the browser no longer holds. A copy is made again from its source. */
+/** Whether resolving this transfer needs a file the browser no longer holds.
+ * A confirmed failed version is added again manually, not resumed here. */
 export function managerAwaitsFile(key: string) {
   current();
   const entry = entries.find((e) => e.key === key);
-  return (entry?.receipt?.kind ?? "upload") === "upload" && !managerCanRetryWithoutFile(key);
+  return (
+    !managerVersionFailed(key) && (entry?.receipt?.kind ?? "upload") === "upload" && !managerCanRetryWithoutFile(key)
+  );
 }
 export function canCancelManagerImport(key: string) {
   current();
@@ -337,23 +375,21 @@ export async function retryManagerImport(dispatch: ManagerDispatch, key: string,
   if (!entry) return;
   retrying.add(key);
   try {
-    let receipt = await lookup(dispatch, actor, key);
+    const receipt = await lookup(dispatch, actor, key);
     if (receipt?.successor_key) {
-      receipt = await lookup(dispatch, actor, receipt.successor_key);
-      return;
+      return await lookup(dispatch, actor, receipt.successor_key);
     }
+    if (managerVersionFailed(key)) return receipt;
     if (receipt?.status === "stored" && receipt.document_id && receipt.processing?.status === "failed") {
       await startManagerProcessing(dispatch, receipt.document_id, receipt.processing.profile, receipt.processing);
-      await lookup(dispatch, actor, key);
-      return;
+      return await lookup(dispatch, actor, key);
     }
-    if (receipt && receipt.status !== "failed") return;
+    if (receipt && receipt.status !== "failed") return receipt;
     const file = picked ?? files.get(key);
     if (!file) throw new Error("reselect_file");
     if (file.name.normalize("NFC") !== entry.name || file.size !== entry.size) throw new Error("wrong_file");
     if (managerActor() !== actor) return;
-    // A failed version is sent again under its own key, which Control Plane replays as a
-    // new attempt; a failed new document gets a successor key that names it.
+    // A failed new document gets a successor; an ambiguous transfer keeps its key.
     const successor = !!receipt && !receipt.document_id;
     const retry = {
       ...entry,
@@ -367,7 +403,7 @@ export async function retryManagerImport(dispatch: ManagerDispatch, key: string,
     files.set(retry.key, file);
     changed(actor, [...entries.filter((e) => e.key !== key), retry]);
     if (retry.key !== key) files.delete(key);
-    await send(dispatch, actor, retry);
+    return await send(dispatch, actor, retry);
   } finally {
     if (managerActor() === actor) retrying.delete(key);
   }

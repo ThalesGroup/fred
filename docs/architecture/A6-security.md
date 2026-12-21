@@ -361,7 +361,9 @@ person and input. The runtime also holds the person's own bearer, which `HumanAc
 cannot tell from the browser's: the runtime must never call a person route
 (acceptance, refusal, folder or document writes) with it, and no runtime code does. Only the conversation's owner, with their own
 token, reads, accepts or refuses it (`/agent-actions/{id}`, `403` for a workload,
-`404` for anyone else). Every route that writes a space's documents or folders,
+`404` for anyone else). These human requests require current Read on the space and
+a live conversation, including historical cards; this does not refresh an admitted
+agent turn. Every route that writes a space's documents or folders,
 including starting a document's processing and changing whether search sees it,
 takes the person as a `HumanActor` extractor, so a workload token is refused
 (`403 delegated_write_refused`) before the handler runs. The process draft is the

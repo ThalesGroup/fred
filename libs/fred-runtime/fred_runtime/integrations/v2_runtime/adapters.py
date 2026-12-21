@@ -2163,7 +2163,6 @@ class FredMcpToolProvider(ToolProviderPort):
         settings: AgentSettingsLike,
         credentials: OutboundCredentialProvider | None = None,
         document_scope: DocumentScope = DocumentScope(),
-        business_process: bool = False,
         process_authoring: bool = False,
         project_process: bool = False,
         document_organization: bool = False,
@@ -2180,7 +2179,6 @@ class FredMcpToolProvider(ToolProviderPort):
         self._native_services = tuple(
             service
             for service, selected in (
-                (("business-process", "business_process"), business_process),
                 (("process-assistant", "process_authoring"), process_authoring),
                 (("project-process", "project_process"), project_process),
                 (("documents", "document_organization"), document_organization),
@@ -2258,11 +2256,6 @@ class FredMcpToolProvider(ToolProviderPort):
                     space_id=context.space_id,
                     session_id=context.session_id,
                     credentials=credentials,
-                    can_update_workspace=(
-                        current_turn().binding.can_update_workspace
-                        if credentials.delegated
-                        else False
-                    ),
                     service=service,
                     server_id=server_id,
                     language=context.language,

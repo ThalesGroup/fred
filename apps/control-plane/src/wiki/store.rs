@@ -690,19 +690,12 @@ impl Access {
     }
 
     async fn view(&mut self, id: Uuid) -> Result<WikiProposal> {
-        let mut proposal: WikiProposal =
+        let proposal: WikiProposal =
             sqlx::query_as(concat!(proposal_select!(), " where r.revision_id=$1"))
                 .bind(id)
                 .fetch_one(&mut *self.tx)
                 .await?;
-        self.describe_confirmation(&mut proposal);
         Ok(proposal)
-    }
-
-    fn describe_confirmation(&self, proposal: &mut WikiProposal) {
-        proposal.organizes_project = self.space.kind == crate::domain::SpaceKind::Project
-            && matches!(proposal.kind.as_str(), "page" | "edit")
-            && crate::wiki::procedure_extension(&proposal.content_md, "x-fred-workspace").is_some();
     }
 
     pub async fn proposal(&mut self, id: Uuid) -> Result<WikiProposal> {
@@ -721,9 +714,6 @@ impl Access {
             .bind(self.space.id).bind(self.editor).bind(&self.person).bind(before.map(|b| b.0)).bind(before.map(|b| b.1))
             .fetch_all(&mut *self.tx).await?;
         let next_cursor = next_cursor(&mut rows, |r| (r.created_at, r.proposal_id))?;
-        for proposal in &mut rows {
-            self.describe_confirmation(proposal);
-        }
         Ok(WikiProposalList {
             proposals: rows,
             next_cursor,
@@ -951,7 +941,7 @@ async fn create_page(
     .await
 }
 
-/// Human-authorized, transaction-bound creation for project framework adoption.
+/// Human-authorized, transaction-bound creation for a project process.
 /// Caller holds the ordinary Wiki space writer lock and has checked enablement.
 pub(crate) async fn create_page_in_transaction(
     conn: &mut PgConnection,
@@ -1034,42 +1024,4 @@ fn app_error(error: Error) -> AppError {
         Error::App(error) => error,
         Error::Stale(_) => AppError::Conflict("The Wiki page changed.".into()),
     }
-}
-
-/// Current published file copies are shared Wiki sources, never private proposals.
-/// The caller supplies already authorized Wiki-enabled spaces (or its admitted scope).
-#[derive(sqlx::FromRow)]
-pub(crate) struct PublishedFileSource {
-    pub document_id: Uuid,
-    pub space_id: Uuid,
-    pub title: String,
-    pub sha256: String,
-}
-
-pub(crate) async fn published_file_sources(
-    conn: &mut PgConnection,
-    spaces: &[Uuid],
-    ids: &[Uuid],
-) -> crate::error::AppResult<Vec<PublishedFileSource>> {
-    if ids.len() > 100 {
-        return Err(AppError::Unprocessable(
-            "Resolve at most 100 Wiki sources per request.".into(),
-        ));
-    }
-    if ids.is_empty() || spaces.is_empty() {
-        return Ok(Vec::new());
-    }
-    // Wiki publication/replacement acquires the space before page/revision locks.
-    sqlx::query("select id from space where id=any($1) order by id for share")
-        .bind(spaces)
-        .execute(&mut *conn)
-        .await?;
-    Ok(sqlx::query_as("select d.id as document_id,p.space_id,p.title,c.sha256
-        from wiki_page p join wiki_revision r on r.revision_id=p.current_revision_id and r.page_id=p.page_id and r.space_id=p.space_id
-        join document d on d.id=r.document_id and d.space_id=p.space_id
-        join document_content c on c.id=d.current_content_id join space s on s.id=p.space_id
-        where d.id=any($1) and p.space_id=any($2) and p.kind='file' and r.entry_kind='file' and r.status='published'
-          and d.purpose='wiki' and d.session_id is null and d.deletion_id is null and s.deletion_id is null
-          and c.published_at is not null and c.cleaned_at is null for share of p,r,d")
-        .bind(ids).bind(spaces).fetch_all(&mut *conn).await?)
 }

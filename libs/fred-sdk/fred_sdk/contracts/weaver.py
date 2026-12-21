@@ -467,8 +467,6 @@ class WeaverRuntimeResolution(ResolverFact):
     attachments: tuple[RuntimeAttachment, ...]
     # The agent's corpus: `space`, plus `agent_space_id` when set, nothing between.
     authorized_space_ids: tuple[UUID, ...]
-    # Workspace draft right fixed by Control Plane at admission.
-    can_update_workspace: bool = False
 
     @model_validator(mode="after")
     def owning_organization(self) -> Self:

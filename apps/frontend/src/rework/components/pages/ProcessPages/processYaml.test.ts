@@ -15,8 +15,6 @@ import {
   removeDeliverable,
   resolveAgent,
   setCheckpointBy,
-  setDescription,
-  setName,
   workItems,
   type ProcessDefinition,
 } from "./processYaml";
@@ -35,6 +33,34 @@ const phase = (text: string, key: string) => definitionOf(text).phases.find((ite
 const checkpoint = (text: string, key: string) => definitionOf(text).checkpoints.find((item) => item.key === key);
 
 describe("parseProcessYaml", () => {
+  it("reports unresolved aliases instead of throwing", () => {
+    const result = parseProcessYaml("schema: 2\nphases: [*unknown]\n");
+    expect(result.ok).toBe(false);
+    expect(result.error?.message).toContain("Unresolved alias");
+  });
+
+  it("reports cyclic activity aliases without recursing into the view", () => {
+    const result = parseProcessYaml("phases: [&phase {key: p, name: Phase, activities: [*phase]}]\n");
+    expect(result.ok).toBe(false);
+    expect(result.error?.message).toContain("Cyclic YAML aliases");
+  });
+
+  it("retains ordinary anchors, including reuse of an activity", () => {
+    const result = definitionOf(`schema: 2
+key: anchored
+name: &label Shared label
+phases:
+  - key: first
+    name: *label
+    activities: [&work {key: task, name: Task}]
+  - key: second
+    name: Second
+    activities: [*work]
+`);
+    expect(result.phases[0].name).toBe("Shared label");
+    expect(result.phases[0].activities).toEqual(result.phases[1].activities);
+  });
+
   it("reads the spec example into the typed definition", () => {
     const definition = definitionOf(SPEC_EXAMPLE_YAML);
     expect(definition.schema).toBe(2);
@@ -129,7 +155,7 @@ describe("checkpoints between activities", () => {
     expect(checkpointItems(definitionOf(SPEC_EXAMPLE_YAML)).map((item) => item.path)).toEqual([[], []]);
   });
 
-  it("edits them as the checkpoints between phases: names, keys, deliverables and what they require", () => {
+  it("edits them as the checkpoints between phases: keys, deliverables and what they require", () => {
     const nestedCheckpoint = (text: string, key: string) =>
       definitionOf(text).phases[0].activities[1].checkpoints.find((item) => item.key === key);
     // Removing a deliverable leaves no `requires` naming it, at any level.
@@ -144,9 +170,6 @@ describe("checkpoints between activities", () => {
     // A checkpoint between activities produces deliverables, removed like any other.
     const [phase] = definitionOf(removeDeliverable(NESTED_CHECKPOINTS_EXAMPLE_YAML, "bbr", "bbr_minutes")).phases;
     expect(phase.checkpoints[1].deliverables).toEqual([]);
-    // Its name is edited in place.
-    const renamed = setName(NESTED_CHECKPOINTS_EXAMPLE_YAML, { kind: "checkpoint", key: "qa" }, "Contrôle qualité");
-    expect(nestedCheckpoint(renamed, "qa")?.name).toBe("Contrôle qualité");
     // A new checkpoint never takes the key of one between activities.
     const taken = NESTED_CHECKPOINTS_EXAMPLE_YAML.replace("key: qa,", "key: prepare_bid_review,").replace(
       "needs: [qa]",
@@ -248,7 +271,6 @@ phases:
     expect(holder(added).checkpoints.map((item) => [item.key, item.needs])).toEqual([["x_review", ["x"]]]);
     expect(holder(added).activities[1].needs).toEqual(["x_review"]);
     expect(holder(setCheckpointBy(added, "x_review", ["lead"])).checkpoints[0].by).toEqual(["lead"]);
-    expect(setName(added, { kind: "checkpoint", key: "x_review" }, "Revue")).toContain("name: Revue");
     expect(removeCheckpoint(added, "x_review")).toBe(text);
   });
 
@@ -306,9 +328,6 @@ describe("work items", () => {
     expect(withoutChart).not.toContain("org_chart");
     const withoutAgent = removeAgentRef(NESTED_EXAMPLE_YAML, "submit", "team/submitter");
     expect(phase(withoutAgent, "submit")?.agent).toEqual([]);
-    expect(setName(NESTED_EXAMPLE_YAML, { kind: "activity", key: "meet" }, "Meet everyone")).toContain(
-      "name: Meet everyone",
-    );
   });
 });
 
@@ -322,21 +341,6 @@ describe("edit helpers", () => {
     expect(next).toContain("agent: process/juriste_ccap # spécifié ci-dessus");
     expect(next.split("\n").length).toBe(SPEC_EXAMPLE_YAML.split("\n").length);
     expect(checkpoint(next, "go_no_go")?.by).toEqual(["chef_offre"]);
-  });
-
-  it("sets and removes a description right after the name", () => {
-    const next = setDescription(SPEC_EXAMPLE_YAML, { kind: "phase", key: "chiffrage" }, "Construire l'offre.");
-    expect(next).toContain("    name: Chiffrage\n    description: Construire l'offre.\n    needs: [go_no_go]");
-    const removed = setDescription(next, { kind: "phase", key: "chiffrage" }, " ");
-    expect(phase(removed, "chiffrage")?.description).toBeUndefined();
-    const deliverable = setDescription(SPEC_EXAMPLE_YAML, { kind: "deliverable", key: "memoire" }, "Le mémoire.");
-    expect(deliverable).toContain("{key: memoire, name: Mémoire technique, description: Le mémoire.}");
-  });
-
-  it("renames without touching the key, and refuses an empty name", () => {
-    const next = setName(SPEC_EXAMPLE_YAML, { kind: "role", key: "direction" }, "Valideur");
-    expect(definitionOf(next).roles[2]).toEqual({ key: "direction", name: "Valideur", description: undefined });
-    expect(setName(SPEC_EXAMPLE_YAML, { kind: "process" }, "  ")).toBe(SPEC_EXAMPLE_YAML);
   });
 
   it("adds a checkpoint right after a phase: the phases after it wait for the checkpoint", () => {

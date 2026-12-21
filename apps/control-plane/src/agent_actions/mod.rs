@@ -134,6 +134,7 @@ pub(crate) enum ActionRequest {
     LinkDeliverable {
         deliverable_key: String,
         document_id: Uuid,
+        expected_document_id: Option<Uuid>,
     },
     /// The rename the Documents page would make, to a canonical `name`.
     #[serde(rename = "document.rename")]
@@ -154,7 +155,10 @@ pub(crate) enum ActionRequest {
     DocumentDelete { document_id: Uuid },
     /// The deletion of a folder holding no document, with its subfolders.
     #[serde(rename = "folder.delete")]
-    FolderDelete { folder_id: Uuid },
+    FolderDelete {
+        folder_id: Uuid,
+        subtree: Vec<(Uuid, Option<Uuid>, String)>,
+    },
 }
 
 /// What a request changes, which its card names.
@@ -174,7 +178,7 @@ impl ActionRequest {
             | Self::DocumentDelete { document_id } => Some(Subject::Document(*document_id)),
             Self::FolderRename { folder_id, .. }
             | Self::FolderMove { folder_id, .. }
-            | Self::FolderDelete { folder_id } => Some(Subject::Folder(*folder_id)),
+            | Self::FolderDelete { folder_id, .. } => Some(Subject::Folder(*folder_id)),
             Self::FolderCreate { .. }
             | Self::DocumentCopy { .. }
             | Self::LinkDeliverable { .. } => None,

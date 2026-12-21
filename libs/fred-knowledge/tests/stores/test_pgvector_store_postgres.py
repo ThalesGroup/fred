@@ -125,7 +125,7 @@ def test_maintenance_without_an_embedder_flags_verifies_and_deletes(store: PgVec
     assert maintenance.index_exists()
     assert not _maintenance(store, f"missing-{uuid.uuid4().hex}").index_exists()
     ids = ["doc-a::chunk::0", "doc-a::chunk::1"]
-    moved = {"retrievable": False, "space_id": "space-b", "folder_path": "/f2/"}
+    moved = {"retrievable": False, "space_id": "space-b", "folder_path": "/f2/", "retrieval_revision": 1}
     maintenance.set_chunk_facts(document_uid="doc-a", chunk_ids=ids, facts=moved)
     maintenance.verify_chunk_facts(document_uid="doc-a", chunk_ids=ids, facts=moved)
     assert {c["metadata"]["folder_path"] for c in store.get_chunks_for_document("doc-a")} == {"/f2/"}

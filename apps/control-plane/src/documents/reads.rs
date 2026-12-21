@@ -170,6 +170,17 @@ impl Storage {
         {
             return Err(invalid("Directory search exceeds 255 characters"));
         }
+        if query.search_all_documents
+            && (query.parent_id.is_some()
+                || query
+                    .search
+                    .as_ref()
+                    .is_none_or(|search| search.trim().is_empty()))
+        {
+            return Err(invalid(
+                "Searching all documents requires search and no parent_id",
+            ));
+        }
         let facts = authorization::load_facts(pool, actor, space)
             .await
             .map_err(dependency_error)?;
@@ -232,6 +243,12 @@ impl Storage {
             .into_iter()
             .map(|d| (d.id, d))
             .collect();
+        let folder_paths = if query.search_all_documents {
+            let ids: Vec<Uuid> = document_rows.values().filter_map(|d| d.folder_id).collect();
+            Some(db::folder_paths(&mut *tx, space, &ids).await?)
+        } else {
+            None
+        };
         let items = rows
             .into_iter()
             .map(|r| {
@@ -262,6 +279,7 @@ impl Storage {
         Ok(Directory {
             items,
             ancestors,
+            folder_paths,
             total,
             offset,
             limit,
@@ -445,7 +463,10 @@ fn directory_selection(
     .into_iter()
     .enumerate()
     {
-        if index != 0 {
+        if query.search_all_documents && index == 0 {
+            continue;
+        }
+        if index != 0 && !query.search_all_documents {
             sql.push(" union all ");
         }
         sql.push("select ")
@@ -455,9 +476,11 @@ fn directory_selection(
             .push(" where ")
             .push(live)
             .push(" and space_id=")
-            .push_bind(space)
-            .push(" and ")
-            .push(parent);
+            .push_bind(space);
+        if query.search_all_documents {
+            continue;
+        }
+        sql.push(" and ").push(parent);
         match query.parent_id {
             Some(id) => {
                 sql.push("=").push_bind(id);

@@ -6,7 +6,7 @@ use super::{config::ProcessingConfig, models::Stage};
 use anyhow::{Context, Result};
 use chrono::DateTime;
 use chrono::Utc;
-use futures::{StreamExt, TryStreamExt, stream};
+use futures::{TryStreamExt, stream};
 use sqlx::{PgPool, postgres::PgListener, types::Json};
 use std::time::Duration;
 use temporalio_client::{
@@ -141,12 +141,11 @@ async fn settle(
     }
     Ok(())
 }
-/// Repeat bounded ticks while each one leases a full batch.
-async fn drain(pool: &PgPool, config: &ProcessingConfig, client: &Client) -> Result<()> {
+/// One bounded batch per kind of work, so ingestion cannot starve inclusion.
+async fn drain(pool: &PgPool, config: &ProcessingConfig, client: &Client) -> Result<usize> {
     dispatch_reindexes(pool, config, client).await?;
     cancel_superseded(pool, config, client).await?;
-    while tick(pool, config, client).await? == config.limits.batch as usize {}
-    Ok(())
+    tick(pool, config, client).await
 }
 
 /// A run a new version superseded, whose workflow is still to be cancelled.
@@ -443,7 +442,7 @@ async fn notified(listener: &mut Option<PgListener>) -> sqlx::Result<()> {
     }
 }
 /// Polling stays the safety net for notifications lost while no listener was connected.
-/// Cancelling `recv` when the tick wins is harmless: that tick drains every committed intent.
+/// Cancelling `recv` when the tick wins is harmless: full batches keep the loop running.
 async fn wake(interval: &mut tokio::time::Interval, listener: &mut Option<PgListener>) {
     let event = tokio::select! {
         _ = interval.tick() => None,
@@ -471,25 +470,39 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut client = None;
     let mut listener = None;
-    let mut retrievals = Retrievals::default();
+    let mut backlog = false;
     loop {
         // Listening precedes the first immediate tick, so no commit falls between them.
         if listener.is_none() {
             listener = listen(&pool).await;
         }
-        wake(&mut interval, &mut listener).await;
+        if !backlog {
+            wake(&mut interval, &mut listener).await;
+        }
+        backlog = false;
         // Disabling admission still drains and reconciles previously accepted work.
         if client.is_none() {
             client = connect(&config).await.ok();
         }
         if let Some(c) = client.as_ref() {
-            if drain(&pool, &config, c).await.is_err() {
+            let (processing, retrievals) = tokio::join!(
+                drain(&pool, &config, c),
+                deliver_retrievals(&pool, &config, c)
+            );
+            backlog = processing
+                .as_ref()
+                .is_ok_and(|n| *n == config.limits.batch as usize)
+                || retrievals
+                    .as_ref()
+                    .is_ok_and(|n| *n == config.limits.batch as usize);
+            if processing.is_err() {
                 client = None;
                 tracing::warn!(
                     error_code = "processing_dispatch_retry",
                     "Processing dispatcher will reconnect"
                 );
-            } else if retrievals.deliver(&pool, &config, c).await.is_err() {
+            }
+            if retrievals.is_err() {
                 // Temporal outcomes are settled per command: this is the database.
                 tracing::warn!(
                     error_code = "retrieval_dispatch_retry",
@@ -508,7 +521,7 @@ pub async fn run(pool: PgPool, config: ProcessingConfig) {
 }
 
 /// A document retains its inclusion command until it ends, so the command is its own
-/// outbox, which `Retrievals` delivers until then. The workflow id is the operation, and
+/// outbox, which `deliver_retrievals` delivers until then. The workflow id is the operation, and
 /// SQL fences the writer, so a redelivery never launches a second writer.
 pub async fn deliver_retrieval(
     config: &ProcessingConfig,
@@ -577,86 +590,62 @@ async fn retrieval(
     }
 }
 
-/// When this dispatcher visits each unconfirmed inclusion command again, and how many
-/// visits in a row found its run failed or Temporal unreachable. SQL holds the commands,
-/// so a restart only visits each once more.
-#[derive(Default)]
-pub struct Retrievals(std::collections::HashMap<Uuid, Visit>);
-
-struct Visit {
-    at: tokio::time::Instant,
-    setbacks: u32,
-}
-
-impl Retrievals {
-    /// Delivers each unconfirmed inclusion command when first seen, then visits it at the
-    /// reconcile cadence until it ends: one whose delivery was lost (an outage during a
-    /// move or a toggle) is not stranded out of search. A run that keeps failing is
-    /// started again later and later. Errs only when SQL cannot be read; Temporal outcomes
-    /// are logged once per visit, not per command.
-    pub async fn deliver(
-        &mut self,
-        pool: &PgPool,
-        config: &ProcessingConfig,
-        client: &Client,
-    ) -> Result<()> {
-        let commands: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
-            "select s.namespace, d.id, d.retrieval_id from document d
-             cross join document_storage s where s.singleton and d.retrievable_pending",
-        )
-        .fetch_all(pool)
-        .await?;
-        let now = tokio::time::Instant::now();
-        let pending: std::collections::HashSet<Uuid> = commands.iter().map(|c| c.2).collect();
-        self.0.retain(|operation, _| pending.contains(operation));
-        let due: Vec<_> = commands
-            .into_iter()
-            .filter(|c| self.0.get(&c.2).is_none_or(|visit| visit.at <= now))
-            .collect();
-        let outcomes: Vec<(Uuid, Result<bool>)> = stream::iter(due)
-            .map(|(installation, document, operation)| {
-                let mut client = client.clone();
-                async move {
-                    let outcome =
-                        retrieval(&mut client, config, installation, document, operation).await;
-                    (operation, outcome)
-                }
-            })
-            .buffer_unordered(DISPATCH_CONCURRENCY)
-            .collect()
-            .await;
-        let (mut replaced, mut uncertain) = (0, 0);
-        let mut error = None;
-        for (operation, outcome) in outcomes {
-            let setbacks = self.0.get(&operation).map_or(0, |visit| visit.setbacks);
+/// Lease one bounded batch of due inclusion commands. SQL keeps the existing reconcile
+/// cadence and backoff across replicas and restarts; Temporal identity and the command's
+/// writer fence still make redelivery idempotent. No SQL lock spans an RPC.
+pub async fn deliver_retrievals(
+    pool: &PgPool,
+    config: &ProcessingConfig,
+    client: &Client,
+) -> Result<usize> {
+    // Each command makes at most two timed RPCs; allow every concurrency wave to finish.
+    let lease = 2.0
+        * config.temporal.rpc_timeout_seconds as f64
+        * (config.limits.batch as usize).div_ceil(DISPATCH_CONCURRENCY) as f64
+        + 30.0;
+    let commands: Vec<(Uuid, Uuid, Uuid, DateTime<Utc>, i32)> = sqlx::query_as(
+        "with due as (
+            select id from document where retrievable_pending and retrieval_dispatch_at<=now()
+            order by retrieval_dispatch_at,id limit $1 for update skip locked
+         )
+         update document d set retrieval_dispatch_at=clock_timestamp()+make_interval(secs=>$2)
+         from due, document_storage s where d.id=due.id and s.singleton
+         returning s.namespace,d.id,d.retrieval_id,d.retrieval_dispatch_at,d.retrieval_setbacks",
+    )
+    .bind(i64::from(config.limits.batch))
+    .bind(lease)
+    .fetch_all(pool)
+    .await?;
+    let leased = commands.len();
+    stream::iter(commands.into_iter().map(Ok::<_, anyhow::Error>))
+        .try_for_each_concurrent(DISPATCH_CONCURRENCY, |(installation, document, operation, until, setbacks)| async move {
+            let outcome = retrieval(&mut client.clone(), config, installation, document, operation).await;
             let setbacks = match outcome {
                 Ok(false) => 0,
                 Ok(true) => {
-                    replaced += 1;
-                    setbacks + 1
+                    tracing::warn!(operation_id=%operation, error_code="retrieval_run_failed",
+                        "Search inclusion run that failed was started again");
+                    setbacks.saturating_add(1)
                 }
-                Err(e) => {
-                    uncertain += 1;
-                    error = Some(e);
-                    setbacks + 1
+                Err(error) => {
+                    tracing::warn!(operation_id=%operation, error=%error,
+                        error_code="retrieval_delivery_uncertain", "Search inclusion will be delivered again");
+                    setbacks.saturating_add(1)
                 }
             };
-            let at = now + delay(setbacks);
-            self.0.insert(operation, Visit { at, setbacks });
-        }
-        if replaced > 0 {
-            tracing::warn!(
-                commands = replaced,
-                error_code = "retrieval_run_failed",
-                "Search inclusion runs that failed were started again"
-            );
-        }
-        if let Some(error) = error {
-            tracing::warn!(commands = uncertain, error = %error,
-                error_code = "retrieval_delivery_uncertain", "Search inclusion will be delivered again");
-        }
-        Ok(())
-    }
+            // A late result must not reschedule a newer command or a later delivery lease.
+            sqlx::query(
+                "update document set retrieval_dispatch_at=clock_timestamp()+make_interval(secs=>$4),
+                    retrieval_setbacks=$5
+                 where id=$1 and retrieval_id=$2 and retrieval_dispatch_at=$3 and retrievable_pending",
+            )
+            .bind(document).bind(operation).bind(until)
+            .bind(delay(setbacks as u32).as_secs_f64()).bind(setbacks)
+            .execute(pool).await?;
+            Ok(())
+        })
+        .await?;
+    Ok(leased)
 }
 
 /// The next visit of a command: at the reconcile cadence while its run is under way,

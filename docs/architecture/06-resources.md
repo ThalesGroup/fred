@@ -89,31 +89,7 @@ asked by a member without edit rights waits as a proposal for an editor.
 explains the journey; the [runtime reference](A1-manager-runtime.md#model-context-assembly)
 describes how notes reach the model.
 
-## Collaborative work organization (MVP)
-
-An assistant interprets the team's supplied process documents and proposes how to
-organize its work. People correct the proposal in conversation and confirm its
-publication through the existing Wiki controls. The saved definition contains the
-contexts, roles, document uses, questions and shared pages; Fred ships no business
-methodology. Generic UI components render this saved data rather than prescribing
-business stages or creating sample methods.
-
-In a project, human confirmation of an organization proposal publishes and adopts
-it atomically through the existing Wiki confirmation. A member's proposal still
-requires an Editor. Team publication only saves a reusable definition. PostgreSQL retains its
-exact definition and current shared facts. Later source edits do not silently
-change the project. Agent contributions remain proposals; only authenticated
-people confirm governed facts and record decisions. References grant no access.
-Members can consult the process with an assistant; contributing shared register
-drafts requires Editor rights admitted at the start of the turn. MCP contributions
-remain drafts regardless of the authentication mode. Decision scope labels come
-from the immutable decision snapshot, not from later process edits.
-The native capability reuses turn admission, delegation and Wiki publication; it
-is not an executable workflow or compliance certification.
-See the [component reference](../../apps/control-plane/README.md#business-process-work-organization-mvp)
-for the supported journey and limits.
-
-## Business processes (schema 2)
+## Business processes (Beta)
 
 A business process is one YAML document: roles, phases with the phases or
 checkpoints they follow (`needs`), activities, optional checkpoints between
@@ -179,9 +155,9 @@ downstream of it through `needs` is locked with all its work at any depth: the
 domain refuses finishing, skipping, starting, reopening its leaves and linking their deliverables
 (409 Conflict, also through the project MCP tools), and the view lists the
 checkpoints holding each phase (`locked_by`). A phase following another without
-a checkpoint is never locked; checkpoints themselves and expected documents are
-never locked. One person records the committee's decision, with no vote per
-member: Go, Go with conditions (conditions required) or No-Go (comment
+a checkpoint is never locked. Expected documents are never locked; checkpoints
+wait for their upstream checkpoints and, when nested, their containing work.
+One person records the committee's decision, with no vote per member: Go, Go with conditions (conditions required) or No-Go (comment
 required), the day and a comment; the minutes are one of the checkpoint's deliverables, linked like any
 other. The record is a fact of the checkpoint in the instance state, written
 with the state revision. A No-Go marks the process stopped (`no_go`) and keeps
@@ -227,13 +203,16 @@ for the view, the project MCP tool and the warnings.
 
 Process roles grant no space right: deciding requires the role and Write on the
 project at that moment, and only people decide. Only project members who can
-write hold a role. A role may stay without a member, even one that decides: the
-process is still associated or applied, with a warning, and that role's decisions
+write hold a role. A role may have several members. Changing one role preserves
+the assignments of other roles. A role may stay without a member, even one that
+decides: the process is still associated or applied, with a warning, and that role's decisions
 wait for an assignee. Agents a process specifies are
 created as ordinary project agents when a person associates or applies it; their
 references become `project/<logical name>`. A process never modifies or deletes
 an agent or a document. Team agents a process names join the project only when
 the applying person reads the team and the agent is enabled, as when added by hand.
+An agent enabled later must be added explicitly from the project's Agents page;
+reading a process never adds it.
 
 Any writer finishes, skips or reopens an activity, finishing included when
 deliverables are missing; a reopened done activity is in progress again, a
@@ -241,8 +220,10 @@ reopened skipped one to do. Deciding a checkpoint belongs to its `by` roles (any
 writer without one); reopening it to those roles or the project Owner. Links
 never freeze: a link counts only while its document is a live project document,
 so after a deletion the deliverable reads as not linked, while past decisions
-and the journal stay. Applying a draft is never refused: changes touching work
-or a decided checkpoint are listed to confirm. Each activity's Wiki page keeps a
+and the journal stay. Applying a draft lists changes touching work or a decided
+checkpoint for confirmation. If the process or its visible consequences change
+while the person reviews them, application is refused until they refresh and review
+the preview again. Each activity's Wiki page keeps a
 follow-up log of finishes ("Done on … by …") and reopenings, lines written for
 former validations staying, and each phase's page the decisions of the
 checkpoints after it; it never vetoes an action: at the page size limit the

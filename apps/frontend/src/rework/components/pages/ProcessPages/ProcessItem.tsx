@@ -110,8 +110,13 @@ export function ProcessAgentChip({
     );
   }
   if (agent.missing) {
+    const notAdded = context === "project" && !!agent.agent_instance_id;
     return (
-      <Chip size={size} label={t("rework.processes.agent.missing")} title={t("rework.processes.agent.missingHint")} />
+      <Chip
+        size={size}
+        label={t(notAdded ? "rework.processes.agent.notAdded" : "rework.processes.agent.missing")}
+        title={t(notAdded ? "rework.processes.agent.notAddedHint" : "rework.processes.agent.missingHint")}
+      />
     );
   }
   if (agent.origin === "to_create") {

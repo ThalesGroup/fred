@@ -23,6 +23,7 @@ def rebuilding(monkeypatch):
     ]
     for record in records:
         record["metadata"]["chunk_uid"] = record["id"]
+        record["metadata"]["retrieval_revision"] = 999
     work = reindex.VectorReindexWork.model_validate(
         {
             "id": operation,
@@ -49,7 +50,8 @@ def rebuilding(monkeypatch):
     store = Mock()
     writes = []
 
-    def write(documents, *, ids):
+    def write(documents, *, ids, overwrite):
+        assert overwrite is False
         writes.append((list(documents), list(ids)))
         return list(ids)
 
@@ -71,6 +73,7 @@ def test_rebuild_covers_attachments_preserves_ids_and_checkpoints_batches(rebuil
             assert doc.metadata["session_id"] == str(p.work.document.session_id)
             assert doc.metadata["retrievable"] is False
             assert doc.metadata["folder_path"] == ""
+            assert doc.metadata["retrieval_revision"] == 0
             assert "embedding_model" not in doc.metadata and "vector_index" not in doc.metadata
 
 
@@ -84,7 +87,7 @@ def test_resume_writes_only_unacknowledged_chunks(rebuilding):
 
 def test_incomplete_remote_write_never_acknowledges_success(rebuilding):
     p = rebuilding
-    p.store.add_documents.side_effect = lambda _documents, *, ids: ids[:-1]
+    p.store.add_documents.side_effect = lambda _documents, *, ids, overwrite: ids[:-1]
     with pytest.raises(ManagerError, match="indexing_failed"):
         reindex.rebuild(p.context, p.client, p.work)
     p.client.post.assert_not_called()

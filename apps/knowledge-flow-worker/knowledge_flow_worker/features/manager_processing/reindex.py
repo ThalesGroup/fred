@@ -158,18 +158,19 @@ def rebuild(context: ApplicationContext, client: ManagerClient, work: VectorRein
                     session_id=str(source.session_id) if source.session_id else "",
                     retrievable=source.retrievable,
                     folder_path=source.folder_path or "",
+                    retrieval_revision=0,
                 )
                 documents.append(Document(page_content=chunk.text, metadata=metadata))
                 identifiers.append(str(chunk.id))
                 if len(documents) == 64:
-                    if set(store.add_documents(documents, ids=identifiers)) != set(identifiers):
+                    if set(store.add_documents(documents, ids=identifiers, overwrite=False)) != set(identifiers):
                         raise ManagerError("indexing_failed")
                     progress(client, work, succeeded=True, offset=count, finished=False)
                     documents.clear()
                     identifiers.clear()
         if documents:
             raise_if_cancelled("vector reindex batch")
-            if set(store.add_documents(documents, ids=identifiers)) != set(identifiers):
+            if set(store.add_documents(documents, ids=identifiers, overwrite=False)) != set(identifiers):
                 raise ManagerError("indexing_failed")
         if count < work.offset:
             raise ManagerError("integrity_failure", permanent=True)

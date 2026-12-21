@@ -648,14 +648,6 @@
       "table": "avatar"
     },
     {
-      "comment": "data",
-      "table": "business_process_workspace"
-    },
-    {
-      "comment": "data",
-      "table": "business_process_workspace_decision"
-    },
-    {
       "comment": "platform",
       "table": "capability_offer"
     },

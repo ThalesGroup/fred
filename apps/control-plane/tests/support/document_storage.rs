@@ -3748,3 +3748,128 @@ async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selecti
     .unwrap();
     assert_eq!(persisted, json!({}));
 }
+
+/// The picker searches across its authorized space, with one bounded page and
+/// only those results' paths; ordinary directory searches stay local.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn directory_search_all_documents_is_paged_scoped_and_keeps_paths() {
+    use control_plane::documents::models::EntryQuery;
+    let pool = super::environment::database::database().await;
+    let (org, team, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, kind, parent) in [
+        (org, "organization", None),
+        (team, "team", Some(org)),
+        (other, "team", Some(org)),
+    ] {
+        sqlx::query("insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$1::text,$3,$4)")
+            .bind(id).bind(kind).bind(org).bind(parent).execute(&pool).await.unwrap();
+    }
+    sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'reader','member')")
+        .bind(team)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let parent = Folder {
+        id: Uuid::new_v4(),
+        space_id: team,
+        parent_id: None,
+        name: "Parent".into(),
+        path: String::new(),
+        created_at: chrono::Utc::now(),
+    };
+    let parent = Folder {
+        path: format!("/{}/", parent.id),
+        ..parent
+    };
+    db::insert_folder(&pool, &parent).await.unwrap();
+    let nested = Folder {
+        id: Uuid::new_v4(),
+        space_id: team,
+        parent_id: Some(parent.id),
+        name: "Nested".into(),
+        path: String::new(),
+        created_at: chrono::Utc::now(),
+    };
+    let nested = Folder {
+        path: format!("{}{}/", parent.path, nested.id),
+        ..nested
+    };
+    db::insert_folder(&pool, &nested).await.unwrap();
+    sqlx::query("select fixture_document(p_id=>gen_random_uuid(),p_space_id=>$1,
+        p_folder_id=>case when i=200 then $3 else $2 end,p_name=>'match-' || lpad(i::text,3,'0') || '.txt',
+        p_mime=>'text/plain',p_size=>1,p_sha256=>repeat('0',64),p_created_by=>'reader',
+        p_object_key=>'fixture/' || i,p_quota_owner=>$1) from generate_series(0,200) i")
+        .bind(team).bind(parent.id).bind(nested.id).execute(&pool).await.unwrap();
+    sqlx::query(
+        "select fixture_document(p_id=>gen_random_uuid(),p_space_id=>$1,
+        p_name=>'match-foreign.txt',p_mime=>'text/plain',p_size=>1,p_sha256=>repeat('0',64),
+        p_created_by=>'reader',p_object_key=>'fixture/foreign',p_quota_owner=>$1)",
+    )
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let read = |space, query: Value| {
+        let pool = &pool;
+        async move {
+            Storage::directory(
+                pool,
+                "reader",
+                space,
+                serde_json::from_value::<EntryQuery>(query).unwrap(),
+            )
+            .await
+        }
+    };
+    let first = read(
+        team,
+        json!({"search":"MATCH-","search_all_documents":true,"limit":200}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(first.total, 201);
+    assert_eq!(first.items.len(), 200);
+    assert_eq!(first.folder_paths.as_ref().unwrap().len(), 1);
+    assert_eq!(first.folder_paths.as_ref().unwrap()[&parent.id], "Parent");
+    let second = read(
+        team,
+        json!({"search":"MATCH-","search_all_documents":true,"limit":200,"offset":200}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(second.total, 201);
+    assert_eq!(second.items.len(), 1);
+    assert_eq!(second.folder_paths.as_ref().unwrap().len(), 1);
+    assert_eq!(
+        second.folder_paths.as_ref().unwrap()[&nested.id],
+        "Parent/Nested"
+    );
+    let serialized = serde_json::to_value(second).unwrap();
+    assert_eq!(serialized["items"][0]["data"]["name"], "match-200.txt");
+    assert!(
+        read(other, json!({"search":"match","search_all_documents":true}))
+            .await
+            .is_err()
+    );
+    for invalid in [
+        json!({"search_all_documents":true}),
+        json!({"search":" ","search_all_documents":true}),
+        json!({"search":"match","search_all_documents":true,"parent_id":parent.id}),
+    ] {
+        assert!(read(team, invalid).await.is_err());
+    }
+    let root = read(team, json!({"search":"match"})).await.unwrap();
+    assert_eq!(root.total, 0, "ordinary search must not become recursive");
+    assert!(
+        serde_json::to_value(root)
+            .unwrap()
+            .get("folder_paths")
+            .is_none()
+    );
+    let local = read(team, json!({"search":"match","parent_id":parent.id}))
+        .await
+        .unwrap();
+    assert_eq!(local.total, 200);
+    assert!(local.folder_paths.is_none());
+}

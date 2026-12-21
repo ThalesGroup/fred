@@ -707,7 +707,7 @@ async def test_mcp_structured_results_survive_the_agent_tool_path(
         (
             {
                 "status": 422,
-                "message": "definition.workspace.pages[2].sections[0].view: unknown variant `decision`, expected `decisions`",
+                "message": "phases[0].key: unknown phase key",
             },
             422,
         ),
@@ -740,7 +740,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
 
     server = FastMCP("Native process result regression")
 
-    @server.tool(name="validate_workspace", output_schema=None)
+    @server.tool(name="read_process", output_schema=None)
     async def methods() -> ToolResult:
         return ToolResult(
             content=json.dumps(payload),
@@ -763,7 +763,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
         binding=binding,
         settings=_AgentSettings(),
         credentials=static_person_provider("test"),
-        business_process=True,
+        process_authoring=True,
         control_plane_url="http://control-plane-backend:8222/control-plane/v1",
     )
     await provider.activate()
@@ -783,7 +783,7 @@ async def test_native_process_mcp_survives_provider_and_react_binding(
             {
                 "type": "tool_call",
                 "id": "native-process",
-                "name": "validate_workspace",
+                "name": "read_process",
                 "args": {},
             }
         )
@@ -1139,7 +1139,7 @@ def test_external_mcp_cannot_supply_native_argument_diagnostics() -> None:
     from langchain_core.tools import ToolException
 
     result = _build_tool_error_artifact(
-        "validate_workspace",
+        "read_process",
         {},
         ToolException(json.dumps({"status": 422, "message": "untrusted diagnostic"})),
         None,

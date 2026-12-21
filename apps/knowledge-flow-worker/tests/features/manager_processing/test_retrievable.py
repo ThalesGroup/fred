@@ -29,6 +29,7 @@ def projection(monkeypatch):
         "document_id": str(document),
         "organization_id": str(organization),
         "operation_id": str(operation),
+        "retrieval_revision": 1,
         "retrievable": False,
         "space_id": str(space),
         "folder_path": f"/{uuid4()}/",
@@ -81,7 +82,7 @@ def test_projection(projection, value):
     retrievable.record_retrievable_applied(p.command)
     retrievable.confirm_document_retrievable(p.command)
     # The current placement travels with the inclusion: a move's command rewrites it.
-    facts = {"retrievable": value, "space_id": p.state["space_id"], "folder_path": p.state["folder_path"]}
+    facts = {"retrievable": value, "space_id": p.state["space_id"], "folder_path": p.state["folder_path"], "retrieval_revision": 1}
     p.vectors.set_chunk_facts.assert_called_once_with(document_uid=p.command["document_id"], chunk_ids=p.ids, facts=facts)
     p.vectors.verify_chunk_facts.assert_called_once_with(document_uid=p.command["document_id"], chunk_ids=p.ids, facts=facts)
     assert p.state["confirmed"]
@@ -166,10 +167,10 @@ def test_opensearch_partial_projection_is_not_a_success():
     for result in ({"updated": 1}, {"updated": 2, "timed_out": True}, {"updated": 2, "version_conflicts": 1}, {"updated": 2, "failures": [{"reason": "failed"}]}):
         store._client.update_by_query.return_value = result
         with pytest.raises(RuntimeError):
-            store.set_chunk_facts(document_uid="doc", chunk_ids=["published-1", "published-2"], facts={"retrievable": False})
+            store.set_chunk_facts(document_uid="doc", chunk_ids=["published-1", "published-2"], facts={"retrievable": False, "retrieval_revision": 1})
     body = store._client.update_by_query.call_args.kwargs["body"]
     assert body["query"]["bool"]["filter"] == [{"ids": {"values": ["published-1", "published-2"]}}, {"term": {"metadata.document_uid": "doc"}}]
-    assert body["script"]["params"] == {"facts": {"retrievable": False}}
+    assert body["script"]["params"] == {"facts": {"retrievable": False, "retrieval_revision": 1}}
 
 
 def test_verification_rejects_a_stale_placement():
@@ -249,9 +250,10 @@ async def test_terminated_workflow_cannot_overlap_a_live_writer(projection):
     p = projection
     entered, release = threading.Event(), threading.Event()
 
-    def slow_write(**_kwargs):
-        entered.set()
-        assert release.wait(30)
+    def slow_write(**kwargs):
+        if kwargs["facts"]["retrieval_revision"] == 1:
+            entered.set()
+            assert release.wait(30)
 
     p.vectors.set_chunk_facts.side_effect = slow_write
     client = await Client.connect(host)
@@ -270,9 +272,15 @@ async def test_terminated_workflow_cannot_overlap_a_live_writer(projection):
                 await handle.terminate("fixture: writer thread remains alive")
                 with pytest.raises(WorkflowFailureError):
                     await client.execute_workflow(SetDocumentRetrievable.run, p.command, id=workflow_id, task_queue=queue, id_reuse_policy=WorkflowIDReusePolicy.ALLOW_DUPLICATE_FAILED_ONLY)
-                # The new run starts no second writer: it abandons the command, which
-                # leaves the document out of search whatever the first writer does.
+                # Restart abandons A, then B can finish while A remains alive. The
+                # stores enforce this revision order (covered on both real stores).
                 assert p.vectors.set_chunk_facts.call_count == 1
                 assert p.state["phase"] == "failed" and not p.state["retrievable"]
+                operation = str(uuid4())
+                p.state.update(operation_id=operation, retrieval_revision=2, phase="ready", confirmed=False, retrievable=True)
+                command = {**p.command, "operation_id": operation}
+                await client.execute_workflow(SetDocumentRetrievable.run, command, id=str(uuid4()), task_queue=queue)
+                assert p.state["confirmed"] and p.state["retrievable"]
+                assert [call.kwargs["facts"]["retrieval_revision"] for call in p.vectors.set_chunk_facts.call_args_list] == [1, 2]
             finally:
                 release.set()

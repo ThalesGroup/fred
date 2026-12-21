@@ -342,6 +342,7 @@ async fn list(state: &AppState, bound: &Conversation, input: ListFolder) -> AppR
         EntryQuery {
             parent_id: input.folder_id,
             search: input.search,
+            search_all_documents: false,
             order: Some(EntryOrder::NameAsc),
             offset: input.offset,
             limit: Some(LISTED),
@@ -1029,16 +1030,18 @@ async fn delete_folder(
     let receipt = (state.lifecycle)
         .accept_folder_in(&mut tx, &bound.person, &space, current.id, false)
         .await?;
-    let subfolders: i64 =
-        sqlx::query_scalar("select count(*) - 1 from folder where deletion_id = $1")
+    let subtree: Vec<(Uuid, Option<Uuid>, String)> =
+        sqlx::query_as("select id, parent_id, name from folder where deletion_id = $1 order by id")
             .bind(receipt.id)
-            .fetch_one(&mut *tx)
+            .fetch_all(&mut *tx)
             .await?;
+    let subfolders = subtree.len() as i64 - 1;
     tx.rollback().await?;
     let parent = located(state, space.id, current.parent_id).await?;
     Ok(Proposal::Action(Box::new((
         ActionRequest::FolderDelete {
             folder_id: current.id,
+            subtree,
         },
         AgentActionPreview {
             subfolders: Some(subfolders),

@@ -1298,7 +1298,6 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state.clone())
         .split_for_parts()
         .0
-        .merge(crate::business_process::mcp::routes(state.clone()))
         .merge(crate::process::assistant_mcp_routes(state.clone()))
         .merge(crate::process::project_mcp_routes(state.clone()))
         .merge(crate::documents::mcp::routes(state))
@@ -1326,7 +1325,6 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::skills::http::routes())
         .merge(crate::marketplaces::routes())
         .merge(crate::wiki::http::routes())
-        .merge(crate::business_process::http::routes())
         .merge(crate::process::routes())
         .merge(crate::sessions::routes())
         .merge(crate::conversation_traces::routes())

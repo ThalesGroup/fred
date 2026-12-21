@@ -62,6 +62,8 @@ async fn setup_agent() -> Agent {
         &[],
     );
     let team = d.folder.space_id;
+    // Losing Editor can preserve Read; full revocation tests remove both grants.
+    crate::grant(&d.e, team, Role::Member, "writer").await;
     let (session, agent) = conversation(&d, "writer", team).await;
     let now = chrono::Utc::now().timestamp();
     let workload = d.identity.sign(json!({"sub":"service-account-agent","preferred_username":"service-account-agent","azp":"agent","client_id":"agent","iss":d.identity.realm,"aud":"fred-delegation","iat":now,"exp":now+300,"resource_access":{"fred-delegation":{"roles":["delegation_caller"]}}}));
@@ -988,6 +990,44 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
     let (status, done) = a.card(&writer, &id, Some("acceptance")).await;
     assert_eq!((status, &done["status"]), (200, &json!("done")), "{done}");
 
+    // Current conversation Read is required even for a historical, completed card.
+    let completed = id.clone();
+    let pending = awaiting(
+        &a.tool(
+            &a.call("read-revoked", "c1"),
+            "create_folder",
+            json!({"name": "Private preview"}),
+        )
+        .await,
+    );
+    sqlx::query("delete from space_role_grant where space_id = $1 and subject = 'writer'")
+        .bind(a.team)
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
+    for id in [&completed, &pending] {
+        for decision in [None, Some("acceptance"), Some("refusal")] {
+            let (status, denied) = a.card(&writer, id, decision).await;
+            assert_eq!(status, 403, "{decision:?}: {denied}");
+        }
+    }
+    let pending_status: String =
+        sqlx::query_scalar("select status::text from agent_action where id = $1")
+            .bind(Uuid::parse_str(pending.as_str().unwrap()).unwrap())
+            .fetch_one(&a.d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        pending_status, "proposed",
+        "denied access changes no action"
+    );
+    crate::grant(&a.d.e, a.team, Role::Editor, "writer").await;
+    crate::grant(&a.d.e, a.team, Role::Member, "writer").await;
+    let (status, _) = a.card(&writer, &completed, None).await;
+    assert_eq!(status, 200);
+    let (_, refused) = a.card(&writer, &pending, Some("refusal")).await;
+    assert_eq!(refused["status"], "refused");
+
     // A deleted conversation decides nothing more; its purge removes its proposals.
     let (session, agent) = conversation(&a.d, "writer", a.team).await;
     let call = ToolCall {
@@ -999,6 +1039,19 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
         &a.tool(&call, "create_folder", json!({"name": "Archives"}))
             .await,
     );
+    let completed = awaiting(
+        &a.tool(
+            &ToolCall {
+                meta: json!({"fred/graph_task": "x6", "fred/tool_call_id": "completed"}),
+                ..call
+            },
+            "create_folder",
+            json!({"name": "Historical card"}),
+        )
+        .await,
+    );
+    let (_, done) = a.card(&writer, &completed, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
     let deletion = Uuid::new_v4();
     sqlx::query("insert into deletion(id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at) select $1,$2,'session',$3,organization_id,'writer',now(),now() from space where id=$3")
         .bind(deletion).bind(session).bind(a.team).execute(&a.d.e.pool).await.unwrap();
@@ -1008,11 +1061,12 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
         .execute(&a.d.e.pool)
         .await
         .unwrap();
-    let (status, deleted) = a.card(&writer, &id, Some("acceptance")).await;
-    assert_eq!(
-        (status, deleted["code"].as_str()),
-        (409, Some("conversation_deleted"))
-    );
+    for id in [&id, &completed] {
+        for decision in [None, Some("acceptance"), Some("refusal")] {
+            let (status, deleted) = a.card(&writer, id, decision).await;
+            assert_eq!(status, 404, "{decision:?}: {deleted}");
+        }
+    }
     sqlx::query("delete from session_metadata where session_id = $1")
         .bind(session)
         .execute(&a.d.e.pool)
@@ -1141,6 +1195,42 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
         card["preview"]["link"]["replaces"], "synthese.txt",
         "{card}"
     );
+
+    // Another accepted card replaces X with Z while this card still offers Y.
+    let third = Uuid::new_v4();
+    sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'third.pdf','writer',$4,'source')")
+        .bind(third).bind(project).bind(livrables).bind(a.team).execute(pool).await.unwrap();
+    let newer = awaiting(
+        &a.tool(
+            &call("replace-third"),
+            "propose_deliverable_link",
+            link(third),
+        )
+        .await,
+    );
+    let (_, done) = a
+        .card(&a.person("writer"), &newer, Some("acceptance"))
+        .await;
+    assert_eq!(done["status"], "done", "{done}");
+    let (_, stale) = a
+        .card(&a.person("writer"), &replacing, Some("acceptance"))
+        .await;
+    assert_eq!(stale["failure"]["code"], "content_changed", "{stale}");
+    let current: String = sqlx::query_scalar("select state->'deliverables'->'synthese_dce'->>'document_id' from process_instance where space_id = $1")
+        .bind(project).fetch_one(pool).await.unwrap();
+    assert_eq!(current, third.to_string());
+    let restore = awaiting(
+        &a.tool(
+            &call("restore-first"),
+            "propose_deliverable_link",
+            link(first),
+        )
+        .await,
+    );
+    let (_, done) = a
+        .card(&a.person("writer"), &restore, Some("acceptance"))
+        .await;
+    assert_eq!(done["status"], "done", "{done}");
 
     // What a linked document fills is said wherever it can be deleted: in the person's
     // listing, in the agent's, on the deletion card and in what the model reads after.
@@ -1277,7 +1367,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
             .contains("not a document of this project"),
         "{failed}"
     );
-    assert_eq!(a.count(events).await, 1);
+    assert_eq!(a.count(events).await, 3);
     let outcome = a
         .answered(
             &call("c4"),
@@ -2081,10 +2171,25 @@ async fn agent_actions_delete_only_what_the_person_accepts() {
         (&json!("folder.delete"), &json!("Ancien"), &json!(1))
     );
     assert!(db::folder(&a.d.e.pool, year).await.is_ok());
+    let unseen = folder(&a, Some(year), "Unseen").await;
+    let (_, failed) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(failed["failure"]["code"], "content_changed", "{failed}");
+    assert!(db::folder(&a.d.e.pool, unseen).await.is_ok());
+    assert!(db::folder(&a.d.e.pool, old).await.is_ok());
+    let id = awaiting(
+        &a.tool(
+            &a.call("d3-refresh", "c1"),
+            "delete_folder",
+            json!({"folder_id": old}),
+        )
+        .await,
+    );
     let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
     assert_eq!(done["status"], "done", "{done}");
     assert!(db::folder(&a.d.e.pool, old).await.is_err());
     assert!(db::folder(&a.d.e.pool, year).await.is_err());
+    let (_, replay) = a.card(&writer, &id, Some("acceptance")).await;
+    assert_eq!(replay["status"], "done", "{replay}");
 
     let proposals = a.count("select count(*) from agent_action").await;
     let holding = a
@@ -2490,4 +2595,80 @@ async fn agent_actions_refuse_a_draft_the_runtime_reports_missing() {
         id
     );
     assert_eq!(a.count("select count(*) from agent_action").await, 2);
+}
+
+/// Acceptance and refusal take the conversation before the proposal, so a person
+/// deciding on another tab cannot create a session/action lock cycle.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_accept_and_refuse_lock_the_conversation_first() {
+    let a = Box::pin(setup_agent()).await;
+    let writer = a.person("writer");
+    let pool = &a.d.e.pool;
+    let id = awaiting(
+        &a.tool(
+            &a.call("decisions", "c1"),
+            "create_folder",
+            json!({"name": "One decision"}),
+        )
+        .await,
+    );
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("select session_id from session_metadata where session_id = $1 for update")
+        .bind(a.session)
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let wait_for = |pattern: &'static str| async move {
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "select exists(select 1 from pg_stat_activity where datname = current_database()
+                     and wait_event_type = 'Lock' and query like $1)",
+                ).bind(pattern).fetch_one(pool).await.unwrap();
+                if waiting {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("the decision must reach its conversation lock");
+    };
+    let acceptance = a.card(&writer, &id, Some("acceptance"));
+    let refusal = async {
+        wait_for("select exists(select 1 from session_metadata%for share)%").await;
+        // Before the fix, acceptance held this proposal while waiting for the
+        // conversation. A refusal holding that conversation could then deadlock.
+        sqlx::query("select id from agent_action where id = $1 for update nowait")
+            .bind(Uuid::parse_str(id.as_str().unwrap()).unwrap())
+            .execute(&mut *holder)
+            .await
+            .expect("acceptance waiting for a conversation must not hold its proposal");
+        let release = async {
+            wait_for("select session_id from session_metadata%for update%").await;
+            holder.commit().await.unwrap();
+        };
+        let (refused, ()) = tokio::join!(a.card(&writer, &id, Some("refusal")), release);
+        refused
+    };
+    let (accepted, refused) = tokio::join!(acceptance, refusal);
+    let created = match (accepted.0, refused.0) {
+        (200, 409) => {
+            assert_eq!(accepted.1["status"], "done", "{accepted:?}");
+            assert_eq!(refused.1["code"], "agent_action_done", "{refused:?}");
+            1
+        }
+        (409, 200) => {
+            assert_eq!(accepted.1["code"], "agent_action_closed", "{accepted:?}");
+            assert_eq!(refused.1["status"], "refused", "{refused:?}");
+            0
+        }
+        _ => panic!("one decision must finish without deadlock: {accepted:?}; {refused:?}"),
+    };
+    assert_eq!(
+        a.count("select count(*) from folder where name = 'One decision' and deletion_id is null")
+            .await,
+        created
+    );
 }

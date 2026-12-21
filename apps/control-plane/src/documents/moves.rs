@@ -207,9 +207,12 @@ pub(crate) async fn move_folder_in(
     .bind(parent)
     .execute(&mut *tx)
     .await?;
+    // The same set counted above: at most REPROJECTED, regardless of stored-only files.
     let documents: Vec<Uuid> = sqlx::query_scalar(
         "select d.id from document d join folder f on f.id=d.folder_id
-         where f.space_id=$1 and starts_with(f.path, $2) and d.deletion_id is null",
+         where f.space_id=$1 and starts_with(f.path, $2) and f.deletion_id is null
+            and d.deletion_id is null and d.retrievable and exists(select 1 from generation g
+                where g.id=d.published_generation and cardinality(g.vector_ordinals)>0)",
     )
     .bind(space.id)
     .bind(&path)

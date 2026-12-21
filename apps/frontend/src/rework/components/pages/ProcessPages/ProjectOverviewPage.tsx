@@ -75,6 +75,11 @@ type Mode = "view" | "edit" | "own";
 
 export default function ProjectOverviewPage() {
   const { teamId: spaceId = "" } = useParams();
+  // The draft and pending saves belong to one project, even when the route is reused.
+  return <ProjectOverview key={spaceId} spaceId={spaceId} />;
+}
+
+function ProjectOverview({ spaceId }: { spaceId: string }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
@@ -125,13 +130,24 @@ export default function ProjectOverviewPage() {
   const store = (next: ProjectProcess) =>
     dispatch(enhancedControlPlaneApi.util.upsertQueryData("processGetProject", { spaceId }, next));
   const retry = t("rework.processes.errors.retry");
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const { engine, status } = useDraftAutosave(
     (text, base) => saveDraft({ spaceId, saveProcessDraftRequest: { yaml: text, base_revision: base } }).unwrap(),
     {
-      onSaved: (result) => setChecks({ valid: result.draft_valid, diagnostics: result.diagnostics }),
+      onSaved: (result) => {
+        if (mounted.current) setChecks({ valid: result.draft_valid, diagnostics: result.diagnostics });
+      },
       onConflict: () => {
         showWarn({ summary: t("rework.processes.editor.conflict") });
+        // A save may finish after departure, when this query is already unsubscribed.
+        if (!mounted.current) return;
         void query
           .refetch()
           .unwrap()
@@ -283,10 +299,7 @@ export default function ProjectOverviewPage() {
   // One role changes in place; a role may be left without a member.
   const assignRole = (role: string, ids: string[]) => {
     if (!process) return;
-    const assignments = Object.fromEntries(
-      Object.entries({ ...process.role_assignments, [role]: ids }).filter(([, holders]) => holders.length > 0),
-    );
-    assignRoles({ spaceId, assignProcessRolesRequest: { role_assignments: assignments } })
+    assignRoles({ spaceId, assignProcessRolesRequest: { role_assignments: { [role]: ids } } })
       .unwrap()
       .then(store)
       .catch(failure(t("rework.processes.errors.roles")));
@@ -369,7 +382,13 @@ export default function ProjectOverviewPage() {
     try {
       const next = await apply({
         spaceId,
-        applyProcessRequest: { base_revision: preview.draft_revision, create_agents: createAgents },
+        applyProcessRequest: {
+          base_revision: preview.draft_revision,
+          expected_state_revision: preview.state_revision,
+          expected_plan: preview.plan,
+          expected_corpus: preview.corpus,
+          create_agents: createAgents,
+        },
       }).unwrap();
       store(next);
       setPreview(null);
@@ -470,8 +489,6 @@ export default function ProjectOverviewPage() {
     return (
       <>
         <ProjectProcessView
-          // Each project is an arrival: its graph centres where its own work stands.
-          key={spaceId}
           definition={applied}
           state={toViewState(process.view, process.linked_documents, process.wiki_pages)}
           agents={toAgentDirectory(process.agents)}

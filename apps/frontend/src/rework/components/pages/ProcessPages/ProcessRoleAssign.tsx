@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Role holders on the project overview: a line of small labels in the
-// summary, and a dialog with one dropdown per role to change them. A role left without a
+// summary, and a dialog with multiple holders per role to change them. A role left without a
 // member is allowed; a checkpoint it decides waits, so the checkpoint says so and offers
 // the same add menu.
 
@@ -12,7 +12,7 @@ import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
-import Select, { type SelectOption } from "@shared/molecules/Select/Select";
+import { ProcessRolePickerRow } from "./ProcessRolePicker";
 import type { ProcessMember } from "./processTypes";
 import styles from "./ProjectProcessView.module.css";
 
@@ -56,7 +56,7 @@ export function RoleAddMenu({ role, ids, editing }: RoleAddMenuProps) {
 }
 
 interface ProcessRoleLineProps {
-  /** Its guidance, when it has some, opens under the dropdown from a button beside it. */
+  /** Its guidance, when it has some, opens under the holders from a button beside them. */
   role: { key: string; name: string; guidance?: string | null };
   /** The role decides at a checkpoint: without a member, its decisions wait. */
   decides: boolean;
@@ -65,37 +65,22 @@ interface ProcessRoleLineProps {
   editing?: ProcessRoleEditing;
 }
 
-/** One role as a dropdown: the role is the label, its holder the value.
- *  Picking a person replaces the holder; "Personne" leaves the role empty. Its
- *  guidance opens under it from a small button at the end of the line. */
+/** All holders of one role; guidance opens below from the button beside them. */
 export function ProcessRoleLine({ role, decides, ids, personName, editing }: ProcessRoleLineProps) {
   const { t } = useTranslation();
-  const holder = ids[0] ?? "";
   const guidance = role.guidance?.trim();
   const [guidanceOpen, setGuidanceOpen] = useState(false);
   const guidanceId = useId();
-  const people = editing?.members ?? ids.map((id) => ({ id, name: personName(id) }));
-  const options: SelectOption<string>[] = [
-    { value: "", key: "none", label: t("rework.processes.roles.none") },
-    ...people.map((member) => ({ value: member.id, key: member.id, label: member.name })),
-  ];
-  // A holder who is no longer a writer still shows, so the value is never blank.
-  if (holder && !people.some((member) => member.id === holder)) {
-    options.push({ value: holder, key: holder, label: personName(holder) });
-  }
   return (
     <div className={styles.roleLine}>
       <div className={styles.roleRow}>
         <div className={styles.roleSelect}>
-          <Select<string>
-            size="small"
-            compact
-            label={role.name}
-            options={options}
-            value={holder}
-            disabled={!editing || editing.busy}
-            error={!holder && decides ? t("rework.processes.associate.noMemberDeciding") : undefined}
-            onChange={(id) => editing?.onAssign(role.key, id ? [id] : [])}
+          <ProcessRolePickerRow
+            role={{ ...role, decides }}
+            members={editing?.members ?? []}
+            ids={ids}
+            nameOf={personName}
+            onChange={editing && !editing.busy ? (next) => editing.onAssign(role.key, next) : undefined}
           />
         </div>
         {guidance && (

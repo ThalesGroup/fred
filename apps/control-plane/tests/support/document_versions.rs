@@ -140,7 +140,10 @@ async fn document_versions_keep_identity_and_previous_versions() {
     assert_eq!(status, 201, "{receipt}");
     // Same id: links from processes, conversations and the Wiki still resolve.
     assert_eq!(receipt["document_id"], document.to_string());
-    assert_eq!(receipt["name"], "plan.txt", "the document keeps its name");
+    assert_eq!(
+        receipt["name"], "plan-final.txt",
+        "the receipt keeps the chosen filename"
+    );
     let after = identity(&d, document).await;
     assert_eq!(
         (&after.0, &after.1, &after.2),
@@ -388,6 +391,58 @@ async fn document_versions_in_transfer_refuse_processing() {
         (&receipt["status"], &receipt["document_id"]),
         (&json!("failed"), &json!(document.to_string()))
     );
+}
+
+// A receipt preserves the source filename used in the fingerprint, even though
+// the existing document keeps its own name. Reselecting that file retries safely.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_retry_the_original_filename_after_a_failed_transfer() {
+    let (d, _processing) = Box::pin(setup()).await;
+    let (_, uploaded) = d
+        .upload("writer", "report.txt", b"v1", Uuid::new_v4(), None)
+        .await;
+    let document: Uuid = uploaded["document_id"].as_str().unwrap().parse().unwrap();
+    let before = identity(&d, document).await;
+    let key = Uuid::new_v4();
+    d.proxy.fault.lock().await.deny_put = true;
+    let (status, failed) = add_keyed(&d, "writer", document, "report-final.txt", b"v2", key).await;
+    assert_eq!(status, 503, "{failed}");
+    d.proxy.fault.lock().await.deny_put = false;
+    let (_, receipt) = d
+        .json(
+            "writer",
+            "GET",
+            &format!("/document-uploads/{key}"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(receipt["name"], "report-final.txt");
+    assert_eq!(receipt["status"], "failed");
+    assert_eq!(identity(&d, document).await, before);
+    let (status, wrong_name) = add_keyed(&d, "writer", document, "report.txt", b"v2", key).await;
+    assert_eq!(
+        (status, wrong_name["code"].as_str()),
+        (409, Some("idempotency_conflict"))
+    );
+    let (status, wrong_bytes) =
+        add_keyed(&d, "writer", document, "report-final.txt", b"xx", key).await;
+    assert_eq!(
+        (status, wrong_bytes["code"].as_str()),
+        (409, Some("idempotency_conflict"))
+    );
+    let (status, refused) = add_keyed(&d, "reader", document, "report-final.txt", b"v2", key).await;
+    assert_eq!(status, 403, "{refused}");
+    let (status, retried) = add_keyed(&d, "writer", document, "report-final.txt", b"v2", key).await;
+    assert_eq!(status, 201, "{retried}");
+    assert_eq!(retried["name"], "report-final.txt");
+    assert_eq!(versions(&d, "writer", document).await.len(), 2);
+    assert_eq!(used_bytes(&d).await, 2);
+    assert_eq!(identity(&d, document).await.1, before.1);
+    let (status, replayed) =
+        add_keyed(&d, "writer", document, "report-final.txt", b"v2", key).await;
+    assert_eq!(status, 200, "{replayed}");
+    assert_eq!(versions(&d, "writer", document).await.len(), 2);
 }
 
 // A processed document keeps its version and index until the new version's processing
@@ -791,4 +846,87 @@ async fn document_versions_of_a_failed_document_are_processed() {
         candidate
     );
     assert_eq!(versions(&d, "writer", document).await.len(), 2);
+}
+
+// A failed candidate is discarded, not readmitted. A manual new version is a new
+// upload; until its processing succeeds, the previous content and index stay active.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_versions_failed_candidate_requires_a_manual_new_version() {
+    let (d, p) = Box::pin(setup()).await;
+    let first = admit(&d, &p, "report.txt").await;
+    finish_source(&p, first).await;
+    let document = store::row(&p.pool, first)
+        .await
+        .unwrap()
+        .summary
+        .document_id;
+    let before = identity(&d, document).await;
+    let original_index = published(&p.pool, document).await.0.id;
+    let (status, receipt) = add(
+        &d,
+        "writer",
+        document,
+        "report-final.txt",
+        b"version two, longer",
+    )
+    .await;
+    assert_eq!(status, 201, "{receipt}");
+    let (failed, content, _) = in_flight(&p.pool, document).await;
+    sqlx::query("update document_processing set status='failed',error_code='worker_failed',completed_at=now(),revision=revision+1 where id=$1")
+        .bind(failed).execute(&p.pool).await.unwrap();
+    assert_eq!(identity(&d, document).await, before);
+    assert_eq!(published(&p.pool, document).await.0.id, original_index);
+    let (cleanup, reserved): (bool, i64) = sqlx::query_as(
+        "select c.cleanup_after is not null,u.reserved_bytes from document_content c join document_upload u on u.content_id=c.id where c.id=$1")
+        .bind(content).fetch_one(&p.pool).await.unwrap();
+    assert!(cleanup);
+    assert_eq!(reserved, 0);
+    let error = p
+        .start(
+            "writer",
+            Uuid::new_v4(),
+            document,
+            Start {
+                profile: Profile::Fast,
+                retry_of: Some(failed),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(problem(error), "invalid_retry");
+    let (status, next) = add(
+        &d,
+        "writer",
+        document,
+        "report-final.txt",
+        b"version two, longer",
+    )
+    .await;
+    assert_eq!(status, 201, "{next}");
+    assert_ne!(next["request_key"], receipt["request_key"]);
+    let (second, _, _) = in_flight(&p.pool, document).await;
+    assert_eq!(identity(&d, document).await, before);
+    finish_source(&p, second).await;
+    assert_eq!(identity(&d, document).await.3, sha(b"version two, longer"));
+    assert_eq!(versions(&d, "writer", document).await.len(), 2);
+    assert_eq!(used_bytes(&d).await, 19);
+    // A published content cannot currently be reprocessed through the human API.
+    // Receipts therefore cannot acquire a later failed run on this published version.
+    let (status, refused) = json_response(
+        d.request(
+            "writer",
+            "POST",
+            &format!("/documents/{document}/processing"),
+            Body::from(json!({"profile": "fast"}).to_string()),
+            "application/json",
+            Some(Uuid::new_v4()),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(
+        (status, refused["code"].as_str()),
+        (409, Some("processing_exists"))
+    );
 }

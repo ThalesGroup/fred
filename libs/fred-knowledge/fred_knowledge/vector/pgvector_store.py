@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from contextlib import nullcontext
 from datetime import date, datetime, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Union
 
@@ -25,7 +26,8 @@ from fred_core.sql.base_sql import create_engine_from_config
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_postgres.vectorstores import PGVector
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, select, text
+from sqlalchemy.dialects.postgresql import insert
 
 from fred_knowledge.vector.base_vector_store import CHUNK_ID_FIELD, AnnHit, BaseVectorStore, SearchFilter
 
@@ -228,7 +230,7 @@ class PgVectorStoreAdapter(BaseVectorStore):
 
     # ---------- BaseVectorStore: ingestion ----------
 
-    def add_documents(self, documents: List[Document], *, ids: Optional[List[str]] = None) -> List[str]:
+    def add_documents(self, documents: List[Document], *, ids: Optional[List[str]] = None, overwrite: bool = True) -> List[str]:
         assigned: List[str] = []
         now_iso = datetime.now(timezone.utc).isoformat()
 
@@ -251,7 +253,22 @@ class PgVectorStoreAdapter(BaseVectorStore):
         # published chunk UID in metadata, and namespace the physical row ID so
         # rebuilding another corpus cannot update a vector in the old one.
         physical_ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f"{self.collection_name}:{identifier}")) for identifier in assigned]
-        if observer is None:
+        if not overwrite:
+            # Rebuilding an immutable generation may finish after a newer projection.
+            # Existing chunks must keep both their content and their projection revision.
+            embeddings = self.embedding_model.embed_documents([document.page_content for document in documents])  # type: ignore[union-attr]
+            with observer.writing() if observer is not None else nullcontext(), self._engine.begin() as conn:
+                collection = conn.scalar(select(store.CollectionStore.uuid).where(store.CollectionStore.name == self.collection_name))
+                if collection is None:
+                    raise RuntimeError("Vector collection is missing.")
+                rows = [
+                    {"id": identifier, "collection_id": collection, "embedding": embedding, "document": document.page_content, "cmetadata": document.metadata}
+                    for document, embedding, identifier in zip(documents, embeddings, physical_ids, strict=True)
+                ]
+                if rows:
+                    conn.execute(insert(store.EmbeddingStore).values(rows).on_conflict_do_nothing(index_elements=["id"]))
+            returned = physical_ids
+        elif observer is None:
             returned = store.add_documents(documents, ids=physical_ids)
         else:
             texts = [document.page_content for document in documents]
@@ -341,7 +358,10 @@ class PgVectorStoreAdapter(BaseVectorStore):
             raise RuntimeError("Failed to update retrievable flag in PGVector.")
 
     def set_chunk_facts(self, *, document_uid: str, chunk_ids: List[str], facts: Mapping[str, Any]) -> None:
-        """Write the facts on exactly these published chunks, in one transaction."""
+        """Fence abandoned writers while applying exact published chunks in one transaction."""
+        revision = facts["retrieval_revision"]
+        if type(revision) is not int or revision < 1:
+            raise ValueError("A positive retrieval revision is required.")
         with self._engine.begin() as conn:
             updated = conn.execute(
                 text(
@@ -351,9 +371,10 @@ class PgVectorStoreAdapter(BaseVectorStore):
                     FROM langchain_pg_collection c
                     WHERE e.collection_id = c.uuid AND c.name = :collection
                       AND e.cmetadata ->> 'document_uid' = :doc_uid AND e.cmetadata ->> 'chunk_uid' = ANY(:ids)
+                      AND coalesce((e.cmetadata ->> 'retrieval_revision')::bigint, 0) <= :revision
                     """
                 ),
-                {"collection": self.collection_name, "doc_uid": document_uid, "ids": list(chunk_ids), "facts": json.dumps(dict(facts))},
+                {"collection": self.collection_name, "doc_uid": document_uid, "ids": list(chunk_ids), "facts": json.dumps(dict(facts)), "revision": revision},
             ).rowcount
             if updated != len(set(chunk_ids)):
                 raise RuntimeError("Published chunk inclusion was not fully applied.")

@@ -37,10 +37,14 @@ export function useFolderPicker(spaceId: string, initialFolder: string, options?
   );
 
   useEffect(() => {
+    let active = true;
     void load(ROOT_FOLDER);
     void open(initialFolder).then((found) => {
-      if (!found) setCurrent(ROOT_FOLDER);
+      if (active && !found) setCurrent(ROOT_FOLDER);
     });
+    return () => {
+      active = false;
+    };
   }, [initialFolder, load, open]);
 
   useEffect(() => {

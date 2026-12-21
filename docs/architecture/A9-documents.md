@@ -185,10 +185,14 @@ stores nothing and a retry never makes a second copy. A
 refusal of the domain is a `failed` status with its code (`forbidden`, `not_found`,
 `quota_exceeded`, `process_refused` with the process's reason…), and
 `content_changed` when what the card named changed since: its folder or parent and its
-name, and, for a deletion or a version, the version it removes or replaces. A decision the proposal no longer takes is a
+name, and, for a deletion or a version, the version it removes or replaces. Folder
+deletion also compares the live subtree identities, parents and names; a deliverable
+link compares the document it would replace. Both checks run in the domain write
+transaction, so a changed preview must be proposed again. A decision the proposal no longer takes is a
 `409` (`agent_action_expired`, `agent_action_closed`, `agent_action_done`,
-`agent_action_in_progress`, `conversation_deleted`). Deleting the conversation
-removes its proposals; the provenance written on a copy stays.
+`agent_action_in_progress`). Human reads and decisions require current conversation
+Read, including historical cards; a deleted conversation returns `404`. Deleting the
+conversation removes its proposals; the provenance written on a copy stays.
 
 ## Authority
 
@@ -220,6 +224,8 @@ write decision is a separate Control Plane permission evaluation before that tra
 contain at most 200, with folders first, name/date/size sorting and an identity
 tie-breaker. Folders have no aggregate size and use name order for size sorting.
 Search is a literal case-insensitive substring over the whole current directory.
+The deliverable picker uses the same paged listing to search source documents across
+the authorized space, with folder paths only for the returned page.
 Separate requests are live views; concurrent changes can shift offset boundaries.
 
 Folder creation/rename stores labels in NFC without surrounding whitespace, then
@@ -278,9 +284,15 @@ command. That command is in nobody's name: the move was already authorized, so t
 mover losing Write does not strand it.
 
 Every inclusion command ends. The commit wakes the processing dispatcher, which
-delivers every unconfirmed command and visits it again until it ends
-(`dispatch::Retrievals`); the workflow id is the command's id and SQL fences the
-writer, so a lost delivery only delays the document's return to search. A run that
+leases bounded batches of due commands alongside ingestion
+(`dispatch::deliver_retrievals`). SQL retains the delivery cadence across replicas
+and restarts; the workflow id is the command's id and SQL fences the writer.
+Each command also increments the document's `retrieval_revision`: the vector
+store applies inclusion and placement only over older or equal revisions and verifies
+the revision with the facts. An abandoned writer cannot overwrite a later confirmed
+command. Corpus reconstruction inserts missing immutable chunks without replacing
+existing IDs, preserving subsequent projections even if an old rebuild resumes.
+A lost delivery only delays the document's return to search. A run that
 failed is started again after a delay that doubles each time, up to 30 minutes. A
 command the worker can never apply (an uncertain writer, a projection that does not
 verify, an author who lost Write) is abandoned: it ends `failed`, the document stays

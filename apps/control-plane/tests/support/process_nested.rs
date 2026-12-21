@@ -3,6 +3,7 @@
 //! Work nested in phases, end to end: its folders and Wiki pages, the element an
 //! agent reads, a leaf divided into activities, and the storage of an earlier
 //! format brought forward once.
+use super::process::apply_body;
 use super::support::{IdentityServer, request, request_with_headers};
 use control_plane::{
     api::{AppState, routes},
@@ -468,7 +469,7 @@ async fn process_nested_work_is_laid_out_and_read_by_agents() {
         "editor",
         "POST",
         format!("{instance}/apply"),
-        json!({"base_revision": saved.1["draft_revision"], "create_agents": []}),
+        apply_body(&preview.1),
     )
     .await;
     assert_eq!(applied.0, 200, "{applied:?}");
@@ -801,12 +802,8 @@ async fn process_storage_from_before_nested_work_moves_forward_once() {
     // The process still reads, and its next application completes the leaf phase.
     let read = call("GET", instance.clone(), Value::Null).await;
     assert_eq!(read.0, 200, "{read:?}");
-    let applied = call(
-        "POST",
-        format!("{instance}/apply"),
-        json!({"base_revision": read.1["draft_revision"], "create_agents": []}),
-    )
-    .await;
+    let preview = call("POST", format!("{instance}/apply/preview"), Value::Null).await;
+    let applied = call("POST", format!("{instance}/apply"), apply_body(&preview.1)).await;
     assert_eq!(applied.0, 200, "{applied:?}");
     let submit = &applied.1["folders"]["work"]["submit"];
     assert_eq!(submit["folder_id"], work["submit"]["folder_id"], "{submit}");
@@ -875,4 +872,323 @@ async fn process_storage_from_before_nested_work_moves_forward_once() {
         .await
         .unwrap();
     assert_eq!(revisions().await, after, "a second start changes nothing");
+}
+
+/// Finishing one leaf must retain the page created in the same action for another
+/// leaf started by a deposited document; replaying the action creates nothing twice.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_action_preserves_new_pages_with_follow_up() {
+    let pool = super::environment::database::database().await;
+    let (org, team, project) = spaces(&pool).await;
+    let identity = IdentityServer::start().await;
+    let app = app(&pool, &identity).await;
+    let instance = format!("/spaces/{project}/process");
+    let call = |method: &'static str, path: String, body: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some("editor"), method, &path, body).await }
+    };
+    let associated = call(
+        "POST",
+        instance.clone(),
+        json!({"source": {"yaml": NESTED}}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+    let started = call(
+        "POST",
+        format!("{instance}/actions"),
+        json!({"request_id": Uuid::new_v4(), "action": "start_activity", "target": "review",
+            "expected_state_revision": associated.1["state_revision"]}),
+    )
+    .await;
+    assert_eq!(started.0, 200, "{started:?}");
+    let review = started.1["wiki_pages"]["work"]["review"].clone();
+    sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0)")
+        .bind(org).bind(team).execute(&pool).await.unwrap();
+    sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'architecture.pdf','editor',$4,'source')")
+        .bind(Uuid::new_v4()).bind(project)
+        .bind(uuid(&associated.1["folders"]["work"]["architecture"]["deliverables_folder_id"]))
+        .bind(team).execute(&pool).await.unwrap();
+    let action = json!({"request_id": Uuid::new_v4(), "action": "finish_activity", "target": "review",
+        "expected_state_revision": started.1["state_revision"]});
+    let finished = call("POST", format!("{instance}/actions"), action.clone()).await;
+    assert_eq!(finished.0, 200, "{finished:?}");
+    let pages = &finished.1["wiki_pages"]["work"];
+    assert_eq!(pages["review"], review);
+    assert!(pages["architecture"].is_string(), "{pages}");
+    assert_eq!(
+        page(&pool, project, &pages["architecture"]).await.1,
+        Some(uuid(&pages["solution"]))
+    );
+    let text = page(&pool, project, &review).await.2;
+    assert_eq!(text.matches("Terminée le").count(), 1, "{text}");
+    let counts = || async {
+        sqlx::query_as::<_, (i64, i64)>(
+            "select (select count(*) from wiki_page where space_id = $1),
+                    (select count(*) from wiki_revision where space_id = $1)",
+        )
+        .bind(project)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    let before = counts().await;
+    let replayed = call("POST", format!("{instance}/actions"), action).await;
+    assert_eq!(replayed.0, 200, "{replayed:?}");
+    assert_eq!(replayed.1["wiki_pages"], finished.1["wiki_pages"]);
+    assert_eq!(counts().await, before);
+    // Opening the newly mapped page must reuse it, not recover an orphan or add a revision.
+    let opened = call(
+        "POST",
+        format!("{instance}/activities/architecture/page"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(opened.0, 200, "{opened:?}");
+    assert_eq!(opened.1["wiki_pages"], finished.1["wiki_pages"]);
+    assert_eq!(counts().await, before);
+}
+
+/// Distinct checkpoint keys retain distinct folders and documents despite equal
+/// human names, including on preview, reapplication and agent reads.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_homonymous_checkpoints_keep_distinct_folders() {
+    for reversed in [false, true] {
+        let pool = super::environment::database::database().await;
+        let (org, team, project) = spaces(&pool).await;
+        let identity = IdentityServer::start().await;
+        let app = app(&pool, &identity).await;
+        let instance = format!("/spaces/{project}/process");
+        let call = |method: &'static str, path: String, body: Value| {
+            let app = app.clone();
+            let identity = &identity;
+            async move { request(&app, identity, Some("editor"), method, &path, body).await }
+        };
+        let yaml = NESTED.replace(
+        "  - { key: go, name: Go, needs: [frame], by: lead }",
+        "  - { key: go, name: Review, needs: [frame], deliverables: [{key: first_minutes, name: Minutes}] }\n  - { key: other, name: Review, needs: [frame], deliverables: [{key: other_minutes, name: Minutes}] }",
+    );
+        let associated = call("POST", instance.clone(), json!({"source": {"yaml": yaml}})).await;
+        assert_eq!(associated.0, 201, "{associated:?}");
+        let folders = associated.1["folders"]["checkpoints"].clone();
+        assert_ne!(folders["go"], folders["other"], "{folders}");
+        assert_eq!(folder(&pool, project, &folders["go"]).await.0, "Review");
+        assert_eq!(
+            folder(&pool, project, &folders["other"]).await.0,
+            "Review (2)"
+        );
+        sqlx::query("insert into storage_budget(space_id,scope,limit_bytes,used_bytes,reserved_bytes) values($1,'organization_total',100,0,0),($2,'local',100,0,0)")
+        .bind(org).bind(team).execute(&pool).await.unwrap();
+        let documents = [("go", Uuid::new_v4()), ("other", Uuid::new_v4())];
+        for (key, document) in documents {
+            sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'minutes.pdf','editor',$4,'source')")
+            .bind(document).bind(project).bind(uuid(&folders[key])).bind(team).execute(&pool).await.unwrap();
+        }
+        // Reordering homonyms must not let the first one claim the other's folder.
+        let mut reordered: serde_yaml_ng::Value = serde_yaml_ng::from_str(&yaml).unwrap();
+        if reversed {
+            reordered["checkpoints"]
+                .as_sequence_mut()
+                .unwrap()
+                .reverse();
+        }
+        let saved = call(
+            "PUT",
+            format!("{instance}/draft"),
+            json!({"yaml": serde_yaml_ng::to_string(&reordered).unwrap(),
+            "base_revision": associated.1["draft_revision"]}),
+        )
+        .await;
+        assert_eq!(saved.0, 200, "{saved:?}");
+        let preview = call("POST", format!("{instance}/apply/preview"), Value::Null).await;
+        assert_eq!(preview.0, 200, "{preview:?}");
+        assert_eq!(preview.1["corpus"]["folders_created"], 0);
+        assert_eq!(preview.1["corpus"]["folders_renamed"], 0);
+        let applied = call("POST", format!("{instance}/apply"), apply_body(&preview.1)).await;
+        assert_eq!(applied.0, 200, "{applied:?}");
+        assert_eq!(applied.1["folders"]["checkpoints"], folders);
+        let session = conversation(&pool, project, "editor").await;
+        let state = tool(
+            &app,
+            &identity,
+            "editor",
+            project,
+            session,
+            "read_process_state",
+            json!({}),
+        )
+        .await;
+        for (key, document) in documents {
+            let checkpoint = state["checkpoints"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|c| c["key"] == key)
+                .unwrap();
+            let held = &checkpoint["deliverables_folder"];
+            assert_eq!(held["id"], folders[key]);
+            assert_eq!(
+                held["documents"],
+                json!([{"id": document, "name": "minutes.pdf"}])
+            );
+            let element = tool(
+                &app,
+                &identity,
+                "editor",
+                project,
+                session,
+                "read_process_element",
+                json!({"key": key}),
+            )
+            .await;
+            assert_eq!(element["deliverables_folder"], *held);
+        }
+
+        // Renaming one homonym does not renumber the other, in either YAML order.
+        let renamed_checkpoint = reordered["checkpoints"]
+            .as_sequence_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|checkpoint| checkpoint["key"].as_str() == Some("go"))
+            .unwrap();
+        renamed_checkpoint["name"] = serde_yaml_ng::Value::String("Approval".into());
+        let saved = call(
+            "PUT",
+            format!("{instance}/draft"),
+            json!({"yaml": serde_yaml_ng::to_string(&reordered).unwrap(),
+            "base_revision": applied.1["draft_revision"]}),
+        )
+        .await;
+        assert_eq!(saved.0, 200, "{saved:?}");
+        for expected_renames in [1, 0] {
+            let preview = call("POST", format!("{instance}/apply/preview"), Value::Null).await;
+            assert_eq!(preview.0, 200, "{preview:?}");
+            assert_eq!(preview.1["corpus"]["folders_created"], 0);
+            assert_eq!(
+                preview.1["corpus"]["folders_renamed"], expected_renames,
+                "reverse={reversed}: {preview:?}"
+            );
+            let before = [
+                folder(&pool, project, &folders["go"]).await,
+                folder(&pool, project, &folders["other"]).await,
+            ];
+            let applied = call("POST", format!("{instance}/apply"), apply_body(&preview.1)).await;
+            assert_eq!(applied.0, 200, "{applied:?}");
+            assert_eq!(applied.1["folders"]["checkpoints"], folders);
+            let after = [
+                folder(&pool, project, &folders["go"]).await,
+                folder(&pool, project, &folders["other"]).await,
+            ];
+            assert_eq!(
+                before
+                    .iter()
+                    .zip(&after)
+                    .filter(|(old, new)| old != new)
+                    .count(),
+                expected_renames,
+                "reverse={reversed}"
+            );
+            assert_eq!(after[0].0, "Approval");
+            assert_eq!(after[1].0, "Review (2)");
+        }
+    }
+}
+
+/// Human waiting changes neither revision nor snapshot: roles, corpus and document
+/// derived work must each be reviewed again before applying the same draft.
+#[tokio::test]
+#[ignore = "needs disposable Postgres"]
+async fn process_apply_requires_the_reviewed_state_and_consequences() {
+    let pool = super::environment::database::database().await;
+    let (_, team, project) = spaces(&pool).await;
+    let identity = IdentityServer::start().await;
+    let app = app(&pool, &identity).await;
+    let call = |method: &'static str, path: String, body: Value| {
+        let app = app.clone();
+        let identity = &identity;
+        async move { request(&app, identity, Some("editor"), method, &path, body).await }
+    };
+    let instance = format!("/spaces/{project}/process");
+    let associated = call(
+        "POST",
+        instance.clone(),
+        json!({"source": {"yaml": NESTED}, "role_assignments": {"lead": ["editor"]}}),
+    )
+    .await;
+    assert_eq!(associated.0, 201, "{associated:?}");
+    let draft = NESTED.replace(
+        "          - key: costing\n            name: Costing\n            required: false\n",
+        "",
+    );
+    let saved = call(
+        "PUT",
+        format!("{instance}/draft"),
+        json!({"yaml": draft, "base_revision": associated.1["draft_revision"]}),
+    )
+    .await;
+    assert_eq!(saved.0, 200, "{saved:?}");
+    let preview = call("POST", format!("{instance}/apply/preview"), Value::Null).await;
+    assert_eq!(preview.0, 200, "{preview:?}");
+    let roles = call(
+        "PUT",
+        format!("{instance}/roles"),
+        json!({"role_assignments": {"lead": []}}),
+    )
+    .await;
+    assert_eq!(roles.0, 200, "{roles:?}");
+    let refused = call("POST", format!("{instance}/apply"), apply_body(&preview.1)).await;
+    assert_eq!(refused.0, 409, "{refused:?}");
+
+    let preview = call("POST", format!("{instance}/apply/preview"), Value::Null).await;
+    let frame = uuid(&associated.1["folders"]["work"]["frame"]["folder_id"]);
+    sqlx::query("update folder set name = 'Manual title' where id = $1")
+        .bind(frame)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let refused = call("POST", format!("{instance}/apply"), apply_body(&preview.1)).await;
+    assert_eq!(refused.0, 409, "{refused:?}");
+    let preview = call("POST", format!("{instance}/apply/preview"), Value::Null).await;
+    assert_eq!(preview.0, 200, "{preview:?}");
+
+    // Filing starts work without a process action or a state_revision increment.
+    let document = Uuid::new_v4();
+    let folder = uuid(&associated.1["folders"]["work"]["costing"]["deliverables_folder_id"]);
+    sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'Cost estimate','editor',$4,'source')")
+        .bind(document).bind(project).bind(folder).bind(team).execute(&pool).await.unwrap();
+    let refused = call("POST", format!("{instance}/apply"), apply_body(&preview.1)).await;
+    assert_eq!(refused.0, 409, "{refused:?}");
+    let refreshed = call("POST", format!("{instance}/apply/preview"), Value::Null).await;
+    assert_eq!(refreshed.1["state_revision"], preview.1["state_revision"]);
+    assert_ne!(refreshed.1["plan"], preview.1["plan"]);
+    assert!(
+        refreshed.1["plan"]["to_confirm"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["rule"] == "activity_removed_with_work" && c["target"] == "costing")
+    );
+    let applied = call(
+        "POST",
+        format!("{instance}/apply"),
+        apply_body(&refreshed.1),
+    )
+    .await;
+    assert_eq!(applied.0, 200, "{applied:?}");
+    let replay = call(
+        "POST",
+        format!("{instance}/apply"),
+        apply_body(&refreshed.1),
+    )
+    .await;
+    assert_eq!(
+        replay.0, 409,
+        "a stale application cannot execute twice: {replay:?}"
+    );
+    let kept: bool = sqlx::query_scalar("select exists(select 1 from document where id = $1 and folder_id = $2 and deletion_id is null)")
+        .bind(document).bind(folder).fetch_one(&pool).await.unwrap();
+    assert!(kept);
 }

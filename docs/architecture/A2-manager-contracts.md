@@ -116,8 +116,6 @@ malformed comment and a stale table.
 | 1. Immutability | `agent_action` | `agent_action_lifecycle` / `protect_agent_action` | BEFORE INSERT OR UPDATE / ROW | a proposal starts undecided, never changes, and each execution is one new attempt |
 | 1. Immutability | `agent_instance` | `agent_definition` / `protect_agent_definition` | BEFORE INSERT OR UPDATE / ROW | agent identity, placement and creation provenance; edit attribution |
 | 1. Immutability | `application` | `application_identity` / `preserve_application_identity` | BEFORE UPDATE / ROW | application UUID, logical name and owning organization |
-| 1. Immutability | `business_process_workspace` | `business_process_workspace_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | workspace identity remains unchanged; every update advances revision |
-| 1. Immutability | `business_process_workspace_decision` | `business_process_workspace_decision_immutable` / `protect_business_process_workspace` | BEFORE UPDATE / ROW | authenticated workspace decisions cannot be rewritten |
 | 1. Immutability | `document` | `document_copy_frozen` / `forbid_document_copy_change` | BEFORE UPDATE / ROW | published Wiki and marketplace copies keep their bytes until retirement |
 | 1. Immutability | `document_content` | `document_content_immutable` / `protect_document_content` | BEFORE UPDATE / ROW | content bytes, publication and replacement; no current-content cleanup |
 | 1. Immutability | `document_processing` | `document_processing_identity` / `protect_processing_identity` | BEFORE UPDATE / ROW | processing identity and terminal outcome |

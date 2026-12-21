@@ -11,7 +11,7 @@ records the agreed responsibilities and enforcement gaps.
 | Id | Invariant | Held by |
 | --- | --- | --- |
 | I1 | An organization is a root, a team's parent is an organization, a project's parent is a collective team. Kind `personal` requires an owner and no parent. Sibling names and organization names are unique. | `domain::check_parent`, `space_personal_identity`, `spaces` under the organization lock, organization-name index |
-| I2 | Placement is immutable: a space's kind, owner and links, a folder's space, parent and path, a document's space and folder. Names may change; the authorized deletion lifecycle removes retired space links. | SQL placement triggers; placement and direct roles committed atomically |
+| I2 | A space's kind, owner and hierarchy links are immutable. Folders and documents stay in their space; permitted drive moves commit the new placement and required search re-projection commands together. Names may change; the authorized deletion lifecycle removes retired space links. | SQL placement constraints and triggers; organization-guarded mutations |
 | I3 | A document's folder, and a sub-folder's parent, belong to the same space. | composite foreign keys |
 | I4 | Holding a role on a collective child space requires direct membership of its parent. Personal-space access requires current membership of an active organization, team or project in the same organization. | `spaces`, organization lock and transaction-local checks |
 | I5 | Role and SQL mutations cannot publish a decision invalidated by an earlier successful revocation. External operations are authorized at dispatch. | transaction-local checks; shared organization lock for content and exclusive lock for governance, held through commit |

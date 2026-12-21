@@ -16,12 +16,13 @@ from knowledge_flow_worker.features.manager_processing.client import ManagerErro
 from knowledge_flow_worker.features.manager_processing.contracts import Descriptor
 
 
-def _placement(descriptor: Descriptor) -> dict[str, str]:
-    """Placement is immutable in Control Plane SQL, so values written here stay true."""
-    placement = {
+def _placement(descriptor: Descriptor) -> dict[str, str | int]:
+    """Initialize manager-owned placement and revision; processing excludes concurrent moves."""
+    placement: dict[str, str | int] = {
         "organization_id": str(descriptor.organization_id),
         "space_id": str(descriptor.space_id),
         "session_id": str(descriptor.session_id) if descriptor.session_id is not None else "",
+        "retrieval_revision": 0,
     }
     if descriptor.folder_path is not None:
         placement["folder_path"] = descriptor.folder_path

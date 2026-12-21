@@ -117,17 +117,6 @@ const wikiTags = (_result: unknown, _error: unknown, { spaceId }: { spaceId: str
   { type: "Wiki" as const, id: spaceId },
 ];
 
-const wikiConfirmationTags = (
-  result: { organizes_project: boolean } | undefined,
-  error: unknown,
-  args: { spaceId: string },
-) => [
-  ...wikiTags(result, error, args),
-  ...(result?.organizes_project
-    ? [{ type: "Workspace" as const, id: args.spaceId }, { type: "Folders" as const }]
-    : []),
-];
-
 // One memory per agent instance; a change from the chat card or the agent form
 // refreshes both.
 const agentMemoryTags = (_result: unknown, _error: unknown, { agentInstanceId }: { agentInstanceId: string }) => [
@@ -253,8 +242,8 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "TeamDirectory",
     "SpaceMembers",
     "MySpaces",
+    "OrganizationRegistry",
     "SpaceAccess",
-    "Workspace",
     "Folders",
     "Documents",
     "DocumentUploads",
@@ -619,26 +608,6 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: mcpInvalidates,
       extraOptions: { retryUnauthorized: false },
     },
-    bpWorkspace: {
-      providesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
-      keepUnusedDataFor: 0,
-    },
-    bpWorkspaceDefinitions: { providesTags: wikiTags },
-    bpApplyWorkspace: {
-      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }, "Wiki", "Folders"],
-      extraOptions: { retryUnauthorized: false },
-    },
-    bpResetWorkspace: {
-      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
-    },
-    bpUpdateWorkspace: {
-      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
-      extraOptions: { retryUnauthorized: false },
-    },
-    bpRecordWorkspaceDecision: {
-      invalidatesTags: (_result, _error, { spaceId }) => [{ type: "Workspace", id: spaceId }],
-      extraOptions: { retryUnauthorized: false },
-    },
     wikiAvailability: { providesTags: ["Wiki", "OrganizationCapabilities", "AgentTemplates"] },
     replaceSpaceCapabilityPolicy: {
       invalidatesTags: ["Wiki", "Applications", "SpaceCapabilityPolicies"],
@@ -657,8 +626,8 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     patchWikiPage: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     deleteWikiPage: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     restoreWikiRevision: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
-    acceptWikiProposal: { invalidatesTags: wikiConfirmationTags, extraOptions: { retryUnauthorized: false } },
-    submitWikiProposal: { invalidatesTags: wikiConfirmationTags, extraOptions: { retryUnauthorized: false } },
+    acceptWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
+    submitWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     withdrawWikiProposal: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     agentMemory: { providesTags: agentMemoryTags },
     rememberAgentMemoryNote: { invalidatesTags: agentMemoryTags, extraOptions: { retryUnauthorized: false } },
@@ -1228,6 +1197,18 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 2_000_000 };
       };
     },
+    organizationRegistry: { providesTags: ["OrganizationRegistry"] },
+    deleteSpace: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: [
+        "OrganizationRegistry",
+        "MySpaces",
+        "TeamDirectory",
+        "SpaceAccess",
+        "SpaceMembers",
+        "Marketplaces",
+      ],
+    },
     createOrganization: { extraOptions: { retryUnauthorized: false } },
     updateOrganization: {
       extraOptions: { retryUnauthorized: false },
@@ -1478,6 +1459,7 @@ export const {
   usePreflightMutation,
   useImportBlueprintMutation,
   useOrganizationRegistryQuery,
+  useDeleteSpaceMutation,
   useSearchOrganizationCandidatesQuery,
   useCreateOrganizationMutation,
   useGetOrganizationQuery,

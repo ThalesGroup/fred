@@ -1,7 +1,7 @@
 [project]
 name = "fred-capability-business-process"
 version = "5.0.0"
-description = "Fred document-grounded collaborative work organization capability."
+description = "Fred process authoring and project process capabilities."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 license = { text = "Apache-2.0" }
@@ -23,7 +23,6 @@ urls = { Homepage = "https://site.fredlab.dev", Repository = "https://github.com
 
 # Installing this package IS the registration (AGENT-CAPABILITY-RFC §4/§7).
 [project.entry-points."fred.capabilities"]
-business_process = "fred_capability_business_process.capability:BusinessProcessCapability"
 process_authoring = "fred_capability_business_process.process_authoring:ProcessAuthoringCapability"
 project_process = "fred_capability_business_process.project_process:ProjectProcessCapability"
 

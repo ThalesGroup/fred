@@ -6,6 +6,7 @@
 // Control Plane adds again as the newest version; the document keeps its identity.
 
 import { useRef, useState } from "react";
+import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
@@ -15,13 +16,18 @@ import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { formatBytes } from "@shared/utils/formatBytes";
 import { formatDateTime } from "@rework/utils/formatDateTime";
 import { downloadManagerDocument } from "@rework/features/imports/managerDocuments";
-import { writeRefusal } from "@rework/features/writeFailure";
 import {
-  useAddVersionMutation,
+  runManagerImport,
+  managerImportsSnapshot,
+  type ManagerDispatch,
+} from "@rework/features/imports/managerImportRun";
+import { useManagerImports } from "@rework/features/imports/useManagerImports";
+import { writeFailure, writeRefusal } from "@rework/features/writeFailure";
+import {
   useCopyVersionMutation,
   useVersionsQuery,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { DocumentVersion, UploadReceipt } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { DocumentVersion } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./DocumentVersionsDialog.module.css";
 
 const KEYS = "rework.resources.versions";
@@ -30,7 +36,7 @@ const KEYS = "rework.resources.versions";
 const LISTED = 50;
 
 export interface DocumentVersionsDialogProps {
-  document: { id: string; name: string };
+  document: { id: string; name: string; space_id: string; folder_id: string | null };
   /** Whether a version can be added or restored now: Write on the document's folder, and no
    * search inclusion change under way. Processing in flight does not hold it: a version
    * supersedes it. */
@@ -42,51 +48,85 @@ export function DocumentVersionsDialog({ document, canWrite, onClose }: Document
   const { t, i18n } = useTranslation();
   const { showSuccess, showError } = useToast();
   const versions = useVersionsQuery({ id: document.id }, { refetchOnMountOrArgChange: true });
-  const [addVersion, adding] = useAddVersionMutation();
+  const dispatch = useDispatch<ManagerDispatch>();
+  const [adding, setAdding] = useState(false);
   const [copyVersion, restoring] = useCopyVersionMutation();
   const [refusal, setRefusal] = useState<string>();
-  const busy = adding.isLoading || restoring.isLoading;
+  const { tasks } = useManagerImports(document.space_id);
+  const awaiting = tasks.some(
+    (task) =>
+      task.target?.id === document.id &&
+      task.stage === "upload" &&
+      (["pending", "running"].includes(task.state) || task.step === "uncertain"),
+  );
+  const busy = adding || restoring.isLoading || awaiting;
   const extension = document.name.includes(".") ? document.name.slice(document.name.lastIndexOf(".")) : "";
 
-  // One key per intent, a chosen file or a restore over the current version: retrying a
-  // failed one replays it, and a later intent, even the same choice again, gets its own.
-  const keys = useRef(new Map<File | string, string>());
-  const attempt = async (intent: File | string, write: (key: string) => Promise<UploadReceipt>, restored: boolean) => {
+  // Restoring over the current version is one intent until its receipt is confirmed.
+  const keys = useRef(new Map<string, string>());
+
+  const add = async (file: File) => {
+    if (!document.folder_id) return;
     setRefusal(undefined);
+    setAdding(true);
+    try {
+      const [receipt] = await runManagerImport(dispatch, document.space_id, [
+        {
+          file,
+          folderId: document.folder_id,
+          documentId: document.id,
+        },
+      ]);
+      if (receipt?.status !== "stored") {
+        const attempt = managerImportsSnapshot()
+          .slice()
+          .reverse()
+          .find(
+            (entry) =>
+              entry.documentId === document.id && entry.name === file.name.normalize("NFC") && entry.size === file.size,
+          );
+        setRefusal(writeFailure(receipt?.error_code ?? attempt?.error ?? "storage_unavailable", t));
+        return;
+      }
+      if (receipt.processing?.status === "failed") {
+        setRefusal(t(`${KEYS}.failed`));
+        return;
+      }
+      showSuccess({
+        summary: t(`${KEYS}.added`),
+        detail: ["pending", "running"].includes(receipt.processing?.status ?? "") ? t(`${KEYS}.processing`) : undefined,
+      });
+    } catch (error) {
+      setRefusal(writeRefusal(error, t));
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const restore = async (version: DocumentVersion) => {
+    const current = versions.currentData?.find((item) => item.current)?.id;
+    const intent = `${version.id}:${current}`;
     const key = keys.current.get(intent) ?? crypto.randomUUID();
     keys.current.set(intent, key);
+    setRefusal(undefined);
     try {
-      const receipt = await write(key);
+      const receipt = await copyVersion({
+        id: document.id,
+        "Idempotency-Key": key,
+        newVersion: { source_document_id: document.id, version_id: version.id, replaces: current },
+      }).unwrap();
       keys.current.delete(intent);
-      const pending = receipt.processing?.status === "pending" || receipt.processing?.status === "running";
+      if (receipt.processing?.status === "failed") {
+        setRefusal(t(`${KEYS}.failed`));
+        return;
+      }
       showSuccess({
-        summary: t(restored ? `${KEYS}.restored` : `${KEYS}.added`),
-        detail: pending ? t(`${KEYS}.processing`) : undefined,
+        summary: t(`${KEYS}.restored`),
+        detail: ["pending", "running"].includes(receipt.processing?.status ?? "") ? t(`${KEYS}.processing`) : undefined,
       });
     } catch (error) {
       setRefusal(writeRefusal(error, t));
     }
-  };
-
-  const add = (file: File) =>
-    attempt(
-      file,
-      (key) => addVersion({ id: document.id, "Idempotency-Key": key, fileUpload: { file } }).unwrap(),
-      false,
-    );
-
-  const restore = (version: DocumentVersion) => {
-    const current = versions.currentData?.find((item) => item.current)?.id;
-    return attempt(
-      `${version.id}:${current}`,
-      (key) =>
-        copyVersion({
-          id: document.id,
-          "Idempotency-Key": key,
-          newVersion: { source_document_id: document.id, version_id: version.id, replaces: current },
-        }).unwrap(),
-      true,
-    );
   };
 
   const download = (version: DocumentVersion) =>
@@ -130,7 +170,7 @@ export function DocumentVersionsDialog({ document, canWrite, onClose }: Document
         {busy && (
           <span role="status" className={styles.state}>
             <Spinner size={16} />
-            {t(`${KEYS}.adding`)}
+            {t(`${KEYS}.${awaiting ? "checking" : "adding"}`)}
           </span>
         )}
         {versions.isError && (

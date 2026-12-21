@@ -529,14 +529,18 @@ async fn person_names(state: &AppState, people: BTreeSet<String>) -> HashMap<Str
 async fn deliverables_folders(
     state: &AppState,
     opened: &Opened,
+    mapped: &super::ProcessFolders,
 ) -> AppResult<(BTreeMap<String, FolderRef>, BTreeMap<String, FolderRef>)> {
+    if mapped.work.is_empty() && mapped.checkpoints.is_empty() {
+        return Ok((BTreeMap::new(), BTreeMap::new()));
+    }
     let mut conn = state.pool.acquire().await?;
     let (folders, _) = corpus::live(
         &mut conn,
         opened.space.id,
         &opened.def,
-        &opened.row.folders,
-        &opened.row.wiki_pages,
+        mapped,
+        &Default::default(),
     )
     .await?;
     let ids: Vec<Uuid> = folders
@@ -544,36 +548,51 @@ async fn deliverables_folders(
         .values()
         .filter_map(|f| f.deliverables_folder_id)
         .chain(folders.checkpoints.values().copied())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
         .collect();
     // Its full path, as its cards show it, wherever the folder now sits.
     let paths = crate::db::folder_paths(&mut *conn, opened.space.id, &ids).await?;
-    let documents: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
-        "select folder_id, id, name from document where folder_id = any($1) and space_id = $2
-            and purpose = 'source' and session_id is null and deletion_id is null
-         order by name, id",
+    // Counts stay in SQL; only the first ten rows of each relevant folder leave it.
+    let rows: Vec<(Uuid, i64, Option<Uuid>, Option<String>)> = sqlx::query_as(
+        "select f.id, c.total, d.id, d.name from unnest($1::uuid[]) f(id)
+         cross join lateral (
+            select count(*) as total from document where folder_id = f.id and space_id = $2
+                and purpose = 'source' and session_id is null and deletion_id is null
+         ) c
+         left join lateral (
+            select id, name from document where folder_id = f.id and space_id = $2
+                and purpose = 'source' and session_id is null and deletion_id is null
+            order by name, id limit $3
+         ) d on true order by f.id, d.name, d.id",
     )
     .bind(&ids)
     .bind(opened.space.id)
+    .bind(LISTED_PER_FOLDER as i64)
     .fetch_all(&mut *conn)
     .await?;
     let mut held: BTreeMap<Uuid, Vec<DocumentRef>> = BTreeMap::new();
-    for (folder, id, document) in documents {
-        held.entry(folder).or_default().push(DocumentRef {
-            id,
-            name: name(&document),
-        });
+    let mut counts = BTreeMap::new();
+    for (folder, total, id, document) in rows {
+        counts.insert(folder, total);
+        if let (Some(id), Some(document)) = (id, document) {
+            held.entry(folder).or_default().push(DocumentRef {
+                id,
+                name: name(&document),
+            });
+        }
     }
-    let mut refer = |(key, id): (String, Uuid)| {
+    let refer = |(key, id): (String, Uuid)| {
         let path = paths.get(&id)?.clone();
-        let mut documents = held.remove(&id).unwrap_or_default();
-        let more = documents.len().saturating_sub(LISTED_PER_FOLDER);
-        documents.truncate(LISTED_PER_FOLDER);
+        let documents = held.get(&id).map(Vec::as_slice).unwrap_or_default();
+        let more =
+            (counts.get(&id).copied().unwrap_or_default() as usize).saturating_sub(documents.len());
         Some((
             key,
             FolderRef {
                 id,
                 path,
-                documents,
+                documents: documents.to_vec(),
                 more,
             },
         ))
@@ -582,13 +601,9 @@ async fn deliverables_folders(
         .work
         .into_iter()
         .filter_map(|(key, f)| Some((key, f.deliverables_folder_id?)))
-        .filter_map(&mut refer)
+        .filter_map(&refer)
         .collect();
-    let checkpoints = folders
-        .checkpoints
-        .into_iter()
-        .filter_map(&mut refer)
-        .collect();
+    let checkpoints = folders.checkpoints.into_iter().filter_map(refer).collect();
     Ok((work, checkpoints))
 }
 
@@ -605,7 +620,7 @@ struct Reading {
 }
 
 impl Reading {
-    async fn load(state: &AppState, bound: &Conversation) -> AppResult<Self> {
+    async fn load(state: &AppState, bound: &Conversation, wanted: Option<&str>) -> AppResult<Self> {
         let opened = open(state, bound).await?;
         let actor = bp::Actor {
             user: &bound.person,
@@ -614,29 +629,96 @@ impl Reading {
         };
         let view = bp::derive_view(&opened.def, &opened.row.state, &actor);
         let def = &opened.def;
+        let tree = def.tree();
+        let work = tree.work();
+        let checkpoints = tree.checkpoints();
+        // A targeted element only renders its own work/checkpoint and preceding checkpoints.
+        // Role guidance renders references, with no documents or decision recorders.
+        let (work_keys, checkpoint_keys): (BTreeSet<&str>, BTreeSet<&str>) = match wanted {
+            None => (
+                work.iter().map(|w| w.work.key.as_str()).collect(),
+                checkpoints.iter().map(|c| c.key.as_str()).collect(),
+            ),
+            Some(key) if key.starts_with("role:") => Default::default(),
+            Some(key) => {
+                if let Some(checkpoint) = tree.checkpoint(key) {
+                    (BTreeSet::new(), BTreeSet::from([checkpoint.key.as_str()]))
+                } else if let Ok(item) = find_work(&tree, key) {
+                    (
+                        BTreeSet::from([item.work.key.as_str()]),
+                        tree.checkpoints_behind(&item.work.key)
+                            .into_iter()
+                            .map(|c| c.key.as_str())
+                            .collect(),
+                    )
+                } else {
+                    Default::default()
+                }
+            }
+        };
         let input_documents = view
             .work
             .iter()
+            .filter(|w| work_keys.contains(w.key.as_str()))
             .flat_map(|w| &w.inputs)
             .filter_map(|input| input.document_id.as_deref());
         let ids: Vec<Uuid> = def
             .expected
             .iter()
+            .filter(|_| wanted.is_none())
             .map(|e| e.key.as_str())
-            .chain(def.tree().deliverables().map(|(_, d)| d.key.as_str()))
+            .chain(
+                work.iter()
+                    .filter(|w| work_keys.contains(w.work.key.as_str()))
+                    .flat_map(|w| &w.work.deliverables)
+                    .map(|d| d.key.as_str()),
+            )
+            .chain(
+                checkpoints
+                    .iter()
+                    .filter(|c| checkpoint_keys.contains(c.key.as_str()))
+                    .flat_map(|c| &c.deliverables)
+                    .map(|d| d.key.as_str()),
+            )
             .filter_map(|key| linked(&opened.row.state, key))
             .chain(input_documents.filter_map(|id| Uuid::parse_str(id).ok()))
             .collect();
-        let documents = document_names(state, opened.space.id, &ids).await?;
-        // Who recorded the decisions, by name when the directory knows them.
-        let people: BTreeSet<String> = view
-            .checkpoints
-            .iter()
-            .filter_map(|c| c.record.as_ref())
-            .map(|r| r.recorded_by.clone())
-            .collect();
-        let people = person_names(state, people).await;
-        let (work_folders, checkpoint_folders) = deliverables_folders(state, &opened).await?;
+        let documents = if ids.is_empty() {
+            BTreeMap::new()
+        } else {
+            document_names(state, opened.space.id, &ids).await?
+        };
+        let people = person_names(
+            state,
+            view.checkpoints
+                .iter()
+                .filter(|c| checkpoint_keys.contains(c.key.as_str()))
+                .filter_map(|c| c.record.as_ref())
+                .map(|r| r.recorded_by.clone())
+                .collect(),
+        )
+        .await;
+        let mapped = super::ProcessFolders {
+            work: opened
+                .row
+                .folders
+                .work
+                .iter()
+                .filter(|(k, _)| work_keys.contains(k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            checkpoints: opened
+                .row
+                .folders
+                .checkpoints
+                .iter()
+                .filter(|(k, _)| checkpoint_keys.contains(k.as_str()))
+                .map(|(k, v)| (k.clone(), *v))
+                .collect(),
+            ..Default::default()
+        };
+        let (work_folders, checkpoint_folders) =
+            deliverables_folders(state, &opened, &mapped).await?;
         Ok(Self {
             opened,
             view,
@@ -973,7 +1055,7 @@ fn linked(state: &bp::ProcessState, key: &str) -> Option<Uuid> {
 }
 
 async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<ProcessStateOut> {
-    let reading = Reading::load(state, bound).await?;
+    let reading = Reading::load(state, bound, None).await?;
     let def = reading.def();
     let tree = def.tree();
     let work = tree.work();
@@ -1034,10 +1116,10 @@ async fn read_element(
     bound: &Conversation,
     input: ReadProcessElement,
 ) -> AppResult<Element> {
-    let reading = Reading::load(state, bound).await?;
+    let wanted = input.key.trim();
+    let reading = Reading::load(state, bound, Some(wanted)).await?;
     let def = reading.def();
     let tree = def.tree();
-    let wanted = input.key.trim();
     if let Some(role) = wanted.strip_prefix("role:") {
         return def
             .role(role.trim())
@@ -1212,6 +1294,7 @@ async fn propose(
         ActionRequest::LinkDeliverable {
             deliverable_key: deliverable.key.clone(),
             document_id: input.document_id,
+            expected_document_id: current,
         },
         AgentActionPreview {
             link: Some(link),

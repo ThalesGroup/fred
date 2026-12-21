@@ -153,6 +153,36 @@ it("creates a visible, invitation-only project whose owners are also editors, th
   expect(h.navigate).toHaveBeenCalledWith("/team/project-1/agents");
 });
 
+it("creates for other owners and stays in the accessible parent", async () => {
+  await fill();
+  await click(button("clear"));
+  await click(button("add-carol"));
+  await click(button("rework.create"));
+  expect(h.create.mock.calls[0][0].createSpace.members).toEqual([{ user: "carol", roles: ["owner", "editor"] }]);
+  expect(h.associate).not.toHaveBeenCalled();
+  expect(h.navigate).not.toHaveBeenCalled();
+  expect(h.showSuccess).toHaveBeenCalledWith({ summary: "rework.projectCreation.created" });
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("explains the process write requirement before creation, without adding the creator", async () => {
+  await fill();
+  await act(async () => h.selectProcess?.("def-1"));
+  await click(button("clear"));
+  await click(button("add-carol"));
+  expect(body().textContent).toContain("rework.projectCreation.processNeedsCreator");
+  expect(button("rework.create").disabled).toBe(true);
+  await click(button("rework.create"));
+  expect(h.create).not.toHaveBeenCalled();
+  expect(h.associate).not.toHaveBeenCalled();
+  expect(body().querySelector("[data-pending]")?.getAttribute("data-pending")).toBe("carol");
+  await act(async () => h.selectProcess?.(""));
+  expect(button("rework.create").disabled).toBe(false);
+  await click(button("rework.create"));
+  expect(h.create).toHaveBeenCalledOnce();
+  expect(h.navigate).not.toHaveBeenCalled();
+});
+
 it("applies the chosen process with all its agents and no role filled", async () => {
   await fill();
   await act(async () => h.selectProcess?.("def-1"));

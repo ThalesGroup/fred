@@ -449,6 +449,13 @@ impl Checker<'_> {
         if value.trim().is_empty() {
             self.error(path.clone(), "empty_name", "A name is required.".into());
         }
+        if value.chars().any(char::is_control) {
+            self.error(
+                path.clone(),
+                "invalid_name",
+                "Names cannot contain control characters.".into(),
+            );
+        }
         self.text(path, value, None);
     }
 

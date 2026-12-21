@@ -315,19 +315,23 @@ async fn require_conversation<'e>(ex: impl sqlx::PgExecutor<'e>, row: &Row) -> A
 
 /// Locks an acceptable proposal of a live conversation and starts its attempt in `tx`;
 /// none when it is already done.
-async fn begin(tx: &mut PgConnection, person: &HumanActor, id: Uuid) -> AppResult<Option<Row>> {
-    let row = load(&mut *tx, person.uid(), id, true).await?;
+async fn begin(tx: &mut PgConnection, person: &HumanActor, row: &Row) -> AppResult<Option<Row>> {
+    // Refusal takes the conversation before the proposal; acceptance must do the same.
+    require_conversation(&mut *tx, row).await?;
+    let row = load(&mut *tx, person.uid(), row.id, true).await?;
     if !acceptable(&row)? {
         return Ok(None);
     }
-    require_conversation(&mut *tx, &row).await?;
     start(tx, &row).await.map(Some)
 }
 
 /// An execution that wrote nothing: its attempt starts and fails in one transaction.
 async fn fail(state: &AppState, person: &HumanActor, id: Uuid, failure: Failure) -> AppResult<()> {
-    let mut tx = state.pool.begin().await?;
-    let Some(started) = begin(&mut tx, person, id).await? else {
+    let row = load(&state.pool, person.uid(), id, false).await?;
+    let mut tx =
+        crate::sessions::lock_owner(&state.pool, person.uid(), row.space_id, row.session_id)
+            .await?;
+    let Some(started) = begin(&mut tx, person, &row).await? else {
         return Ok(());
     };
     let ended = finish(&mut *tx, &started, Err(failure)).await?;
@@ -339,6 +343,57 @@ async fn fail(state: &AppState, person: &HumanActor, id: Uuid, failure: Failure)
 /// What the card named is still as it was proposed: the person decided on that state.
 /// One gone since is not found; one changed refuses with `content_changed`.
 async fn unchanged(conn: &mut PgConnection, row: &Row) -> AppResult<()> {
+    match &row.request.0 {
+        ActionRequest::FolderDelete { folder_id, subtree } => {
+            // The deletion owner holds the exclusive organization lock: no child can
+            // enter, leave or be renamed between this comparison and retirement.
+            let current: Vec<(Uuid, Option<Uuid>, String)> = sqlx::query_as(
+                "with recursive subtree as (
+                    select id, parent_id, name from folder where id = $1 and deletion_id is null
+                    union all select f.id, f.parent_id, f.name from folder f
+                    join subtree p on f.parent_id = p.id where f.deletion_id is null
+                 ) select id, parent_id, name from subtree order by id",
+            )
+            .bind(folder_id)
+            .fetch_all(&mut *conn)
+            .await?;
+            if &current != subtree {
+                return Err(super::content_changed());
+            }
+        }
+        ActionRequest::LinkDeliverable {
+            deliverable_key,
+            expected_document_id,
+            ..
+        } => {
+            // Hold the process row until act commits; unrelated process actions do
+            // not invalidate this card, but replacing the link shown on it does.
+            let state: Json<fred_business_process::process::ProcessState> = sqlx::query_scalar(
+                "select state from process_instance where space_id = $1 for update",
+            )
+            .bind(row.space_id)
+            .fetch_optional(&mut *conn)
+            .await?
+            .ok_or(AppError::NotFound)?;
+            let linked = state
+                .deliverables
+                .get(deliverable_key)
+                .and_then(|d| d.document_id.as_deref())
+                .and_then(|id| Uuid::parse_str(id).ok());
+            let current: Option<Uuid> = sqlx::query_scalar(
+                "select id from document where id = $1 and space_id = $2
+                 and purpose = 'source' and session_id is null and deletion_id is null",
+            )
+            .bind(linked)
+            .bind(row.space_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+            if current != *expected_document_id {
+                return Err(super::content_changed());
+            }
+        }
+        _ => {}
+    }
     let preview = &row.preview.0;
     let state: Option<(bool, bool)> = match row.request.0.subject() {
         None => return Ok(()),
@@ -397,7 +452,7 @@ where
 
     async fn begin(&mut self, tx: &mut PgConnection) -> AppResult<()> {
         // Accepted twice at once: the first one wrote it, this one writes nothing.
-        let row = begin(tx, self.person, self.row.id)
+        let row = begin(tx, self.person, self.row)
             .await?
             .ok_or_else(|| conflict("agent_action_done", "This request was already carried out"))?;
         unchanged(tx, &row).await?;
@@ -451,11 +506,12 @@ pub(crate) async fn accept(
     id: Uuid,
     bearer: Option<&HeaderValue>,
 ) -> AppResult<AgentActionView> {
-    let row = reconcile(state, load(&state.pool, person.uid(), id, false).await?).await?;
+    let row = load(&state.pool, person.uid(), id, false).await?;
+    crate::sessions::require_owner(&state.pool, person.uid(), row.space_id, row.session_id).await?;
+    let row = reconcile(state, row).await?;
     if !acceptable(&row)? {
         return Ok(row.view());
     }
-    require_conversation(&state.pool, &row).await?;
     match execute(state, person, &row, bearer).await {
         Ok(()) => {}
         Err(Unwritten::Refused(failure)) => fail(state, person, id, failure).await?,
@@ -534,7 +590,7 @@ async fn execute(
                 .accept_document(pool, uid, *document_id, None, false, attempt)
                 .await?;
         }
-        ActionRequest::FolderDelete { folder_id } => {
+        ActionRequest::FolderDelete { folder_id, .. } => {
             let attempt = Attempt::new(person, row, async |_: &mut PgConnection, _: &_| {
                 Ok(AgentActionResult::default())
             });
@@ -545,6 +601,7 @@ async fn execute(
         ActionRequest::LinkDeliverable {
             deliverable_key,
             document_id,
+            ..
         } => {
             // The outcome names the link from the request and the preview.
             let attempt = Attempt::new(person, row, async |_: &mut PgConnection, _: &()| {
@@ -640,8 +697,10 @@ async fn transfer(
         .content
         .as_deref()
         .ok_or_else(crate::documents::unavailable)?;
-    let mut tx = state.pool.begin().await?;
-    let Some(row) = begin(&mut tx, person, row.id).await? else {
+    let mut tx =
+        crate::sessions::lock_owner(&state.pool, person.uid(), row.space_id, row.session_id)
+            .await?;
+    let Some(row) = begin(&mut tx, person, row).await? else {
         return Ok(());
     };
     if let Err(error) = unchanged(&mut tx, &row).await {
@@ -694,8 +753,12 @@ pub(crate) async fn refuse(
     person: &HumanActor,
     id: Uuid,
 ) -> AppResult<AgentActionView> {
-    reconcile(state, load(&state.pool, person.uid(), id, false).await?).await?;
-    let mut tx = state.pool.begin().await?;
+    let row = load(&state.pool, person.uid(), id, false).await?;
+    crate::sessions::require_owner(&state.pool, person.uid(), row.space_id, row.session_id).await?;
+    let row = reconcile(state, row).await?;
+    let mut tx =
+        crate::sessions::lock_owner(&state.pool, person.uid(), row.space_id, row.session_id)
+            .await?;
     let row = load(&mut *tx, person.uid(), id, true).await?;
     match row.status {
         Status::Failed if !row.retryable() => {}
@@ -734,11 +797,9 @@ pub(crate) async fn view(
     person: &HumanActor,
     id: Uuid,
 ) -> AppResult<AgentActionView> {
-    Ok(
-        reconcile(state, load(&state.pool, person.uid(), id, false).await?)
-            .await?
-            .view(),
-    )
+    let row = load(&state.pool, person.uid(), id, false).await?;
+    crate::sessions::require_owner(&state.pool, person.uid(), row.space_id, row.session_id).await?;
+    Ok(reconcile(state, row).await?.view())
 }
 
 #[cfg(test)]

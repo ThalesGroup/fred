@@ -26,6 +26,7 @@ jobs:
       frontend-packages: ${{ steps.changes.outputs.frontend-packages }}
       agentic: ${{ steps.changes.outputs.agentic }}
       deploy-chart: ${{ steps.changes.outputs.deploy-chart }}
+      control-plane: ${{ steps.changes.outputs.control-plane }}
       python-modules: ${{ steps.matrices.outputs.python-modules }}
       openapi-drift: ${{ steps.matrices.outputs.openapi-drift }}
     steps:
@@ -175,11 +176,14 @@ jobs:
               - 'libs/fred-core/**'
             control-plane:
               - 'apps/control-plane/**'
+              - 'libs/fred-business-process/**'
               - 'libs/fred-rust-agent/**'
               - 'libs/fred-rust-sdk/**'
               - 'libs/fred-wiki/**'
               - 'Cargo.toml'
               - 'Cargo.lock'
+              - 'scripts/makefiles/rust-*.mk'
+              - '.github/workflows/Check-pending-requests.yml'
             fred-sdk:
               - 'libs/fred-sdk/**'
             fred-runtime:
@@ -312,6 +316,45 @@ jobs:
             echo "python-modules=$python_modules"
             echo "openapi-drift=$openapi_drift"
           } | tee -a "$GITHUB_OUTPUT"
+
+  control-plane-tests:
+    name: Control Plane and Rust domain tests
+    runs-on: ubuntu-24.04
+    needs: detect-changes
+    if: needs.detect-changes.outputs.control-plane == 'true'
+    timeout-minutes: 45
+    env:
+      RUSTUP_TOOLCHAIN: '1.99.0'
+      PROTOC: /usr/bin/protoc
+      RUST_TEST_THREADS: '4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Install Rust and protobuf compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev postgresql-client
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+
+      - name: Check Control Plane and process library quality
+        run: |
+          make -C apps/control-plane code-quality
+          make -C libs/fred-business-process code-quality
+
+      - name: Run Rust unit and contract tests
+        run: cargo test --locked --workspace
+
+      - name: Prepare runtime migrations used by integration tests
+        uses: ./.github/actions/setup-python-env
+        with:
+          working-directory: libs/fred-runtime
+
+      - name: Run Control Plane integration and schema tests
+        # The existing target provisions disposable PostgreSQL and explicitly runs
+        # the ignored integration tests; an ordinary cargo test skips them.
+        run: make -C apps/control-plane test-integration
 
   # Job to run code quality checks on the affected Python modules
   code-quality:

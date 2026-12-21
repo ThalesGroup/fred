@@ -152,7 +152,6 @@ async def load_native_service_tools(
     space_id: str,
     session_id: str,
     credentials: OutboundCredentialProvider,
-    can_update_workspace: bool,
     service: str,
     server_id: str,
     language: str | None = None,
@@ -160,8 +159,8 @@ async def load_native_service_tools(
 ) -> tuple[BaseTool, ...]:
     """Use the server's schema, without a second Python business model or catalog.
 
-    `service` names the native Control Plane surface (`business-process`,
-    `process-assistant` for the process editor's assistant, `project-process`
+    `service` names the native Control Plane surface (`process-assistant` for the
+    process editor's assistant, `project-process`
     for agents working on their project's process, or `documents` for agents
     organizing the space's documents) and `server_id` the trusted service its
     tools are tagged with. A tool declaring `fred/proposes_action` pauses on the
@@ -171,8 +170,6 @@ async def load_native_service_tools(
     """
     grant = await credentials.credentials()
     parameters = {**grant.parameters, "session_id": session_id}
-    if grant.delegated:
-        parameters["can_update_workspace"] = str(can_update_workspace).lower()
     url = grant_query_url(
         f"{control_plane_url.rstrip('/')}/spaces/{quote(space_id, safe='')}/{service}/mcp",
         parameters,
