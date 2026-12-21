@@ -131,10 +131,7 @@ from fred_capability_ppt_filler.builder.plan import (
     zone_summary,
 )
 from fred_capability_ppt_filler.builder.render import RenderError, render_deck
-from fred_capability_ppt_filler.concurrency import (
-    HeavyJobSlot,
-    acquire_heavy_job_slot,
-)
+from fred_capability_ppt_filler.concurrency import HeavyJobSlot
 from fred_capability_ppt_filler.fill import (
     _BYTES_OVER,
     MAX_PREFETCHED_IMAGE_BYTES,
@@ -1955,9 +1952,7 @@ def build_builder_tools(
 
     async def _build(**kwargs: object) -> tuple[str, ToolInvocationResult]:
         async with build_lock:
-            if not acquire_heavy_job_slot():
-                return _error(_BUSY_MESSAGE)
-            slot = HeavyJobSlot()
+            slot = HeavyJobSlot(acquired=False)
             try:
                 return await _build_plan(slot, **kwargs)
             finally:
@@ -2067,6 +2062,8 @@ def build_builder_tools(
                 "No deck was built: every slide of the plan is empty. Write each slide's "
                 "content (title, bullets, items…) and call build_presentation again."
             )
+        if not slot.acquire():
+            return _error(_BUSY_MESSAGE)
         try:
             prefetched, library_hashes = await _prefetch_deck_images(
                 services, library, _image_ids(plan), base, identity.session_id, slot
