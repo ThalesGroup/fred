@@ -818,7 +818,8 @@ def _unknown_images(prefetched: Mapping[str, object]) -> set[str]:
     return {
         value
         for value, raw in prefetched.items()
-        if isinstance(raw, Exception) and not isinstance(raw, ImageBudgetError)
+        if isinstance(raw, Exception)
+        and not isinstance(raw, (ImageBudgetError, ImageLibraryUnavailable))
     }
 
 
