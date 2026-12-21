@@ -475,8 +475,8 @@ export function toThreadMessages(
 
     let traceMessages = msgs.filter((m) => isTraceChannel(m.channel) && !isPauseMetadata(m));
     const hasProgress = traceMessages.some(isCompletedAssistantProgress);
-    const activityAnchor = (rank: number) =>
-      hasProgress ? { activityAnchor: { assistantId: `${eid}:assistant`, rank } } : {};
+    const activityAnchor = (rank: number, pairedApproval = false) =>
+      hasProgress || pairedApproval ? { activityAnchor: { assistantId: `${eid}:assistant`, rank } } : {};
     const resolvedCallIds = new Set(
       traceMessages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_result" ? [p.call_id] : []))),
     );
@@ -486,6 +486,11 @@ export function toThreadMessages(
     const pairs = pairHitlHistory(msgs);
     for (const { request: hitlReqMsg, response: hitlRespMsg } of pairs) {
       const requestPart = hitlRequestPart(hitlReqMsg);
+      const pairedApproval = Boolean(
+        hitlRespMsg &&
+          requestPart?.stage === "tool_approval" &&
+          requestPart.pending_calls?.some((call) => call.tool_call_id && traceCallIds.has(call.tool_call_id)),
+      );
       const pairId = requestPart?.occurrence_id ?? String(hitlReqMsg.rank);
       const resumeStatus = !hitlRespMsg ? requestPart?.resume_status : undefined;
       const inactive = resumeStatus === "unavailable" || resumeStatus === "unknown";
@@ -524,7 +529,7 @@ export function toThreadMessages(
         result.push({
           id: `${eid}:hitl_req:${pairId}`,
           workGroupId,
-          ...activityAnchor(hitlReqMsg.rank),
+          ...activityAnchor(hitlReqMsg.rank, pairedApproval),
           role: "hitl_request",
           text: requestPart?.question ?? "",
           isStreaming: false,
@@ -557,7 +562,7 @@ export function toThreadMessages(
         result.push({
           id: `${eid}:hitl_resp:${pairId}`,
           workGroupId,
-          ...activityAnchor(hitlRespMsg.rank),
+          ...activityAnchor(hitlRespMsg.rank, pairedApproval),
           historyRanks: [hitlRespMsg.rank],
           role: "hitl_response",
           text:

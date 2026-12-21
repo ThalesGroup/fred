@@ -2200,7 +2200,8 @@ confirmed user-facing progress prose, displayed above the activity it closes.
 The progress messages persist with the
 original trace and history ranks. The exchange closes as a whole. Each user
 message followed by work then gets an independent **Work steps** disclosure.
-An ordinary clarification starts a segment. A confirmation stays with its call.
+An ordinary clarification starts a segment. A saved confirmation and its
+decision fold with the associated call even without a progress message.
 Consecutive messages with no work between them remain adjacent.
 On completion and manual collapse, the affected steps shrink over 300 ms
 and fade out over 200 ms. Manual expansion reverses the transition.

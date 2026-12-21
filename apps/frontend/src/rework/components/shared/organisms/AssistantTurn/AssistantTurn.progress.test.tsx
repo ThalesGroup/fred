@@ -625,9 +625,7 @@ describe("assistant progress messages", () => {
     expect(visibleProse()).toEqual(["Final reply."]);
   });
 
-  it("keeps saved confirmations between the progress messages that actually surround them", async () => {
-    const before = thought(1, "progress-before", "I need your confirmation.", true);
-    const after = thought(6, "progress-after", "The tool is approved. I will continue.", true);
+  function savedApproval() {
     const request = message(3, {
       role: "system",
       channel: "hitl_request",
@@ -648,6 +646,24 @@ describe("assistant progress messages", () => {
       channel: "hitl_response",
       parts: [{ type: "hitl_response", choice_id: "proceed" }],
     });
+    return { request, response };
+  }
+
+  it("folds a saved approval and its decision with the call even without progress prose", async () => {
+    const { request, response } = savedApproval();
+    const final = message(6, { parts: [{ type: "text", text: "Done." }] });
+    await render([user, call(2, "gated"), request, response, result(5, "gated"), final], false);
+    const cards = host.querySelectorAll("[data-historical-hitl]");
+    expect(cards).toHaveLength(2);
+    for (const card of cards) expect(card.closest("[hidden]")).not.toBeNull();
+    await act(async () => workToggles()[0].click());
+    for (const card of cards) expect(card.closest("[hidden]")).toBeNull();
+  });
+
+  it("keeps saved confirmations between the progress messages that actually surround them", async () => {
+    const before = thought(1, "progress-before", "I need your confirmation.", true);
+    const after = thought(6, "progress-after", "The tool is approved. I will continue.", true);
+    const { request, response } = savedApproval();
     const initial = [user, before, call(2, "gated"), request, response, result(5, "gated")];
     await render(initial, true);
     const [requestRow, responseRow] = host.querySelectorAll<HTMLElement>("[data-historical-hitl]");

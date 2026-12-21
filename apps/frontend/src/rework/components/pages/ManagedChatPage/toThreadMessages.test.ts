@@ -798,6 +798,7 @@ describe("toThreadMessages — open HITL gate rendering", () => {
 
     expect(rows.filter((row) => row.role === "hitl_request")).toHaveLength(1);
     expect(rows.filter((row) => row.role === "hitl_response").map((row) => row.text)).toEqual(["cancel"]);
+    expect(rows.some((row) => row.activityAnchor)).toBe(false);
   });
 
   it("recalls the gated tools and the decision on a tool approval reply", () => {
