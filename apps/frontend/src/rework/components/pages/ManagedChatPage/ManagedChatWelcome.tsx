@@ -25,7 +25,7 @@ import {
 import Icon from "@shared/atoms/Icon/Icon";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
-import { KeyCloakService } from "../../../../security/KeycloakService";
+import { displayGivenName } from "../../../../utils/displayUserName";
 import type { ManagedAgentInstanceSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./ManagedChatPage.module.scss";
 
@@ -108,7 +108,7 @@ export function ManagedChatWelcome({ agent }: { agent?: ManagedAgentInstanceSumm
   const { t } = useTranslation();
   const { agentIconName } = useFrontendProperties();
   const [{ firstName, time, variant }] = useState(() => {
-    const name = KeyCloakService.GetUserGivenName()?.trim();
+    const name = displayGivenName();
     const firstName = name && canUseWelcomeName("chat") ? name : undefined;
     const time = localWelcomeTime();
     return { firstName, time, variant: pickWelcomeVariant(t, time, getHomeGreetingUsedTime(), firstName) };
