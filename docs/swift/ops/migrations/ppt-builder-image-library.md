@@ -1,10 +1,9 @@
 ---
 schema: 1
 title: "Add an image library to the presentation builder"
-impact: none
+impact: minor
 configuration: none
 configuration_reason: "The library is uploaded from the UI and prepared by the existing capability preparation; no configuration key or default changes."
-no_action_reason: "Existing PowerPoint results stay current until the next validated agent save."
 ---
 ## Applicability
 

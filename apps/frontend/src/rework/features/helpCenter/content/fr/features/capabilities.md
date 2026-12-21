@@ -170,9 +170,10 @@ toujours la main.
 JPEG, PNG, SVG, WebP ou GIF dans les réglages de la fonctionnalité, puis
 enregistrez. La carte indique les fichiers ignorés et leur motif après
 préparation. Décrivez le picto ou l'image souhaitée dans votre demande de
-présentation : chaque image est décrite à la préparation, l'agent la trouve
-donc par ce qu'elle montre, en français ou en anglais. Le ZIP de
-l'agent est prioritaire. Un agent qui a son propre template sans ZIP n'a pas
+présentation : si un modèle de vision est disponible, chaque image est décrite
+à la préparation, l'agent la trouve donc par ce qu'elle montre, en français ou
+en anglais. Sinon, il la trouve par son nom de fichier. Le ZIP de l'agent est
+prioritaire. Un agent qui a son propre template sans ZIP n'a pas
 de bibliothèque d'entreprise. Un agent qui hérite de son template peut
 utiliser la bibliothèque de la plateforme. Le template et le ZIP partagent
 une limite totale de 64 Mio.
