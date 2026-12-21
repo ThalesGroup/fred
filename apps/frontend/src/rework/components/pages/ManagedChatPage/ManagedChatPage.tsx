@@ -129,7 +129,7 @@ type ActivePushDrawer =
   | { kind: "document-scope" }
   | { kind: "prompt-library" }
   | { kind: "debug" }
-  | { kind: "full-reasoning"; entryKey?: string }
+  | { kind: "full-reasoning"; entryKey: string }
   // Carries the turn's own stored text: the prompt is overwritten on edit
   // and gone once deleted, so it cannot be re-fetched by id.
   | { kind: "command-prompt"; text: string; command: string | null; promptName: string | null }
@@ -1016,9 +1016,6 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     />
   );
 
-  // Expert tooling, so it sits at the rail's foot rather than among the
-  // conversation's own panels. The full reasoning is for everyone — each block is
-  // already readable in the trace drawer. Debug also contains the owner sharing controls.
   // Stable identity: an inline arrow here would defeat ConversationThread's
   // memo and re-render the whole transcript on every composer keystroke.
   const openCommandPrompt = useCallback((turn: { text: string; command: CommandDescriptor; promptIndex?: number }) => {
@@ -1036,18 +1033,8 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     });
   }, []);
 
-  const footerLaunchers = [
-    {
-      key: "full-reasoning",
-      label: t("chatbot.fullReasoning.title"),
-      icon: "neurology" as const,
-      selected: activePushDrawer?.kind === "full-reasoning" && !activePushDrawer.entryKey,
-      onOpen: () =>
-        setActivePushDrawer((v) =>
-          v?.kind === "full-reasoning" && !v.entryKey ? null : { kind: "full-reasoning" as const },
-        ),
-    },
-    ...(isAdmin || chat.sessionId
+  const footerLaunchers =
+    isAdmin || chat.sessionId
       ? [
           {
             key: "debug",
@@ -1057,8 +1044,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
             onOpen: () => setActivePushDrawer((v) => (v?.kind === "debug" ? null : { kind: "debug" as const })),
           },
         ]
-      : []),
-  ];
+      : [];
 
   return (
     <TraceDrawerProvider value={traceDrawerApi}>

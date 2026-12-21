@@ -20,8 +20,8 @@ import { toolResultOk, type TraceEntry } from "../../../../utils/traceUtils";
 /** Trace rows open page-owned detail panels without mounting a drawer per row. */
 export interface TraceDrawerApi {
   openTrace: (entry: TraceEntry) => void;
-  /** Present while the reasoning panel is open. An absent entry key selects the conversation. */
-  reasoningScope?: { entryKey?: string };
+  /** One reasoning entry identifies the activity currently open in the panel. */
+  reasoningScope?: { entryKey: string };
   conversationMessages?: readonly ChatMessage[];
   attachmentNames?: ReadonlyMap<string, string>;
   loadCorpusDocumentName?: (uid: string) => Promise<string | undefined>;

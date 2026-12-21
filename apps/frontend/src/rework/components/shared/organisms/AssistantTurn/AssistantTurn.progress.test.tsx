@@ -250,7 +250,12 @@ describe("assistant progress messages", () => {
     await render(complete, false);
     expect(visibleProse()).toEqual(["Hello!"]);
     expect(workToggles()).toHaveLength(0);
-    expect(host.querySelector('[data-tour="chat-trace-activity"]')).toBeNull();
+    const direct = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="rework.chatTrace.openActivityReasoning"]',
+    )!;
+    expect(direct.textContent).toBe("rework.chatTrace.openActivityReasoning");
+    await act(async () => direct.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: start[1] });
     expect(host.textContent).not.toContain("Consider the question.");
     expect(fullReasoning(toThreadMessages(complete, false))[0].steps).toMatchObject([
       { kind: "reasoning", text: "Consider the question." },
@@ -291,6 +296,8 @@ describe("assistant progress messages", () => {
     let messages = upsertOne([...initial, provisional, partial], progress);
     messages = [...messages, second, nextThought];
     await render(messages, true);
+    expect(host.querySelectorAll('[data-trace-entry-key^="thought:"]')).toHaveLength(1);
+    expect(host.textContent).not.toContain("Plan the first read.");
     expect(toolRow("first")?.textContent).toContain("rework.chatTrace.toolStatus.running");
     expect(toolRow("first")?.textContent).not.toContain("rework.chatTrace.toolStatus.interrupted");
     expect(firstHeader.querySelector('[class*="activityLetter"]')).not.toBeNull();
@@ -305,16 +312,18 @@ describe("assistant progress messages", () => {
     expect(progressRows().map((row) => row.textContent)).toEqual([text]);
     expect(progressRows()[0].compareDocumentPosition(firstHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(progressRows()[0].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(host.textContent).not.toContain("Check the data before the next step.");
+    const preview = host.querySelector<HTMLButtonElement>('[data-trace-entry-key="thought:detail"]')!;
+    expect(preview.textContent).toBe("Check the data before the next step.");
     expect(firstHeader.querySelector('[class*="activityLetter"]')).toBeNull();
     expect(runningHeader.querySelector('[class*="activityLetter"]')).not.toBeNull();
     await act(async () => runningHeader.click());
-    expect(host.textContent).not.toContain("Check the data before the next step.");
-    const brains = host.querySelectorAll<HTMLButtonElement>(
+    expect(host.querySelector('[data-trace-entry-key="thought:detail"]')).toBe(preview);
+    expect(toolRow("second")!.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const links = host.querySelectorAll<HTMLButtonElement>(
       'button[aria-label="rework.chatTrace.openActivityReasoning"]',
     );
-    expect(brains).toHaveLength(2);
-    await act(async () => brains[1].click());
+    expect(links).toHaveLength(2);
+    await act(async () => links[1].click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: nextThought });
     expect(toolRow("first")).not.toBeNull();
     expect(host.querySelector('[data-trace-entry-key="tool:second"]')).not.toBeNull();
@@ -357,7 +366,7 @@ describe("assistant progress messages", () => {
     expect(host.querySelector('[class*="activityLetter"]')).toBeNull();
   });
 
-  it("folds every segment of a completed exchange after user clarifications", async () => {
+  it("folds each user-delimited segment independently once the exchange completes", async () => {
     const firstProgress = thought(3, "first-progress", "I found the notes.", true);
     const secondProgress = thought(7, "second-progress", "I will focus on October.", true);
     const clarification = message(4, {
@@ -380,11 +389,11 @@ describe("assistant progress messages", () => {
     expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October."]);
     const final = message(8, { parts: [{ type: "text", text: "Here are the October notes." }] });
     await render([...messages, final], false);
-    const [work] = workToggles();
-    expect(workToggles()).toHaveLength(1);
-    expect(work.getAttribute("aria-expanded")).toBe("false");
-    const controls = work.getAttribute("aria-controls")!.split(" ");
-    expect(controls).toHaveLength(2);
+    const [first, second] = workToggles();
+    expect(workToggles()).toHaveLength(2);
+    expect(first.id).not.toBe(second.id);
+    const controls = workToggles().map((button) => button.getAttribute("aria-controls")!);
+    expect(new Set(controls).size).toBe(2);
     expect(controls.every((id) => document.getElementById(id)?.hidden)).toBe(true);
     expect(visibleProse()).toEqual(["Here are the October notes."]);
     expect([...host.querySelectorAll("[data-user-message]")].map((row) => row.textContent)).toEqual([
@@ -392,16 +401,24 @@ describe("assistant progress messages", () => {
       "Focus on October",
     ]);
     const [, clarificationRow] = host.querySelectorAll("[data-user-message]");
-    expect(clarificationRow.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(work.compareDocumentPosition(progressRows().slice(-1)[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await act(async () => work.click());
+    expect(first.compareDocumentPosition(clarificationRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(clarificationRow.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(second.compareDocumentPosition(progressRows().slice(-1)[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => first.click());
+    expect(visibleProse()).toEqual(["I found the notes.", "Here are the October notes."]);
+    await act(async () => second.click());
     expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October.", "Here are the October notes."]);
     expect(progressRows()[0].compareDocumentPosition(clarificationRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(clarificationRow.compareDocumentPosition(progressRows()[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await act(async () => work.click());
+    await act(async () => first.click());
+    expect(visibleProse()).toEqual(["I will focus on October.", "Here are the October notes."]);
+    await act(async () => second.click());
     await render([...messages, final], false, secondProgress.rank);
-    expect(work.getAttribute("aria-expanded")).toBe("true");
-    expect(visibleProse()).toEqual(["I found the notes.", "I will focus on October.", "Here are the October notes."]);
+    expect(first.getAttribute("aria-expanded")).toBe("false");
+    expect(second.getAttribute("aria-expanded")).toBe("true");
+    expect(visibleProse()).toEqual(["I will focus on October.", "Here are the October notes."]);
+    await render([...messages, final], false, firstProgress.rank);
+    expect(visibleProse()).toEqual(["I found the notes.", "Here are the October notes."]);
   });
 
   it("disables folding steps immediately and keeps them open when a search interrupts the transition", async () => {
@@ -454,7 +471,7 @@ describe("assistant progress messages", () => {
     expect(visibleProse()).toEqual(["I checked the notes.", "First answer.", "November answer."]);
   });
 
-  it("places the work disclosure before a final reply even when all activity precedes the clarification", async () => {
+  it("keeps earlier work before the clarification and skips consecutive messages without work", async () => {
     const clarification = message(3, { role: "user", parts: [{ type: "text", text: "Focus on October" }] });
     await render(
       [
@@ -462,7 +479,8 @@ describe("assistant progress messages", () => {
         call(1, "first"),
         result(2, "first"),
         clarification,
-        message(4, { parts: [{ type: "text", text: "October notes." }] }),
+        message(4, { role: "user", parts: [{ type: "text", text: "Only the summary" }] }),
+        message(5, { parts: [{ type: "text", text: "October notes." }] }),
       ],
       false,
     );
@@ -470,7 +488,8 @@ describe("assistant progress messages", () => {
     const [, clarificationRow] = host.querySelectorAll("[data-user-message]");
     expect(workToggles()).toHaveLength(1);
     expect(work.getAttribute("aria-expanded")).toBe("false");
-    expect(clarificationRow.compareDocumentPosition(work) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(work.compareDocumentPosition(clarificationRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.querySelectorAll("[data-user-message]")).toHaveLength(3);
     expect(work.compareDocumentPosition(progressRows().slice(-1)[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await act(async () => work.click());
     expect(headers()[0].compareDocumentPosition(clarificationRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -510,9 +529,12 @@ describe("assistant progress messages", () => {
     await render(messages, true);
     expect(visibleProse()).toEqual(["I will focus on October."]);
     await render([...messages, final], false);
-    expect(workToggles()).toHaveLength(1);
+    expect(workToggles()).toHaveLength(2);
+    expect(workToggles()[1].getAttribute("aria-controls")!.split(" ")).toHaveLength(2);
     expect(visibleProse()).toEqual(["Final reply."]);
     await render([...messages, final], false, steeringReply.rank);
+    expect(workToggles()[0].getAttribute("aria-expanded")).toBe("false");
+    expect(workToggles()[1].getAttribute("aria-expanded")).toBe("true");
     expect(visibleProse()).toEqual(["I will focus on October.", "Final reply."]);
   });
 

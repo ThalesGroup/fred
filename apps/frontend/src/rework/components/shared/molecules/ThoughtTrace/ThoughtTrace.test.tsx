@@ -222,9 +222,10 @@ describe("ThoughtTrace", () => {
     expect(html).not.toContain("rework.chatTrace.phase.");
   });
 
-  it("shows a single brain action for the activity and keeps reasoning out of the expanded tool list", () => {
+  it("offers a text action for reasoning before tool rows without repeating the reasoning in history", () => {
     const html = renderToStaticMarkup(<ThoughtTrace messages={TRACE} alwaysExpanded activityMode done />);
-    expect(html.match(/data-icon="neurology"/g)).toHaveLength(1);
+    expect(html).not.toContain('data-icon="neurology"');
+    expect(html).toContain(">rework.chatTrace.openActivityReasoning</button>");
     expect(html).toContain('aria-label="rework.chatTrace.openActivityReasoning"');
     expect(html).not.toContain("I should list the tabular documents first");
     expect(html).not.toContain('aria-label="ok"');

@@ -100,21 +100,19 @@ qu'il vient de clôturer. Lorsque ses
 appels se terminent, un libellé court présente ses actions principales, par
 exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
-réponse finale est prête, un seul volet **Étapes de travail** juste au-dessus
-de la réponse regroupe les activités et leurs messages d'avancement, y compris
-le travail effectué avant une clarification. Le volet s'ouvre et se ferme
-en douceur. Vos précisions restent visibles. Dépliez **Étapes de travail**
-pour retrouver l'historique des activités.
+réponse finale est prête, chaque message suivi d'un travail a son propre
+volet **Étapes de travail**. Vous pouvez retrouver les activités et messages
+d'avancement avant ou après une précision en ouvrant le volet correspondant.
+Deux messages envoyés sans activité entre eux restent côte à côte.
 
-Si la réflexion est la seule activité, la réponse finale s'affiche sans le volet
-**Étapes de travail**. Le raisonnement reste accessible depuis la barre latérale.
+Pendant le travail, vous pouvez lire jusqu'à trois lignes du début du dernier
+raisonnement disponible sous l'activité en cours, même après un message
+d'avancement ou quand les outils sont dépliés. Sélectionnez cet aperçu pour
+ouvrir le panneau de droite. L'aperçu disparaît pendant la consultation de ce
+raisonnement et à la fin de la réponse.
 
-Jusqu'au premier message d'avancement, l'activité repliée affiche le début du
-dernier raisonnement disponible. Les trois premières lignes restent lisibles
-au fil de l'arrivée du texte. Sélectionnez l'aperçu pour ouvrir le raisonnement
-complet dans le panneau latéral. L'aperçu revient à la fermeture du panneau si
-l'activité reste en cours et repliée. Ensuite, les messages d'avancement prennent
-le relais.
+Si la réflexion est la seule activité, **Voir le raisonnement** ouvre le
+panneau directement, sans volet **Étapes de travail**.
 
 Lorsque plusieurs outils travaillent en parallèle, l'en-tête affiche
 uniquement le dernier outil démarré encore actif. Dépliez l'activité pour
@@ -136,11 +134,11 @@ repérer les extractions ciblées et les analyses d'images. Le crayon signale la
 création ou la modification d'un fichier. Sélectionnez un appel pour consulter
 sa requête, son résultat et sa durée d'exécution si elle est disponible.
 
-Si un raisonnement a été enregistré, l'icône cerveau à droite de la ligne
-d'activité permet de l'ouvrir dans le panneau de droite. Les appels associés y apparaissent en petit, dans
-l'ordre du raisonnement, avec leur état. Le panneau peut également s'ouvrir
-depuis l'icône de raisonnement complet dans la barre latérale pour consulter
-l'ensemble de la conversation.
+Si un raisonnement a été enregistré, dépliez l'activité et sélectionnez
+**Voir le raisonnement** au-dessus des appels. Le panneau présente les blocs
+dans l'ordre, avec les outils associés et leur état. **Masquer les reformulations**
+raccourcit les débuts de blocs qui répètent des phrases déjà affichées.
+La copie reprend le texte affiché. L'historique reste intact.
 
 Quand la réponse cite des pages web, dépliez **Sources** juste sous la réponse
 pour accéder aux liens. Les sources documentaires apparaissent ensuite, puis

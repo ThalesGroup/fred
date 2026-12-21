@@ -1268,24 +1268,20 @@ describe("ManagedChatPage restores a panel behind the conversation", () => {
   it.each([
     ["an admin", "team-1", true],
     ["a member of a shared team", "personal-team", false],
-  ])(
-    "offers %s full reasoning and owner sharing while preserving the raw debug permission",
-    (_label, activeTeamId, showRaw) => {
-      bootstrap.activeTeamId = activeTeamId;
-      try {
-        mount();
-        expect(rail.footerLaunchers.map((l) => l.key)).toEqual(["full-reasoning", "debug"]);
-        expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-show-raw")).toBe(
-          String(showRaw),
-        );
-        expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-sharing")).toBe("true");
-        // The glyph a reasoning row carries in the chain of thought.
-        expect(rail.footerLaunchers[0]).toMatchObject({ icon: "neurology" });
-      } finally {
-        bootstrap.activeTeamId = "team-1";
-      }
-    },
-  );
+  ])("offers %s owner sharing while preserving the raw debug permission", (_label, activeTeamId, showRaw) => {
+    bootstrap.activeTeamId = activeTeamId;
+    try {
+      mount();
+      expect(rail.footerLaunchers.map((l) => l.key)).toEqual(["debug"]);
+      expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-show-raw")).toBe(
+        String(showRaw),
+      );
+      expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-sharing")).toBe("true");
+      expect(rail.footerLaunchers[0]).toMatchObject({ icon: "bug_report" });
+    } finally {
+      bootstrap.activeTeamId = "team-1";
+    }
+  });
 
   it("drops a held request when the user leaves for another conversation", () => {
     mount();
@@ -1664,7 +1660,7 @@ describe("ManagedChatPage skill preview", () => {
       );
       act(() => skill!.click());
       expect(container.textContent).toContain("Compare alternatives");
-      act(() => rail.footerLaunchers.find((launcher) => launcher.key === "full-reasoning")!.onOpen());
+      act(() => rail.footerLaunchers.find((launcher) => launcher.key === "debug")!.onOpen());
       expect(container.textContent).not.toContain("Compare alternatives");
       chatValue.input = "/review ";
       act(() => root.render(<ManagedChatPage />));
@@ -1687,7 +1683,7 @@ describe("ManagedChatPage skill preview", () => {
 });
 
 describe("ManagedChatPage activity reasoning", () => {
-  it("opens the selected activity in the reasoning drawer and permits switching to the whole conversation", () => {
+  it("opens reasoning for the selected activity directly from chat without a rail shortcut", () => {
     const thought = {
       session_id: "session-1",
       exchange_id: "exchange-1",
@@ -1704,18 +1700,15 @@ describe("ManagedChatPage activity reasoning", () => {
     const root = createRoot(container);
     try {
       act(() => root.render(<ManagedChatPage />));
-      const brain = container.querySelector<HTMLButtonElement>(
+      const reasoningAction = container.querySelector<HTMLButtonElement>(
         'button[aria-label="rework.chatTrace.openActivityReasoning"]',
       )!;
-      expect(brain).not.toBeNull();
-      act(() => brain.click());
+      expect(reasoningAction).not.toBeNull();
+      act(() => reasoningAction.click());
       expect(container.querySelector('[data-testid="reasoning-panel"]')?.getAttribute("data-scope")).toBe(
         "thought:plan",
       );
-      act(() => rail.footerLaunchers.find((launcher) => launcher.key === "full-reasoning")!.onOpen());
-      expect(container.querySelector('[data-testid="reasoning-panel"]')?.getAttribute("data-scope")).toBe(
-        "conversation",
-      );
+      expect(rail.footerLaunchers.some((item) => item.key === "full-reasoning")).toBe(false);
     } finally {
       act(() => root.unmount());
       container.remove();

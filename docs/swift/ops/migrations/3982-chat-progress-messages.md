@@ -30,23 +30,28 @@ and history channel stay compatible with older clients.
 
 Start a multi-step agent task. When an assistant progress message arrives before
 a tool round, verify that the confirmed message appears above the compact activity
-it closes. Confirm the completed activity title is short, with the tool count
-and recorded duration beside it. Expand a section to inspect its individual
+it closes. Confirm the completed activity title is short and omits the
+tool count and duration. Expand a section to inspect its individual
 calls, action icons and outcomes. Verify that only the latest running tool
 appears in the header and each active tool row has a wave in the expanded
 list. Check that the wave continues between calls
 and while an overlapping call is outstanding, then stops during reply prose
-after the last result. On a section containing reasoning, open the brain icon on the right and check that all of its reasoning
+after the last result. With an activity open, select **View reasoning** above
+the calls and check that all of its recorded reasoning
 appears in the right-hand panel with the associated tool rows, including retries
 and late results. Confirm that the final answer stays visible while **Work
 steps** folds the preceding activities and progress messages. Expand the steps
 after reopening the conversation, and verify that conversation search reveals
 the matching progress message. Clarify a requirement during a longer task and
 verify that the agent acknowledges the change and explains its approach as it
-continues working. Once the final reply is complete, a single Work steps disclosure
-immediately above it should fold all work segments of the exchange, including
-those preceding the clarification.
-The clarification stays visible in the conversation.
+continues working. After completion, check that each user message followed by work
+has independent **Work steps**. Both the clarification and final reply stay
+visible. Two consecutive messages without intervening activity stay adjacent.
+
+Check that the latest readable reasoning preview appears under the current
+activity, expanded or collapsed, even after progress. It disappears when its
+panel opens or the reply ends. A reasoning-only reply retains a direct
+**View reasoning** action without a work disclosure.
 
 When streamed text pauses for 1.5 seconds without an active tool, check for
 **Thinking...** below it. On a provider that streams the presentation tool
@@ -63,8 +68,8 @@ presentation convention.
 ## Limitations
 
 Earlier saved reasoning blocks cannot identify which text was originally a
-user-facing preamble. Agents that emit no progress text keep the existing
-activity behavior with the collapsed preview until the turn ends.
+user-facing preamble. Agents that emit no progress text keep a single activity
+for their calls.
 
 During a mixed-version rollout, an older frontend still displays new progress
 blocks in the reasoning timeline. It opens a search hit for a progress message

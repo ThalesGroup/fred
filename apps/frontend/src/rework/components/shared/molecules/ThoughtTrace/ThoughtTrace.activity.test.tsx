@@ -93,7 +93,7 @@ describe("chat activity trace", () => {
   function show(
     messages: ChatMessage[],
     props?: Partial<ComponentProps<typeof ThoughtTrace>>,
-    reasoningScope?: { entryKey?: string },
+    reasoningScope?: { entryKey: string },
   ) {
     act(() =>
       root.render(
@@ -105,7 +105,7 @@ describe("chat activity trace", () => {
   }
 
   const header = () => host.querySelector<HTMLButtonElement>("button[aria-controls]")!;
-  const brain = () =>
+  const reasoningAction = () =>
     host.querySelector<HTMLButtonElement>('button[aria-label="rework.chatTrace.openActivityReasoning"]')!;
   const toolRow = (id: string) => host.querySelector<HTMLElement>(`[data-trace-entry-key="tool:${id}"]`);
   const reasoningRow = (id: string) => host.querySelector<HTMLButtonElement>(`[data-trace-entry-key="thought:${id}"]`);
@@ -290,7 +290,7 @@ describe("chat activity trace", () => {
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading instructions");
   });
 
-  it("shows a stable live preview before progress, and opens the complete activity from its brain", () => {
+  it("keeps a stable live preview below the tools and opens the full activity from its first row", () => {
     const active = { alwaysExpanded: false };
     const intro = {
       ...reasoning("intro", "Inspect the attached documents."),
@@ -299,7 +299,8 @@ describe("chat activity trace", () => {
     show([intro], active);
     const preview = reasoningRow("intro")!;
     expect(preview.textContent).toBe("Inspect the attached documents.");
-    expect(preview.dataset.focusReturnId).toBe(brain().id);
+    expect(preview.id).toBeTruthy();
+    expect(preview.dataset.focusReturnId).toBe(preview.id);
     expect(header()).toBeNull();
     preview.focus();
 
@@ -322,15 +323,19 @@ describe("chat activity trace", () => {
     expect(document.activeElement).toBe(preview);
     act(() => preview.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
-    act(() => brain().click());
-    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: intro });
-    const brainButton = brain();
+    expect(reasoningAction()).toBeNull();
+    expect(preview.dataset.focusReturnId).toBe(header().id);
     act(() => header().click());
-    expect(host.querySelectorAll('[data-trace-entry-key^="thought:"]')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-trace-entry-key^="thought:"]')).toHaveLength(1);
+    expect(reasoningRow("retry")).toBe(preview);
+    expect(reasoningAction().compareDocumentPosition(toolRow("a1")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toolRow("a1")!.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => reasoningAction().click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: intro });
     expect(toolRow("a1")?.textContent).toContain("Failed");
-    expect(brain()).toBe(brainButton);
     expect(header().getAttribute("aria-expanded")).toBe("true");
     act(() => header().click());
+    expect(reasoningAction()).toBeNull();
     expect(reasoningRow("retry")).not.toBeNull();
     const approval = call("approval", "save_record");
     show([...first, latest, approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
@@ -338,8 +343,49 @@ describe("chat activity trace", () => {
     reasoningRow("retry")!.focus();
     show([...first, latest, approval, result("approval", true)], { ...active, done: true });
     expect(reasoningRow("retry")).toBeNull();
-    expect(document.activeElement).toBe(brainButton);
+    expect(document.activeElement).toBe(header());
     expect(host.querySelector(glyphs)).toBeNull();
+  });
+
+  it("keeps the drawer's focus target when the first tool arrives during a standalone preview", () => {
+    const thought = reasoning("intro", "Inspect the document.");
+    const active = { alwaysExpanded: false };
+    const scope = { entryKey: "thought:intro" };
+    show([thought], active);
+    const preview = reasoningRow("intro")!;
+    const target = preview.id;
+    preview.focus();
+    show([thought], active, scope);
+    expect(reasoningAction().id).toBe(target);
+    expect(reasoningAction().dataset.focusReturnId).toBe(target);
+    expect(document.activeElement).toBe(reasoningAction());
+    show([thought], active);
+    expect(document.activeElement).toBe(reasoningRow("intro"));
+    show([thought], active, scope);
+    show([thought, call("read", "read_document")], active, scope);
+    expect(header().id).toBe(target);
+    expect(document.activeElement).toBe(header());
+  });
+
+  it("keeps authored titles and conclusions inside the same bounded live preview", () => {
+    const entry = {
+      ...reasoning("authored", "Read the documents."),
+      metadata: {
+        extras: {
+          thought_id: "authored",
+          source: "authored",
+          title: "Check sources",
+          conclusion: "Details. ".repeat(200),
+        },
+      },
+    };
+    show([entry], { alwaysExpanded: false });
+    const preview = reasoningRow("authored")!;
+    expect(preview.textContent).toMatch(/^Check sources Read the documents\. Details\./);
+    expect(preview.textContent!.length).toBeLessThanOrEqual(1027);
+    expect(preview.getAttribute("aria-label")!.length).toBeLessThanOrEqual(243);
+    act(() => preview.click());
+    expect(openTrace).toHaveBeenCalledWith({ kind: "solo", message: entry });
   });
 
   it("renders the live reasoning in a single place while its detail panel is open", () => {
@@ -352,8 +398,8 @@ describe("chat activity trace", () => {
     expect(reasoningRow("intro")).not.toBeNull();
     show(messages, active, { entryKey: "thought:intro" });
     expect(reasoningRow("intro")).toBeNull();
-    expect(brain()).not.toBeNull();
-    show(messages, active, {});
+    act(() => header().click());
+    expect(reasoningAction()).not.toBeNull();
     expect(reasoningRow("intro")).toBeNull();
     show(messages, active);
     expect(reasoningRow("intro")).not.toBeNull();
@@ -375,8 +421,9 @@ describe("chat activity trace", () => {
     ];
     show(messages, { done: true, alwaysExpanded: false });
     expect(toolRow("a1")).toBeNull();
-    expect(brain()).not.toBeNull();
+    expect(reasoningAction()).toBeNull();
     act(() => header().click());
+    expect(reasoningAction()).not.toBeNull();
     const rows = [...host.querySelectorAll<HTMLElement>('[data-trace-entry-key^="tool:"]')];
     expect(rows.map((row) => row.getAttribute("data-trace-entry-key"))).toEqual(["tool:a1", "tool:a2", "tool:b"]);
     const statuses = rows.map((row) => row.querySelector('[class*="toolStatus"]')!);

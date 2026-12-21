@@ -31,32 +31,65 @@ interface WorkStepsGroupProps {
 }
 
 export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMessage }: WorkStepsGroupProps) {
-  const { t } = useTranslation();
-  const id = useId();
-  const toggleId = `${id}-toggle`;
-  const contentId = (row: ThreadMessage) => `${id}-${row.id}`;
-  const { completionRank, workRows } = useMemo(() => {
+  const { completionRank, segments } = useMemo(() => {
+    // Completion belongs to the exchange, but each user message starts its own disclosure.
+    const segments: ThreadMessage[][] = [];
+    for (const row of rows) {
+      const current = segments[segments.length - 1];
+      if (!current || row.role === "user") segments.push([row]);
+      else current.push(row);
+    }
     const assistants = rows.filter((row) => row.role === "assistant");
     const rank = assistants.find((row) => row.completedReplyRank != null)?.completedReplyRank ?? null;
-    const anchored = new Set(rows.flatMap((row) => (row.activityAnchor ? [row.activityAnchor.assistantId] : [])));
     const terminal =
       rank != null &&
+      assistants.some((row) => row.historyRanks?.includes(rank)) &&
       !assistants.some(
         (row) =>
           isTraceTurnOpen(row.traceMessages, row.isStreaming, pendingToolCallIds) ||
           row.traceMessages.some((message) => message.channel === "error"),
       );
-    const workRows = assistants.filter((row) => {
-      if (anchored.has(row.id) || (row.isIntermediateReply && (row.text || row.sources.length || row.uiParts.length)))
-        return true;
-      if (!terminal) return row.traceMessages.length > 0;
-      // Progress shares the thought channel, but remains part of the visible work history.
-      return groupTraceEntries(row.traceMessages).some(
-        (entry) => !isReasoningEntry(entry) || isCompletedAssistantProgress(entry.message),
-      );
-    });
-    return { completionRank: terminal ? rank : null, workRows };
+    return { completionRank: terminal ? rank : null, segments };
   }, [rows, pendingToolCallIds]);
+
+  return segments.map((segment) => (
+    <WorkSegment
+      key={segment[0].id}
+      rows={segment}
+      completionRank={completionRank}
+      searchMatch={searchMatch}
+      renderMessage={renderMessage}
+    />
+  ));
+}
+
+function WorkSegment({
+  rows,
+  completionRank,
+  searchMatch,
+  renderMessage,
+}: Omit<WorkStepsGroupProps, "pendingToolCallIds"> & { completionRank: number | null }) {
+  const { t } = useTranslation();
+  const id = useId();
+  const toggleId = `${id}-toggle`;
+  const contentId = (row: ThreadMessage) => `${id}-${row.id}`;
+  const { workRows, foldable } = useMemo(() => {
+    const anchored = new Set(rows.flatMap((row) => (row.activityAnchor ? [row.activityAnchor.assistantId] : [])));
+    let hasSteps = false;
+    const workRows = rows.filter((row) => {
+      if (row.role !== "assistant") return false;
+      if (anchored.has(row.id) || (row.isIntermediateReply && (row.text || row.sources.length || row.uiParts.length))) {
+        hasSteps = true;
+        return true;
+      }
+      if (completionRank == null) return row.traceMessages.length > 0;
+      const entries = groupTraceEntries(row.traceMessages);
+      // Reasoning alone keeps its direct link. A progress message is a work step.
+      hasSteps ||= entries.some((entry) => !isReasoningEntry(entry) || isCompletedAssistantProgress(entry.message));
+      return entries.length > 0;
+    });
+    return { workRows, foldable: completionRank != null && hasSteps };
+  }, [rows, completionRank]);
   const workIds = useMemo(() => new Set(workRows.map((row) => row.id)), [workRows]);
   const revealKey =
     searchMatch &&
@@ -84,19 +117,15 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
   useLayoutEffect(() => {
     if (previousRevealKey !== revealKey) setPreviousRevealKey(revealKey);
   }, [previousRevealKey, revealKey]);
-  const finalReply =
-    completionRank == null || workRows.length === 0
-      ? undefined
-      : rows.find((row) => row.role === "assistant" && row.historyRanks?.includes(completionRank));
   return (
     <>
       {rows.map((row) => (
         <Fragment key={row.id}>
-          {finalReply?.id === row.id && (
+          {foldable && row === workRows[0] && (
             <div
               className={styles.header}
               data-started-live={startedLive || undefined}
-              data-expanded={(expanded && workIds.has(row.id)) || undefined}
+              data-expanded={expanded || undefined}
               data-navigating={navigating || undefined}
               data-tour={TOUR_ANCHORS.chatTraceActivity}
             >
@@ -121,8 +150,8 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
             row.role === "assistant"
               ? {
                   hasWork: workIds.has(row.id),
-                  foldable: finalReply !== undefined && workIds.has(row.id),
-                  collapsed: finalReply !== undefined && workIds.has(row.id) && !expanded,
+                  foldable: foldable && workIds.has(row.id),
+                  collapsed: foldable && workIds.has(row.id) && !expanded,
                   navigating,
                   toggleId,
                   contentId: contentId(row),

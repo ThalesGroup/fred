@@ -165,23 +165,21 @@ Hint text: `"Les agents Fred peuvent faire des erreurs · Shift+Entrée pour sau
 
 Progressive-disclosure component that renders the agent's internal reasoning
 and tool usage. Each activity in an `AssistantTurn` has a compact disclosure
-for calls and, when reasoning was recorded, a brain action for the reasoning panel.
+for calls. Its first row opens the activity's recorded reasoning when available.
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
 clarifications during ongoing work. Each confirmed message appears above the
 activity it closes. Each section starts collapsed, retains its own disclosure choice and shows its
 short action summary once the section closes and its calls settle. When the
-exchange has a confirmed final reply and is no longer running, one **Work
-steps** disclosure immediately before the final reply folds the activities and
-progress prose across all its display segments, including those preceding user
-clarifications. The display segments retain their position relative to user
-messages and their individual disclosure choices. The work segments shrink
-and fade together on completion or manual collapse. They stop receiving
-input immediately. Manual expansion restores the segments with the reverse
+exchange has a confirmed final reply and is no longer running, each user
+message followed by work gets an independent **Work steps** disclosure.
+Clarifications start a new segment. Consecutive user messages with no work
+between them stay adjacent. The work within a segment shrinks and fades on
+completion or manual collapse and stops receiving input immediately. Manual expansion restores the segments with the reverse
 transition. Search reveals its match immediately. Reduced motion skips both
 transitions.
 When reasoning was the only activity, the completed answer has no work
-disclosure. The full reasoning panel still includes the recorded reasoning.
+disclosure. **View reasoning** opens the recorded reasoning directly.
 The clarifications, final answer and its outputs remain visible. Incomplete and paused exchanges keep
 their work accessible, and a search hit opens the fold containing the match.
 The active section
@@ -253,22 +251,19 @@ on their own result. A new call resumes the wave. Approval pauses use static lab
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.
 
-Until the first progress message of a turn, the live collapsed activity line
-shows the latest readable reasoning below its label, including before the
-first tool or while awaiting confirmation. The first three lines stay readable
-as text arrives. Selecting the preview opens the full reasoning panel and
-removes its inline preview while the panel is open. Once
-the agent has published progress, its prose remains in the chat. The brain
-icon beside an activity with recorded reasoning opens the full flow in a resizable right-hand
-panel. The panel interleaves reasoning blocks with compact call rows in message
+The active or paused section shows up to three lines from the start of its
+latest readable reasoning, including before the first tool and after progress.
+The preview stays below the activity whether its calls are open or closed.
+Selecting the preview opens the right-hand panel for that activity. The preview
+disappears while its reasoning is open and when the reply is complete.
+The panel interleaves reasoning blocks with compact call rows in message
 order. The activity's completed title is computed from its recorded calls in
 `toolActivitySummary.ts`. The same action classification powers its icons.
 Repeated actions are combined into a concise label, favouring file creation
 or editing over incidental preparatory steps. Mixed retrieval activities can
 show "Searching and reading", and multiple output types can show "Creating
 deliverables". Known file formats can be named when the list is short. No
-additional model invocation is needed. The brain action is at the right edge
-of the activity line.
+additional model invocation is needed.
 
 ### 1.5 Expanded activity
 
@@ -298,8 +293,8 @@ The shared row supports three presentations:
 
 | Presentation | Consumer | Content |
 | --- | --- | --- |
-| Flat | Managed chat | Action icon, localized name, outcome, available result metadata and latency |
-| Compact | Full reasoning panel | Action icon, localized name, outcome and latency |
+| Flat | Managed chat | Action icon, localized name, outcome and available result metadata |
+| Compact | Full reasoning panel | Action icon, localized name and outcome |
 | Timeline | Administrative replay | Status marker, step number, name, metadata and latency |
 
 `toolStatusKey()` determines running, awaiting confirmation, success, failure,

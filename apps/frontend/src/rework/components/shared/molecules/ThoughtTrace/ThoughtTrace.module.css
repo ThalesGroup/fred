@@ -23,22 +23,6 @@
   overflow: visible;
 }
 
-.headerLine {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2xs);
-}
-
-.activityHeader > .header {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-}
-
-.activityHeader > :not(.header) {
-  flex-shrink: 0;
-}
-
 .toolIcon {
   display: inline-flex;
   flex-shrink: 0;
@@ -72,6 +56,20 @@
 
 .toggle:hover {
   color: var(--on-surface);
+}
+
+.reasoningAction {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-2xs);
+  min-height: 28px;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-large);
+}
+
+.reasoningAction > :first-child {
+  font-size: 1.125rem;
 }
 
 .leadingIcon {

@@ -3807,7 +3807,7 @@
       "matches_one": "{{count}} correspondance",
       "matches_other": "{{count}} correspondances",
       "openReasoning": "Ouvrir le raisonnement complet",
-      "openActivityReasoning": "Ouvrir le raisonnement de cette activité",
+      "openActivityReasoning": "Voir le raisonnement",
       "restatedReasoning": "Reprise du raisonnement précédent",
       "rows_one": "{{count}} ligne",
       "rows_other": "{{count}} lignes",
@@ -6794,7 +6794,7 @@
         },
         "panels": {
           "title": "Panneaux de la conversation",
-          "body": "Cette colonne ouvre ce qui accompagne l'échange : les pièces jointes, les documents produits par l'agent et le détail de son raisonnement. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher. Dans une fenêtre large, utilisez Agrandir le panneau, à côté de la croix, pour afficher un fichier généré sur toute la largeur de la conversation."
+          "body": "Cette colonne permet d'ouvrir les pièces jointes et les documents produits pendant l'échange. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher. Dans une fenêtre large, utilisez Agrandir le panneau, à côté de la croix, pour afficher un fichier généré sur toute la largeur de la conversation."
         },
         "newConversation": {
           "title": "Nouvelle conversation",
@@ -6869,7 +6869,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Pendant une réponse, les outils en cours et les messages d'avancement permettent de suivre le travail. Lorsque la réponse finale est prête, dépliez Étapes de travail pour retrouver les activités. Dépliez une activité pour voir les outils utilisés et l'état de chaque appel. Si elle est disponible, sélectionnez l'icône cerveau à droite pour ouvrir le raisonnement complet."
+          "body": "Si Étapes de travail apparaît sous un message, dépliez ce volet pour retrouver les activités et les messages d'avancement. Ouvrez une activité pour voir les appels et leur état. Le lien Voir le raisonnement apparaît au-dessus des appels ou directement dans le chat en cas de réflexion seule."
         },
         "title": {
           "title": "Renommer la conversation",

@@ -92,19 +92,19 @@ how it takes a clarification into account while continuing to work. Each
 confirmed progress message appears above the activity it closes. Once its calls finish, a short
 title describes the main actions, such as **Searching and reading** or
 **Creating deliverables**. The next tool starts a new activity line, even when
-it uses the same tool. Once the final reply is ready, a single **Work steps**
-disclosure immediately above the reply groups the activities and progress
-messages, including work before a clarification. It opens and closes smoothly.
-Your clarifications stay visible. Select **Work steps** to revisit the activity history.
+it uses the same tool. Once the final reply is ready, each message followed
+by work has its own **Work steps** section. Open the corresponding section
+to revisit activity and progress messages before or after a clarification.
+Two messages with no activity between them stay together.
 
-If the only activity was reasoning, the completed reply has no **Work steps**
-section. You can still open the reasoning from the sidebar.
+While work is in progress, up to three lines from the start of the latest
+available reasoning appear below the current activity, even after a progress
+message or when tools are expanded. Select the preview to open the right-hand
+panel. The preview disappears while that reasoning is open and when the reply
+is complete.
 
-Until the first progress message, the collapsed activity shows the beginning
-of the latest available reasoning. The first three lines remain readable as
-more text arrives. Select the preview to open the full reasoning in the side
-panel. The preview returns when the panel closes, while the activity is still
-live and collapsed. Progress messages then take over.
+If reasoning was the only activity, **View reasoning** opens the panel
+directly without a **Work steps** section.
 
 When calls overlap, the header shows only the most recently started tool
 that is still running. Expand the activity to see each call on its own row.
@@ -122,10 +122,11 @@ read. Look for a text snippet for targeted extraction, a picture for image
 analysis and a pencil for file creation or editing. Select a call to see its
 request, result and execution time when available.
 
-When recorded reasoning is available, the brain icon at the right of the
-activity line opens it in the right-hand panel. Compact tool rows show the corresponding calls and their
-outcomes in chronological order. The full reasoning icon in the sidebar opens
-the same panel for the whole conversation.
+If the activity has recorded reasoning, expand it and select **View reasoning**
+above the calls. The panel shows the reasoning in order alongside the tools
+and their outcomes. **Hide restatements** shortens leading passages that
+repeat earlier sentences. Copying follows the displayed text. The original
+history stays intact.
 
 When a reply cites web pages, expand **Sources** just below the answer to
 open the links. Document sources appear next, followed by any generated files.

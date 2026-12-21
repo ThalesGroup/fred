@@ -765,19 +765,18 @@ Each activity section starts collapsed. Its disclosure keeps its state while
 the section streams, pauses or finishes. Explicit skill pins at the start of
 the turn are visible within the work steps. A search result can open its matching activity.
 
-Before the first progress message in a running or paused turn, the collapsed
-activity line shows the first three lines of the most recent readable reasoning,
-starting before any tool call. The beginning stays readable as the block streams.
-The preview retains the preceding readable block while a new one has no content.
-Selecting it opens the full reasoning panel. The preview is absent while that activity's
-reasoning is displayed in the panel. Once progress is available, the
-agent's short messages stay in the conversation. When reasoning is recorded, the brain icon at the right edge of the
-activity line opens its chronological reasoning in `FullReasoningPanel`, a
-resizable right-hand chat panel. Expanded activities show the tool steps below
-the title. The short completed title uses the existing call names
-and action classification, with compact combinations for retrieval and
-artifact creation. The brain icon is the
-focus fallback for a live preview that disappears.
+During a running or paused turn, the current activity shows the beginning of
+its latest readable reasoning below the calls, even when expanded or following
+a progress message. The preview keeps up to three lines stable as text streams.
+It retains the prior block until a new one has content. Selecting it opens the
+activity's reasoning panel and hides the matching preview. The preview returns
+if the panel closes during that activity and disappears on completion.
+
+When reasoning is available, **View reasoning** is the first row above the
+calls in the expanded activity. It also provides direct access after a
+reasoning-only response. Focus can return to this action or the activity toggle
+when the preview disappears. The completed title uses the existing call names
+and action classification, with compact combinations for retrieval and file creation.
 
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
@@ -981,7 +980,7 @@ The row is named by its own text (title, preview, conclusion) rather than a fixe
 full reasoning" label — a turn holds one row per ReAct round, so a static label would announce
 them all identically and the reasoning would never reach assistive tech. The generic label
 remains only for an empty reasoning block in replay. In managed chat the
-collapsed preview holds the last readable block until some new text arrives. The name is capped near the three
+live preview holds the last readable block until some new text arrives. The name is capped near the three
 clamped lines the row actually shows: the thread is an `aria-live` region, so an unbounded name
 would have a screen reader read a whole reasoning block aloud, re-announced on every delta.
 
@@ -1842,16 +1841,15 @@ single push-drawer slot.
 
 **Status:** `Functional`
 
-The same right-hand `ChatSidePanel` serves an activity's brain action and the
-conversation-wide full reasoning launcher. It renders complete markdown blocks
+The activity's preview and **View reasoning** open the same right-hand
+`ChatSidePanel`. It renders complete markdown blocks
 (`thought`, `plan`, `observation`), with recorded authored titles, conclusions
 and durations. The activity scope is resolved by the selected reasoning entry's
 stable key against the rendered thread and `splitAssistantActivity()`. Confirmed
 progress text belongs to the conversation. Calls and their matching results
 appear in their recorded order using the compact `TraceEntryRow` presentation,
 including parallel calls and retries. The panel copy action exports the blocks,
-localized tool names and outcomes as markdown. The global launcher groups turns that contain recorded reasoning and includes
-the user's question.
+localized tool names and outcomes as markdown.
 
 **Hide restatements.** The existing optional switch uses `traceRows()` to trim
 repeated reasoning while preserving markdown. It starts off. A block with
@@ -2198,12 +2196,13 @@ _(none)_
 One assistant turn interleaves independently collapsible activities with
 confirmed user-facing progress prose, displayed above the activity it closes.
 The progress messages persist with the
-original trace and history ranks. On confirmed completion, a single **Work steps**
-disclosure immediately before the final answer folds the activity lines and
-progress messages across all display segments of the same exchange, including
-those before a clarification. On completion and manual collapse, the segments
-shrink together over 300 ms and fade out over 200 ms. Manual expansion reverses
-the transition. Reduced motion and search navigation skip the animation.
+original trace and history ranks. The exchange closes as a whole. Each user
+message followed by work then gets an independent **Work steps** disclosure.
+An ordinary clarification starts a segment. A confirmation stays with its call.
+Consecutive messages with no work between them remain adjacent.
+On completion and manual collapse, the affected steps shrink over 300 ms
+and fade out over 200 ms. Manual expansion reverses the transition.
+Reduced motion and search navigation skip the animation.
 Expanded work is slightly inset and retains its position
 relative to user messages. Earlier user
 messages, the final answer, sources, artifacts and the usage footer stay visible.
@@ -2211,8 +2210,8 @@ Expanding the steps restores the activity disclosure choices. Interrupted
 and paused exchanges keep their work visible, and search navigation opens the
 fold containing a match. Late tool results stay with the original call.
 Reasoning alone leaves no **Work steps** control on a completed reply.
-The full reasoning panel retains the trace. Confirmed progress remains
-accessible even when there are no tool calls.
+**View reasoning** opens the trace directly in that case. Confirmed progress
+remains accessible even when there are no tool calls.
 
 #### Open UX issues
 

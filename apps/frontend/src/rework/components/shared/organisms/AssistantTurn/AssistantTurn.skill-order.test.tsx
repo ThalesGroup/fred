@@ -129,11 +129,13 @@ describe("AssistantTurn skill load placement", () => {
       expect.objectContaining({ kind: "solo", message: expect.objectContaining({ rank: 4 }) }),
     );
     await act(async () => toggle.click());
-    const brain = host.querySelector<HTMLButtonElement>('button[aria-label="rework.chatTrace.openActivityReasoning"]')!;
-    expect(toggle.compareDocumentPosition(brain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(brain.compareDocumentPosition(skill("compare-options")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(host.querySelector('button[aria-label="Follow the loaded procedures"]')).toBeNull();
-    await act(async () => brain.click());
+    const action = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="rework.chatTrace.openActivityReasoning"]',
+    )!;
+    expect(toggle.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(action.compareDocumentPosition(skill("compare-options")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.querySelectorAll('button[aria-label="Follow the loaded procedures"]')).toHaveLength(streaming ? 1 : 0);
+    await act(async () => action.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: thought });
     expect(skill("compare-options")!.getAttribute("aria-label")).not.toMatch(/^\d+\. /);
     const tool = host.querySelector<HTMLElement>('[role="button"][data-trace-entry-key="tool:read"]')!;
@@ -161,7 +163,7 @@ describe("AssistantTurn skill load placement", () => {
     );
     const toggle = host.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
     await act(async () => toggle.click());
-    expect(host.querySelector('button[aria-label="Follow the loaded procedures"]')).toBeNull();
+    expect(host.querySelectorAll('button[aria-label="Follow the loaded procedures"]')).toHaveLength(1);
     expect(toggle.compareDocumentPosition(skill("compare-options")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       skill("compare-options")!.compareDocumentPosition(skill("graph")!) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -180,9 +182,9 @@ describe("AssistantTurn skill load placement", () => {
 
     await render([...initial, thought], true);
     expect(host.querySelector("button[aria-expanded]")).toBeNull();
-    const brain = host.querySelector<HTMLButtonElement>('button[aria-label="rework.chatTrace.openActivityReasoning"]')!;
-    expect(skill("graph")!.compareDocumentPosition(brain) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await act(async () => brain.click());
+    const preview = host.querySelector<HTMLButtonElement>('button[aria-label="Follow the loaded procedures"]')!;
+    expect(skill("graph")!.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => preview.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: thought });
   });
 });

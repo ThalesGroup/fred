@@ -16,8 +16,6 @@ import { useCallback, useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import Icon from "@shared/atoms/Icon/Icon";
-import IconButton from "@shared/atoms/IconButton/IconButton";
-import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
 import type { ContentPreparation } from "@rework/types/thread";
@@ -65,7 +63,6 @@ interface ThoughtTraceProps {
   turnOpen?: boolean;
   replyTextVisible?: boolean;
   preparingContent?: ContentPreparation;
-  showCollapsedReasoningPreview?: boolean;
   showInitialSkillPins?: boolean;
   showActivityTourAnchor?: boolean;
   getDocumentReadSteps?: () => ReadonlyMap<string, DocumentReadTraceStep>;
@@ -100,7 +97,6 @@ export function ThoughtTrace({
   turnOpen,
   replyTextVisible = false,
   preparingContent,
-  showCollapsedReasoningPreview = true,
   showInitialSkillPins = true,
   showActivityTourAnchor = true,
   getDocumentReadSteps,
@@ -176,15 +172,11 @@ export function ThoughtTrace({
   const reasoningId = `${traceId}-reasoning`;
   const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
-  const reasoningInPanel =
-    reasoningScope &&
-    (!reasoningScope.entryKey || entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
+  // Late parallel results can animate an earlier activity. Only the current one owns the preview.
   const showLiveReasoning =
     activityMode &&
-    !reasoningInPanel &&
-    !expanded &&
-    showCollapsedReasoningPreview &&
-    (running || awaitingConfirmation);
+    (!done || awaitingConfirmation) &&
+    !(reasoningScope && entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
   const latestReasoning = useMemo(
     () => (showLiveReasoning ? latestReasoningPreview(entries, initialSkillCount) : undefined),
     [entries, initialSkillCount, showLiveReasoning],
@@ -198,7 +190,8 @@ export function ThoughtTrace({
     () => (expanded ? (getDocumentReadSteps?.() ?? documentReadTraceSteps(entries, partialHistory)) : undefined),
     [entries, expanded, partialHistory, getDocumentReadSteps],
   );
-  const showHeader = entries.length > initialSkillCount || (activityMode && running && !replyTextVisible);
+  const showHeader = activityEntries.length > 0 || (activityMode && running && !replyTextVisible);
+  const reasoningOnly = firstReasoning && activityEntries.length === 0;
   const canExpand = activityEntries.length > 0 && !alwaysExpanded;
   const standalonePreparation = preparing && !canExpand;
   const rememberFocus = useTraceRowFocusReturn(disclosureId, reasoningId);
@@ -285,6 +278,21 @@ export function ThoughtTrace({
     </>
   );
   const reasoningLabel = t("rework.chatTrace.openActivityReasoning");
+  const reasoningAction = firstReasoning && (
+    <button
+      ref={trackPreviewFocus}
+      id={reasoningOnly ? disclosureId : reasoningId}
+      type="button"
+      className={`${styles.toggle} ${styles.reasoningAction}`}
+      aria-label={reasoningLabel}
+      data-tour={reasoningOnly ? TOUR_ANCHORS.chatTrace : undefined}
+      data-focus-return-id={reasoningOnly || canExpand ? disclosureId : undefined}
+      onClick={() => openTrace(firstReasoning)}
+    >
+      <Icon category="outlined" type="notes" />
+      {reasoningLabel}
+    </button>
+  );
 
   return (
     <div
@@ -298,7 +306,7 @@ export function ThoughtTrace({
         </div>
       )}
       {showHeader && (
-        <div className={`${styles.headerLine}${activityMode ? ` ${styles.activityHeader}` : ""}`}>
+        <div className={activityMode ? styles.activityHeader : undefined}>
           {canExpand ? (
             <button
               id={disclosureId}
@@ -324,19 +332,6 @@ export function ThoughtTrace({
           ) : (
             <div className={styles.header}>{headerContent}</div>
           )}
-          {firstReasoning && (
-            <Tooltip text={reasoningLabel}>
-              <IconButton
-                id={reasoningId}
-                variant="icon"
-                size="2xs"
-                icon={{ category: "outlined", type: "neurology" }}
-                aria-label={reasoningLabel}
-                data-tour={!canExpand ? TOUR_ANCHORS.chatTrace : undefined}
-                onClick={() => openTrace(firstReasoning)}
-              />
-            </Tooltip>
-          )}
         </div>
       )}
       {showHeader && activityMode && (
@@ -344,19 +339,10 @@ export function ThoughtTrace({
           {label}
         </span>
       )}
-      {latestReasoning && (
-        <ReasoningRow
-          ref={trackPreviewFocus}
-          entry={latestReasoning.entry}
-          text={latestReasoning.reasoningText ?? ""}
-          restated={false}
-          focusReturnId={reasoningId}
-          selected={traceEntryKey(latestReasoning.entry) === selectedEntryKey}
-          preview
-        />
-      )}
+      {reasoningOnly && !latestReasoning && reasoningAction}
       {activityEntries.length > 0 && (
         <div id={detailsId} className={styles.body} hidden={!expanded}>
+          {expanded && reasoningAction}
           {activityMode
             ? expanded && activityEntries.map((entry) => renderEntry(entry))
             : rows.map(({ entry, lane, index, reasoningText, restated }) =>
@@ -373,6 +359,18 @@ export function ThoughtTrace({
                 ),
               )}
         </div>
+      )}
+      {latestReasoning && (
+        <ReasoningRow
+          ref={trackPreviewFocus}
+          standaloneId={reasoningOnly ? disclosureId : undefined}
+          entry={latestReasoning.entry}
+          text={latestReasoning.reasoningText ?? ""}
+          restated={false}
+          focusReturnId={reasoningOnly || !expanded ? disclosureId : reasoningId}
+          selected={traceEntryKey(latestReasoning.entry) === selectedEntryKey}
+          preview
+        />
       )}
     </div>
   );
