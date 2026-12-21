@@ -15,8 +15,8 @@
 from datetime import datetime, timezone
 
 import pytest
-from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.conversation_search import ASSISTANT_PROGRESS_THOUGHT_TITLE
+from fred_core.history.history_models import SessionHistoryRow
 from fred_core.history.postgres_history_store import (
     PostgresHistoryStore,
     create_history_schema,
