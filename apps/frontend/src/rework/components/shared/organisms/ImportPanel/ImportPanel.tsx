@@ -60,6 +60,7 @@ import { ImportStepper } from "./ImportStepper";
 import { useManagerImports } from "../../../../features/imports/useManagerImports";
 import {
   managerAwaitsFile,
+  managerVersionFailed,
   managerCanRetryWithoutFile,
   canCancelManagerImport,
   cancelManagerImport,
@@ -509,15 +510,18 @@ const ImportItem = memo(function ImportItem({
       : (failure?.summary ?? (awaitingDecision ? t("rework.imports.conflict.question") : importPhaseLabel(task, t)));
   // What that line means, for a reader who has not imported before. The same
   // sentence the stepper's markers carry, on whichever phase the line names.
-  const statusDetail = storageOnly
-    ? task.step === "uncertain"
-      ? t("rework.documentStorage.retryFailed")
-      : task.state === "failed"
-        ? writeFailure(task.error, t)
-        : t("rework.documentStorage.storedHint")
-    : task.untracked
-      ? t("rework.imports.untracked.detail")
-      : (failure?.detail ?? (awaitingDecision ? null : importPhaseHintFor(task, t)));
+  const statusDetail =
+    isManager && managerVersionFailed(task.taskId)
+      ? t("rework.resources.versions.failed")
+      : storageOnly
+        ? task.step === "uncertain"
+          ? t("rework.documentStorage.retryFailed")
+          : task.state === "failed"
+            ? writeFailure(task.error, t)
+            : t("rework.documentStorage.storedHint")
+        : task.untracked
+          ? t("rework.imports.untracked.detail")
+          : (failure?.detail ?? (awaitingDecision ? null : importPhaseHintFor(task, t)));
   // Sending it again cannot change what the folder holds, and the transfer is
   // not what went wrong — only clearing the duplicate name will do.
   const retryable = failed && stillHeld && !failure?.hopeless;

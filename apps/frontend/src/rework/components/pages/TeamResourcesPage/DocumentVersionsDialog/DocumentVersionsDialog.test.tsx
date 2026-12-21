@@ -18,9 +18,15 @@ const h = vi.hoisted(() => ({
   download: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
-  busy: false,
+  dispatch: vi.fn(),
 }));
 
+vi.mock("@rework/features/imports/useManagerImports", () => ({ useManagerImports: () => ({ tasks: [] }) }));
+vi.mock("react-redux", () => ({ useDispatch: () => h.dispatch }));
+vi.mock("@rework/features/imports/managerImportRun", () => ({
+  runManagerImport: h.add,
+  managerImportsSnapshot: () => [],
+}));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
@@ -30,7 +36,6 @@ vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
 vi.mock("@rework/features/imports/managerDocuments", () => ({ downloadManagerDocument: h.download }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useVersionsQuery: () => ({ currentData: h.versions, isError: false }),
-  useAddVersionMutation: () => [h.add, { isLoading: h.busy }],
   useCopyVersionMutation: () => [h.copy, { isLoading: false }],
 }));
 
@@ -54,7 +59,11 @@ let root: Root;
 const render = (canWrite: boolean) =>
   act(() =>
     root.render(
-      <DocumentVersionsDialog document={{ id: "doc-1", name: "Offre.pdf" }} canWrite={canWrite} onClose={vi.fn()} />,
+      <DocumentVersionsDialog
+        document={{ id: "doc-1", name: "Offre.pdf", space_id: "space", folder_id: "folder" }}
+        canWrite={canWrite}
+        onClose={vi.fn()}
+      />,
     ),
   );
 const labelled = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(`[aria-label="${label}"]`)];
@@ -62,7 +71,6 @@ const labelled = (label: string) => [...document.querySelectorAll<HTMLButtonElem
 beforeEach(() => {
   h.versions = [version("v2", true), version("v1", false)];
   for (const mock of [h.add, h.copy, h.download, h.success, h.error]) mock.mockReset();
-  h.busy = false;
   h.download.mockResolvedValue(undefined);
   host = document.createElement("div");
   document.body.append(host);
@@ -96,29 +104,35 @@ const refused = (code: string) => ({ unwrap: () => Promise.reject({ status: 409,
 const stored = (processing: unknown = null) => ({ unwrap: async () => ({ processing }) });
 const key = (mock: typeof h.add, call: number) => mock.mock.calls[call][0]["Idempotency-Key"];
 
-it("adds a chosen file as a new version, replays a refused one, and keys the next choice anew", async () => {
-  h.add.mockReturnValueOnce(refused("version_pending")).mockReturnValue(stored({ status: "pending" }));
+it("adds a reselected file through the durable import journal", async () => {
+  h.add
+    .mockRejectedValueOnce({ status: 409, data: { code: "version_pending" } })
+    .mockResolvedValue([{ status: "stored", processing: { status: "pending" } }]);
   render(true);
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   expect(input.accept).toBe(".pdf");
-  const file = new File(["v3"], "Offre v3.pdf", { type: "application/pdf" });
   const choose = () =>
     act(async () => {
+      const file = new File(["v3"], "Offre v3.pdf", { type: "application/pdf" });
       Object.defineProperty(input, "files", { value: [file], configurable: true });
       input.dispatchEvent(new Event("change", { bubbles: true }));
     });
   await choose();
-  expect(h.add).toHaveBeenCalledWith(expect.objectContaining({ id: "doc-1", fileUpload: { file } }));
+  expect(h.add).toHaveBeenCalledWith(h.dispatch, "space", [
+    expect.objectContaining({
+      documentId: "doc-1",
+      folderId: "folder",
+      file: expect.any(File),
+    }),
+  ]);
   expect(document.querySelector('[role="alert"]')?.textContent).toBe("rework.writeFailure.version_pending");
   await choose();
-  expect(key(h.add, 1)).toBe(key(h.add, 0));
+  expect(h.add.mock.calls[0][2][0].file).not.toBe(h.add.mock.calls[1][2][0].file);
   expect(h.success).toHaveBeenCalledWith({
     summary: "rework.resources.versions.added",
     detail: "rework.resources.versions.processing",
   });
   expect(document.querySelector('[role="alert"]')).toBeNull();
-  await choose();
-  expect(key(h.add, 2)).not.toBe(key(h.add, 1));
 });
 
 it("restores the same version twice, each time as its own request", async () => {
@@ -134,10 +148,22 @@ it("restores the same version twice, each time as its own request", async () => 
   expect(h.success).toHaveBeenCalledTimes(2);
 });
 
-it("takes no file while a version is being added", () => {
-  h.busy = true;
+it("takes no file while the journal is sending a version", async () => {
+  let finish!: (value: unknown) => void;
+  h.add.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
   render(true);
-  expect(document.querySelector('input[type="file"]')?.closest("button")?.disabled).toBe(true);
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  act(() => {
+    Object.defineProperty(input, "files", { value: [new File(["v3"], "Offre.pdf")], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect(input.closest("button")?.disabled).toBe(true);
+  await act(async () => finish([{ status: "stored" }]));
+  expect(input.closest("button")?.disabled).toBe(false);
 });
 
 it("says a failed download in a notice, and that only the latest versions are listed", async () => {

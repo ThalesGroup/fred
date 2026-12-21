@@ -32,11 +32,12 @@ folder and links from processes, conversations and the Wiki do not change, and t
 version keeps its file extension. The new version is stored, counted and processed
 like an upload. A document never processed takes it at once; a processed one keeps
 its current version, and search keeps its index, until the new version's
-processing succeeds, so a failed processing changes nothing. The version replaced
-stays listed and downloadable for the space's deletion retention period, and
-restoring it adds it again as the newest version. Previous versions count in no
-quota. One version is added at a time, never while the document is being
-processed.
+processing succeeds. If processing fails, the previous version remains active and
+the failed candidate is cleaned up; the editor adds a new version manually when
+ready. The version replaced stays listed and downloadable for the space's deletion
+retention period; restoring it adds it again as the newest version. Previous
+versions count in no quota. One version is transferred at a time. Adding a version supersedes any
+processing still in flight; that older attempt can no longer publish its results.
 
 An agent with the document folders capability can browse the folders of its
 conversation's space, create a folder, save a document there, add a new
@@ -77,9 +78,9 @@ flowchart TB
 
 Processing can start with the upload or later from a stored document. The chosen
 profile determines how the content is processed. Control Plane coordinates every
-attempt; Knowledge Flow extracts and indexes its authorized original. A failed attempt can be retried
-without uploading the original again. Progress and results remain available
-after reloading the page.
+attempt; Knowledge Flow extracts and indexes its authorized original. A failed
+processing of the current original can be retried without uploading it again.
+Progress and results remain available after reloading the page.
 
 ## 5.3. Read the result
 

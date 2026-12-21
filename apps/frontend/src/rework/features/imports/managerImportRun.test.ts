@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { configureStore } from "@reduxjs/toolkit";
 import type { UploadReceipt } from "../../../slices/controlPlane/controlPlaneOpenApi";
@@ -16,6 +19,12 @@ vi.mock("../../../security/KeycloakService", () => ({
   },
 }));
 vi.mock("../../../common/platformAccess", () => ({ handlePlatformAccessDenial: vi.fn() }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
+  useToast: () => ({ showSuccess: vi.fn(), showError: vi.fn() }),
+}));
+import { DocumentVersionsDialog } from "../../components/pages/TeamResourcesPage/DocumentVersionsDialog/DocumentVersionsDialog";
+globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 import { enhancedControlPlaneApi as api } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import {
   runManagerImport,
@@ -26,6 +35,8 @@ import {
   refreshManagerImports,
   cancelManagerImport,
   managerAwaitsFile,
+  managerVersionFailed,
+  managerCanRetryWithoutFile,
 } from "./managerImportRun";
 
 const NativeRequest = globalThis.Request;
@@ -49,6 +60,7 @@ function receipt(key: string, status: UploadReceipt["status"] = "stored"): Uploa
     created_at: new Date().toISOString(),
     completed_at: status === "pending" ? null : new Date().toISOString(),
     document_id: status === "stored" ? key : null,
+    content_id: status === "stored" ? key : null,
     error_code: status === "failed" ? "storage_unavailable" : null,
     acknowledged_at: null,
     successor_key: null,
@@ -115,7 +127,7 @@ it("asks the device again only for a file the person sent, never for a copy", as
     return reply(path.endsWith("/document-uploads") ? listed : listed.find((r) => path.endsWith(r.request_key)));
   });
   await refreshManagerImports(store.dispatch, "space");
-  expect(listed.map(({ request_key }) => managerAwaitsFile(request_key))).toEqual([true, false, true]);
+  expect(listed.map(({ request_key }) => managerAwaitsFile(request_key))).toEqual([true, false, false]);
 });
 
 it("sends a file that replaces a document as a new version of it, tracked like an upload", async () => {
@@ -128,32 +140,120 @@ it("sends a file that replaces a document as a new version of it, tracked like a
   expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ documentId: "doc-1", phase: "stored" })]);
 });
 
-it("retries a failed version under its own key, as a version, even after browser storage loss", async () => {
+it("resolves an uncertain version before allowing a different file with the same name and size", async () => {
+  const keys: string[] = [];
+  let offline = true;
+  fetcher.mockImplementation(async (request) => {
+    if (request.method === "POST") {
+      keys.push(request.headers.get("idempotency-key")!);
+      if (offline) throw new TypeError("lost acknowledgement");
+      return reply({ ...receipt(keys[keys.length - 1]), document_id: "doc-1" });
+    }
+    if (offline) throw new TypeError("offline");
+    const stored = { ...receipt(keys[0]), document_id: "doc-1" };
+    return reply(new URL(request.url).pathname.endsWith("/document-uploads") ? [stored] : stored);
+  });
+  const choose = (bytes = "bytes") =>
+    runManagerImport(store.dispatch, "space", [
+      {
+        file: new File([bytes], "original.txt"),
+        folderId: "folder",
+        documentId: "doc-1",
+      },
+    ]);
+  await choose();
+  expect(managerImportsSnapshot()[0].phase).toBe("uncertain");
+  const actor = identity.uid;
+  identity.uid = "other";
+  managerImportsSnapshot();
+  identity.uid = actor;
+  managerImportsSnapshot();
+  expect(() => choose("other")).toThrow("upload_in_progress");
+  expect(() => choose()).toThrow("upload_in_progress");
+  expect(keys).toHaveLength(1);
+  offline = false;
+  await refreshManagerImports(store.dispatch, "space");
+  expect(managerImportsSnapshot()[0].phase).toBe("stored");
+  await choose("other");
+  expect(keys).toHaveLength(2);
+  expect(keys[1]).not.toBe(keys[0]);
+  await choose("other");
+  expect(keys).toHaveLength(3);
+  expect(keys[2]).not.toBe(keys[1]);
+});
+
+it("requires a manual new version after a known failure instead of retrying it", async () => {
   let key = "";
   let attempts = 0;
   const failed = () => ({ ...receipt(key, "failed"), document_id: "doc-1" });
   fetcher.mockImplementation(async (request) => {
-    const path = new URL(request.url).pathname;
     if (request.method === "POST") {
       key = request.headers.get("idempotency-key")!;
-      expect(path).toBe("/control-plane/v1/documents/doc-1/versions");
-      expect(new URL(request.url).searchParams.has("retry_of")).toBe(false);
-      return ++attempts === 1 ? reply({ code: "upload_timeout" }, 408) : reply({ ...failed(), status: "stored" }, 201);
+      attempts++;
+      return reply({ code: "upload_timeout" }, 408);
     }
-    return reply(path.endsWith("/document-uploads") ? [failed()] : failed());
+    return reply(new URL(request.url).pathname.endsWith("/document-uploads") ? [failed()] : failed());
   });
-  const [chosen] = selection();
-  await runManagerImport(store.dispatch, "space", [{ ...chosen, documentId: "doc-1" }]);
+  const choose = () => runManagerImport(store.dispatch, "space", [{ ...selection()[0], documentId: "doc-1" }]);
+  await choose();
   const first = key;
-  // A reload that lost browser storage rebuilds the row from the server receipt alone.
-  localStorage.clear();
-  identity.uid = crypto.randomUUID();
-  await refreshManagerImports(store.dispatch, "space");
-  expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ key: first, documentId: "doc-1" })]);
-  await retryManagerImport(store.dispatch, first, chosen.file);
+  expect(managerVersionFailed(first)).toBe(true);
+  expect(managerCanRetryWithoutFile(first)).toBe(false);
+  expect(managerAwaitsFile(first)).toBe(false);
+  await retryManagerImport(store.dispatch, first);
+  expect(attempts).toBe(1);
+  await choose();
   expect(attempts).toBe(2);
-  expect(key).toBe(first);
-  expect(managerImportsSnapshot()).toEqual([expect.objectContaining({ key: first, phase: "stored" })]);
+  expect(key).not.toBe(first);
+});
+
+it("does not offer or send a processing retry for a failed version candidate after reload", async () => {
+  const failed: UploadReceipt = {
+    ...receipt("version"),
+    document_id: "doc-1",
+    content_id: "candidate",
+    processing_profile: "fast",
+    processing: {
+      id: "processing",
+      document_id: "doc-1",
+      profile: "fast",
+      status: "failed",
+      stage: "extraction",
+      revision: 3,
+      created_at: new Date().toISOString(),
+      completed_at: new Date().toISOString(),
+      error_code: "worker_failed",
+      retry_of: null,
+      chunks: 0,
+      vectors: 0,
+      rows: null,
+    },
+  };
+  fetcher.mockImplementation(async (request) =>
+    reply(new URL(request.url).pathname.endsWith("/document-uploads") ? [failed] : failed),
+  );
+  await refreshManagerImports(store.dispatch, "space");
+  expect(managerVersionFailed("version")).toBe(true);
+  expect(managerCanRetryWithoutFile("version")).toBe(false);
+  expect(managerAwaitsFile("version")).toBe(false);
+  await retryManagerImport(store.dispatch, "version");
+  expect(fetcher.mock.calls.every(([request]) => request.method === "GET")).toBe(true);
+  // A stored-only version processed later uses its current original; its retry remains valid.
+  fetcher.mockImplementation(async () => reply([{ ...failed, request_key: "current", processing_profile: null }]));
+  await refreshManagerImports(store.dispatch, "space");
+  expect(managerVersionFailed("current")).toBe(false);
+  expect(managerCanRetryWithoutFile("current")).toBe(true);
+  fetcher.mockImplementation(async (request) =>
+    reply({
+      ...receipt(request.headers.get("idempotency-key")!),
+      document_id: "doc-1",
+    }),
+  );
+  await runManagerImport(store.dispatch, "space", [{ ...selection()[0], documentId: "doc-1" }]);
+  const posts = fetcher.mock.calls.filter(([request]) => request.method === "POST");
+  expect(posts).toHaveLength(1);
+  expect(new URL(posts[0][0].url).pathname).toBe("/control-plane/v1/documents/doc-1/versions");
+  expect(posts[0][0].headers.get("idempotency-key")).not.toBe("version");
 });
 
 it("retries a terminal failure with one successor and durably acknowledges dismissal", async () => {
@@ -407,4 +507,83 @@ it("binds ambiguous processing retry keys to their predecessor after a recovered
   expect(keys).toHaveLength(2);
   expect(keys[0]).not.toBe(keys[1]);
   expect(managerImportsSnapshot()[0].receipt?.processing?.id).toBe("C");
+});
+
+it("blocks both file addition and restoration while the real journal has no receipt, including after reload", async () => {
+  let offline = true;
+  let key = "";
+  const versions = [true, false].map((current, index) => ({
+    id: `v${index}`,
+    current,
+    size: 5,
+    mime: "text/plain",
+    sha256: "a".repeat(64),
+    added_at: "2026-12-13T10:00:00Z",
+    added_by: "alice",
+    added_by_name: "Alice",
+    agent_name: null,
+    kept_until: current ? null : "2026-12-20T10:00:00Z",
+  }));
+  fetcher.mockImplementation(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === "GET" && path.endsWith("/versions")) return reply(versions);
+    if (request.method === "POST") key = request.headers.get("idempotency-key")!;
+    if (offline) throw new TypeError("lost response");
+    const stored = { ...receipt(key), document_id: "doc-1" };
+    return reply(path.endsWith("/document-uploads") ? [stored] : stored);
+  });
+  const host = document.createElement("div");
+  document.body.append(host);
+  let root = createRoot(host);
+  const render = () =>
+    act(async () => {
+      root.render(
+        createElement(Provider, {
+          store,
+          children: createElement(DocumentVersionsDialog, {
+            document: { id: "doc-1", name: "original.txt", space_id: "space", folder_id: "folder" },
+            canWrite: true,
+            onClose: vi.fn(),
+          }),
+        }),
+      );
+    });
+  const input = () => document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const restore = () =>
+    document.querySelector<HTMLButtonElement>('button[aria-label="rework.resources.versions.restore"]')!;
+  try {
+    await render();
+    await act(async () => {
+      Object.defineProperty(input(), "files", { value: [new File(["bytes"], "original.txt")], configurable: true });
+      input().dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(managerImportsSnapshot()[0]).toMatchObject({ documentId: "doc-1", phase: "uncertain" });
+    expect(managerImportsSnapshot()[0].receipt).toBeUndefined();
+    expect(input().closest("button")?.disabled).toBe(true);
+    await vi.waitFor(() => expect(restore()).not.toBeNull());
+    expect(restore().disabled).toBe(true);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe("rework.resources.versions.checking");
+    await act(async () => restore().click());
+    expect(fetcher.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
+
+    await act(async () => root.unmount());
+    const actor = identity.uid;
+    identity.uid = "other";
+    managerImportsSnapshot();
+    identity.uid = actor;
+    managerImportsSnapshot();
+    root = createRoot(host);
+    await render();
+    expect(input().closest("button")?.disabled).toBe(true);
+    expect(restore().disabled).toBe(true);
+
+    offline = false;
+    await act(async () => refreshManagerImports(store.dispatch, "space"));
+    expect(input().closest("button")?.disabled).toBe(false);
+    expect(restore().disabled).toBe(false);
+    expect(fetcher.mock.calls.filter(([request]) => request.method === "POST")).toHaveLength(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
 });

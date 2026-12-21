@@ -43,7 +43,7 @@ export function useManagerImports(spaceId?: string) {
         .map((e) => ({
           taskId: e.key,
           kind: "document_upload",
-          target: { type: "document", id: e.receipt?.document_id ?? e.key, label: e.name },
+          target: { type: "document", id: e.receipt?.document_id ?? e.documentId ?? e.key, label: e.name },
           owner: actor,
           localOnly: true,
           state: e.receipt?.processing

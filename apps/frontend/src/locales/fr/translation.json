@@ -5111,6 +5111,8 @@
         "added": "Nouvelle version ajoutée",
         "restored": "Version rétablie",
         "processing": "Elle remplacera la version actuelle une fois analysée.",
+        "checking": "Vérification du dépôt précédent avant d'ajouter une autre version.",
+        "failed": "Cette version n'a pas pu être ajoutée. La version précédente reste active. Déposez à nouveau le fichier depuis Gérer les versions lorsque vous êtes prêt.",
         "cap": "Seules les {{count}} versions les plus récentes sont listées."
       }
     },

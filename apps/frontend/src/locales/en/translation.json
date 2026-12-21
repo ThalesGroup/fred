@@ -5111,6 +5111,8 @@
         "added": "New version added",
         "restored": "Version restored",
         "processing": "It will replace the current version once analysed.",
+        "checking": "Checking the previous upload before adding another version.",
+        "failed": "This version could not be added. The previous version remains active. Add the file again from Manage versions when ready.",
         "cap": "Only the {{count}} most recent versions are listed."
       }
     },
