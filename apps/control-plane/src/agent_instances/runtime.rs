@@ -136,8 +136,6 @@ pub struct RuntimeBinding {
     /// The agent's corpus fixed at admission: `space`, plus `agent_space_id` when
     /// set, never a space in between or above. Document publication/lifecycle stays live.
     pub authorized_space_ids: Vec<Uuid>,
-    /// Workspace draft contribution right fixed at turn admission.
-    pub can_update_workspace: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -694,19 +692,6 @@ async fn resolve_runtime_binding(
         .unwrap_or_else(|| ("ready".into(), None));
     require_executable(state, &space, &record)?;
     record.tuning.0["selected_capability_ids"] = serde_json::json!(selected);
-    // Readers can use the capability; only admitted editors can contribute drafts.
-    // Retain this right for the turn, without tool-time membership refreshes.
-    let can_update_workspace = if private && selected.iter().any(|id| id == "business_process") {
-        // The native catalogue reads published Wiki procedures. Selecting its
-        // capability cannot bypass the existing Wiki enablement policy.
-        if !policy.any_usable(&space, "team_wiki") {
-            return Err(enablement::not_enabled("team_wiki"));
-        }
-        let facts = authorization::load_facts(&mut *tx, subject, space_id).await?;
-        authorization::decide(&facts, crate::roles::SpacePermission::Write).is_ok()
-    } else {
-        false
-    };
     if selected.iter().any(|id| {
         id.starts_with("managed-mcp:") || id == crate::mcp_connections::TABULAR_CAPABILITY_ID
     }) {
@@ -845,13 +830,7 @@ async fn resolve_runtime_binding(
         subject,
     )
     .await?;
-    let execution_permission = if can_update_workspace {
-        Permission::Write
-    } else {
-        Permission::Read
-    };
-    let space =
-        authorization::authorize(&state.pool, subject, space_id, execution_permission).await?;
+    let space = authorization::authorize(&state.pool, subject, space_id, Permission::Read).await?;
     let policy_space = if platform {
         &space
     } else {
@@ -912,7 +891,6 @@ async fn resolve_runtime_binding(
         inference,
         attachments,
         authorized_space_ids,
-        can_update_workspace,
         subject_id: subject.to_owned(),
         run_id: query.run.clone(),
         conversation_id: query.conversation.clone(),

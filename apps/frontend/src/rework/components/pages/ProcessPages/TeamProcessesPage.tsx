@@ -9,6 +9,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
@@ -65,6 +66,7 @@ export default function TeamProcessesPage() {
     <div className={`${styles.page} ${styles.listPage}`}>
       <PageHeader
         title={t("rework.processes.list.title")}
+        titleAction={<BetaBadge />}
         subtitle={t("rework.processes.list.subtitle")}
         actions={
           access.offered && (

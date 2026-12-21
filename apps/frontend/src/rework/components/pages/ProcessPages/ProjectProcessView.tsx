@@ -17,6 +17,7 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { useSearchParams } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
 import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
@@ -804,6 +805,7 @@ export function ProjectProcessView({
             <span className={styles.kicker}>{t("rework.processes.project.process")}</span>
             <span className={styles.summaryTitle}>
               <span className={styles.processName}>{definition.name}</span>
+              <BetaBadge />
               <StatusBadge
                 label={t(`rework.processes.processStatus.${state.status}`)}
                 tone={PROCESS_TONES[state.status]}

@@ -86,16 +86,6 @@ fn native(text: &str) -> std::result::Result<Page<'_>, fred_wiki::Error> {
     Ok(page)
 }
 
-/// Interpret an extension of a published procedure with the native bounded parser.
-/// The caller owns source selection, access and the extension's domain contract.
-pub(crate) fn procedure_extension(text: &str, key: &str) -> Option<serde_json::Value> {
-    let page = native(text).ok()?;
-    if page.authored().page_type.as_deref() != Some("procedure") {
-        return None;
-    }
-    page.header()?.get(key)?.deserialize().ok()
-}
-
 // Every problem at once: a model told one problem per attempt fixed one and
 // reintroduced the other (title, then missing type) six times in a row.
 fn parse(text: &str, agent: bool) -> Result<Page<'_>> {

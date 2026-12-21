@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { PageNavPanelToggle } from "../ManagedChatPage/ChatNavPanelToggle";
 import type { useProcessAssistant } from "./useProcessAssistant";
 import { SAVE_STATUS_KEYS, type DraftSaveStatus } from "./useDraftAutosave";
@@ -29,6 +30,7 @@ export function ProcessEditorHead({ title, status, leading, actions }: ProcessEd
       <PageNavPanelToggle />
       {leading}
       <h1 className={styles.editorTitle}>{title}</h1>
+      <BetaBadge />
       <div className={styles.editorActions}>
         {status && <span className={styles.editorStatus}>{status}</span>}
         {actions}

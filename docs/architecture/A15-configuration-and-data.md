@@ -76,12 +76,7 @@ Some references to data are invisible to foreign keys. In `agent_instance.tuning
 capability configuration (`capability_config.<id>.config`) references `folder` rows
 through `library_tag_ids` for document access or `chat_options.bound_library_ids` for
 an MCP capability, and `document` rows through document access's `document_uids`.
-The column comment declares these JSON anchors. A business-process framework's
-workspace definition is configuration, but it
-is stored under `x-fred-workspace` in the frontmatter of a Wiki procedure, so in a
-`data` table; where it should live is still open. Its sources are documents, Drive
-documents or published Wiki file copies, which the definition references by identity
-and exact version ([business processes](../../apps/control-plane/README.md#what-is-implemented)).
+The column comment declares these JSON anchors.
 
 `make -C docs/architecture er` writes the catalogue from the migrated schema to
 [`control-plane.classes.json`](generated/control-plane.classes.json); `check-er`

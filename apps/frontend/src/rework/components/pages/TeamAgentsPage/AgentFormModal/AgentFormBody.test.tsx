@@ -204,12 +204,12 @@ it("toggles Marketplace visibility from anywhere on its card, once", () => {
   act(() => root.unmount());
 });
 
-it("shows incomplete organization tools while keeping selected guidance removable", () => {
+it("shows the project process Beta badge in Simple and Advanced views", () => {
   const container = document.createElement("div");
   const root = createRoot(container);
   const props = baseProps();
   props.templates[0].available_capabilities = [
-    { id: "business_process", name: "Organization", description: "Workspaces", config_fields: [] },
+    { id: "project_process", name: "Process", description: "Project process", config_fields: [] },
   ];
   const replace = vi.fn();
   act(() =>
@@ -217,7 +217,7 @@ it("shows incomplete organization tools while keeping selected guidance removabl
       <MemoryRouter>
         <AgentFormBody
           {...props}
-          selectedCapabilityIds={["business_process"]}
+          selectedCapabilityIds={["project_process"]}
           onCapabilitySelectionReplace={replace}
           capabilityConfigValues={{}}
           onCapabilityConfigChange={vi.fn()}
@@ -226,15 +226,10 @@ it("shows incomplete organization tools while keeping selected guidance removabl
     ),
   );
   const toggle = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((item) =>
-    item.textContent?.includes("capability.business_process.name"),
+    item.textContent?.includes("capability.project_process.name"),
   )!;
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(container.querySelector('[aria-label="Beta"]')).not.toBeNull();
-  expect(container.textContent).toContain("rework.workspace.incompletePack");
-  const prepare = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (item) => item.textContent === "rework.workspace.prepareTools",
-  )!;
-  expect(prepare.disabled).toBe(true);
   act(() => toggle.click());
   expect(replace).toHaveBeenCalledWith({ selectedCapabilityIds: [], capabilityConfigValues: {} });
   act(() =>

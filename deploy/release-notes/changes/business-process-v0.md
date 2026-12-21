@@ -134,5 +134,12 @@ for a disposable fresh installation, recreate an empty database.
 
 ## Limitations
 
-Business processes are a v0; the Beta `business_process_workspace` tables are unrelated
-and unchanged.
+Business processes remain Beta. Migration 0022 removes the retired
+`business_process_workspace` register and its recorded decisions; it does not
+transfer them into the YAML process. Wiki pages, folders and documents are
+preserved, as are all schema 2 process definitions and instances. The retired
+`business_process` capability and its Wiki adoption controls are removed; the
+package still provides `process_authoring` and `project_process`.
+
+Only fresh installations are supported. Do not apply this release as an upgrade
+of an older Weaver database.

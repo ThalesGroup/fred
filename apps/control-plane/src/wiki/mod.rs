@@ -6,14 +6,12 @@
 mod access;
 mod files;
 mod format;
-pub(crate) use format::procedure_extension;
 pub mod http;
 mod index_pg;
 pub(crate) mod lifecycle;
 mod store;
 pub(crate) use store::{
-    create_page_in_transaction, edit_page_in_transaction, published_file_sources,
-    rename_page_in_transaction,
+    create_page_in_transaction, edit_page_in_transaction, rename_page_in_transaction,
 };
 
 #[cfg(test)]
@@ -222,9 +220,6 @@ pub struct WikiRevisionList {
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct WikiProposal {
-    /// Human confirmation also adopts this organization in the current project.
-    #[sqlx(skip)]
-    pub organizes_project: bool,
     pub proposal_id: Uuid,
     /// `page` (new page), `edit` (page text) or `file` (a new file, or a new version
     /// of the file named by `slug`).

@@ -1,6 +1,6 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""The native MCP carries only the current turn's admitted draft right."""
+"""Native MCP discovery uses the admitted space and trusted delegation."""
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -13,16 +13,12 @@ from fred_runtime.common.outbound_credentials import (
     RunRecord,
     static_person_provider,
 )
-from fred_sdk.contracts.weaver import WeaverRuntimeResolution
 from langchain_core.tools import StructuredTool
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("delegated", [False, True])
-@pytest.mark.parametrize("writable", [False, True])
-async def test_workspace_right_is_bound_only_to_trusted_delegation(
-    monkeypatch, delegated, writable
-):
+async def test_native_service_uses_only_trusted_delegation(monkeypatch, delegated):
     transports = []
 
     def transport(url, **kwargs):
@@ -34,7 +30,7 @@ async def test_workspace_right_is_bound_only_to_trusted_delegation(
         return "ok"
 
     tool = StructuredTool.from_function(coroutine=contribute)
-    candidate = SimpleNamespace(name="update_workspace", meta=None)
+    candidate = SimpleNamespace(name="read_process_state", meta=None)
     inventory = SimpleNamespace(
         next_cursor=None, tools=[candidate], model_dump_json=lambda: "{}"
     )
@@ -62,22 +58,15 @@ async def test_workspace_right_is_bound_only_to_trusted_delegation(
         space_id="project",
         session_id="conversation",
         credentials=credentials,
-        can_update_workspace=writable,
-        service="business-process",
-        server_id="business_process",
+        service="project-process",
+        server_id="project_process",
     )
     query = parse_qs(urlsplit(transports[0]).query)
     assert query["session_id"] == ["conversation"]
     if delegated:
-        assert query["can_update_workspace"] == [str(writable).lower()]
         assert query["run"] == ["turn"]
     else:
-        assert "can_update_workspace" not in query
         assert "person" not in query
-
-
-def test_runtime_resolution_without_workspace_right_denies_draft_contribution():
-    assert WeaverRuntimeResolution.model_fields["can_update_workspace"].default is False
 
 
 @pytest.mark.asyncio
@@ -113,7 +102,6 @@ async def test_process_assistant_tools_come_from_their_own_service(monkeypatch):
         space_id="team",
         session_id="conversation",
         credentials=static_person_provider("person-token"),
-        can_update_workspace=False,
         service="process-assistant",
         server_id="process_authoring",
     )

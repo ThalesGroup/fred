@@ -1042,10 +1042,6 @@
         "tabBadge_other": "{{count}} proposals to review"
       }
     },
-    "business_process": {
-      "name": "Business process",
-      "description": "Build your business process from your documents, refine it together and save it after your confirmation."
-    },
     "technical_diagram": {
       "name": "Technical diagrams",
       "description": "Create and revise native draw.io diagrams in chat.",
@@ -8537,11 +8533,6 @@
       "visibility": "Private. Given to every agent you talk to.",
       "unavailable": "Your context could not be loaded."
     },
-    "workspace": {
-      "confirmProject": "Editor confirmation saves and uses this business process in this project.",
-      "incompletePack": "Guidance is selected, but reading both document sources and Wiki proposals are not fully configured. Prepare the available tools; unavailable capabilities remain identified in the list.",
-      "prepareTools": "Prepare tools"
-    },
     "processes": {
       "nav": {
         "processes": "Processes",
@@ -8945,7 +8936,6 @@
         "title": "Process roles",
         "noMemberFor": "No member for role {{role}}",
         "add": "Add a member to role {{role}}",
-        "none": "Nobody",
         "edit": "Edit roles",
         "close": "Close",
         "more_one": "+{{count}} role",

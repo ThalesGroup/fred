@@ -1,27 +1,16 @@
-# Work organization capability
+# Business process capabilities
 
-**Beta:** an opt-in capability for team evaluation. The agent editor marks it
-with the existing Beta badge in Simple and Advanced views. This is a maturity
-indicator, not a separate feature switch or a change to authorization.
+**Beta:** the process editor, project process and agent capability use the existing
+Beta badge. This maturity indicator grants no additional authorization.
 
-The `business_process` capability helps a person turn supplied documents into a
-saved organization of work through conversation. It bundles no business method,
-example catalogue or fixed review sequence. Its tools validate the generic
-`WorkspaceDefinition` and resolve real source versions. Human Wiki confirmation
-publishes the proposal under `x-fred-workspace`; the UI renders that saved data.
-In a project, that same authenticated confirmation also adopts the organization
-and creates its planned folders and pages atomically. Members still need an
-Editor to accept their proposal. In a team, confirmation only publishes a reusable
-definition. One project holds at most one adopted organization. Confirming an edit
-to its pinned source procedure updates it while retaining the register and decisions.
-The Editor-only reset action clears that organization and register, preserving all
-project content; recreation reuses matching folders/pages. See the lifecycle rules
-in the linked reference below.
+This package registers two capabilities:
 
-The UI pack supplies attachment/shared-document reading and Wiki proposals. Agent
-memory remains optional. Read the original reference before publishing a source
-copy; Wiki file reading supports text formats, not PDF. Source identities do not
-prove reading or interpretation. Shared Drive documents can serve as project
-evidence; Wiki copies serve as framework sources only.
+- `process_authoring` supplies the process assistant's instructions for reading
+  and editing a team's or project's YAML draft through Control Plane.
+- `project_process` lets project agents read process state and guidance and
+  propose deliverable links. People approve those links and retain all decisions
+  about finishing work and checkpoints.
 
-See the [product intent, journey and limits](../../../apps/control-plane/README.md#business-process-work-organization-mvp).
+The [Control Plane reference](../../../apps/control-plane/README.md#business-processes-beta)
+links the process model and implementation owners. The package shares the existing
+runtime instruction and native MCP mechanisms; it owns no process persistence.

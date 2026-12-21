@@ -1042,10 +1042,6 @@
         "tabBadge_other": "{{count}} propositions à valider"
       }
     },
-    "business_process": {
-      "name": "Processus métier",
-      "description": "Construire votre processus métier à partir de vos documents, le corriger ensemble et l’enregistrer après votre validation."
-    },
     "technical_diagram": {
       "name": "Diagrammes techniques",
       "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
@@ -8537,11 +8533,6 @@
       "visibility": "Privé. Transmis à chaque agent avec qui vous échangez.",
       "unavailable": "Votre contexte n'a pas pu être chargé."
     },
-    "workspace": {
-      "confirmProject": "La validation par un éditeur enregistre et utilise ce processus métier dans ce projet.",
-      "incompletePack": "Les consignes sont activées, mais la lecture des deux sources documentaires et les propositions Wiki ne sont pas toutes configurées. Préparez les outils disponibles ; les capacités indisponibles restent signalées dans la liste.",
-      "prepareTools": "Préparer les outils"
-    },
     "processes": {
       "nav": {
         "processes": "Processus",
@@ -8945,7 +8936,6 @@
         "title": "Rôles du processus",
         "noMemberFor": "Aucun membre pour le rôle {{role}}",
         "add": "Ajouter un membre au rôle {{role}}",
-        "none": "Personne",
         "edit": "Éditer les rôles",
         "close": "Fermer",
         "more_one": "+{{count}} rôle",
