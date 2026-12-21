@@ -102,6 +102,7 @@ from fred_capability_ppt_filler.builder.deck_plans import (
 )
 from fred_capability_ppt_filler.builder.image_library import (
     CATALOG_FILE,
+    DESCRIBE_BUDGET_SECONDS,
     IMAGES_SLOT,
     MAX_LIBRARY_UPLOAD_BYTES,
     ImageCatalog,
@@ -1488,6 +1489,8 @@ class PptBuilderCapability(
             rules_version=_PREPARATION_RULES_VERSION,
             compatible_rules_versions=(str(ANALYSIS_VERSION),),
             max_input_bytes=MAX_LIBRARY_UPLOAD_BYTES,
+            # The template analysis runs after the images' vision budget.
+            timeout_seconds=1200 + int(DESCRIBE_BUDGET_SECONDS),
         ),
         # The preview part is declared by ppt_filler (same package, one owner per kind).
         chat_parts=[],
