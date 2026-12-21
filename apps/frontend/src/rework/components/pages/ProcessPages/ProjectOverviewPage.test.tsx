@@ -19,7 +19,10 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const server = vi.hoisted(() => ({
   revision: 3,
   yaml: "",
-  saves: [] as { yaml: string; base: number }[],
+  saves: [] as { spaceId: string; yaml: string; base: number }[],
+  projects: {} as Record<string, { revision: number; yaml: string }>,
+  holdNextSave: undefined as Promise<void> | undefined,
+  reloads: [] as string[],
   failReloads: 0,
   // The project has no process: the server answers 404.
   missing: false,
@@ -33,15 +36,15 @@ const acted = vi.hoisted(() => ({ requests: [] as { action: string; target: stri
 const navigate = vi.hoisted(() => vi.fn());
 const location = vi.hoisted(() => ({ pathname: "/team/project-1/overview", state: null as unknown }));
 
-const projectProcess = () => ({
+const projectProcess = (spaceId = server.project) => ({
   source_definition_id: null,
   source_version: null,
   draft_valid: true,
   draft_differs: false,
   applied_yaml: SPEC_EXAMPLE_YAML,
   applied_revision: 1,
-  draft_yaml: server.yaml,
-  draft_revision: server.revision,
+  draft_yaml: (server.projects[spaceId] ?? server).yaml,
+  draft_revision: (server.projects[spaceId] ?? server).revision,
   draft_diagnostics: [],
   role_assignments: {},
   state_revision: 1,
@@ -86,7 +89,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
   return {
     enhancedControlPlaneApi: { util: { upsertQueryData: vi.fn() } },
     // While it fetches another project, RTK keeps the previous `data` but no `currentData`.
-    useProcessGetProjectQuery: () => ({
+    useProcessGetProjectQuery: ({ spaceId }: { spaceId: string }) => ({
       currentData: server.fetching || server.missing ? undefined : cached.current,
       data: cached.current,
       isLoading: false,
@@ -95,21 +98,36 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
       error: !server.fetching && server.missing ? { status: 404 } : undefined,
       refetch: () =>
         unwrapped(async () => {
+          server.reloads.push(spaceId);
           if (server.failReloads > 0) {
             server.failReloads -= 1;
             throw { status: 503 };
           }
-          return projectProcess();
+          return projectProcess(spaceId);
         }),
     }),
     useProcessSaveProjectDraftMutation: () => [
-      ({ saveProcessDraftRequest }: { saveProcessDraftRequest: { yaml: string; base_revision: number } }) =>
+      ({
+        spaceId,
+        saveProcessDraftRequest,
+      }: {
+        spaceId: string;
+        saveProcessDraftRequest: { yaml: string; base_revision: number };
+      }) =>
         unwrapped(async () => {
-          if (saveProcessDraftRequest.base_revision !== server.revision) throw { status: 409 };
-          server.saves.push({ yaml: saveProcessDraftRequest.yaml, base: saveProcessDraftRequest.base_revision });
-          server.revision += 1;
-          server.yaml = saveProcessDraftRequest.yaml;
-          return { draft_revision: server.revision, draft_valid: true, diagnostics: [] };
+          const project = server.projects[spaceId] ?? server;
+          const hold = server.holdNextSave;
+          server.holdNextSave = undefined;
+          if (hold) await hold;
+          if (saveProcessDraftRequest.base_revision !== project.revision) throw { status: 409 };
+          server.saves.push({
+            spaceId,
+            yaml: saveProcessDraftRequest.yaml,
+            base: saveProcessDraftRequest.base_revision,
+          });
+          project.revision += 1;
+          project.yaml = saveProcessDraftRequest.yaml;
+          return { draft_revision: project.revision, draft_valid: true, diagnostics: [] };
         }),
       { isLoading: false },
     ],
@@ -184,6 +202,9 @@ beforeEach(() => {
   server.revision = 3;
   server.yaml = "first: draft\n";
   server.saves = [];
+  server.projects = {};
+  server.holdNextSave = undefined;
+  server.reloads = [];
   server.failReloads = 0;
   server.missing = false;
   server.project = "project-1";
@@ -231,7 +252,7 @@ it("reopens on the draft saved at its new revision, the last typing saved on clo
   type("second: draft\n");
   await close();
   expect(editor()).toBeNull();
-  expect(server.saves).toEqual([{ yaml: "second: draft\n", base: 3 }]);
+  expect(server.saves).toEqual([{ spaceId: "project-1", yaml: "second: draft\n", base: 3 }]);
 
   // The cache still holds revision 3: Ajuster opens on the server's revision 4.
   await adjust();
@@ -239,8 +260,8 @@ it("reopens on the draft saved at its new revision, the last typing saved on clo
   type("third: draft\n");
   await settle();
   expect(server.saves).toEqual([
-    { yaml: "second: draft\n", base: 3 },
-    { yaml: "third: draft\n", base: 4 },
+    { spaceId: "project-1", yaml: "second: draft\n", base: 3 },
+    { spaceId: "project-1", yaml: "third: draft\n", base: 4 },
   ]);
   expect(toast.showWarn).not.toHaveBeenCalled();
 });
@@ -260,7 +281,74 @@ it("reopens a draft left in conflict even when its first reload failed", async (
   expect(editor()?.value).toBe("theirs: draft\n");
   type("mine again\n");
   await settle();
-  expect(server.saves).toEqual([{ yaml: "mine again\n", base: 9 }]);
+  expect(server.saves).toEqual([{ spaceId: "project-1", yaml: "mine again\n", base: 9 }]);
+});
+
+it.each([false, true])("keeps pending saves with their project on route reuse (inflight: %s)", async (inflight) => {
+  server.projects["project-2"] = { revision: 3, yaml: "other: draft\n" };
+  await adjust();
+  let respond!: () => void;
+  server.holdNextSave = new Promise<void>((resolve) => (respond = resolve));
+  type("first project: saved\n");
+  if (inflight) {
+    await settle();
+    // Another edit waits behind the first request while its response is delayed.
+    type("first project: latest\n");
+  }
+
+  // React reuses the same route component with a different project parameter.
+  server.project = "project-2";
+  cached.current = projectProcess();
+  act(() => root.render(<ProjectOverviewPage />));
+  expect(editor()).toBeNull();
+  await adjust();
+  expect(editor()?.value).toBe("other: draft\n");
+  type("second project: saved\n");
+  await settle();
+  expect(server.saves).toEqual([{ spaceId: "project-2", yaml: "second project: saved\n", base: 3 }]);
+
+  // The old response and its queued save must not alter the new editor or revision.
+  await act(async () => respond());
+  await settle();
+  expect(editor()?.value).toBe("second project: saved\n");
+  expect(server.yaml).toBe(inflight ? "first project: latest\n" : "first project: saved\n");
+  expect(server.saves.filter(({ spaceId }) => spaceId === "project-1")).toEqual([
+    { spaceId: "project-1", yaml: "first project: saved\n", base: 3 },
+    ...(inflight ? [{ spaceId: "project-1", yaml: "first project: latest\n", base: 4 }] : []),
+  ]);
+  type("second project: latest\n");
+  await close();
+  expect(server.saves[server.saves.length - 1]).toEqual({
+    spaceId: "project-2",
+    yaml: "second project: latest\n",
+    base: 4,
+  });
+  expect(toast.showWarn).not.toHaveBeenCalled();
+});
+
+it.each([409, 503])("reports a late %s save failure without reloading the departed project", async (status) => {
+  server.projects["project-2"] = { revision: 3, yaml: "other: draft\n" };
+  await adjust();
+  let reject!: (error: unknown) => void;
+  server.holdNextSave = new Promise<void>((_, fail) => (reject = fail));
+  type("first project: unsaved\n");
+  await settle();
+
+  server.project = "project-2";
+  cached.current = projectProcess();
+  act(() => root.render(<ProjectOverviewPage />));
+  await adjust();
+  server.reloads = [];
+  await act(async () => reject({ status }));
+  await settle();
+
+  expect(server.reloads).toEqual([]);
+  expect(toast.showWarn).toHaveBeenCalledTimes(status === 409 ? 1 : 0);
+  expect(toast.notifyApiError).toHaveBeenCalledTimes(status === 503 ? 1 : 0);
+  expect(editor()?.value).toBe("other: draft\n");
+  type("second project: saved\n");
+  await close();
+  expect(server.saves).toEqual([{ spaceId: "project-2", yaml: "second project: saved\n", base: 3 }]);
 });
 
 it("starts an activity still to do when its agent opens, silently, and never one already done", async () => {
