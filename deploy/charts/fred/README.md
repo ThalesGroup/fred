@@ -118,6 +118,12 @@ each one commented. The security profile (`c3`) is described in
 To brand the frontend without rebuilding it, see
 [Theme overlay](https://github.com/ThalesGroup/fred/blob/swift/apps/frontend/README.md#theme-overlay-branding-assets-without-a-rebuild).
 
+## Metrics exporters
+
+The Fred API and ingestion-worker exporters bind to `0.0.0.0` in the chart.
+A collector with network access can scrape the pod IP and exporter port
+directly. Enable a metrics Service only if your collector needs one.
+
 ## Horizontal Pod Autoscaling
 
 Applications can opt into an `autoscaling/v2` HorizontalPodAutoscaler under

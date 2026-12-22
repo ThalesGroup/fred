@@ -378,25 +378,30 @@ class PodChartTests(unittest.TestCase):
         self.assertIn("models_catalog.yaml: |", result.stdout)
 
     def test_metrics_exposed_only_on_a_reachable_address(self):
-        loopback = {"observability": {"kpi": {"prometheus": {"enabled": True}}}}
+        enabled = {"enabled": True}
+        loopback = {"enabled": True, "address": "127.0.0.1"}
         for chart, values in (("agent-pod", AGENT), ("knowledge-base", KNOWLEDGE_BASE)):
             with self.subTest(chart=chart):
-                self.assert_refused(
-                    chart, merged(values, {"configuration": loopback}), "set 0.0.0.0"
+                observability = {"kpi": {"prometheus": enabled}}
+                if chart == "knowledge-base":
+                    observability["temporal"] = {"prometheus": enabled}
+                result = self.render(
+                    chart, merged(values, {"configuration": {"observability": observability}})
                 )
-        reachable = {"enabled": True, "address": "0.0.0.0"}
-        rendered = self.render(
-            "agent-pod",
-            merged(
-                AGENT,
-                {
-                    "configuration": {
-                        "observability": {"kpi": {"prometheus": reachable}}
-                    }
-                },
-            ),
-        ).stdout
-        self.assertIn("containerPort: 9000", rendered)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("containerPort: 9000", result.stdout)
+                self.assertIn("address: 0.0.0.0", result.stdout)
+                if chart == "knowledge-base":
+                    self.assertIn("containerPort: 9001", result.stdout)
+                    self.assertEqual(result.stdout.count("address: 0.0.0.0"), 2)
+                self.assert_refused(
+                    chart,
+                    merged(
+                        values,
+                        {"configuration": {"observability": {"kpi": {"prometheus": loopback}}}},
+                    ),
+                    "set 0.0.0.0",
+                )
 
     def test_knowledge_base_publish_job(self):
         rendered = self.render("knowledge-base", KNOWLEDGE_BASE).stdout
