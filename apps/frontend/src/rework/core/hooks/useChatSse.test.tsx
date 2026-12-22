@@ -1052,12 +1052,14 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
 
   it("ignores retired tool attribution while retaining conversation usage", async () => {
     const usage = { input_tokens: 20672, output_tokens: 679, model_call_id: "response-1", tool_call_count: 2 };
+    const choice = { source_id: "catalogue-a", upstream_model_id: "model-a" };
     const events = [
       { kind: "tool_call", call_id: "c1", tool_name: "read_query", model_call_usage: usage },
       { kind: "tool_result", call_id: "c1", content: "done" },
       {
         kind: "final",
         content: "done",
+        model_choice: choice,
         model_call_usage: { input_tokens: 103991, output_tokens: 2956, tool_call_count: 0 },
         token_usage: { input_tokens: 100, output_tokens: 7, total_tokens: 107 },
         context_tokens: 100,
@@ -1077,6 +1079,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     expect(call?.metadata?.token_usage).toBeUndefined();
     const final = latest.messages.find((message) => message.role === "assistant" && message.channel === "final");
     expect(final?.metadata?.model_call_usage).toBeUndefined();
+    expect(final?.metadata?.model_choice).toEqual(choice);
     expect(final?.metadata?.token_usage?.total_tokens).toBe(107);
     expect(final?.metadata?.context_tokens).toBe(100);
     fetchSpy.mockRestore();

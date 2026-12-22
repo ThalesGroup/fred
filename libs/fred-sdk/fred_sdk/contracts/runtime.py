@@ -79,6 +79,7 @@ from .context import (
 )
 from .models import AgentDefinition
 from .skills import SkillLoadAttribution, SkillsPort
+from .weaver import ModelOfferKey
 from .web_research import WebResearchPort
 
 if TYPE_CHECKING:
@@ -519,6 +520,8 @@ class FinalRuntimeEvent(RuntimeEventBase):
     sources: tuple[VectorSearchHit, ...] = ()
     ui_parts: tuple[UiPart, ...] = ()
     model_name: str | None = None
+    # The managed runtime supplies the admitted offer independently of the provider's alias.
+    model_choice: ModelOfferKey | None = None
     # Billed usage, summed across every model call of the turn. This is what
     # the provider charges: a ReAct turn re-sends the whole context on each
     # call, so the same history is legitimately counted once per call.

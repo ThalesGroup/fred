@@ -14,6 +14,7 @@
 
 import { useDispatch } from "react-redux";
 import { enhancedControlPlaneApi } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { ComposerReasoningEffort } from "../../features/capabilities/modelChoice";
 import { technicalDiagramCapabilityApi } from "../../features/capabilities/technical_diagram/api/technicalDiagramCapabilityApi";
 import {
   DIAGRAM_CAPABILITY,
@@ -231,6 +232,18 @@ class RuntimeHttpError extends Error {
 function preparationRefusal(error: unknown): string | undefined {
   const { status, detail } = normalizeApiError(error);
   return status === undefined ? undefined : detail;
+}
+
+// Preparation and execution must agree, even if an old toggle is still in the composer context.
+function requestedModel({ reasoning, reasoning_effort: effort, ...context }: RuntimeContext = {}) {
+  return {
+    context: effort == null ? { ...context, reasoning } : { ...context, reasoning_effort: effort },
+    preparation: {
+      modelSourceId: context.model_choice?.source_id,
+      modelUpstreamId: context.model_choice?.upstream_model_id,
+      ...(effort == null ? { reasoning: reasoning === true } : { reasoningEffort: effort }),
+    },
+  };
 }
 
 function recordValue(value: unknown): Record<string, unknown> | undefined {
@@ -590,6 +603,7 @@ export function useChatSse(
       ctx: {
         exchangeId: string;
         turn: LiveTurn;
+        preparedModel?: RuntimeContext["model_choice"];
         rankRef: { current: number };
         deltaRankRef: { current: number | null };
       },
@@ -703,6 +717,9 @@ export function useChatSse(
             metadata: {
               forkable: event.forkable === true,
               model: event.model_name ?? null,
+              // Display fallback for streams carrying only a provider alias.
+              // Capture this send's preparation, never the current composer selection.
+              model_choice: event.model_choice ?? (event.model_name ? ctx.preparedModel : undefined),
               finish_reason: event.finish_reason ?? null,
               sources: event.sources ?? [],
               token_usage: event.token_usage
@@ -1094,7 +1111,7 @@ export function useChatSse(
   const streamToMessages = useCallback(
     async (
       body: RuntimeExecuteRequest,
-      executeStreamUrl: string,
+      { execute_stream_url, inference }: ExecutionPreparation,
       token: string,
       exchangeId: string,
       turn: LiveTurn,
@@ -1104,7 +1121,7 @@ export function useChatSse(
       // then failed mid-stream" — only the first may put the HITL prompt back.
       onAccepted?: () => void,
     ): Promise<void> => {
-      const url = runtimeExecuteStreamPath(executeStreamUrl);
+      const url = runtimeExecuteStreamPath(execute_stream_url);
       const { signal } = turn.controller;
       const segmentId = uuidv4();
       turn.traceStopTarget = { spaceId: turn.scope.spaceId, sessionId: turn.sessionId, segmentId };
@@ -1196,7 +1213,7 @@ export function useChatSse(
             terminal = true;
             turn.traceStopTarget = undefined;
           }
-          processEvent(event, { exchangeId, turn, rankRef, deltaRankRef });
+          processEvent(event, { exchangeId, turn, preparedModel: inference?.key, rankRef, deltaRankRef });
         }
       } catch (error) {
         turn.interrupted = true;
@@ -1340,13 +1357,12 @@ export function useChatSse(
       let effectiveSessionId: string;
       try {
         preparationGeneration.current += 1;
+        const model = requestedModel(runtimeContext);
         prep = await prepareExecution({
           spaceId,
           agentInstanceId,
           ...(sessionId ? { sessionId } : {}),
-          modelSourceId: runtimeContext?.model_choice?.source_id,
-          modelUpstreamId: runtimeContext?.model_choice?.upstream_model_id,
-          reasoning: runtimeContext?.reasoning === true,
+          ...model.preparation,
         }).unwrap();
         if (ac.signal.aborted || isTurnCurrent?.(sessionId ?? "draft") === false || isExecutionAllowed?.() === false) {
           console.debug(`[useChatSse][${sendId}] aborted right after prepare-execution — never reaching onTurnStarted`);
@@ -1374,7 +1390,7 @@ export function useChatSse(
         // The current preparation decides availability, even when the eager
         // control request has not populated React state before the first send.
         const askUserControl = prep.chat_controls?.find((control) => control.widget === "ask_user_toggle");
-        const { ask_user: requestedAskUser, ...contextWithoutAskUser } = runtimeContext ?? {};
+        const { ask_user: requestedAskUser, ...contextWithoutAskUser } = model.context;
         const askUserDefault = askUserControl?.params?.default;
         effectiveContext = {
           ...contextWithoutAskUser,
@@ -1509,7 +1525,7 @@ export function useChatSse(
             ...(turnOptions ? { turn_options: turnOptions } : {}),
             ...(choice ? { interrupted_action: choice.action, interruption_id: choice.interruptionId ?? null } : {}),
           },
-          prep.execute_stream_url,
+          prep,
           token,
           exchangeId,
           turn,
@@ -1623,6 +1639,7 @@ export function useChatSse(
         return bailOut(false);
       }
 
+      const model = requestedModel(runtimeContext);
       let prep: ExecutionPreparation;
       try {
         preparationGeneration.current += 1;
@@ -1630,9 +1647,7 @@ export function useChatSse(
           spaceId,
           agentInstanceId,
           sessionId: pending.session_id,
-          modelSourceId: runtimeContext?.model_choice?.source_id,
-          modelUpstreamId: runtimeContext?.model_choice?.upstream_model_id,
-          reasoning: runtimeContext?.reasoning === true,
+          ...model.preparation,
         }).unwrap();
         if (!prep.supports_hitl) throw new Error("HITL is unavailable for this execution");
       } catch (err) {
@@ -1725,7 +1740,7 @@ export function useChatSse(
             // The same composer context and prepared routing as a send: the
             // resumed turn keeps the session's model, prompt and search scope.
             runtime_context: {
-              ...(runtimeContext ?? {}),
+              ...model.context,
               ...(agentQuestion ? { ask_user: true } : {}),
               space_id: spaceId,
               language: i18n.language?.split("-")[0] || undefined,
@@ -1760,7 +1775,7 @@ export function useChatSse(
                     text: hasChoices ? exactFreeText : undefined,
                   },
           },
-          prep.execute_stream_url,
+          prep,
           token,
           exchangeId,
           turn,
@@ -1949,15 +1964,17 @@ export function useChatSse(
   );
 
   const prepareChatControls = useCallback(
-    (sessionId?: string | null, modelChoice?: RuntimeContext["model_choice"], reasoning = false) => {
+    (
+      sessionId?: string | null,
+      modelChoice?: RuntimeContext["model_choice"],
+      reasoningEffort?: ComposerReasoningEffort,
+    ) => {
       const generation = ++preparationGeneration.current;
       const request = prepareExecution({
         spaceId,
         agentInstanceId,
         ...(sessionId ? { sessionId } : {}),
-        modelSourceId: modelChoice?.source_id,
-        modelUpstreamId: modelChoice?.upstream_model_id,
-        reasoning,
+        ...requestedModel({ model_choice: modelChoice, reasoning_effort: reasoningEffort }).preparation,
       });
       const result = request
         .unwrap()

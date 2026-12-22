@@ -53,6 +53,16 @@ def test_hitl_builders_preserve_occurrence_and_separate_answer_text() -> None:
     assert response_part.text == "With this constraint"
 
 
+def test_history_preserves_extended_efforts_for_conversation_forks() -> None:
+    for level in ("minimal", "xhigh", "max"):
+        metadata = ChatMetadata.model_validate(
+            {"fork_settings": {"reasoning_effort": level}}
+        )
+        restored = ChatMetadata.model_validate_json(metadata.model_dump_json())
+        assert restored.fork_settings is not None
+        assert restored.fork_settings.reasoning_effort == level
+
+
 def test_history_keeps_provider_categories_from_a_legacy_notice() -> None:
     metadata = ChatMetadata.model_validate(
         {

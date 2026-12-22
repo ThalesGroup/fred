@@ -1331,6 +1331,7 @@
       "askUserOn": "Activées",
       "askUserOff": "Désactivées",
       "attachFile": "Joindre un fichier",
+      "back": "Retour",
       "boundLibrariesTitle": "Bibliothèques liées",
       "documentPickerTitle": "Sélecteur de documents",
       "documentsCount_one": "{{count}} document",
@@ -1355,12 +1356,19 @@
       "searchPolicyTitle": "Politique de recherche",
       "reasoningRowLabel": "Raisonnement",
       "reasoningModelsSection": "Modèles",
-      "reasoningEffortSection": "Effort",
+      "reasoningEffortSection": "Effort de raisonnement",
       "reasoningEffortNone": "Aucun niveau d'effort disponible",
+      "resetReasoningEffort": "Rétablir le niveau par défaut ({{level}})",
       "modelAndReasoningMenu": "Modèle et raisonnement",
-      "reasoningOff": "Faible",
-      "reasoningOn": "Élevé",
-      "reasoningOnMenu": "Élevé (Raisonnement)",
+      "reasoningEffort": {
+        "none": "Désactivé",
+        "minimal": "Minimal",
+        "low": "Faible",
+        "medium": "Moyen",
+        "high": "Élevé",
+        "xhigh": "Très élevé",
+        "max": "Maximum"
+      },
       "selectLibraryFirst": "Sélectionnez d'abord une bibliothèque.",
       "modelNotEnabledForTeam": "Ce modèle n'est pas activé pour cette équipe — le message échouera. Demandez à un administrateur de la plateforme de l'activer.",
       "modelChoiceLost": "{{model}} n'est plus disponible : la conversation revient au modèle conseillé."
@@ -3316,6 +3324,60 @@
               "models_dev": "models.dev",
               "manual": "Personnalisé"
             },
+            "probe": {
+              "suggested": "Suggéré",
+              "detected": "Détecté",
+              "unknown": "Inconnu",
+              "apply": "Appliquer les suggestions",
+              "test": "Tester la configuration",
+              "running": "Test en cours…",
+              "noSuggestion": "Aucune combinaison compatible connue pour cette offre.",
+              "manual": "Seuls les champs sans réglage personnalisé seront complétés. Enregistrez la fiche pour conserver les changements.",
+              "cost": "Jusqu’à deux appels réels facturables de 1 024 tokens de sortie chacun, sans sauvegarde. Le test utilise l’effort par défaut ou le niveau disponible le plus bas.",
+              "unavailable": "Le test nécessite une offre de chat autorisée et disponible, un niveau d’effort pris en charge et un service de chat accessible.",
+              "stale": "La fiche a changé. Rouvrez-la avant de relancer le test.",
+              "failed": "Le test est indisponible ou l’accès a été refusé.",
+              "turn": "Tour {{number}} · Réception ({{received}}) · Résumé ou bloc affichable ({{display}})",
+              "evidence": "Reprise envoyée au tour 2 ({{sent}}) · Acceptation par le fournisseur ({{accepted}})",
+              "unconfirmed": "Non confirmée",
+              "limit": "L’acceptation de la requête ne prouve pas que le modèle a utilisé le raisonnement.",
+              "sources": {
+                "responses": "API Responses",
+                "mistral": "Protocole Mistral",
+                "openrouter": "OpenRouter",
+                "nvidia": "NVIDIA",
+                "provider": "Fournisseur",
+                "provider_hint": "Fournisseur",
+                "models_dev": "models.dev"
+              },
+              "status": {
+                "verified": "Vérifié",
+                "missing": "Raisonnement absent ou indisponible sur au moins un tour",
+                "mismatch": "Format ou reprise non confirmé",
+                "disabled": "Reprise désactivée",
+                "unsupported": "Format ou reprise non pris en charge",
+                "timeout": "Délai de 45 s dépassé",
+                "rejected": "Requête refusée par le fournisseur",
+                "error": "Essai interrompu ou réponse incomplète"
+              },
+              "received": {
+                "reasoning": "reasoning",
+                "reasoning_content": "reasoning_content",
+                "content_blocks": "blocs de contenu",
+                "responses": "élément Responses",
+                "opaque": "élément chiffré",
+                "structured": "détails structurés ou signés",
+                "tokens_only": "décompte de tokens uniquement",
+                "none": "aucun raisonnement"
+              },
+              "read": "{{origin}} · Lecture avec {{read}}",
+              "exchange": "Écriture ({{write}}) · Reprise ({{replay}})",
+              "partial": "Seul le texte a été renvoyé. Les détails structurés ne sont pas repris. Acceptation ({{accepted}})"
+            },
+            "reasoningTitle": "Raisonnement (thinking)",
+            "reasoningHint": "Fred conserve le raisonnement reçu, même si la reprise est désactivée. Si vous changez de modèle, Fred applique les réglages du nouveau modèle.",
+            "capabilitiesTitle": "Capacités et limites",
+            "sameAsRead": "Même format qu'en lecture",
             "fields": {
               "chat": "Génération de texte",
               "embedding": "Embeddings",
@@ -3323,21 +3385,43 @@
               "vision": "Images en entrée",
               "tool_calling": "Appels d'outils",
               "structured_output": "Sorties structurées",
-              "reasoning": "Raisonnement",
+              "reasoning": "Raisonnement pris en charge",
               "reasoning_required": "Raisonnement obligatoire",
-              "reasoning_efforts": "Niveaux de raisonnement (séparés par des virgules)",
-              "reasoning_default": "Niveau de raisonnement par défaut",
-              "reasoning_transport": "Format du raisonnement",
-              "reasoning_replay": "Reprise du raisonnement dans la conversation",
+              "reasoning_efforts": "Niveaux d'effort acceptés",
+              "reasoning_default": "Niveau par défaut du modèle",
+              "reasoning_transport": "Lecture (read)",
+              "reasoning_write_transport": "Écriture (write)",
+              "reasoning_replay": "Reprise (replay)",
               "context_window_tokens": "Fenêtre de contexte (tokens)",
               "max_input_tokens": "Limite d'entrée (tokens)",
               "max_output_tokens": "Limite de sortie (tokens)",
               "display_name": "Nom sur la plateforme",
               "license": "Licence du modèle"
             },
+            "hints": {
+              "reasoning_transport": "Format que Fred lit en priorité dans la réponse. En mode Mistral, il lit par défaut les blocs de contenu.",
+              "reasoning_write_transport": "Où Fred renvoie le raisonnement dans la requête suivante. Changez ce champ si le modèle attend un autre format.",
+              "reasoning_replay": "Choisissez « Message de l'assistant » pour renvoyer le raisonnement lisible entre modèles compatibles.",
+              "reasoning": "Indique si le modèle peut raisonner. « Non » désactive aussi le renvoi du raisonnement à ce modèle.",
+              "reasoning_required": "Si le raisonnement est obligatoire, le chat ne propose pas de le désactiver.",
+              "reasoning_efforts": "Seuls les niveaux déclarés pour ce modèle sont affichés. Décochez tout pour retirer le choix dans le chat. Sans liste déclarée, Fred propose Élevé si le modèle sait raisonner.",
+              "reasoning_default": "Niveau proposé dans le chat quand le raisonnement est activé. Sans choix, Fred prend le niveau autorisé le plus élevé."
+            },
+            "optionHints": {
+              "content_blocks": "Blocs thinking séparés du texte de la réponse, comme chez Mistral.",
+              "reasoning_content": "Champ du message assistant utilisé notamment par DeepSeek.",
+              "reasoning": "Champ du message assistant utilisé par certains serveurs vLLM.",
+              "responses": "Éléments propres à l'API Responses.",
+              "text_tags": "Balises dans le texte. Fred ne les convertit pas pour la reprise.",
+              "assistant_message": "Fred renvoie le raisonnement lisible avec le message, au format d'écriture choisi.",
+              "server_reference": "L'API Responses retrouve la dernière réponse compatible grâce à son identifiant.",
+              "opaque_items": "Fred renvoie les blocs chiffrés à leur modèle d'origine via l'API Responses.",
+              "none": "Fred garde le raisonnement dans l'historique sans le renvoyer."
+            },
             "options": {
               "responses": "Responses",
               "reasoning_content": "reasoning_content",
+              "reasoning": "reasoning",
               "content_blocks": "Blocs de contenu",
               "text_tags": "Balises de texte",
               "server_reference": "Référence côté serveur",
@@ -3348,7 +3432,9 @@
             "providerCapabilities": "Capacités du fournisseur :",
             "noneReported": "aucune capacité active déclarée",
             "providerReadOnly": "Information confirmée par le fournisseur.",
-            "providerConstraint": "Le fournisseur indique une aptitude incompatible avec ce champ."
+            "providerConstraint": "Le fournisseur indique une aptitude incompatible avec ce champ.",
+            "invalidDefault": "Choisissez un niveau coché ou effacez le niveau par défaut.",
+            "unsupportedLevels": "Niveaux conservés mais indisponibles dans le chat : {{levels}}."
           },
           "reindex": {
             "title": "Changer de modèle d’embedding ou réindexer",
@@ -8102,7 +8188,7 @@
         },
         "reasoning": {
           "title": "Modèle et raisonnement",
-          "body": "Le modèle utilisé par l'agent. Quand c'est possible, passez l'effort de raisonnement à \"Élevé\" pour les questions complexes : la réponse est plus lente mais plus réfléchie."
+          "body": "Ouvrez ce menu et déplacez le curseur pour régler le niveau de raisonnement. Pour changer de modèle, cliquez sur son nom. Les niveaux disponibles dépendent du modèle choisi."
         },
         "trace": {
           "title": "Comment l'agent a travaillé",

@@ -12,13 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The composer's model and reasoning control: a text button at the right edge
-// of the composer naming the current model and reasoning mode, whose menu lists
-// the selectable models and the two reasoning modes (never an effort level).
-// `COMPOSER_CHIP_WIDGETS` keeps its widget ids out of the "tune" popover.
-
+import IconButton from "@shared/atoms/IconButton/IconButton";
+import StepSlider from "@shared/atoms/StepSlider/StepSlider";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import MenuPopover from "@shared/molecules/MenuPopover/MenuPopover.tsx";
@@ -26,16 +23,20 @@ import MenuPopoverItem from "@shared/molecules/MenuPopover/MenuPopoverItem.tsx";
 import type { ChatControlDescriptor, PreparationModels } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import type { ChatTurnControlComposerState } from "./types";
 import {
+  type ComposerReasoningEffort,
   currentModelRow,
+  effectiveReasoningEffort,
   offersReasoning,
   modelChoiceKey,
   offerLabel,
+  offerModelName,
   parseModelChoice,
   modelUsageNotice,
   reportedUsageFirst,
 } from "./modelChoice";
 import styles from "./ReasoningChip.module.css";
 import { TOUR_ANCHORS } from "../onboarding/tourAnchors";
+import { useModelDrag } from "./useModelDrag";
 
 export const COMPOSER_CHIP_WIDGETS = new Set(["reasoning_toggle"]);
 
@@ -109,11 +110,16 @@ interface ReasoningChipProps {
   onChatProfileChange?: (profileId: string) => void;
 }
 
-/**
- * One compact composer control: the current model, a menu listing the
- * selectable models and, when the current model can reason, the reasoning row.
- * Read-only text when nothing can be picked.
- */
+const bars: Record<ComposerReasoningEffort, number> = {
+  none: 0,
+  minimal: 1,
+  low: 2,
+  medium: 3,
+  high: 4,
+  xhigh: 5,
+  max: 6,
+};
+
 export function ReasoningChip({
   chatControls,
   composer,
@@ -123,232 +129,321 @@ export function ReasoningChip({
   onChatProfileChange,
 }: ReasoningChipProps) {
   const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"effort" | "models" | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-
-  // Click outside or Escape closes; MenuPopover gives focus back to the trigger.
-  useEffect(() => {
-    if (!open) return;
-    const handleMouseDown = (event: MouseEvent) => {
-      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", handleMouseDown);
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", handleMouseDown);
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [open]);
-
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const current = currentModelRow(effectiveModel, chatProfileId);
   const rows = reportedUsageFirst(
     effectiveModel?.offers.filter((offer) => offer.selectable) ?? [],
     (offer) => offer.unverified_usage,
   );
-  const current = currentModelRow(effectiveModel, chatProfileId);
-  // A model the routed turn would strip reasoning from gets no reasoning row.
-  const showReasoning = offersReasoning(chatControls, effectiveModel, chatProfileId);
-
-  const on = composer.reasoning;
+  const canPickModel = rows.length > 0 && !!onChatProfileChange;
+  const efforts: ComposerReasoningEffort[] = [];
+  if (current && offersReasoning(chatControls, effectiveModel, chatProfileId)) {
+    if (!current.metadata?.reasoning_required) efforts.push("none");
+    efforts.push(...current.reasoning_efforts);
+  }
+  const showReasoning = efforts.length > 0;
+  const showModels = canPickModel && (!showReasoning || view === "models");
+  const open = !!view && !disabled && (showModels || showReasoning);
+  const modelsTitle = t("chatbot.composerSettings.reasoningModelsSection");
   const title = t("chatbot.composerSettings.reasoningRowLabel");
-  // Two modes, never a level: the effort is the pod's ops-authored setting.
-  const onLabel = t("chatbot.composerSettings.reasoningOn");
-  const offLabel = t("chatbot.composerSettings.reasoningOff");
-  // The "(Raisonnement)" wording lives in the menu only.
-  const onMenuLabel = t("chatbot.composerSettings.reasoningOnMenu");
   const retainedKey = effectiveModel?.recommendation ?? effectiveModel?.default;
   const displayLabel = current
     ? offerLabel(current)
     : ((chatProfileId && savedChoiceLabel(chatProfileId)) ??
       retainedKey?.upstream_model_id ??
-      (rows.length ? t("chatbot.composerSettings.reasoningModelsSection") : null));
-  const stateLabel = on ? onLabel : offLabel;
-  // No models yet means not prepared, not refused.
+      (rows.length ? modelsTitle : null));
+  const modelName = current ? offerModelName(current) : displayLabel;
+  const effort = effectiveReasoningEffort(current, composer.reasoningEffort);
+  const stateLabel = t(`chatbot.composerSettings.reasoningEffort.${effort}`);
   const unavailable = !!displayLabel && !!effectiveModel && (!current || !current.candidate);
   const unavailableLabel = t("chatbot.composerSettings.modelNotEnabledForTeam");
-  const canPickModel = rows.length > 0 && !!onChatProfileChange;
+  const modelKey = current && modelChoiceKey(current.key);
+  const modelDrag = useModelDrag(open && showModels, (index) => {
+    setView("models");
+    onChatProfileChange?.(modelChoiceKey(rows[index].key));
+  });
+
+  useEffect(() => {
+    if (!open) {
+      if (view) setView(null);
+      return;
+    }
+    const outside = (event: Event) => {
+      if (!containerRef.current?.contains(event.target as Node)) setView(null);
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setView(showModels && showReasoning ? "effort" : null);
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("focusin", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("focusin", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open, view, showModels, showReasoning]);
+
+  useLayoutEffect(() => {
+    const anchor = containerRef.current;
+    if (!anchor) return;
+    const slot = anchor.querySelector<HTMLElement>(`.${styles.trigger} .${styles.model}`);
+    const name = slot?.firstElementChild;
+    if (!slot || !name) return;
+    const position = () => {
+      if (open) anchor.style.setProperty("--anchor-right", `${anchor.getBoundingClientRect().right}px`);
+      // Ignore rounding at the slot edge. Only move a genuinely clipped name.
+      const overflow = name.getBoundingClientRect().width - slot.getBoundingClientRect().width;
+      slot.toggleAttribute("data-overflow", overflow > 1);
+      slot.style.setProperty("--name-offset", overflow > 1 ? `${-overflow}px` : null);
+    };
+    position();
+    const observer = new ResizeObserver(position);
+    observer.observe(slot);
+    observer.observe(name);
+    if (open) {
+      observer.observe(anchor);
+      window.addEventListener("resize", position);
+    }
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", position);
+    };
+  }, [open, modelName, showReasoning, canPickModel]);
+
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current;
+    if (!surface) return;
+    const target =
+      surface.querySelector<HTMLElement>('input[type="range"], [aria-selected="true"]') ??
+      surface.querySelector<HTMLElement>("button");
+    target?.focus({ preventScroll: true });
+    if (showModels) target?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [open, showModels, modelKey]);
 
   if (!showReasoning && !displayLabel) return null;
+  const model = (
+    <>
+      <span className={styles.model} data-unavailable={unavailable || undefined} title={modelName ?? undefined}>
+        <span key={modelName}>{modelName}</span>
+      </span>
+      {unavailable && (
+        <span className={styles.warning}>
+          <Icon category="outlined" type="error_outline" />
+        </span>
+      )}
+    </>
+  );
+  const provider = current?.source_name && <span className={styles.provider}>{current.source_name}</span>;
+  const label = showReasoning ? `${displayLabel}, ${title}: ${stateLabel}` : displayLabel;
+  const ariaLabel = unavailable ? `${label} — ${unavailableLabel}` : (label ?? undefined);
 
-  // Nothing to pick: a plain statement of which model answers, not a disabled button.
-  if (!showReasoning && !canPickModel) {
-    return (
-      <div className={styles.wrap} data-tour={TOUR_ANCHORS.chatReasoning}>
-        <Tooltip content={unavailable ? unavailableLabel : undefined} asChild>
-          <span
-            tabIndex={0}
-            className={styles.static}
-            aria-label={unavailable ? `${displayLabel} — ${unavailableLabel}` : (displayLabel ?? undefined)}
-          >
-            <span className={styles.model} data-unavailable={unavailable || undefined}>
-              {displayLabel}
-            </span>
-            {unavailable && (
-              <span className={styles.warning} aria-hidden="true">
-                <Icon category="outlined" type="error_outline" />
-              </span>
-            )}
-          </span>
-        </Tooltip>
+  const body = !open ? null : showModels ? (
+    <div key="models" className={styles.list}>
+      <div className={styles.sectionTitle}>
+        {showReasoning && (
+          <IconButton
+            title={t("chatbot.composerSettings.back")}
+            variant="icon"
+            size="small"
+            icon={{ category: "outlined", type: "arrow_back" }}
+            onClick={() => setView("effort")}
+          />
+        )}
+        {modelsTitle}
       </div>
-    );
-  }
-
-  const close = () => setOpen(false);
-  const pick = (next: boolean) => {
-    composer.onReasoningChange(next);
-    close();
-  };
-  const pickModel = (profileId: string) => {
-    onChatProfileChange?.(profileId);
-    close();
-  };
-  const ariaLabel = showReasoning
-    ? `${displayLabel ? `${displayLabel}, ` : ""}${title}: ${stateLabel}`
-    : (displayLabel ?? title);
-
-  // Model rows: the selectable models, or (older backend) the resolved model
-  // as one read-only row. A locked choice lists none.
-  const modelRows = rows.length
-    ? rows.map((row) => {
-        const id = modelChoiceKey(row.key);
-        const selected = id === (current ? modelChoiceKey(current.key) : null);
-        const label = offerLabel(row);
-        const notice = modelUsageNotice(
-          row.unverified_usage,
-          t("rework.admin.capabilities.organizationModels.usages.unverifiedHint"),
-        );
-        return (
-          <Tooltip key={id} content={notice.tooltip} asChild>
-            <MenuPopoverItem
-              role="option"
-              label={label}
-              icon={notice.icon}
-              aria-label={notice.tooltip ? `${label} — ${notice.tooltip}` : undefined}
-              selected={selected}
-              accentSelected
-              trailingIcon={selected ? "check_circle" : undefined}
-              onClick={canPickModel ? () => pickModel(id) : undefined}
-            />
-          </Tooltip>
-        );
-      })
-    : displayLabel
-      ? [
-          <MenuPopoverItem
-            key="model"
-            role="option"
-            label={displayLabel}
-            selected
-            accentSelected
-            trailingIcon="check_circle"
-          />,
-        ]
-      : [];
-
-  // The menu is named after the sections it shows.
-  const menuLabel =
-    modelRows.length && showReasoning
-      ? t("chatbot.composerSettings.modelAndReasoningMenu")
-      : modelRows.length
-        ? t("chatbot.composerSettings.reasoningModelsSection")
-        : title;
+      <div
+        role="listbox"
+        aria-label={modelsTitle}
+        {...modelDrag}
+        onKeyDown={(event) => {
+          const options = event.currentTarget.children;
+          const active = event.target as HTMLElement;
+          let next: Element | null;
+          switch (event.key) {
+            case "ArrowDown":
+              next = active.nextElementSibling ?? options[0];
+              break;
+            case "ArrowUp":
+              next = active.previousElementSibling ?? options[options.length - 1];
+              break;
+            case "Home":
+              next = options[0];
+              break;
+            case "End":
+              next = options[options.length - 1];
+              break;
+            default:
+              return;
+          }
+          event.preventDefault();
+          if (next instanceof HTMLElement) next.focus();
+        }}
+      >
+        {rows.map((row) => {
+          const id = modelChoiceKey(row.key);
+          const selected = id === modelKey;
+          const notice = modelUsageNotice(
+            row.unverified_usage,
+            t("rework.admin.capabilities.organizationModels.usages.unverifiedHint"),
+          );
+          const name = offerLabel(row);
+          const hint = notice.tooltip ? `${name} — ${notice.tooltip}` : name;
+          return (
+            <Tooltip key={id} content={notice.tooltip} asChild>
+              <MenuPopoverItem
+                role="option"
+                label={offerModelName(row)}
+                description={row.source_name ?? undefined}
+                inlineDescription
+                icon={notice.icon}
+                aria-label={hint}
+                selected={selected}
+                trailingIcon={selected && rows.length > 1 ? "drag_indicator" : undefined}
+                onClick={() => {
+                  if (id !== chatProfileId) onChatProfileChange?.(id);
+                  setView(offersReasoning(chatControls, effectiveModel, id) ? "effort" : null);
+                }}
+              />
+            </Tooltip>
+          );
+        })}
+      </div>
+      {!showReasoning && <div className={styles.sectionEmpty}>{t("chatbot.composerSettings.reasoningEffortNone")}</div>}
+    </div>
+  ) : (
+    <EffortPicker
+      key={JSON.stringify([modelKey, efforts])}
+      efforts={efforts}
+      value={effort}
+      onChange={composer.onReasoningEffortChange}
+      defaultEffort={effectiveReasoningEffort(current, null)}
+      model={
+        canPickModel ? (
+          <button
+            type="button"
+            aria-label={modelsTitle}
+            aria-description={displayLabel ?? undefined}
+            className={styles.picker}
+            onClick={() => setView("models")}
+          >
+            {model}
+            {provider}
+            <Icon category="outlined" type="chevron_right" />
+          </button>
+        ) : (
+          <span className={styles.picker}>
+            {model}
+            {provider}
+          </span>
+        )
+      }
+    />
+  );
 
   return (
     <div ref={containerRef} className={styles.wrap} data-tour={TOUR_ANCHORS.chatReasoning}>
-      <Tooltip content={unavailable ? unavailableLabel : undefined} asChild>
-        <button
-          type="button"
-          className={styles.trigger}
-          data-open={open}
-          disabled={disabled}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label={unavailable ? `${ariaLabel} — ${unavailableLabel}` : ariaLabel}
-          onClick={() => setOpen((value) => !value)}
-        >
-          {displayLabel ? (
-            <>
-              <span className={styles.model} data-unavailable={unavailable || undefined}>
-                {displayLabel}
-              </span>
-              {unavailable && (
-                <span className={styles.warning} aria-hidden="true">
-                  <Icon category="outlined" type="error_outline" />
-                </span>
-              )}
-              {showReasoning && <span className={styles.state}>{stateLabel}</span>}
-            </>
-          ) : (
-            <span className={styles.value}>{on ? onLabel : title}</span>
-          )}
-          <span className={styles.chevron}>
-            <Icon category="outlined" type="keyboard_arrow_down" />
+      <Tooltip content={unavailable && !open ? unavailableLabel : undefined} asChild>
+        {showReasoning || canPickModel ? (
+          <button
+            type="button"
+            className={styles.trigger}
+            disabled={disabled}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-label={ariaLabel}
+            onClick={() => setView(open ? null : "effort")}
+          >
+            {model}
+            {showReasoning && <span className={styles.state}>{stateLabel}</span>}
+            <span className={styles.chevron}>
+              <Icon category="outlined" type="keyboard_arrow_down" />
+            </span>
+          </button>
+        ) : (
+          <span tabIndex={0} className={styles.static} aria-label={ariaLabel}>
+            {model}
+            {provider}
           </span>
-        </button>
+        )}
       </Tooltip>
-
       {open && (
         <div className={styles.menu}>
           <MenuPopover
+            ref={surfaceRef}
+            role="dialog"
+            className={styles.menuSurface}
             dense
-            quietUnselected
-            aria-label={menuLabel}
-            groups={[
-              ...(modelRows.length
-                ? [
-                    [
-                      <div key="models-title" className={styles.sectionTitle}>
-                        {t("chatbot.composerSettings.reasoningModelsSection")}
-                      </div>,
-                      ...modelRows,
-                    ],
-                  ]
-                : []),
-              ...(showReasoning
-                ? [
-                    [
-                      <div key="effort-title" className={styles.sectionTitle}>
-                        {t("chatbot.composerSettings.reasoningEffortSection")}
-                      </div>,
-                      <MenuPopoverItem
-                        key="off"
-                        role="option"
-                        label={offLabel}
-                        selected={!on}
-                        accentSelected
-                        trailingIcon={!on ? "check_circle" : undefined}
-                        onClick={() => pick(false)}
-                      />,
-                      <MenuPopoverItem
-                        key="on"
-                        role="option"
-                        label={onMenuLabel}
-                        selected={on}
-                        accentSelected
-                        trailingIcon={on ? "check_circle" : undefined}
-                        onClick={() => pick(true)}
-                      />,
-                    ],
-                  ]
-                : modelRows.length
-                  ? [
-                      // The section stays, so the menu reads the same for every model.
-                      [
-                        <div key="effort-title" className={styles.sectionTitle}>
-                          {t("chatbot.composerSettings.reasoningEffortSection")}
-                        </div>,
-                        <div key="effort-none" className={styles.sectionEmpty}>
-                          {t("chatbot.composerSettings.reasoningEffortNone")}
-                        </div>,
-                      ],
-                    ]
-                  : []),
-            ]}
+            aria-label={
+              canPickModel && showReasoning
+                ? t("chatbot.composerSettings.modelAndReasoningMenu")
+                : showModels
+                  ? modelsTitle
+                  : title
+            }
+            groups={[[body]]}
           />
         </div>
+      )}
+    </div>
+  );
+}
+
+interface EffortPickerProps {
+  efforts: ComposerReasoningEffort[];
+  value: ComposerReasoningEffort;
+  defaultEffort: ComposerReasoningEffort;
+  onChange: (effort: ComposerReasoningEffort) => void;
+  model: React.ReactNode;
+}
+
+function EffortPicker({ efforts, value, defaultEffort, onChange, model }: EffortPickerProps) {
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState<number | null>(null);
+  const labels = efforts.map((effort) => t(`chatbot.composerSettings.reasoningEffort.${effort}`));
+  const index = efforts.indexOf(value);
+  const selected = preview ?? index;
+  const adjustable = efforts.length > 1;
+  return (
+    <div className={styles.effort}>
+      <div className={styles.heading}>
+        <span className={styles.level}>{labels[selected]}</span>
+        {model}
+        {adjustable && (
+          <IconButton
+            className={styles.reset}
+            variant="icon"
+            size="small"
+            icon={{ category: "outlined", type: "refresh" }}
+            title={t("chatbot.composerSettings.resetReasoningEffort", {
+              level: labels[efforts.indexOf(defaultEffort)],
+            })}
+            onClick={() => onChange(defaultEffort)}
+          />
+        )}
+      </div>
+      {adjustable && (
+        <StepSlider
+          label={t("chatbot.composerSettings.reasoningEffortSection")}
+          labels={labels}
+          value={selected}
+          onPreview={setPreview}
+          onChange={(next) => onChange(efforts[next])}
+        >
+          {efforts[selected] === "none" ? (
+            <Icon category="outlined" type="block" />
+          ) : (
+            <span className={styles.bars}>
+              {Object.values(bars)
+                .slice(1)
+                .map((strength) => (
+                  <i key={strength} data-lit={strength <= bars[efforts[selected]]} />
+                ))}
+            </span>
+          )}
+        </StepSlider>
       )}
     </div>
   );

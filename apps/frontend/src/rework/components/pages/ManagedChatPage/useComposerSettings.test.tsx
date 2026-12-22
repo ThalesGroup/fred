@@ -142,9 +142,9 @@ describe("Weaver composer choices (prepared, not executed in M5c)", () => {
   });
   it("does not let a late descriptor refresh replace an explicit setting", () => {
     render(null);
-    act(() => latest.setReasoning(false));
+    act(() => latest.setReasoningEffort("none"));
     render(null, models, [{ capability_id: "platform", widget: "reasoning_toggle", params: { default: true } }]);
-    expect(latest.reasoning).toBe(false);
+    expect(latest.reasoningEffort).toBe("none");
   });
   it("never translates an old profile or malformed composite into a model", () => {
     expect(() => parseModelChoice("chat.small")).toThrow();
@@ -233,7 +233,7 @@ it("pins draft choices across preparation refresh and browser reload", () => {
   render(null);
   act(() => latest.acceptPreparation(4, []));
   act(() => latest.setDocumentSelection({ folderIds: ["library"], documentIds: ["document"] }));
-  act(() => latest.setReasoning(true));
+  act(() => latest.setReasoningEffort("high"));
   expect(() => latest.acceptPreparation(5, [])).toThrow();
   expect(latest.agentConfigurationRevision).toBe(4);
   act(() => root.unmount());
@@ -268,7 +268,7 @@ it("starts a new draft from current defaults without restoring prior choices", (
   render(null);
   act(() => latest.acceptPreparation(4, []));
   act(() => latest.setDocumentSelection({ folderIds: ["library"], documentIds: [] }));
-  act(() => latest.setReasoning(true));
+  act(() => latest.setReasoningEffort("high"));
   act(() => latest.setChatProfileId(modelChoiceKey(first)));
   act(() => latest.bindSession("old"));
   act(() => {
@@ -283,7 +283,7 @@ it("starts a new draft from current defaults without restoring prior choices", (
   expect(latest.agentConfigurationRevision).toBe(5);
   expect(latest.documentSelection).toBeNull();
   expect(latest.chatProfileId).toBeNull();
-  expect(latest.reasoning).toBe(false);
+  expect(latest.reasoningEffort).toBe("none");
   expect(latest.searchPolicy).toBe("semantic");
   act(() => latest.reset("old", []));
   expect(latest.agentConfigurationRevision).toBe(4);
@@ -310,16 +310,16 @@ it("restores copied settings, constrains the RAG scope, and preserves later choi
     ),
   );
   expect(latest.chatProfileId).toBe(modelChoiceKey(first));
-  expect(latest.reasoning).toBe(true);
+  expect(latest.reasoningEffort).toBe("high");
   expect(latest.askUser).toBe(false);
   expect(latest.searchPolicy).toBe("semantic");
   expect(latest.ragScope).toBe("general_only");
   expect(latest.documentSelection).toEqual({ folderIds: [], documentIds: ["doc"] });
   expect(latest.agentConfigurationRevision).toBe(9);
-  act(() => latest.setReasoning(false));
+  act(() => latest.setReasoningEffort("none"));
   act(() => latest.reset("copy", controls));
   act(() => latest.restoreForkSettings({ reasoning: true }, models));
-  expect(latest.reasoning).toBe(false);
+  expect(latest.reasoningEffort).toBe("none");
 });
 
 it.each(["removed", "denied"])("falls back visibly when the copied model is %s", (kind) => {
@@ -331,6 +331,76 @@ it.each(["removed", "denied"])("falls back visibly when the copied model is %s",
   act(() => root.render(<Host session="copy" facts={facts} controls={[]} onChoiceDropped={dropped} />));
   act(() => latest.restoreForkSettings({ model_choice: first, reasoning: true }, facts));
   expect(latest.chatProfileId).toBeNull();
-  expect(latest.reasoning).toBe(false);
+  expect(latest.reasoningEffort).toBe("none");
   expect(dropped).toHaveBeenCalledTimes(1);
+});
+
+describe("per-model reasoning effort", () => {
+  const choices: PreparationModels = {
+    ...models,
+    offers: [
+      {
+        ...models.offers[0],
+        reasoning_efforts: ["low", "medium", "high", "xhigh", "max"],
+        reasoning_default_on: true,
+        metadata: { reasoning_default: "medium" },
+      },
+      { ...models.offers[1], reasoning_efforts: ["low"], reasoning_default_on: false },
+    ],
+  };
+  it("uses a supported model default and remembers the chosen effort across a reload", () => {
+    render(null, choices);
+    expect(latest.reasoningEffort).toBe("medium");
+    act(() => latest.setReasoningEffort("low"));
+    act(() => latest.bindSession("conversation"));
+    act(() => root.unmount());
+    root = createRoot(container);
+    render("conversation", choices);
+    expect(latest.reasoningEffort).toBe("low");
+    act(() => latest.setReasoningEffort("none"));
+    render("conversation", choices);
+    expect(latest.reasoningEffort).toBe("none");
+  });
+  it("resets the choice on a model change, even for the same name on another source", () => {
+    render(null, choices);
+    act(() => latest.setReasoningEffort("high"));
+    act(() => latest.setChatProfileId(modelChoiceKey(first)));
+    expect(latest.reasoningEffort).toBe("high");
+    act(() => latest.setChatProfileId(modelChoiceKey(second)));
+    expect(latest.reasoningEffort).toBe("none");
+    act(() => latest.setReasoningEffort("low"));
+    expect(latest.reasoningEffort).toBe("low");
+    act(() => latest.setChatProfileId(modelChoiceKey(first)));
+    expect(latest.reasoningEffort).toBe("medium");
+  });
+  it("keeps a refreshed mandatory offer on an allowed level and ignores an unsupported default", () => {
+    render("conversation", choices);
+    act(() => latest.setReasoningEffort("high"));
+    render("conversation", {
+      ...choices,
+      offers: [
+        {
+          ...choices.offers[0],
+          reasoning_default_on: false,
+          reasoning_efforts: ["low", "medium"],
+          metadata: { reasoning_required: true, reasoning_default: "max" },
+        },
+      ],
+    });
+    expect(latest.reasoningEffort).toBe("medium");
+    act(() => latest.setReasoningEffort("none"));
+    expect(latest.reasoningEffort).toBe("medium");
+    render("conversation", {
+      ...choices,
+      offers: [{ ...choices.offers[0], reasoning_enabled: false, reasoning_efforts: [] }],
+    });
+    expect(latest.reasoningEffort).toBe("none");
+  });
+  it("restores an explicit copied level without exceeding the destination's levels", () => {
+    render("copy", choices);
+    act(() => latest.restoreForkSettings({ reasoning_effort: "xhigh", model_choice: first }, choices));
+    expect(latest.reasoningEffort).toBe("xhigh");
+    render("copy", { ...choices, offers: [{ ...choices.offers[0], reasoning_efforts: ["medium"] }] });
+    expect(latest.reasoningEffort).toBe("medium");
+  });
 });

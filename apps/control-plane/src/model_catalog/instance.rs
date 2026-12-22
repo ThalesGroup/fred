@@ -149,8 +149,7 @@ pub struct RuntimeModelOffer {
 }
 
 impl RuntimeModelOffer {
-    /// Effective request levels, in canonical order. Provider-only values such as
-    /// `minimal` are ignored; missing metadata retains the historical High effort.
+    /// Effective request levels, in canonical order. Missing metadata retains High.
     pub(crate) fn reasoning_efforts(&self) -> Vec<ReasoningEffort> {
         if !self.supports_reasoning() {
             return Vec::new();
@@ -160,14 +159,12 @@ impl RuntimeModelOffer {
             .as_ref()
             .and_then(|m| m.reasoning_efforts.as_ref())
         {
-            Some(levels) => [
-                ("low", ReasoningEffort::Low),
-                ("medium", ReasoningEffort::Medium),
-                ("high", ReasoningEffort::High),
-            ]
-            .into_iter()
-            .filter_map(|(name, level)| levels.iter().any(|value| value == name).then_some(level))
-            .collect(),
+            Some(levels) => ReasoningEffort::LEVELS
+                .into_iter()
+                .filter_map(|(name, level)| {
+                    levels.iter().any(|value| value == name).then_some(level)
+                })
+                .collect(),
             None => vec![ReasoningEffort::High],
         }
     }
@@ -181,11 +178,11 @@ impl RuntimeModelOffer {
     }
 }
 
-pub use fred_rust_sdk::inference::ModelConnection;
 use fred_rust_sdk::inference::{
     EffectiveModelOptions, InferenceAdmission, InferenceSelection, ModelSelectionSource,
     ReasoningEffort,
 };
+pub use fred_rust_sdk::inference::{ModelConnection, RequestedReasoningEffort};
 
 #[derive(Serialize, ToSchema)]
 pub struct RuntimeModels {
@@ -256,7 +253,7 @@ pub(crate) async fn resolve_for_space(
     Ok(models)
 }
 
-fn describe_offer(
+pub(super) fn describe_offer(
     key: ModelOfferKey,
     permitted: bool,
     source: Option<&ModelInventory>,
@@ -385,16 +382,6 @@ impl ModelPreparationErrorCode {
     }
 }
 
-/// An explicit turn request distinguishes disabling reasoning from an absent override.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RequestedReasoningEffort {
-    None,
-    Low,
-    Medium,
-    High,
-}
-
 /// One decision for public preparation, trusted delegation and internal Rust admission.
 /// Existing candidates tolerate discovery outages; fallback requires confirmed withdrawal.
 pub(crate) fn decide(
@@ -480,9 +467,12 @@ pub(crate) fn decide(
     let reasoning_effort = match reasoning_effort {
         Some(requested) => {
             let level = match requested {
+                RequestedReasoningEffort::Minimal => Some(ReasoningEffort::Minimal),
                 RequestedReasoningEffort::Low => Some(ReasoningEffort::Low),
                 RequestedReasoningEffort::Medium => Some(ReasoningEffort::Medium),
                 RequestedReasoningEffort::High => Some(ReasoningEffort::High),
+                RequestedReasoningEffort::XHigh => Some(ReasoningEffort::XHigh),
+                RequestedReasoningEffort::Max => Some(ReasoningEffort::Max),
                 RequestedReasoningEffort::None => None,
             };
             if level.is_some_and(|level| !offer.reasoning_efforts().contains(&level)) {
@@ -1083,10 +1073,15 @@ mod preparation_tests {
             ),
             (
                 true,
-                Some(vec!["minimal", "medium", "xhigh"]),
-                vec![ReasoningEffort::Medium],
+                Some(vec!["max", "medium", "none", "xhigh", "minimal"]),
+                vec![
+                    ReasoningEffort::Minimal,
+                    ReasoningEffort::Medium,
+                    ReasoningEffort::XHigh,
+                    ReasoningEffort::Max,
+                ],
             ),
-            (true, Some(vec!["minimal"]), vec![]),
+            (true, Some(vec!["none", "provider-specific"]), vec![]),
             (true, Some(vec![]), vec![]),
             (true, None, vec![ReasoningEffort::High]),
         ] {
@@ -1130,13 +1125,26 @@ mod preparation_tests {
             .metadata
             .as_mut()
             .unwrap()
-            .reasoning_efforts = Some(vec!["low".into(), "medium".into(), "high".into()]);
+            .reasoning_efforts = Some(vec!["low".into(), "medium".into(), "max".into()]);
         assert_eq!(
             decide(&models, None, None, medium)
                 .unwrap()
                 .options
                 .reasoning_effort,
             Some(ReasoningEffort::Medium)
+        );
+        assert_eq!(
+            decide(&models, None, None, Some(RequestedReasoningEffort::Max))
+                .unwrap()
+                .options
+                .reasoning_effort,
+            Some(ReasoningEffort::Max)
+        );
+        assert_eq!(
+            decide(&models, None, None, Some(RequestedReasoningEffort::XHigh))
+                .unwrap_err()
+                .code,
+            ModelPreparationErrorCode::ReasoningEffortUnsupported
         );
         assert_eq!(
             decide(&models, None, None, Some(RequestedReasoningEffort::None))

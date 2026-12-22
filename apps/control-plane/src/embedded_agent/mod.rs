@@ -73,6 +73,7 @@ async fn execute_stream(
         session_id,
         choice,
         reasoning,
+        reasoning_effort,
     } = target
     {
         let instance_id = Uuid::parse_str(instance_id)
@@ -86,11 +87,11 @@ async fn execute_stream(
         let binding = agent_instances::resolve_person_runtime_binding(
             &state,
             &user,
-            space_id,
-            instance_id,
+            (space_id, instance_id),
             Some(session_id),
             choice.as_ref(),
             reasoning,
+            reasoning_effort,
         )
         .await?;
         if !serves(&binding.agent.runtime_id, &binding.agent.template_key) {

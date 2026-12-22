@@ -109,6 +109,7 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
         )
         response = client.post(f"/pod/v1/agents/{route}", json=request)
         assert response.status_code == 200, response.text
+        terminal = None
         if route != "evaluate":
             terminal = (
                 response.json()
@@ -136,6 +137,9 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
             "source_id",
             "upstream_model_id",
         }
+        choice = first["fork_settings_json"]["model_choice"]
+        if terminal is not None:
+            assert terminal["model_choice"] == choice
         assert "token" not in json.dumps(first["fork_settings_json"])
         cp = get_runtime_context().config.checkpointer
         assert cp is not None
@@ -169,6 +173,8 @@ def test_managed_reply_anchors_exact_checkpoint_without_diagnostics(
         assert history[-1].metadata.fork_settings.ask_user is False
         response = client.get("/pod/v1/agents/sessions/anchor-session/messages")
         assert response.status_code == 200, response.text
+        reply = next(row for row in response.json() if row["rank"] == first["rank"])
+        assert reply["metadata"]["model_choice"] == choice
         assert response.json()[-1]["metadata"]["forkable"] is (enabled and scheduler)
         templates = client.get("/pod/v1/agents/templates").json()
         assert templates[0]["supports_conversation_fork"] is (enabled and scheduler)

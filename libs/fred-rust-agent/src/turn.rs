@@ -187,9 +187,12 @@ impl InferenceTurn {
             generation = generation.top_p(top_p);
         }
         match options.reasoning_effort {
+            Some(ReasoningEffort::Minimal) => generation.reasoning(Effort::Minimal),
             Some(ReasoningEffort::Low) => generation.reasoning(Effort::Low),
             Some(ReasoningEffort::Medium) => generation.reasoning(Effort::Medium),
             Some(ReasoningEffort::High) => generation.reasoning(Effort::High),
+            Some(ReasoningEffort::XHigh) => generation.reasoning(Effort::XHigh),
+            Some(ReasoningEffort::Max) => generation.reasoning(Effort::Max),
             None => generation,
         }
     }
@@ -533,6 +536,7 @@ mod tests {
             assert_eq!(headers["authorization"], "Bearer synthetic-inference-key");
             assert_eq!(body["model"], "model");
             assert_eq!(body["store"], false);
+            assert_eq!(body["reasoning"]["effort"], "max");
             Json(json!({"id":"resp_1","object":"response","created_at":0,"status":"completed","model":"model",
                 "output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed",
                     "content":[{"type":"output_text","text":"draft","annotations":[]}]}],
@@ -544,6 +548,7 @@ mod tests {
         let mut admission = admission();
         admission.connection.api_root = root;
         admission.connection.wire = ModelWire::OpenaiResponses;
+        admission.selection.options.reasoning_effort = Some(ReasoningEffort::Max);
         let binding = provisioning(&admission);
         let turn = InferenceTurn::provision(admission, &[binding], |_| {
             Some("synthetic-inference-key".into())
@@ -556,6 +561,23 @@ mod tests {
         server.abort();
         assert_eq!(text, "draft");
         assert_eq!(usage.output_tokens, Some(3));
+    }
+
+    #[tokio::test]
+    async fn chat_sends_the_admitted_xhigh_effort() {
+        let provider = Provider::start(Duration::ZERO, 200).await;
+        let mut admission = admission();
+        admission.connection.api_root = provider.url.clone();
+        admission.selection.options.reasoning_effort = Some(ReasoningEffort::XHigh);
+        assert!(
+            provider
+                .turn_for(admission)
+                .title("question", |_| {})
+                .await
+                .is_some()
+        );
+        let calls = provider.calls.lock().unwrap();
+        assert_eq!(calls[0].1["reasoning_effort"], "xhigh");
     }
 
     #[test]

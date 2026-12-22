@@ -86,7 +86,9 @@ def test_shared_invalid_base_is_valid_and_root_length_is_bounded():
         ModelConnection.model_validate(data)
 
 
-@pytest.mark.parametrize("effort", ["low", "medium", "high", None])
+@pytest.mark.parametrize(
+    "effort", ["minimal", "low", "medium", "high", "xhigh", "max", None]
+)
 def test_effective_options_accept_shared_efforts(effort):
     from fred_sdk.contracts.capability.manifest import REASONING_EFFORT_LEVELS
 
@@ -98,7 +100,7 @@ def test_effective_options_accept_shared_efforts(effort):
     assert admission.chat_settings().get("reasoning_effort") == effort
 
 
-@pytest.mark.parametrize("effort", ["none", "minimal", "xhigh"])
+@pytest.mark.parametrize("effort", ["none", "provider-specific"])
 def test_effective_options_reject_non_admitted_levels(effort):
     data = fixture()
     data["selection"]["options"]["reasoning_effort"] = effort

@@ -278,6 +278,7 @@ class ModelMetadata(ResolverFact):
     reasoning_efforts: tuple[str, ...] | None = None
     reasoning_default: str | None = None
     reasoning_transport: str | None = None
+    reasoning_write_transport: str | None = None
     reasoning_replay: str | None = None
     tool_calling: bool | None = None
     structured_output: bool | None = None

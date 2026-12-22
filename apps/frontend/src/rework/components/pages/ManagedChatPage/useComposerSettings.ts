@@ -17,7 +17,13 @@ import { KeyCloakService } from "../../../../security/KeycloakService";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SearchPolicyName } from "../../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi";
 import type { ChatControlDescriptor, PreparationModels } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { modelChoiceKey, offerLabel } from "../../../features/capabilities/modelChoice";
+import {
+  type ComposerReasoningEffort,
+  currentModelRow,
+  effectiveReasoningEffort,
+  modelChoiceKey,
+  offerLabel,
+} from "../../../features/capabilities/modelChoice";
 
 import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
 
@@ -29,10 +35,8 @@ interface ComposerState {
   ragScope: RagScope;
   /** null inherits the agent scope; empty arrays deliberately select nothing. */
   documentSelection: DocumentLibrarySelection | null;
-  /** Per-question reasoning activation (REASON-01 level 4, RFC §7.4). On/off
-   *  only — the effort a reasoning turn runs with is the ops-authored
-   *  `reasoning_effort` of the routed profile, never a user pick. */
-  reasoning: boolean;
+  /** null follows the selected offer's default. "none" is an explicit choice. */
+  reasoningEffort: ComposerReasoningEffort | null;
   askUser: boolean;
   /** The conversation's model choice; null runs the agent's recommended model. */
   chatProfileId: string | null;
@@ -50,7 +54,7 @@ function withoutStaleChoice(
   const kept = rows.some((row) => modelChoiceKey(row.key) === state.chatProfileId && row.permitted);
   if (!state.chatProfileId || rows.length === 0 || kept) return { state, dropped: null };
   return {
-    state: { ...state, chatProfileId: null, chatModelLabel: null, reasoning: false },
+    state: { ...state, chatProfileId: null, chatModelLabel: null, reasoningEffort: null },
     dropped: state.chatModelLabel ?? state.chatProfileId,
   };
 }
@@ -106,21 +110,23 @@ function buildInitial(sessionId: string | null, chatControls: readonly ChatContr
     searchPolicy: findDefault<SearchPolicyName>(chatControls, "search_policy") ?? "hybrid",
     ragScope: findDefault<RagScope>(chatControls, "rag_scope") ?? "hybrid",
     documentSelection: null,
-    // The team's reasoning default for the model the conversation starts on.
-    reasoning: findDefault<boolean>(chatControls, "reasoning_toggle") ?? false,
+    reasoningEffort: null,
     askUser: findDefault<boolean>(chatControls, "ask_user_toggle") ?? true,
     chatProfileId: null,
     chatModelLabel: null,
   };
-  const stored = readStorage(sessionId) as Partial<ComposerState> & { reasoningEffort?: string; choicesMade?: boolean };
-  delete stored.choicesMade;
-  // Sessions stored by the short-lived effort-picker build (2026-08-12, dev
-  // only) carry a `reasoningEffort` string instead of the boolean — map it
-  // back once rather than versioning the storage schema.
-  if (stored.reasoning === undefined && stored.reasoningEffort !== undefined) {
-    stored.reasoning = stored.reasoningEffort !== "off";
+  const {
+    choicesMade: _,
+    reasoning,
+    ...stored
+  } = readStorage(sessionId) as Partial<ComposerState> & {
+    reasoning?: boolean;
+    choicesMade?: boolean;
+  };
+  // Older session choices recorded the on/off toggle. On requested high effort.
+  if (stored.reasoningEffort === undefined && reasoning !== undefined) {
+    stored.reasoningEffort = reasoning ? "high" : "none";
   }
-  delete stored.reasoningEffort;
   return { ...defaults, ...stored };
 }
 
@@ -264,11 +270,11 @@ export function useComposerSettings(
       if (!saved || userEditedRef.current || hasStoredChoices(sessionIdRef.current)) return;
       const choice = saved.model_choice ? modelChoiceKey(saved.model_choice) : null;
       const offer = models?.offers.find((entry) => modelChoiceKey(entry.key) === choice);
-      const initial = {
+      const initial: ComposerState = {
         ...stateRef.current,
         chatProfileId: choice,
         chatModelLabel: offer ? offerLabel(offer) : choice,
-        reasoning: saved.reasoning ?? stateRef.current.reasoning,
+        reasoningEffort: saved.reasoning_effort ?? (saved.reasoning == null ? null : saved.reasoning ? "high" : "none"),
         askUser: saved.ask_user ?? stateRef.current.askUser,
         searchPolicy: saved.search_policy ?? stateRef.current.searchPolicy,
         ragScope: saved.search_rag_scope ?? stateRef.current.ragScope,
@@ -281,7 +287,9 @@ export function useComposerSettings(
             : null,
       };
       const dropped = choice && !offer?.permitted ? initial.chatModelLabel : null;
-      const checked = dropped ? { ...initial, chatProfileId: null, chatModelLabel: null, reasoning: false } : initial;
+      const checked = dropped
+        ? { ...initial, chatProfileId: null, chatModelLabel: null, reasoningEffort: null }
+        : initial;
       stateRef.current = checked;
       restoredChoicesRef.current = true;
       writeStorage(sessionIdRef.current, checked, true);
@@ -300,20 +308,23 @@ export function useComposerSettings(
     [update],
   );
 
-  const setReasoning = useCallback((value: boolean) => update({ reasoning: value }), [update]);
+  const setReasoningEffort = useCallback(
+    (reasoningEffort: ComposerReasoningEffort) => update({ reasoningEffort }),
+    [update],
+  );
   const setAskUser = useCallback((value: boolean) => update({ askUser: value }), [update]);
 
-  // Switching model restarts reasoning from the team's default for it; the
-  // recommended model is stored as no choice, so later default changes apply.
+  // An effort selected for one model does not override another model's default.
   const setChatProfileId = useCallback(
     (profileId: string) => {
       const model = effectiveModelRef.current;
       const row = model?.offers.find((entry) => modelChoiceKey(entry.key) === profileId && entry.selectable);
       if (!row) return;
+      const current = currentModelRow(model, stateRef.current.chatProfileId);
       update({
-        chatProfileId: modelChoiceKey(row.key),
+        chatProfileId: profileId,
         chatModelLabel: offerLabel(row),
-        reasoning: row.reasoning_default_on,
+        reasoningEffort: current === row ? stateRef.current.reasoningEffort : null,
       });
     },
     [update],
@@ -326,8 +337,11 @@ export function useComposerSettings(
     searchPolicy: state.searchPolicy,
     ragScope: offeredRagScope(state.ragScope, chatControls),
     documentSelection: state.documentSelection,
-    reasoning: state.reasoning,
-    setReasoning,
+    reasoningEffort: effectiveReasoningEffort(
+      currentModelRow(effectiveModel, state.chatProfileId),
+      state.reasoningEffort,
+    ),
+    setReasoningEffort,
     askUser: state.askUser,
     setAskUser,
     chatProfileId: state.chatProfileId,

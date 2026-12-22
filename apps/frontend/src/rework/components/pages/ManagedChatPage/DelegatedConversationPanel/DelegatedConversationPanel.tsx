@@ -111,6 +111,7 @@ export function DelegatedConversationPanel({
                   traceMessages={message.traceMessages}
                   sources={message.sources}
                   uiParts={message.uiParts}
+                  modelLabel={message.modelLabel}
                   tokenUsage={message.tokenUsage}
                   marginalTokenUsage={message.marginalTokenUsage}
                   isStreaming={false}

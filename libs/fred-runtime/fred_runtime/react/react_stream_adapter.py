@@ -312,7 +312,9 @@ def decode_stream_chunk(raw_event: object) -> StreamChunkDecode:
             if isinstance(value, str) and value:
                 fragments.append(value)
 
-    text = content_to_text(chunk.content, out_fragments=fragments)
+    text = content_to_text(
+        chunk.content, out_fragments=fragments, include_summaries=True
+    )
     origin = get_relay_frame_origin(chunk)
     if chunk.tool_calls or chunk.tool_call_chunks:
         # A single provider frame can carry both reasoning and a tool call.

@@ -27,7 +27,11 @@ from langchain_core.runnables import RunnableConfig
 from langchain_openai import ChatOpenAI
 
 from fred_runtime.runtime_support.authority import AuthorityLostError
-from fred_runtime.support.reasoning_replay import MistralReasoningReplayChatOpenAI
+from fred_runtime.support.reasoning_replay import (
+    MistralReasoningReplayChatOpenAI,
+    OpenAICompatibleReasoningChat,
+    ReasoningReplay,
+)
 
 from .turn import InferenceAuthority
 
@@ -36,7 +40,7 @@ NO_AUTH_BEARER = "fred-no-inference-auth"
 logger = logging.getLogger(__name__)
 
 
-class GuardedChatOpenAI(ChatOpenAI):
+class GuardedChatOpenAI(OpenAICompatibleReasoningChat):
     # Installed only by guarded_model, never serialized/checkpointed.
     _turn_check: Callable[[], None]
 
@@ -91,15 +95,18 @@ class GuardedMistralChatOpenAI(GuardedChatOpenAI, MistralReasoningReplayChatOpen
     """Keep native reasoning replay alongside the invocation and transport guards."""
 
 
-def guarded_model(model: ChatOpenAI, check: Callable[[], None]) -> ChatOpenAI:
+def guarded_model(
+    model: ChatOpenAI, check: Callable[[], None], replay: ReasoningReplay
+) -> ChatOpenAI:
     # Preserve the existing OpenAI clients and pool, as the reasoning replay adapter does.
     guarded_class = (
         GuardedMistralChatOpenAI
-        if isinstance(model, MistralReasoningReplayChatOpenAI)
+        if replay.origin["dialect"] == "mistral"
         else GuardedChatOpenAI
     )
     object.__setattr__(model, "__class__", guarded_class)
     object.__setattr__(model, "_turn_check", check)
+    object.__setattr__(model, "_fred_replay", replay)
     model.cache = False
     return model
 
@@ -229,6 +236,8 @@ def checked_clients(
     gateway: tuple[str, str] | None,
     resume_at: dict[tuple[str, str], float] | None = None,
     refresh_bearer: Callable[[], str] | None = None,
+    replay: ReasoningReplay | None = None,
+    observe_payload: Callable[[dict[str, Any]], None] | None = None,
 ):
     """`bearers` may grow with the model's own Entra tokens; `gateway` is (header, key)."""
     authority.check_admission(admission)
@@ -282,6 +291,8 @@ def checked_clients(
         effort = options.reasoning_effort
         if connection.wire == "openai_responses":
             sent, other, expected = "reasoning", "reasoning_effort", {"effort": effort}
+            if replay and replay.read_transport == "responses" and effort:
+                expected["summary"] = "auto"
         else:
             sent, other, expected = "reasoning_effort", "reasoning", effort
         if (
@@ -290,6 +301,9 @@ def checked_clients(
             or (effort is not None and payload.get(sent) != expected)
         ):
             raise AuthorityLostError()
+        # Observe only the serialized body, after every authority check.
+        if observe_payload is not None:
+            observe_payload(payload)
         # After every control, immediately before the send.
         if connection.auth.kind == "none":
             del request.headers["authorization"]

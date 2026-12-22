@@ -31,7 +31,6 @@ from dataclasses import dataclass
 from typing import Any, Literal, TypeVar, cast
 from uuid import UUID
 
-import httpx
 from fastapi import HTTPException, status
 from fred_core.kpi import KPIActor
 from fred_core.kpi.kpi_writer import to_kpi_actor
@@ -52,7 +51,6 @@ from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, ValidationError
 
 from fred_runtime.common.outbound_credentials import (
-    DelegatedCredentialProvider,
     OutboundCredentialProvider,
 )
 from fred_runtime.model_routing.provider import RoutedChatModelFactory
@@ -63,6 +61,7 @@ from fred_runtime.runtime_support.run_scope import RunScope
 from ..react.react_prompting import normalize_response_language
 from ..runtime_context import get_runtime_context
 from ..runtime_support.model_metadata import runtime_metadata_from_message
+from .inference_admission import request_admission
 
 logger = logging.getLogger(__name__)
 
@@ -655,48 +654,21 @@ async def run_admitted(
     """Admit one creation assistant call privately, then run `generate` with the
     admitted model before the shared deadline."""
     config = get_runtime_context().config
-    if (
-        not isinstance(credentials, DelegatedCredentialProvider)
-        or not config.control_plane_url
-        or config.control_plane_http_client is None
-    ):
-        raise HTTPException(503, "Trusted creation assistant admission is unavailable")
     deadline = asyncio.get_running_loop().time() + DRAFT_TIMEOUT_S
     with RunScope.open() as scope:
         authority = None
         try:
             async with asyncio.timeout_at(deadline):
-                call = await credentials.credentials()
-                params = dict(call.parameters or {})
-                if params.get("person") != caller.uid or params.get("agent") != str(
-                    template_id
-                ):
-                    raise HTTPException(403, "Creation assistant delegation mismatch")
-                lease = await credentials.get_token_lease()
-                try:
-                    response = await config.control_plane_http_client.post(
-                        f"{config.control_plane_url.rstrip('/')}/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/runtime",
-                        headers={"Authorization": f"Bearer {lease.token}"},
-                        params=params,
-                        auth=httpx.Auth(),
-                        follow_redirects=False,
-                    )
-                    if response.status_code != 200:
-                        code = response.status_code
-                        raise HTTPException(
-                            code if code in (403, 404, 409, 422) else 503,
-                            "Creation assistant admission was refused or unavailable",
-                        )
-                    admission = AgentDraftAdmission.model_validate(response.json())
-                except (httpx.HTTPError, ValueError):
-                    raise HTTPException(
-                        503, "Creation assistant admission is unavailable or incomplete"
-                    ) from None
-                await credentials.credentials()
+                admission = await request_admission(
+                    config,
+                    credentials,
+                    caller.uid,
+                    str(template_id),
+                    f"/spaces/{space_id}/agent-templates/{template_id}/creation-assistant/runtime",
+                    AgentDraftAdmission,
+                )
                 if (
-                    admission.subject_id != caller.uid
-                    or admission.run_id != params.get("run")
-                    or admission.space.id != space_id
+                    admission.space.id != space_id
                     or admission.space.organization_id is None
                     or admission.template_id != template_id
                     or admission.runtime_id != config.service_name

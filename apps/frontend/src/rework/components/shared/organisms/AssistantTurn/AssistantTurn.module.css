@@ -41,6 +41,15 @@
   margin-top: calc(var(--spacing-xs) - var(--spacing-s));
 }
 
+.model {
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* A narrow side panel keeps the trace close to the answer it led to. */
 :global([data-chat-layout="panel"]) .turn {
   gap: var(--spacing-2xs);

@@ -131,11 +131,24 @@ a.licenseBadge:hover > span {
   min-width: 0;
 }
 
+.reasoningExchange,
 .metadataGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--spacing-s) var(--spacing-l);
+}
+
+@media (min-width: 641px) and (max-width: 1023px) {
+  .reasoningExchange > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1024px) {
+  .reasoningExchange {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .metadataFieldHeader {
@@ -176,6 +189,20 @@ a.licenseBadge:hover > span {
   min-width: 0;
 }
 
+.effortLevels,
+.effortLevels > div {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.effortLevels {
+  flex-wrap: wrap;
+  gap: var(--spacing-s);
+  min-height: var(--spacing-2xl);
+  font: var(--font-body-medium);
+}
+
 .metadataHint {
   margin: 0 0 var(--spacing-s);
   color: var(--on-surface-muted);
@@ -184,6 +211,12 @@ a.licenseBadge:hover > span {
 }
 
 @media (max-width: 640px) {
+  .metadataDialog .metadataReset {
+    padding-block: var(--spacing-2xs);
+    height: auto;
+    min-height: var(--spacing-xl);
+  }
+
   .listActions {
     flex-wrap: wrap;
     margin-left: 0;
@@ -199,7 +232,46 @@ a.licenseBadge:hover > span {
     flex: 1 0 auto;
   }
 
-  .metadataGrid {
+  .metadataGrid,
+  .reasoningExchange {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.reasoningTest {
+  display: grid;
+  gap: var(--spacing-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-s);
+  font: var(--font-body-small);
+}
+
+.reasoningTest [role="status"]:empty {
+  display: none;
+}
+
+.proposedSettings > div,
+.reasoningActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-s);
+}
+
+.reasoningActions > .proposedSettings,
+.reasoningActions > span:nth-child(2) {
+  flex: 1 1 17rem;
+}
+
+.proposedSettings,
+.reasoningResult {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacing-2xs);
+}
+
+.reasoningResult {
+  border-top: 1px solid var(--outline-variant);
+  padding-block-start: var(--spacing-xs);
 }

@@ -1331,6 +1331,7 @@
       "askUserOn": "Enabled",
       "askUserOff": "Disabled",
       "attachFile": "Attach file",
+      "back": "Back",
       "boundLibrariesTitle": "Bound libraries",
       "documentPickerTitle": "Document picker",
       "documentsCount_one": "{{count}} document",
@@ -1355,12 +1356,19 @@
       "searchPolicyTitle": "Search policy",
       "reasoningRowLabel": "Reasoning",
       "reasoningModelsSection": "Models",
-      "reasoningEffortSection": "Effort",
+      "reasoningEffortSection": "Reasoning effort",
       "reasoningEffortNone": "No effort level available",
+      "resetReasoningEffort": "Reset to default level ({{level}})",
       "modelAndReasoningMenu": "Model and reasoning",
-      "reasoningOff": "Low",
-      "reasoningOn": "High",
-      "reasoningOnMenu": "High (Reasoning)",
+      "reasoningEffort": {
+        "none": "Off",
+        "minimal": "Minimal",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra high",
+        "max": "Maximum"
+      },
       "selectLibraryFirst": "Select a library first.",
       "modelNotEnabledForTeam": "This model is not enabled for this team — the message will fail. Ask a platform administrator to enable it.",
       "modelChoiceLost": "{{model}} is no longer available: the conversation goes back to the recommended model."
@@ -3316,6 +3324,60 @@
               "models_dev": "models.dev",
               "manual": "Custom"
             },
+            "probe": {
+              "suggested": "Suggested",
+              "detected": "Detected",
+              "unknown": "Unknown",
+              "apply": "Apply suggestions",
+              "test": "Test configuration",
+              "running": "Testing…",
+              "noSuggestion": "No known compatible combination for this offer.",
+              "manual": "Only fields without custom settings will be filled in. Save the offer to keep your changes.",
+              "cost": "Up to two billable calls with 1,024 output tokens each. Uses the default effort or the lowest available level. Nothing is saved.",
+              "unavailable": "Testing requires an available, permitted chat offer, a supported reasoning effort and a reachable chat service.",
+              "stale": "The offer has changed. Reopen it before testing again.",
+              "failed": "Testing is unavailable or access was denied.",
+              "turn": "Turn {{number}} · Received ({{received}}) · Displayable summary or block ({{display}})",
+              "evidence": "Replay sent on turn 2 ({{sent}}) · Accepted by provider ({{accepted}})",
+              "unconfirmed": "Unconfirmed",
+              "limit": "Acceptance of the request does not prove that the model used the reasoning.",
+              "sources": {
+                "responses": "Responses API",
+                "mistral": "Mistral protocol",
+                "openrouter": "OpenRouter",
+                "nvidia": "NVIDIA",
+                "provider": "Provider",
+                "provider_hint": "Provider",
+                "models_dev": "models.dev"
+              },
+              "status": {
+                "verified": "Verified",
+                "missing": "Reasoning missing or unavailable on at least one turn",
+                "mismatch": "Format or replay unconfirmed",
+                "disabled": "Replay disabled",
+                "unsupported": "Unsupported format or replay mode",
+                "timeout": "45-second timeout",
+                "rejected": "Provider refused the request",
+                "error": "Test interrupted or incomplete response"
+              },
+              "received": {
+                "reasoning": "reasoning",
+                "reasoning_content": "reasoning_content",
+                "content_blocks": "content blocks",
+                "responses": "Responses item",
+                "opaque": "encrypted item",
+                "structured": "structured or signed details",
+                "tokens_only": "token count only",
+                "none": "no reasoning"
+              },
+              "read": "{{origin}} · Read from {{read}}",
+              "exchange": "Write ({{write}}) · Replay ({{replay}})",
+              "partial": "Only text was sent back. Structured details were omitted. Accepted ({{accepted}})"
+            },
+            "reasoningTitle": "Reasoning (thinking)",
+            "reasoningHint": "Fred keeps returned reasoning even if replay is off. When you switch models, Fred uses the new model's settings.",
+            "capabilitiesTitle": "Capabilities and limits",
+            "sameAsRead": "Same as read format",
             "fields": {
               "chat": "Text generation",
               "embedding": "Embeddings",
@@ -3323,21 +3385,43 @@
               "vision": "Image input",
               "tool_calling": "Tool calling",
               "structured_output": "Structured output",
-              "reasoning": "Reasoning",
+              "reasoning": "Reasoning supported",
               "reasoning_required": "Reasoning required",
-              "reasoning_efforts": "Reasoning levels (comma-separated)",
-              "reasoning_default": "Default reasoning level",
-              "reasoning_transport": "Reasoning format",
-              "reasoning_replay": "Reasoning replay in the conversation",
+              "reasoning_efforts": "Supported effort levels",
+              "reasoning_default": "Model default effort",
+              "reasoning_transport": "Read format",
+              "reasoning_write_transport": "Write format",
+              "reasoning_replay": "Replay mode",
               "context_window_tokens": "Context window (tokens)",
               "max_input_tokens": "Input limit (tokens)",
               "max_output_tokens": "Output limit (tokens)",
               "display_name": "Name on the platform",
               "license": "Model license"
             },
+            "hints": {
+              "reasoning_transport": "The format Fred reads first in the model's response. Mistral mode uses content blocks by default.",
+              "reasoning_write_transport": "Where Fred sends reasoning in the next request. Change this if the model expects a different format.",
+              "reasoning_replay": "Choose “Assistant message” to send readable reasoning between compatible models.",
+              "reasoning": "Whether this model can reason. Selecting “No” also disables replay to this model.",
+              "reasoning_required": "When reasoning is required, the chat does not offer an off option.",
+              "reasoning_efforts": "Only levels declared for this model are shown. Clear all levels to remove the choice in chat. Without a declared list, Fred offers High if the model supports reasoning.",
+              "reasoning_default": "The chat starts at this level when reasoning is enabled. Otherwise Fred uses the highest allowed level."
+            },
+            "optionHints": {
+              "content_blocks": "Separate thinking blocks alongside the answer, as used by Mistral.",
+              "reasoning_content": "Assistant message field used by DeepSeek and other providers.",
+              "reasoning": "Assistant message field used by some vLLM servers.",
+              "responses": "Items specific to the Responses API.",
+              "text_tags": "Tags within the text. Fred does not convert them for replay.",
+              "assistant_message": "Fred sends readable reasoning with the message in the selected write format.",
+              "server_reference": "The Responses API uses the latest compatible response ID to restore the conversation.",
+              "opaque_items": "Fred returns encrypted blocks to their original model through the Responses API.",
+              "none": "Fred keeps reasoning in the conversation history without sending it back."
+            },
             "options": {
               "responses": "Responses",
               "reasoning_content": "reasoning_content",
+              "reasoning": "reasoning",
               "content_blocks": "Content blocks",
               "text_tags": "Text tags",
               "server_reference": "Server reference",
@@ -3348,7 +3432,9 @@
             "providerCapabilities": "Provider capabilities:",
             "noneReported": "no active capability reported",
             "providerReadOnly": "Information confirmed by the provider.",
-            "providerConstraint": "The provider reports a capability incompatible with this field."
+            "providerConstraint": "The provider reports a capability incompatible with this field.",
+            "invalidDefault": "Choose a checked level or clear the default.",
+            "unsupportedLevels": "Saved levels unavailable in chat: {{levels}}."
           },
           "reindex": {
             "title": "Change embedding model or reindex",
@@ -8102,7 +8188,7 @@
         },
         "reasoning": {
           "title": "Model and reasoning",
-          "body": "The model the agent uses. When available, set the reasoning effort to \"High\" for complex questions: the answer is slower but more thought through."
+          "body": "Open this menu and move the slider to adjust reasoning effort. Click the model name to switch models. Available levels depend on the model you choose."
         },
         "trace": {
           "title": "How the agent worked",

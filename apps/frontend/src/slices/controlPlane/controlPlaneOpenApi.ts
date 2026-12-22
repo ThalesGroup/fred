@@ -1119,6 +1119,18 @@ const injectedRtkApi = api.injectEndpoints({
     organizationModels: build.query<OrganizationModelsApiResponse, OrganizationModelsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/organizations/${queryArg.organizationId}/models` }),
     }),
+    admitReasoningProbe: build.mutation<AdmitReasoningProbeApiResponse, AdmitReasoningProbeApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/models/reasoning-test/runtime`,
+        method: "POST",
+        body: queryArg.reasoningProbeRequest,
+        params: {
+          person: queryArg.person,
+          run: queryArg.run,
+          agent: queryArg.agent,
+        },
+      }),
+    }),
     readResourceActivation: build.query<ReadResourceActivationApiResponse, ReadResourceActivationApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/organizations/${queryArg.organizationId}/resource-activation`,
@@ -1637,6 +1649,7 @@ const injectedRtkApi = api.injectEndpoints({
           model_source_id: queryArg.modelSourceId,
           model_upstream_id: queryArg.modelUpstreamId,
           reasoning: queryArg.reasoning,
+          reasoning_effort: queryArg.reasoningEffort,
         },
       }),
     }),
@@ -3485,6 +3498,14 @@ export type OrganizationModelsApiResponse = /** status 200 undefined */ Organiza
 export type OrganizationModelsApiArg = {
   organizationId: string;
 };
+export type AdmitReasoningProbeApiResponse = /** status 200 undefined */ ReasoningProbeAdmission;
+export type AdmitReasoningProbeApiArg = {
+  organizationId: string;
+  person: string;
+  run: string;
+  agent: string;
+  reasoningProbeRequest: ReasoningProbeRequest;
+};
 export type ReadResourceActivationApiResponse = /** status 200 undefined */ ResourceActivation;
 export type ReadResourceActivationApiArg = {
   organizationId: string;
@@ -3934,8 +3955,10 @@ export type PrepareExecutionApiArg = {
   modelSourceId?: string;
   /** Requested upstream model; never an authorization. */
   modelUpstreamId?: string;
-  /** Requested reasoning; subject to policy and known capability. */
+  /** Requested reasoning, exclusive with reasoning_effort. */
   reasoning?: boolean;
+  /** Explicit effort for the selected offer, or none to disable reasoning. Exclusive with reasoning. An unsupported level is reported in model_error. */
+  reasoningEffort?: RequestedReasoningEffort;
 };
 export type ResolveRuntimeApiResponse = /** status 200 undefined */ RuntimeBinding;
 export type ResolveRuntimeApiArg = {
@@ -5466,7 +5489,7 @@ export type ModelOfferKey = {
   source_id: string;
   upstream_model_id: string;
 };
-export type ReasoningEffort = "low" | "medium" | "high";
+export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type EffectiveModelOptions = {
   max_tokens?: number | null;
   reasoning_effort?: ReasoningEffort | null;
@@ -6963,7 +6986,10 @@ export type ModelMetadata = {
   reasoning_efforts?: string[] | null;
   reasoning_replay?: string | null;
   reasoning_required?: boolean | null;
+  /** Format read from assistant responses. */
   reasoning_transport?: string | null;
+  /** Format written into subsequent requests. Defaults to the read format if writable. */
+  reasoning_write_transport?: string | null;
   rerank?: boolean | null;
   structured_output?: boolean | null;
   tool_calling?: boolean | null;
@@ -7034,8 +7060,26 @@ export type ModelInventory = {
 export type OrganizationModelInventory = {
   /** Only this organization's choices; none is a proof of executability. */
   policy: OrganizationModelPolicy;
+  /** Same-origin ingress of the first enabled public chat pod, if configured. */
+  reasoning_test_url?: string | null;
   /** Assigned source observations. Presence/chat/discovery are independent of permission. */
   sources: ModelInventory[];
+};
+export type ReasoningProbeAdmission = {
+  inference: InferenceAdmission;
+  metadata: ModelMetadata;
+  organization_id: string;
+  run_id: string;
+  subject_id: string;
+};
+export type ReasoningProbeRequest = {
+  key: ModelOfferKey;
+  metadata_revision: number;
+  snapshot_revision: number;
+  source_revision: number;
+  values: {
+    [key: string]: any;
+  };
 };
 export type ResourceKind = "capability" | "model" | "agent";
 export type ResourceTarget = {
@@ -8087,6 +8131,7 @@ export type ExecutionPreparation = {
   supports_streaming: boolean;
   supports_ui_parts: boolean;
 };
+export type RequestedReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type RuntimeAgent = {
   /** Saved tuning with only selected capability envelopes, model offers and invocation options.
     No refresh from the catalog; inactive capability settings remain in storage. */
@@ -8215,7 +8260,6 @@ export type RuntimeBinding = {
   /** The acting person's own context, fixed at admission; absent when unset. */
   user_context?: string | null;
 };
-export type RequestedReasoningEffort = "none" | "low" | "medium" | "high";
 export type PromptUsesRequest = {
   prompt_uses?: PromptUse[];
 };
@@ -9652,6 +9696,7 @@ export const {
   useRefreshModelSourceMutation,
   useOrganizationModelsQuery,
   useLazyOrganizationModelsQuery,
+  useAdmitReasoningProbeMutation,
   useReadResourceActivationQuery,
   useLazyReadResourceActivationQuery,
   useReplaceResourceActivationMutation,

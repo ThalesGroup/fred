@@ -59,7 +59,12 @@ import {
 import { useConversationAvailability } from "./useConversationAvailability";
 import { useSessionHistory } from "./useSessionHistory";
 import { useChatAttachments } from "./useChatAttachments";
-import { modelChoiceKey, offersReasoning, parseModelChoice } from "../../../features/capabilities/modelChoice";
+import {
+  currentModelRow,
+  modelChoiceKey,
+  offersReasoning,
+  parseModelChoice,
+} from "../../../features/capabilities/modelChoice";
 import {
   attachmentsByMessageTime,
   messageAttachments,
@@ -846,6 +851,10 @@ export function useManagedChat({
       return { choice: undefined, error: "chatbot.savedModelChoiceInvalid" };
     }
   }, [composer.chatProfileId, restoringFork]);
+  const requestedEffort =
+    !restoringFork && offersReasoning(chatControls, preparation?.models, composer.chatProfileId)
+      ? composer.reasoningEffort
+      : undefined;
   const preparedModelKey = preparation?.model_choice ? modelChoiceKey(preparation.model_choice) : null;
   const requestedModelKey = requestedModel.choice ? modelChoiceKey(requestedModel.choice) : null;
   const modelPreparationCurrent = preparation !== undefined && preparedModelKey === requestedModelKey;
@@ -859,7 +868,7 @@ export function useManagedChat({
     (!preparationUnavailable && !modelPreparationCurrent);
   useEffect(() => {
     if (executionDisabled || !sameSession || (sessionId && locallyCreatingSession)) return;
-    const request = prepareChatControls(sessionId, requestedModel.choice, composer.reasoning);
+    const request = prepareChatControls(sessionId, requestedModel.choice, requestedEffort);
     void request.catch(() => refetchSessionRef.current());
     return () => request.abort();
   }, [
@@ -869,7 +878,7 @@ export function useManagedChat({
     sameSession,
     locallyCreatingSession,
     requestedModel,
-    composer.reasoning,
+    requestedEffort,
   ]);
 
   // Read from the session, not copied: a reset has no way to lose it. A rename
@@ -1003,6 +1012,7 @@ export function useManagedChat({
     () => attachmentsByMessageTime(userTimes, attachments.persistedAttachments),
     [userTimes, attachments.persistedAttachments],
   );
+  const selectedModel = currentModelRow(preparation?.models, composer.chatProfileId)?.key;
   const threadMessages = useMemo(
     () =>
       toThreadMessages(
@@ -1012,6 +1022,8 @@ export function useManagedChat({
         attachments.persistedAttachments,
         attachments.inventoryVerified,
         attachments.deletedAttachmentIds,
+        preparation?.models?.offers,
+        selectedModel,
       ),
     [
       mayShowMessages,
@@ -1021,6 +1033,8 @@ export function useManagedChat({
       attachments.persistedAttachments,
       attachments.inventoryVerified,
       attachments.deletedAttachmentIds,
+      preparation?.models?.offers,
+      selectedModel,
     ],
   );
   useEffect(() => {
@@ -1180,9 +1194,7 @@ export function useManagedChat({
             ? { ask_user: composer.askUser }
             : {}),
           ...(composer.chatProfileId ? { model_choice: parseModelChoice(composer.chatProfileId) } : {}),
-          ...(offersReasoning(chatControls, preparation?.models, composer.chatProfileId)
-            ? { reasoning: composer.reasoning }
-            : {}),
+          ...(requestedEffort !== undefined ? { reasoning_effort: requestedEffort } : {}),
           ...(chatControls.some((control) => control.widget === "search_policy")
             ? { search_policy: composer.searchPolicy }
             : {}),
@@ -1205,12 +1217,11 @@ export function useManagedChat({
       messages,
       composer.chatProfileId,
       composer.askUser,
-      composer.reasoning,
+      requestedEffort,
       composer.searchPolicy,
       composer.ragScope,
       composer.documentSelection,
       chatControls,
-      preparation?.models,
     ],
   );
 
@@ -1967,7 +1978,7 @@ export function useManagedChat({
       setDocumentSelection: guardChange(composer.setDocumentSelection),
       setSearchPolicy: guardChange(composer.setSearchPolicy),
       setRagScope: guardChange(composer.setRagScope),
-      setReasoning: guardChange(composer.setReasoning),
+      setReasoningEffort: guardChange(composer.setReasoningEffort),
       setAskUser: guardChange(composer.setAskUser),
       setChatProfileId: guardChange(composer.setChatProfileId),
     }),
@@ -1976,7 +1987,7 @@ export function useManagedChat({
       composer.setDocumentSelection,
       composer.setSearchPolicy,
       composer.setRagScope,
-      composer.setReasoning,
+      composer.setReasoningEffort,
       composer.setAskUser,
       composer.setChatProfileId,
     ],
@@ -2039,7 +2050,7 @@ export function useManagedChat({
     skillsSupported: !!preparation?.skill_detail_url_template,
     skillDetailUrlTemplate: preparation?.skill_detail_url_template,
     refreshSkills: async () => ({
-      data: (await prepareChatControls(sessionId, requestedModel.choice, composer.reasoning)).skills ?? undefined,
+      data: (await prepareChatControls(sessionId, requestedModel.choice, requestedEffort)).skills ?? undefined,
     }),
     supportsHitl: preparation?.supports_hitl === true,
     input,
@@ -2087,8 +2098,8 @@ export function useManagedChat({
     setSearchPolicy: guardedComposer.setSearchPolicy,
     ragScope: composer.ragScope,
     setRagScope: guardedComposer.setRagScope,
-    reasoning: composer.reasoning,
-    setReasoning: guardedComposer.setReasoning,
+    reasoningEffort: composer.reasoningEffort,
+    setReasoningEffort: guardedComposer.setReasoningEffort,
     askUser: composer.askUser,
     setAskUser: guardedComposer.setAskUser,
     chatProfileId: composer.chatProfileId,

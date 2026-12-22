@@ -116,6 +116,10 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
   const policy = inventory?.policy;
   const selectedSource =
     inventory?.sources.find((source) => source.observation.source_id === activeSourceId) ?? inventory?.sources[0];
+  const editorSource = inventory?.sources.find(
+    (source) => source.observation.source_id === modelEditor?.offer.source_id,
+  );
+  const editorOffer = modelEditor && editorSource?.offers.find((offer) => sameOffer(offer, modelEditor.offer));
   const platformTerms = selectedSource?.platform_terms_url && safeHttpUrl(selectedSource.platform_terms_url);
   const offers = inventory?.sources.flatMap((source) => source.offers) ?? [];
   const busy = isFetching || isError || saving.isLoading || deleting.isLoading;
@@ -686,16 +690,20 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
           onCreated={setActiveSourceId}
         />
       )}
-      {modelEditor && (
+      {modelEditor && editorOffer && editorSource && (
         <ModelMetadataDialog
-          key={offerId(modelEditor.offer)}
+          key={JSON.stringify([organizationId, offerId(editorOffer), editorOffer.metadata_revision])}
+          source={editorSource}
+          testUrl={inventory?.reasoning_test_url}
+          permitted={policy?.permitted.some((entry) => sameOffer(entry, editorOffer))}
+          offer={editorOffer}
+          usageOnly={modelEditor.usageOnly}
           organizationId={organizationId}
           platformTermsUrl={
             selectedSource?.observation.source_id === modelEditor.offer.source_id
               ? platformTerms || undefined
               : undefined
           }
-          {...modelEditor}
           onClose={() => setModelEditor(null)}
         />
       )}

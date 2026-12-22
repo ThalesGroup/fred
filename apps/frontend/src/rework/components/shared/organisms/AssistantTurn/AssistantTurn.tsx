@@ -41,6 +41,7 @@ interface AssistantTurnProps {
   sources: VectorSearchHit[];
   /** Raw chat parts (#1977); rendering dispatches through the part-renderer registry. */
   uiParts: RawUiPart[];
+  modelLabel?: string;
   /** Billed usage for the turn (every model call summed). Shown only as a
    *  fallback when the marginal figure below could not be computed. */
   tokenUsage?: TokenUsage | null;
@@ -69,6 +70,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   hitlAnswerSummariesByCallId,
   sources,
   uiParts,
+  modelLabel,
   tokenUsage,
   marginalTokenUsage,
   isStreaming,
@@ -130,6 +132,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   const hasContent =
     traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || uiSources.length > 0 || isStreaming;
   if (!hasContent) return null;
+  const usage = marginalTokenUsage ?? tokenUsage;
 
   return (
     // Anchored once complete: a tour waits for the whole answer before pointing at it.
@@ -184,13 +187,12 @@ export const AssistantTurn = memo(function AssistantTurn({
       {!isStreaming && (text || (onFork && forkExchangeId)) && (
         <div className={styles.footer}>
           <ActionBar actions={actions} alwaysVisible />
-          {/* Marginal by default; the billed total only when the marginal
-              figure is not computable (Graph agents, pre-#2403 history). */}
-          {marginalTokenUsage ? (
-            <TokenUsageBadge usage={marginalTokenUsage} />
-          ) : (
-            tokenUsage && <TokenUsageBadge usage={tokenUsage} />
+          {modelLabel && (
+            <span className={styles.model} title={modelLabel}>
+              {modelLabel}
+            </span>
           )}
+          {usage && <TokenUsageBadge usage={usage} />}
         </div>
       )}
     </div>

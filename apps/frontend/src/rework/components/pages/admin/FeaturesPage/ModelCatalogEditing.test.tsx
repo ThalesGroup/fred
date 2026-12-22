@@ -6,6 +6,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { ModelCatalogForm } from "./ModelCatalogForm";
 import { ModelMetadataDialog } from "./ModelMetadataDialog";
+import { suggestReasoning } from "./ModelReasoningTest";
 import type {
   ModelInventory,
   ModelMetadata,
@@ -14,10 +15,14 @@ import type {
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const h = vi.hoisted(() => ({
+  test: vi.fn(),
   create: vi.fn(() => ({ unwrap: () => Promise.resolve("new-source") })),
   update: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   metadata: vi.fn(() => ({ unwrap: () => Promise.resolve<ModelMetadata>({}) })),
   refresh: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
+}));
+vi.mock("../../../../../slices/runtime/runtimeOpenApi", () => ({
+  runtimeApi: { injectEndpoints: () => ({ useTestModelReasoningMutation: () => [h.test, { isLoading: false }] }) },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: vi.fn() }) }));
@@ -110,6 +115,10 @@ function metadataValue(field: string) {
   return host.querySelector<HTMLInputElement | HTMLSelectElement>(
     `[aria-label*="fields.${field} -"][aria-label$=".value"]`,
   )!;
+}
+
+function effortBox(level: string) {
+  return host.querySelector<HTMLInputElement>(`input[id$="-effort-${level}"]`)!;
 }
 
 async function selectMetadata(field: string, value: string) {
@@ -538,7 +547,7 @@ it("shows automatic and saved manual values in their fields and restores detecti
       context_window_tokens: 1050000,
       reasoning: true,
       vision: false,
-      reasoning_efforts: ["low", "medium", "high", "xhigh", "max"],
+      reasoning_efforts: ["none", "low", "medium", "high", "xhigh", "max"],
       provenance: { context_window_tokens: "models_dev", reasoning: "models_dev", vision: "provider" },
     },
     metadata_complements: { context_window_tokens: 64000, reasoning: false },
@@ -550,8 +559,14 @@ it("shows automatic and saved manual values in their fields and restores detecti
   expect(value("reasoning")?.value).toBe("false");
   expect(value("vision")?.value).toBe("false");
   expect(value("vision")?.disabled).toBe(true);
-  expect(value("reasoning_efforts")?.value).toBe("low, medium, high, xhigh, max");
-  expect(value("reasoning_efforts")?.disabled).toBe(false);
+  expect(effortBox("low").checked).toBe(true);
+  expect(effortBox("medium").checked).toBe(true);
+  expect(effortBox("high").checked).toBe(true);
+  expect(effortBox("xhigh").checked).toBe(true);
+  expect(effortBox("max").checked).toBe(true);
+  expect(effortBox("low").disabled).toBe(false);
+  expect(effortBox("minimal")).toBeNull();
+  expect(host.textContent).not.toContain("metadata.unsupportedLevels");
   const reset = host.querySelector<HTMLButtonElement>(
     'button[aria-label*="fields.context_window_tokens -"][aria-label$=".resetField"]',
   )!;
@@ -572,6 +587,71 @@ it("shows automatic and saved manual values in their fields and restores detecti
   });
 });
 
+it("groups reasoning controls and saves the read format, write format and replay mode independently", async () => {
+  const detected: ModelMetadata = { reasoning_transport: "reasoning_content", reasoning_replay: "none" };
+  const offer: StoredModelOffer = {
+    source_id: "s",
+    wire: "openai_chat",
+    upstream_model_id: "model",
+    advertised: true,
+    selectable: true,
+    first_seen_at: "2026-01-01",
+    last_seen_at: "2026-01-01",
+    metadata: detected,
+    detected_metadata: detected,
+    metadata_complements: {},
+    metadata_revision: 2,
+  };
+  await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
+  const section = host.querySelector('section[aria-labelledby$="-reasoning"]')!;
+  expect(section.querySelector("h3")?.textContent).toContain("metadata.reasoningTitle");
+  const fields = [
+    "reasoning_transport",
+    "reasoning_write_transport",
+    "reasoning_replay",
+    "reasoning",
+    "reasoning_required",
+    "reasoning_efforts",
+    "reasoning_default",
+  ];
+  const groups = [...section.querySelectorAll('[role="group"]')];
+  expect(groups).toHaveLength(fields.length);
+  for (const [index, field] of fields.entries()) {
+    const group = groups[index];
+    expect(group.getAttribute("aria-label")).toContain(`metadata.fields.${field}`);
+    const hint = document.getElementById(group.getAttribute("aria-describedby")!);
+    expect(hint?.textContent).toContain(`metadata.hints.${field}`);
+  }
+  expect(metadataValue("reasoning_transport").value).toBe("reasoning_content");
+  const write = metadataValue("reasoning_write_transport") as HTMLSelectElement;
+  expect(write.value).toBe("");
+  expect(write.options[0].textContent).toContain("metadata.sameAsRead");
+  expect([...write.options].map((option) => option.value)).not.toContain("text_tags");
+  await selectMetadata("reasoning_write_transport", "reasoning");
+  expect(metadataValue("reasoning_transport").value).toBe("reasoning_content");
+  await selectMetadata("reasoning_transport", "content_blocks");
+  expect(write.value).toBe("reasoning");
+  expect(metadataValue("reasoning_replay").value).toBe("none");
+  await selectMetadata("reasoning_replay", "assistant_message");
+  const save = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent === "common.save",
+  )!;
+  await act(async () => save.click());
+  expect(h.metadata).toHaveBeenCalledExactlyOnceWith({
+    organizationId: "org",
+    sourceId: "s",
+    replaceModelComplements: {
+      expected_revision: 2,
+      upstream_model_id: "model",
+      values: {
+        reasoning_transport: "content_blocks",
+        reasoning_write_transport: "reasoning",
+        reasoning_replay: "assistant_message",
+      },
+    },
+  });
+});
+
 it("edits a single control per property, validates numeric limits and persists cleared values as unknown", async () => {
   const offer: StoredModelOffer = {
     source_id: "s",
@@ -585,6 +665,7 @@ it("edits a single control per property, validates numeric limits and persists c
     detected_metadata: {
       context_window_tokens: 64000,
       tool_calling: true,
+      reasoning_efforts: ["low", "high", "max"],
       provenance: { context_window_tokens: "models_dev", tool_calling: "models_dev" },
     },
     metadata_complements: {},
@@ -592,6 +673,7 @@ it("edits a single control per property, validates numeric limits and persists c
   };
   await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
   expect(host.querySelectorAll('[aria-label$=".value"]')).toHaveLength(16);
+  expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
   expect(host.textContent).not.toContain("metadata.fields.license");
   expect(host.textContent).not.toContain("catalogs.platformTermsBadge");
   expect(host.querySelector('[aria-label$=".mode"]')).toBeNull();
@@ -605,7 +687,14 @@ it("edits a single control per property, validates numeric limits and persists c
   await selectMetadata("tool_calling", "false");
   await selectMetadata("audio_transcription", "true");
   await selectMetadata("reasoning_transport", "responses");
-  await changeInput(metadataValue("reasoning_efforts") as HTMLInputElement, "low, high");
+  await act(async () => effortBox("high").click());
+  const defaultSelect = metadataValue("reasoning_default") as HTMLSelectElement;
+  expect([...defaultSelect.options].map((o) => o.value)).toEqual(["", "low", "max"]);
+  await selectMetadata("reasoning_default", "max");
+  await act(async () => effortBox("max").click());
+  expect(save.disabled).toBe(true);
+  await act(async () => effortBox("max").click());
+  expect(save.disabled).toBe(false);
   await changeInput(metadataValue("display_name") as HTMLInputElement, "My model");
   await act(async () => save.click());
   expect(h.metadata).toHaveBeenLastCalledWith({
@@ -619,7 +708,8 @@ it("edits a single control per property, validates numeric limits and persists c
         tool_calling: false,
         audio_transcription: true,
         reasoning_transport: "responses",
-        reasoning_efforts: ["low", "high"],
+        reasoning_efforts: ["low", "max"],
+        reasoning_default: "max",
         display_name: "My model",
       },
     },
@@ -627,7 +717,9 @@ it("edits a single control per property, validates numeric limits and persists c
   await selectMetadata("tool_calling", "");
   await selectMetadata("audio_transcription", "");
   await selectMetadata("reasoning_transport", "");
-  await changeInput(metadataValue("reasoning_efforts") as HTMLInputElement, "");
+  await selectMetadata("reasoning_default", "");
+  await act(async () => effortBox("low").click());
+  await act(async () => effortBox("max").click());
   await changeInput(metadataValue("display_name") as HTMLInputElement, "");
   await act(async () => save.click());
   expect(h.metadata).toHaveBeenLastCalledWith({
@@ -641,9 +733,143 @@ it("edits a single control per property, validates numeric limits and persists c
         tool_calling: null,
         audio_transcription: null,
         reasoning_transport: null,
-        reasoning_efforts: null,
+        reasoning_efforts: [],
+        reasoning_default: null,
         display_name: null,
       },
     },
   });
+});
+
+it("keeps reasoning settings out of the usage-only dialog", async () => {
+  const offer: StoredModelOffer = {
+    source_id: "s",
+    wire: "openai_chat",
+    upstream_model_id: "model",
+    advertised: true,
+    selectable: true,
+    first_seen_at: "2026-01-01",
+    last_seen_at: "2026-01-01",
+    metadata: { reasoning: true, reasoning_transport: "reasoning_content" },
+    detected_metadata: { reasoning: true, reasoning_transport: "reasoning_content" },
+    metadata_complements: {},
+    metadata_revision: 0,
+  };
+  await render(<ModelMetadataDialog organizationId="org" offer={offer} usageOnly onClose={() => {}} />);
+  expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(4);
+  expect(host.textContent).not.toContain("metadata.reasoningTitle");
+  expect(metadataValue("reasoning_write_transport")).toBeNull();
+});
+
+it("keeps provider effort limits read-only and restricts the default to allowed levels", async () => {
+  const detected: ModelMetadata = {
+    reasoning: true,
+    reasoning_efforts: ["low", "medium", "max"],
+    provenance: { reasoning_efforts: "provider" },
+  };
+  await render(
+    <ModelMetadataDialog
+      organizationId="org"
+      onClose={() => {}}
+      offer={{
+        source_id: "s",
+        wire: "openai_chat",
+        upstream_model_id: "limited",
+        advertised: true,
+        selectable: true,
+        first_seen_at: "2026-01-01",
+        last_seen_at: "2026-01-01",
+        metadata: detected,
+        detected_metadata: detected,
+        metadata_complements: { reasoning_efforts: ["low", "xhigh"] },
+        metadata_revision: 0,
+      }}
+    />,
+  );
+  expect(effortBox("medium").checked).toBe(true);
+  expect(effortBox("medium").disabled).toBe(true);
+  expect(effortBox("max").checked).toBe(true);
+  expect(effortBox("max").disabled).toBe(true);
+  expect(effortBox("high")).toBeNull();
+  expect(effortBox("xhigh")).toBeNull();
+  const levels = metadataValue("reasoning_default") as HTMLSelectElement;
+  expect([...levels.options].map((o) => o.value)).toEqual(["", "low", "medium", "max"]);
+});
+
+it("suggests exchange formats from the effective API and catalogue facts, never from a model alias", async () => {
+  const source = {
+    api_root: "https://openrouter.ai/api/v1",
+    dialect: "openai_compatible",
+    observation: { source_id: "s", source_revision: 2, snapshot_revision: 3 },
+  } as ModelInventory;
+  const offer = {
+    source_id: "s",
+    upstream_model_id: "opaque-alias",
+    wire: "openai_chat",
+    uses: { chat: true },
+    selectable: true,
+    metadata: { reasoning: true },
+    detected_metadata: { reasoning: true },
+    metadata_revision: 4,
+    metadata_complements: { display_name: "Custom", reasoning_write_transport: "reasoning_content" },
+  } as StoredModelOffer;
+  const generic = { ...source, api_root: "https://openrouter.ai.invalid/v1" };
+  expect(suggestReasoning(generic, offer, true)).toBeUndefined();
+  expect(suggestReasoning(source, offer, false)).toBeUndefined();
+  expect(suggestReasoning(source, { ...offer, wire: "openai_responses" }, true)).toMatchObject({
+    read: "responses",
+    write: "responses",
+    replay: "opaque_items",
+  });
+  expect(suggestReasoning({ ...generic, dialect: "mistral" }, offer, true)).toMatchObject({ read: "content_blocks" });
+  expect(suggestReasoning({ ...generic, api_root: "https://integrate.api.nvidia.com/v1" }, offer, true)).toMatchObject({
+    read: "reasoning_content",
+  });
+  const detected_metadata = {
+    reasoning: true,
+    reasoning_transport: "reasoning_content",
+    provenance: { reasoning_transport: "models_dev" },
+  };
+  expect(suggestReasoning(source, { ...offer, detected_metadata }, true)).toMatchObject({
+    read: "reasoning_content",
+    origin: "models_dev",
+    detected: true,
+  });
+  expect(suggestReasoning(source, { ...offer, detected_metadata, wire: "openai_responses" }, true)).toBeUndefined();
+  await render(
+    <ModelMetadataDialog
+      organizationId="org"
+      source={source}
+      offer={offer}
+      testUrl="/pod/agents/reasoning-test"
+      permitted
+      onClose={() => {}}
+    />,
+  );
+  const action = (name: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent?.endsWith(`probe.${name}`))!;
+  expect(h.test).not.toHaveBeenCalled();
+  await act(async () => action("apply").click());
+  expect(metadataValue("reasoning_transport").value).toBe("reasoning");
+  expect(metadataValue("reasoning_write_transport").value).toBe("reasoning_content");
+  expect(metadataValue("reasoning_replay").value).toBe("assistant_message");
+  expect(h.test).not.toHaveBeenCalled();
+  await selectMetadata("reasoning_replay", "none");
+  await act(async () => action("test").click());
+  expect(h.test).toHaveBeenCalledExactlyOnceWith({
+    url: "/pod/agents/reasoning-test",
+    body: {
+      key: { source_id: "s", upstream_model_id: "opaque-alias" },
+      organization_id: "org",
+      source_revision: 2,
+      snapshot_revision: 3,
+      metadata_revision: 4,
+      values: {
+        reasoning_transport: "reasoning",
+        reasoning_write_transport: "reasoning_content",
+        reasoning_replay: "none",
+      },
+    },
+  });
+  expect(h.metadata).not.toHaveBeenCalled();
 });

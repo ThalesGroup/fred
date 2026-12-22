@@ -431,7 +431,9 @@ async def test_missing_prompt_fact_is_not_an_unset_organization_setting(admissio
     assert admission.request._turn_authority is None
 
 
-@pytest.mark.parametrize("effort", ["none", "low", "medium", "high", None])
+@pytest.mark.parametrize(
+    "effort", ["none", "minimal", "low", "medium", "high", "xhigh", "max", None]
+)
 @pytest.mark.parametrize("reasoning", [False, None])
 async def test_resolver_explicit_effort_replaces_boolean(admission, effort, reasoning):
     admission.request.context.update(reasoning_effort=effort, reasoning=reasoning)

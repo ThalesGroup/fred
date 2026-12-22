@@ -18,7 +18,7 @@ import { Fragment, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AdvancedSettingsSection } from "../../../../../features/capabilities/AdvancedSettingsSection.tsx";
 import { configWidgetFor } from "../../../../../features/capabilities/configWidgetRegistry.ts";
-import type { CapabilityCatalogEntry } from "../../../../../../slices/legacyControlPlane/legacyControlPlaneOpenApi.ts";
+import type { CapabilityCatalogEntry } from "../../../../../../slices/runtime/runtimeOpenApi.ts";
 import { DOCUMENT_SELECTION_SUPPORTED } from "@shared/molecules/DocumentLibraryScopePicker/documentLibrarySelection";
 import { TuningFieldRenderer } from "../TuningFieldRenderer.tsx";
 import styles from "./CapabilityCard.module.css";

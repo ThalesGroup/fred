@@ -15,6 +15,22 @@ use fred_rust_sdk::inference::ModelWire;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_BYTES: usize = 1024 * 1024;
+pub(super) const REASONING_WRITE_TRANSPORTS: &[&str] = &[
+    "responses",
+    "reasoning",
+    "reasoning_content",
+    "content_blocks",
+];
+pub(super) const REASONING_REPLAYS: &[&str] = &[
+    "server_reference",
+    "opaque_items",
+    "assistant_message",
+    "none",
+];
+
+pub(super) fn valid_reasoning_read_transport(value: &str) -> bool {
+    value == "text_tags" || REASONING_WRITE_TRANSPORTS.contains(&value)
+}
 
 /// Closed error vocabulary: never contains provider bodies, URLs, headers or secrets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -162,7 +178,10 @@ pub struct ModelMetadata {
     pub reasoning_required: Option<bool>,
     pub reasoning_efforts: Option<Vec<String>>,
     pub reasoning_default: Option<String>,
+    /// Format read from assistant responses.
     pub reasoning_transport: Option<String>,
+    /// Format written into subsequent requests. Defaults to the read format if writable.
+    pub reasoning_write_transport: Option<String>,
     pub reasoning_replay: Option<String>,
     pub tool_calling: Option<bool>,
     pub structured_output: Option<bool>,
@@ -258,28 +277,17 @@ fn metadata(item: &Value, qualification: Qualification) -> ModelMetadata {
         reasoning_transport: item
             .get("reasoning_transport")
             .and_then(Value::as_str)
-            .filter(|value| {
-                [
-                    "responses",
-                    "reasoning_content",
-                    "content_blocks",
-                    "text_tags",
-                ]
-                .contains(value)
-            })
+            .filter(|value| valid_reasoning_read_transport(value))
+            .map(str::to_owned),
+        reasoning_write_transport: item
+            .get("reasoning_write_transport")
+            .and_then(Value::as_str)
+            .filter(|value| REASONING_WRITE_TRANSPORTS.contains(value))
             .map(str::to_owned),
         reasoning_replay: item
             .get("reasoning_replay")
             .and_then(Value::as_str)
-            .filter(|value| {
-                [
-                    "server_reference",
-                    "opaque_items",
-                    "assistant_message",
-                    "none",
-                ]
-                .contains(value)
-            })
+            .filter(|value| REASONING_REPLAYS.contains(value))
             .map(str::to_owned),
         tool_calling: capability("function_calling"),
         structured_output: capability("structured_output"),
@@ -631,6 +639,30 @@ mod tests {
         assert_eq!(metadata.chat, Some(false));
         assert_eq!(metadata.embedding, None);
         assert_eq!(metadata.audio_transcription, Some(true));
+    }
+
+    #[test]
+    fn provider_reports_independent_read_and_write_formats() {
+        for (read, write, expected) in [
+            ("reasoning", "reasoning_content", Some("reasoning_content")),
+            ("reasoning_content", "reasoning", Some("reasoning")),
+            ("text_tags", "text_tags", None),
+        ] {
+            let detected = metadata(
+                &serde_json::json!({
+                    "reasoning_transport":read,
+                    "reasoning_write_transport":write,
+                    "reasoning_replay":"assistant_message",
+                }),
+                Qualification::ChatSource,
+            );
+            assert_eq!(detected.reasoning_transport.as_deref(), Some(read));
+            assert_eq!(detected.reasoning_write_transport.as_deref(), expected);
+            assert_eq!(
+                detected.reasoning_replay.as_deref(),
+                Some("assistant_message")
+            );
+        }
     }
 
     #[test]

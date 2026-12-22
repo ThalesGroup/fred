@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from fred_core.conversation_trace import TraceMaskedDocument, TraceMaskedField
+from fred_sdk.contracts.models import REASONING_EFFORT_LEVELS
 from pydantic import JsonValue
 
 _REDACTED = "<redacted>"
@@ -224,7 +225,7 @@ _REASONS = _enum(
 _STATUS = _enum(
     "queued in_progress completed incomplete failed cancelled success error"
 )
-_EFFORT = _enum("none minimal low medium high xhigh")
+_EFFORT = frozenset(("none", *REASONING_EFFORT_LEVELS))
 _REASONING = ObjectShape(
     {"effort": _EFFORT, "summary": _enum("auto concise detailed"), "context": Leaf.TEXT}
 )

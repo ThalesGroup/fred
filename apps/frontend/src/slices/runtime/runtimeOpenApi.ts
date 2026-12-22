@@ -165,6 +165,13 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: () => ({ url: `/pod/v1/agents/platform-prompt` }),
     }),
+    testReasoning: build.mutation<TestReasoningApiResponse, TestReasoningApiArg>({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/reasoning-test`,
+        method: "POST",
+        body: queryArg.reasoningTestRequest,
+      }),
+    }),
     listSessionsPodV1AgentsSessionsGet: build.query<
       ListSessionsPodV1AgentsSessionsGetApiResponse,
       ListSessionsPodV1AgentsSessionsGetApiArg
@@ -512,6 +519,10 @@ export type GetMcpCatalogPodV1AgentsMcpCatalogGetApiArg = void;
 export type GetPlatformPromptFilePodV1AgentsPlatformPromptGetApiResponse =
   /** status 200 Successful Response */ PlatformPromptFileResponse;
 export type GetPlatformPromptFilePodV1AgentsPlatformPromptGetApiArg = void;
+export type TestReasoningApiResponse = /** status 200 Successful Response */ ReasoningTestResult;
+export type TestReasoningApiArg = {
+  reasoningTestRequest: ReasoningTestRequest;
+};
 export type ListSessionsPodV1AgentsSessionsGetApiResponse = /** status 200 Successful Response */ string[];
 export type ListSessionsPodV1AgentsSessionsGetApiArg = {
   userId?: string | null;
@@ -812,7 +823,7 @@ export type CapabilityCatalogEntry = {
   model_platform_binding?: ModelBinding | null;
   model_profile_ids?: string[];
   model_reasoning_efforts?: {
-    [key: string]: ("low" | "medium" | "high")[];
+    [key: string]: ("minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
   };
   model_runtime_ids?: string[];
   model_thinking_profile_ids?: string[];
@@ -982,7 +993,7 @@ export type ModelOfferKey = {
 export type EvalInference = {
   key: ModelOfferKey;
   policy_revision: number;
-  reasoning_effort: ("low" | "medium" | "high") | null;
+  reasoning_effort: ("minimal" | "low" | "medium" | "high" | "xhigh" | "max") | null;
   snapshot_revision: number;
   source: "default" | "user_choice" | "instance_recommendation" | "withdrawal_fallback";
   source_revision: number;
@@ -1084,8 +1095,8 @@ export type RuntimeContext = {
     
     Only `True` reasons, and only on a model within `reasoning_enabled_model_ids` (a ceiling this cannot raise). `False` and `None` both mean no reasoning: callers that send nothing (OpenAI-compatible, evaluation) never reason by accident. Kept `bool | None` for wire compatibility. */
   reasoning?: boolean | null;
-  /** Explicit per-turn effort: none disables reasoning; low, medium or high must be supported by the offer admitted by Control Plane, including a withdrawal fallback, or admission fails before execution. Exclusive with reasoning=True. When absent, the boolean behavior is unchanged. Reasoning-capable offers without declared levels support high; other provider levels are ignored. */
-  reasoning_effort?: "none" | ("low" | "medium" | "high") | null;
+  /** Explicit per-turn effort: none disables reasoning. The requested level must be supported by the offer admitted by Control Plane, including a withdrawal fallback, or admission fails before execution. Exclusive with reasoning=True. When absent, the boolean behavior is unchanged. Reasoning-capable offers without declared levels support high; other provider levels are ignored. */
+  reasoning_effort?: "none" | ("minimal" | "low" | "medium" | "high" | "xhigh" | "max") | null;
   /** kind="model" capability ids whose reasoning a platform admin has switched ON (`MODEL-REASONING-ENABLEMENT-RFC.md` §5, REASON-01), resolved by control-plane at prepare-execution and forwarded unchanged for the rest of the session — same channel and same 'not re-fetched per turn' contract as chat_default_profile_id above. GLOBAL, not per team: this is an activation ('does this model run with reasoning'), not a permission — per-team model authorization is the separate, untouched `usable_model_ids` (§5.1/§5.4).
     
     OFF BY DEFAULT, and this is a real semantic difference from `usable_model_ids`: there, `None` means 'unrestricted'; here `None` and `[]` mean the same thing as any absent id — reasoning does NOT run. A model reasons only by being named in this list (§5.6). RoutedChatModelFactory enforces it by STRIPPING the reasoning settings at client construction (§5.6.2).
@@ -1442,6 +1453,7 @@ export type FinalRuntimeEvent = {
   finish_reason?: FinishReason | null;
   forkable?: boolean;
   kind?: "final";
+  model_choice?: ModelOfferKey | null;
   model_name?: string | null;
   rank?: number | null;
   sequence?: number;
@@ -1635,6 +1647,41 @@ export type PlatformPromptFileResponse = {
   platform_instructions: string;
   platform_prompt: string;
 };
+export type ReasoningObservation = {
+  displayable?: boolean;
+  received?:
+    | "reasoning"
+    | "reasoning_content"
+    | "content_blocks"
+    | "responses"
+    | "opaque"
+    | "structured"
+    | "tokens_only"
+    | "none";
+};
+export type ReasoningTestResult = {
+  accepted?: boolean | null;
+  sent?: boolean;
+  status?: "verified" | "disabled" | "unsupported" | "missing" | "mismatch" | "timeout" | "error" | "rejected";
+  turns?: ReasoningObservation[];
+};
+export type ReasoningTestSettings = {
+  reasoning?: boolean | null;
+  reasoning_default?: string | null;
+  reasoning_efforts?: string[] | null;
+  reasoning_replay?: string | null;
+  reasoning_required?: boolean | null;
+  reasoning_transport?: string | null;
+  reasoning_write_transport?: string | null;
+};
+export type ReasoningTestRequest = {
+  key: ModelOfferKey;
+  metadata_revision: number;
+  organization_id: string;
+  snapshot_revision: number;
+  source_revision: number;
+  values: ReasoningTestSettings;
+};
 export type ConversationFilesystemPurgeResponse = {
   purged: boolean;
 };
@@ -1680,7 +1727,7 @@ export type ChatForkSettings = {
   include_session_scope?: boolean | null;
   model_choice?: ChatForkModelChoice | null;
   reasoning?: boolean | null;
-  reasoning_effort?: ("none" | "low" | "medium" | "high") | null;
+  reasoning_effort?: ("none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") | null;
   search_policy?: ("strict" | "hybrid" | "semantic") | null;
   search_rag_scope?: ("corpus_only" | "hybrid" | "general_only") | null;
   selected_document_libraries_ids?: string[] | null;
@@ -1712,6 +1759,7 @@ export type ChatMetadata = {
   latency_ms?: number | null;
   mentions?: Mention[] | null;
   model?: string | null;
+  model_choice?: ChatForkModelChoice | null;
   sources?: VectorSearchHit[];
   support_error_ref?: string | null;
   token_usage?: ChatTokenUsage | null;
@@ -2147,6 +2195,7 @@ export const {
   useLazyGetMcpCatalogPodV1AgentsMcpCatalogGetQuery,
   useGetPlatformPromptFilePodV1AgentsPlatformPromptGetQuery,
   useLazyGetPlatformPromptFilePodV1AgentsPlatformPromptGetQuery,
+  useTestReasoningMutation,
   useListSessionsPodV1AgentsSessionsGetQuery,
   useLazyListSessionsPodV1AgentsSessionsGetQuery,
   usePurgeSessionPodV1AgentsSessionsSessionIdDeleteMutation,
