@@ -5,9 +5,14 @@ These five JSON files are the checked-in demo input to `make bundle-demo`;
 from the English pack for Acme and the French pack for Globex.
 `prompt_packs.json` uses the same packager to add the four French Swift starter
 prompts and their categories to each organization (eight prompts total).
-The generated ZIP is also used by specific regression tests. Their fixed user,
-space and request counts describe this fixture, not limits of the importer.
+The generated ZIP is also used by specific integration and browser tests. Their
+fixed user, space and request counts describe this fixture, not limits of the importer.
 Other bundles are supported when they follow the provisioning contract.
+
+Offline unit tests use synthetic declarations and temporary skill/prompt packs.
+They do not read this fixture or depend on its accounts, roles or counts. The
+packaging tests cover resource selection, paths with spaces, replacement of old
+ZIP entries and preservation of a valid ZIP when an input is missing.
 
 The people, spaces and roles are described once, with the rule each person
 illustrates, in [Example people and spaces](../../../../../../docs/architecture/02-journeys.md#example-people-and-spaces).
@@ -29,7 +34,7 @@ test a rule.
 
 | Test | What it checks against the demo |
 | --- | --- |
-| `blueprint::tests::real_make_target_supports_space_paths_and_replaces_previous_entries` | Offline test in `src/blueprint.rs`, run by `make test`: real Make packaging, paths with spaces, replacement of an old ZIP, roster and archive contents, preservation of a valid ZIP when a source file is missing. No deployed Fred or external service is used. |
+| `provisioning_prompts_preserve_edits_and_categories_on_replay` | Integration test in `tests/integration.rs`: preserves prompt edits and categories across repeated imports. |
 | `real_keycloak_service_account_provisions_complete_bundle` | Integration test in `tests/integration.rs`: imports the real Make artifact through HTTP into disposable services and asserts identities, space roles and platform grants. |
 | `provisioning_browser_journey` | Browser test in `tests/browser_provisioning.rs`: builds the demo ZIP and exercises provisioning, memberships and personal spaces through the UI. |
 
