@@ -56,6 +56,8 @@ interface LibraryProps {
   heading?: string;
   removeLabel?: string;
   stagedName?: string;
+  /** A ZIP is being sent: shown until the server answers. */
+  uploading?: boolean;
   /** The ZIP upload limit, checked before sending and shown beside the button. */
   maxBytes?: number;
   /** The limit also counts the agent's own template. */
@@ -71,6 +73,7 @@ function ImageLibrary({
   heading,
   removeLabel,
   stagedName,
+  uploading,
   maxBytes,
   sharedLimit,
   onPick,
@@ -131,7 +134,11 @@ function ImageLibrary({
           {t(sharedLimit ? `${K}.limitShared` : `${K}.limit`, { size: Math.round(maxBytes / MB) })}
         </p>
       ) : null}
-      {stagedName ? (
+      {uploading ? (
+        <p className={styles.status} role="status">
+          <Spinner size={16} /> {t(`${K}.uploading`)}
+        </p>
+      ) : stagedName ? (
         <p className={styles.status}>{t(`${K}.staged`, { name: stagedName })}</p>
       ) : preparing(library) ? (
         <p className={styles.status} role="status">
@@ -243,6 +250,7 @@ export function PptBuilderPlatformImages({ canManage }: { canManage: boolean }) 
         disabled={disabled || query.isLoading}
         fallback={t(`${K}.none`)}
         maxBytes={availability?.max_upload_bytes}
+        uploading={uploading}
         onPick={(file) => void handlePick(file)}
         onRemove={active && !candidate ? () => setConfirmRemove(true) : undefined}
       />

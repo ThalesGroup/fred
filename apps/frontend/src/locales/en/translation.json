@@ -953,6 +953,7 @@
         "remove": "Remove the image library",
         "staged": "{{name}} will be prepared when you save.",
         "preparing": "Preparing the images...",
+        "uploading": "Uploading the ZIP...",
         "failed": "Preparing the images failed.",
         "errors": {
           "unreadable_zip": "The file is not a readable ZIP archive.",
