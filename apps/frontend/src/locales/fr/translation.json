@@ -376,7 +376,12 @@
     "technical_diagram": {
       "name": "Diagrammes techniques",
       "description": "Créez et retouchez des diagrammes draw.io natifs dans le chat.",
-      "panel": { "technical_diagram": { "title": "Diagrammes", "launcher": "Diagrammes" } },
+      "panel": {
+        "technical_diagram": {
+          "title": "Diagrammes",
+          "launcher": "Diagrammes"
+        }
+      },
       "cardAria": "Diagramme technique",
       "openAction": "Ouvrir le diagramme",
       "open": "Ouvrir le diagramme : {{title}}",
@@ -509,6 +514,7 @@
           "cancel": "Annuler"
         },
         "candidate": {
+          "blocked": "Envoyez une nouvelle bibliothèque sans les fichiers bloqués. La bibliothèque actuelle reste inchangée.",
           "pending": "Analyse en attente. La bibliothèque ne changera qu'en cas de réussite.",
           "running": "Analyse en cours. La bibliothèque ne changera qu'en cas de réussite.",
           "succeeded": "Nouveaux modèles disponibles.",
@@ -516,6 +522,15 @@
         }
       },
       "preparation": {
+        "removeBlocked_one": "Retirez le fichier bloqué et enregistrez vos modifications. Vous pourrez ensuite ajouter une version révisée.",
+        "removeBlocked_other": "Retirez les {{count}} fichiers bloqués et enregistrez vos modifications. Vous pourrez ensuite ajouter des versions révisées.",
+        "blocked": {
+          "dataProtection": "Analyse bloquée par un contrôle de protection des données.",
+          "prompt_blocked": "Analyse bloquée par le filtre de contenu de la requête.",
+          "output_filtered": "Le filtre de contenu a bloqué le résultat de l'analyse.",
+          "model_refusal": "Le modèle de langage a refusé d'analyser ce fichier.",
+          "content_blocked": "Analyse bloquée par une règle de sécurité."
+        },
         "staged": "Les modèles seront analysés après l'enregistrement de votre {{agentsNicknameSingular}}.",
         "pending": "Analyse des modèles Word en attente. Votre {{agentsNicknameSingular}} sera disponible une fois terminée.",
         "running": "Analyse des modèles Word en cours. Votre {{agentsNicknameSingular}} sera disponible une fois terminée.",
@@ -929,10 +944,68 @@
         "overridesError": "Les corrections des slides n'ont pas pu être enregistrées.",
         "patternsPdf": "PDF des slides",
         "pdfError": "Le PDF des slides n'a pas pu être téléchargé."
+      },
+      "images": {
+        "title": "Bibliothèque d'images (pictos, photos)",
+        "upload": "Déposer un ZIP d'images",
+        "replace": "Remplacer le ZIP",
+        "uploadAria": "Choisir un ZIP d'images (JPEG, PNG, SVG, WebP, GIF)",
+        "remove": "Retirer la bibliothèque d'images",
+        "staged": "{{name}} sera préparé à l'enregistrement.",
+        "preparing": "Préparation des images en cours...",
+        "uploading": "Envoi du ZIP en cours...",
+        "failed": "La préparation des images a échoué.",
+        "errors": {
+          "unreadable_zip": "Le fichier n'est pas une archive ZIP lisible.",
+          "no_usable_image": "Le ZIP ne contient aucune image JPEG, PNG, SVG, WebP ou GIF utilisable."
+        },
+        "count_one": "{{count}} image disponible",
+        "count_other": "{{count}} images disponibles",
+        "rejected_one": "{{count}} fichier ignoré",
+        "rejected_other": "{{count}} fichiers ignorés",
+        "none": "Aucune bibliothèque d'images",
+        "noneWithOwnTemplate": "Aucune image (gabarit propre sans ZIP)",
+        "savedLibrary": "Bibliothèque d'images de l'agent",
+        "platformApplies": "Utilise la bibliothèque de la plateforme si elle est disponible",
+        "replacement": "ZIP de remplacement",
+        "discardReplacement": "Retirer le ZIP de remplacement",
+        "uploadError": "Le ZIP d'images n'a pas pu être déposé",
+        "removeError": "Le ZIP d'images n'a pas pu être retiré",
+        "loadError": "La bibliothèque d'images n'a pas pu être chargée.",
+        "limit": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mio maximum.",
+        "limitShared": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mio maximum avec le modèle de l'agent.",
+        "tooLarge": "Ce ZIP dépasse {{size}} Mio.",
+        "removeConfirm": {
+          "title": "Retirer la bibliothèque d'images ?",
+          "message": "Les agents ne pourront plus utiliser les images de {{name}}.",
+          "confirm": "Retirer",
+          "cancel": "Annuler"
+        },
+        "reasons": {
+          "unsupported_format": "format non pris en charge",
+          "too_many_images": "trop d'images dans le ZIP (2000 maximum)",
+          "file_too_large": "fichier de plus de 20 Mio",
+          "library_too_large": "la bibliothèque dépasse 60 Mio d'images",
+          "not_an_image": "image illisible ou non conforme",
+          "unreadable": "fichier illisible"
+        }
       }
     }
   },
   "chatbot": {
+    "mcpOAuth": {
+      "title": "Connexions aux outils externes",
+      "enterprise": "SSO d'entreprise",
+      "enterpriseConnected": "Session SSO active",
+      "connected": "Compte connecté",
+      "connectionRequired": "Connexion requise",
+      "connect": "Connecter",
+      "disconnect": "Déconnecter",
+      "action": "{{action}} {{name}}",
+      "popupBlocked": "Le navigateur a bloqué la fenêtre de connexion. Autorisez son ouverture et réessayez.",
+      "completed": "Autorisation terminée. Vous pouvez fermer cette fenêtre.",
+      "error": "Impossible de modifier la connexion. Réessayez."
+    },
     "sourceDetails": {
       "title": "Titre",
       "folder_one": "Dossier",
@@ -1038,6 +1111,7 @@
     },
     "fullReasoning": {
       "title": "Raisonnement complet",
+      "activityTitle": "Raisonnement de l'activité",
       "copy": "Copier le raisonnement complet",
       "copied": "Copié",
       "empty": "L'agent n'a pas encore raisonné dans cette conversation.",
@@ -1901,6 +1975,17 @@
       }
     },
     "admin": {
+      "compliance": {
+        "title": "Compliance",
+        "subtitle": "Téléchargez trois classeurs Excel sur les équipes collaboratives, leurs {{agentsNicknamePlural}} et leur usage.",
+        "period": "Période d'usage",
+        "export": "Télécharger l'export ZIP",
+        "preparing": "Préparation de l'export...",
+        "busy": "Les exports sont occupés. Réessayez dans quelques instants.",
+        "invalidRange": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui.",
+        "tooLarge": "Cette période produit trop de données pour un seul export. Raccourcissez-la.",
+        "error": "Le téléchargement a échoué. Réessayez."
+      },
       "conversationTraces": {
         "personalSpace": "Espace personnel",
         "personalSpaces": "Espaces personnels",
@@ -2069,7 +2154,6 @@
         "copyChatLink": "Copier le lien de la conversation",
         "conversationId": "Identifiant de conversation",
         "teamId": "Identifiant d'équipe",
-        "turns": "Tours",
         "turnNumber": "Tour {{number}}",
         "capturedTurn": "Tour capturé",
         "turnSummary": "Résumé du tour",
@@ -2916,6 +3000,7 @@
       "suspendedToggleLocked": "Suspendu",
       "preparing": "En préparation — l'agent redeviendra disponible automatiquement dans quelques minutes. Rien à faire de votre côté.",
       "preparingDetail": "En préparation — {{detail}} L'agent redeviendra disponible automatiquement dans quelques minutes.",
+      "wordTemplateBlocked": "Indisponible. Un éditeur doit retirer les fichiers bloqués dans Modèles Word et enregistrer les modifications.",
       "preparationFailed": "Indisponible — une capacité utilisée par cet agent n'a pas pu préparer sa configuration : {{detail}} Modifiez l'agent pour corriger le problème.",
       "pendingToggleLocked": "En préparation",
       "duplicate": "Dupliquer",
@@ -3024,7 +3109,9 @@
         "thisWeek": "Cette semaine",
         "today": "Aujourd'hui",
         "last3Months": "3 mois",
-        "last12Months": "12 mois"
+        "last12Months": "12 mois",
+        "lastCompletedMonth": "Dernier mois clos",
+        "last12CompletedMonths": "12 derniers mois clos"
       },
       "tokenUsage": {
         "byAgent": {
@@ -3037,7 +3124,11 @@
         "next": "Période suivante",
         "previous": "Période précédente",
         "since": "Depuis",
-        "until": "Jusqu'à"
+        "sinceDate": "Date de début",
+        "until": "Jusqu'à",
+        "untilDate": "Date de fin incluse",
+        "untilNow": "Jusqu'à maintenant",
+        "invalidDates": "Choisissez une date de début antérieure ou égale à la fin, sans dépasser aujourd'hui."
       },
       "title": "Analytiques",
       "webResearch": {
@@ -3748,6 +3839,7 @@
       "awaitingConfirmation": "en attente de confirmation…",
       "cancelledByUser": "annulé par l'utilisateur",
       "details": "Détails",
+      "workSteps": "Étapes de travail",
       "documentReadStep": {
         "start": "Commence la lecture",
         "passage": "Lit un passage",
@@ -3760,14 +3852,17 @@
       "turnErrorLabel": "Erreur d'exécution",
       "turnFailed": "Voir le détail technique",
       "hide": "Masquer le raisonnement et les appels d'outils",
+      "hideTools": "Masquer les appels d'outils",
       "matches_one": "{{count}} correspondance",
       "matches_other": "{{count}} correspondances",
       "openReasoning": "Ouvrir le raisonnement complet",
+      "openActivityReasoning": "Voir le raisonnement",
       "restatedReasoning": "Reprise du raisonnement précédent",
       "rows_one": "{{count}} ligne",
       "rows_other": "{{count}} lignes",
       "running": "en cours…",
       "show": "Afficher le raisonnement et les appels d'outils",
+      "showTools": "Afficher les appels d'outils",
       "showMore_one": "Afficher {{count}} élément supplémentaire",
       "showMore_other": "Afficher {{count}} éléments supplémentaires",
       "copyFullResponse": "Le bouton de copie de la réponse copie la réponse enregistrée complète.",
@@ -3780,7 +3875,51 @@
       "summaryReasoning": "Réflexion {{duration}}",
       "summaryTools_one": "{{count}} outil",
       "summaryTools_other": "{{count}} outils",
-      "thinking": "Réflexion en cours…",
+      "activitySummary": {
+        "reasoning": "Réflexion",
+        "phrase": "{{actions}} {{subject}}",
+        "formattedFiles": "de fichiers {{formats}}",
+        "creatingDeliverables": "Création de livrables",
+        "editingContent": "Édition de contenu",
+        "tools": "Utilisation d'outils",
+        "actions": {
+          "search": "recherche",
+          "read": "lecture",
+          "extract": "extraction",
+          "create": "création",
+          "write": "écriture",
+          "edit": "édition",
+          "delete": "suppression",
+          "upload": "envoi",
+          "publish": "publication",
+          "execute": "exécution",
+          "message": "demande",
+          "image": "examen",
+          "load": "chargement"
+        },
+        "subjects": {
+          "sources": "de sources",
+          "web": "sur le web",
+          "documents": "de documents",
+          "information": "d'informations",
+          "passages": "de passages",
+          "files": "de fichiers",
+          "images": "d'images",
+          "data": "de données",
+          "diagrams": "de diagrammes",
+          "charts": "de graphiques",
+          "maps": "de cartes",
+          "tasks": "de tâches",
+          "skills": "de compétences",
+          "resources": "de ressources",
+          "commands": "de commandes",
+          "clarifications": "de précisions"
+        }
+      },
+      "thinking": "Réflexion en cours...",
+      "preparingContent": "Préparation du contenu",
+      "preparingFormat": "Préparation du contenu {{format}}",
+      "preparingDiagram": "Préparation du diagramme",
       "tabular": {
         "catalogForDocument": "Lecture du sommaire du document « {{name}} ».",
         "catalogForWorkbook": "Lecture du sommaire du classeur.",
@@ -3821,7 +3960,10 @@
         "tablesTruncated": "Résultat partiel : d'autres tables ou documents peuvent contenir cette valeur."
       },
       "toolStatus": {
+        "awaitingConfirmation": "En attente de confirmation",
+        "cancelled": "Annulé",
         "failure": "Échec",
+        "interrupted": "Interrompu",
         "running": "En cours",
         "success": "Succès",
         "unavailable": "Indisponible",
@@ -3832,11 +3974,15 @@
         "result": "Résultat",
         "preview": "Aperçu",
         "messages": {
+          "awaitingConfirmation": "Confirmez cet appel dans la conversation pour continuer.",
+          "interrupted": "Aucun résultat n'a été enregistré avant l'interruption de cet appel.",
           "cancelled": "Vous avez annulé cet appel avant son exécution.",
           "emptyDocument": "Le document ne contient aucun texte lisible.",
           "emptyExtraction": "L'outil n'a trouvé aucun élément correspondant à la demande dans le texte traité.",
           "emptyPostgresCatalog": "Le catalogue n'a renvoyé aucune table.",
           "emptyPostgresRows": "La requête n'a renvoyé aucune ligne.",
+          "noImageMatch": "Aucune image de la bibliothèque ne correspond à cette recherche.",
+          "partialImageMatch": "Certains mots de la recherche ne correspondent à aucune image : l'agent a pour consigne de ne pas faire passer une autre image pour celle demandée.",
           "endOfDocument": "Fin du document atteinte.",
           "extractionLimited": "L'outil a traité le début et la fin du document. Une partie du milieu a pu être omise.",
           "noPassages": "Aucun passage n'a été renvoyé pour cette recherche.",
@@ -5016,6 +5162,7 @@
       "roles": {
         "platform_admin": "Admin plateforme",
         "trace_reader": "Lecteur de traces",
+        "compliance_officer": "Responsable conformité",
         "platform_observer": "Observateur plateforme",
         "team_manager": "Gestionnaire d'équipes",
         "platform_access_manager": "Gestionnaire des accès à la plateforme",
@@ -5025,6 +5172,7 @@
       "roleDescriptions": {
         "platform_admin": "Administration complète : toutes les pages d'admin, import/export et réinitialisation de la plateforme.",
         "trace_reader": "Gérer la capture et consulter les traces de conversation.",
+        "compliance_officer": "Ouvrir Compliance et télécharger les exports.",
         "platform_observer": "Accès en lecture seule aux analyses de la plateforme.",
         "team_manager": "Créer des équipes et voir toutes les équipes de la plateforme.",
         "platform_access_manager": "Gérer le filtrage, les listes d'accès, l'admission des équipes, Free et les liens Free.",
@@ -6697,7 +6845,7 @@
         },
         "panels": {
           "title": "Panneaux de la conversation",
-          "body": "Cette colonne ouvre ce qui accompagne l'échange : les pièces jointes, les documents produits par l'agent et le détail de son raisonnement. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher. Dans une fenêtre large, utilisez Agrandir le panneau, à côté de la croix, pour afficher un fichier généré sur toute la largeur de la conversation."
+          "body": "Cette colonne permet d'ouvrir les pièces jointes et les documents produits pendant l'échange. Un bouton n'apparaît que lorsqu'il y a quelque chose à afficher. Dans une fenêtre large, utilisez Agrandir le panneau, à côté de la croix, pour afficher un fichier généré sur toute la largeur de la conversation."
         },
         "newConversation": {
           "title": "Nouvelle conversation",
@@ -6728,8 +6876,7 @@
       },
       "close": "Fermer",
       "where": {
-        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement.",
-        "conversationTraces": "Ouvrez les traces de conversation dans la console technique."
+        "chat": "Ouvrez une conversation avec un agent : cette partie démarrera automatiquement."
       },
       "dialog": {
         "title": "Que voulez-vous explorer ?",
@@ -6745,6 +6892,10 @@
         "todo": "À faire"
       },
       "advanced-chat": {
+        "mcpOAuth": {
+          "title": "Connecter un outil externe",
+          "body": "Ouvrez Connexions aux outils externes avec l'icône de puzzle près du champ de saisie, puis cliquez sur l'icône de connexion à droite du serveur. L'autorisation s'ouvre dans une fenêtre séparée. Une fois votre compte connecté, l'outil devient disponible dans cette conversation."
+        },
         "label": "Chat avancé",
         "summary": "Utiliser un skill avec /, les fichiers, les réglages des outils, le raisonnement et la trace de l'agent.",
         "attachments": {
@@ -6769,7 +6920,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Sous chaque réponse, déployez ce résumé pour voir le raisonnement et les outils appelés. Lorsqu'un document est lu en plusieurs fois, les étapes distinguent le début de la lecture, les autres passages et les relectures. Sélectionnez un appel d'outil pour voir ce qui lui a été demandé et ce qu'il a renvoyé."
+          "body": "Dépliez Étapes de travail pour retrouver les activités et les messages d'avancement. Ouvrez une activité pour voir les appels, leur état et le lien Voir le raisonnement. Si la réflexion est la seule activité, sélectionnez son aperçu au-dessus de la réponse pour lire le détail dans le panneau de droite."
         },
         "title": {
           "title": "Renommer la conversation",
@@ -7030,22 +7181,6 @@
           "body": "Cliquez sur Créer pour enregistrer le prompt. Si le bouton est désactivé ou si vous souhaitez modifier un champ, cliquez sur Précédent pour revenir au formulaire."
         }
       },
-      "conversation-traces": {
-        "label": "Traces de conversation",
-        "summary": "Parcourir les résultats et les erreurs par tour dans la console technique.",
-        "outcomes": {
-          "title": "Filtrer les résultats et lire les erreurs",
-          "body": "Dans le filtre Résultat, cochez Erreurs ou Fonctionnement normal pour sélectionner un groupe. Survolez un badge d'erreur ou de blocage pour voir les événements par tour. Dernière erreur montre le début du dernier tour en échec, interrompu ou bloqué. Cliquez sur l'en-tête pour trier les conversations."
-        },
-        "open": {
-          "title": "Ouvrir une trace",
-          "body": "Cliquez sur une conversation pour ouvrir son inspecteur."
-        },
-        "inspect": {
-          "title": "Relire la conversation et examiner les appels",
-          "body": "Sélectionnez un tour, un appel LLM ou un outil à gauche. Passez de Conversation à Détails pour consulter les messages enregistrés, les délais ou les captures. Dans Entrée / sortie, passez des arguments d'origine aux arguments envoyés lorsqu'une capture MCP est disponible. Dans le flux SSE, ouvrez Distribution à côté du P95 pour explorer les délais mesurés."
-        }
-      },
       "wiki": {
         "label": "Le wiki d'équipe",
         "summary": "Votre wiki personnel : une page pas à pas, et les règles de vos agents.",
@@ -7242,7 +7377,7 @@
         },
         "trace": {
           "title": "La recherche de l'agent",
-          "body": "Ce résumé montre comment l'agent a travaillé. Après le parcours, déployez-le pour voir la recherche lancée dans vos documents et les extraits qu'elle a retrouvés."
+          "body": "Après le parcours, dépliez Étapes de travail pour retrouver les activités et les messages d'avancement. Dépliez l'activité concernée pour voir la recherche et les extraits retrouvés dans vos documents."
         }
       }
     }

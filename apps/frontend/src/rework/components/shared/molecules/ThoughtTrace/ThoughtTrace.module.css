@@ -16,9 +16,25 @@
 
 /* ThoughtTrace: transparent strip, no box chrome */
 .root {
+  --trace-line-h: 1.125rem;
+
   border: none;
   background: transparent;
   overflow: visible;
+}
+
+.toolIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 1.125rem;
+}
+
+.liveTool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .header {
@@ -42,16 +58,29 @@
   color: var(--on-surface);
 }
 
-.chevron {
+.reasoningAction {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding: var(--spacing-2xs);
+  min-height: 28px;
+  color: var(--on-surface-retreat);
+  font: var(--font-label-large);
+}
+
+.reasoningAction > :first-child {
+  font-size: 1.125rem;
+}
+
+.leadingIcon {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
+  inline-size: 1em;
+  block-size: 1em;
   font-size: 1rem;
 }
 
-/* The trace header is the ONLY size step in this component: everything inside
-   the body shares one type size and differs by colour alone. Mixing sizes made
-   an uppercase phase label shout louder than the header above it. */
 .summary {
   overflow: hidden;
   color: inherit;
@@ -60,8 +89,27 @@
   white-space: nowrap;
 }
 
-.summaryStreaming {
-  animation: pulse 1.4s ease-in-out infinite;
+.activityHeader .summary {
+  font: var(--font-label-large);
+}
+
+.completedTools {
+  color: var(--primary);
+}
+
+.visuallyHidden {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .summaryStreaming {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
 }
 
 @keyframes pulse {
@@ -91,7 +139,6 @@
    the rail with no per-component magic. */
 .body {
   --trace-rail-x: 16.5px;
-  --trace-line-h: 1.125rem;
 
   display: flex;
   flex-direction: column;
@@ -99,6 +146,10 @@
      line. Breathing room comes from the rows' own vertical padding instead. */
   gap: 0;
   padding-top: var(--spacing-2xs);
+}
+
+.body[hidden] {
+  display: none;
 }
 
 /* The rail starts at the first marker and stops at the last, instead of

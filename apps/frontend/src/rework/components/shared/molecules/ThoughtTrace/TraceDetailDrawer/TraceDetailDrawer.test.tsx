@@ -134,6 +134,41 @@ describe("TraceDetailDrawer inactive HITL", () => {
   });
 });
 
+describe("TraceDetailDrawer missing results", () => {
+  it.each([
+    ["write_document", false, [], "interrupted"],
+    ["write_document", true, ["call"], "awaitingConfirmation"],
+    ["web_search", false, [], "interrupted"],
+    ["fetch_url", true, ["call"], "awaitingConfirmation"],
+  ] as const)(
+    "shows the actual outcome consistently in the heading and result notice for %s",
+    (name, turnOpen, pendingToolCallIds, status) => {
+      const entry: TraceEntry = {
+        kind: "combo",
+        call: message({
+          channel: "tool_call",
+          parts: [
+            { type: "tool_call", call_id: "call", name, args: { query: "example search", url: "https://example.com" } },
+          ],
+        }),
+      };
+      const html = renderToStaticMarkup(
+        <TraceDetailDrawer
+          entry={entry}
+          turnOpen={turnOpen}
+          pendingToolCallIds={pendingToolCallIds}
+          onClose={() => undefined}
+        />,
+      );
+      expect(html).toContain(`data-status="${status}"`);
+      expect(html).toContain(`rework.chatTrace.toolDetail.messages.${status}`);
+      expect(html).not.toContain("rework.chatTrace.toolDetail.messages.pending");
+      if (name === "web_search") expect(html).toContain("example search");
+      if (name === "fetch_url") expect(html).toContain("https://example.com");
+    },
+  );
+});
+
 describe("TraceDetailDrawer read_query failure", () => {
   it("shows the submitted SQL and engine error without HTTP transport details", () => {
     const entry: TraceEntry = {
@@ -905,5 +940,39 @@ describe("TraceDetailDrawer SQL result limits", () => {
       expect(html).not.toContain("0 rows matched the conditions");
       expect(html).toContain('data-status="success"');
     }
+  });
+});
+
+describe("TraceDetailDrawer presentation images", () => {
+  const render = (content: string) =>
+    renderToStaticMarkup(
+      <TraceDetailDrawer
+        entry={webEntry("search_presentation_images", { query: "voiture" }, content)}
+        onClose={() => undefined}
+      />,
+    );
+
+  it("shows how many images matched, with their name and description", () => {
+    const html = render(
+      JSON.stringify([
+        { id: "img_1", name: "transport/voiture", description: "A red car" },
+        { id: "img_2", name: "transport/camion" },
+      ]),
+    );
+    expect(html).toContain("image_count");
+    expect(html).toMatch(/>2</);
+    expect(html).toContain("transport/voiture");
+    expect(html).toContain("A red car");
+    expect(html).not.toContain("img_1");
+    expect(html).not.toContain("noResultDetails");
+  });
+
+  it("says when nothing or only part of the search matched", () => {
+    expect(render("No image matches 'voiture'. Try other words.")).toContain("messages.noImageMatch");
+    const partial = render(
+      `No image matches 'rouge': these only match the other words.\n[{"id": "img_1", "name": "voiture"}]`,
+    );
+    expect(partial).toContain("messages.partialImageMatch");
+    expect(partial).toContain("voiture");
   });
 });

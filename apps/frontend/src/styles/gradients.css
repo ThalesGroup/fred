@@ -17,11 +17,8 @@
 /*
   Fred's brand spectrum — the one "the AI is doing something" accent.
 
-  Deliberate design-token exception: these hex stops are branding colours with
-  no semantic token family behind them (no surface/on-surface pairing, no
-  light/dark variants). Discretising them into 5 tokens would destroy the
-  gradient. They live here, once, so the surfaces that wear the spectrum can't
-  drift apart — which is exactly what they had started to do.
+  The fixed brand stops live here so gradients and sequential text highlights
+  share the same palette. They sit outside the semantic theme palette.
 
   2026-08-21: stops saturated and moderately darkened from the original pastels,
   same hues. The pastels washed out on the light theme, a fully darkened pass
@@ -35,15 +32,21 @@
 */
 
 :root {
-  /* Full spectrum, white→cyan→violet→peach→pink→white. The white stops are what
-     make a highlight visibly travel around a border; closing on white keeps the
-     conic sweep seamless at 360deg. */
-  --gradient-spectrum-stops: #ffffff, #37c9e4, #6f78fc, #e4ae66, #db47ae, #ffffff;
+  --gradient-spectrum-cyan: #37c9e4;
+  --gradient-spectrum-iris: #6f78fc;
+  --gradient-spectrum-peach: #e4ae66;
+  --gradient-spectrum-rose: #db47ae;
+
+  /* White closes the conic sweep seamlessly at 360deg. */
+  --gradient-spectrum-stops:
+    #ffffff, var(--gradient-spectrum-cyan), var(--gradient-spectrum-iris), var(--gradient-spectrum-peach),
+    var(--gradient-spectrum-rose), #ffffff;
 
   /* Saturated run only. For gradients clipped to text, where white is a hole
      rather than a highlight (invisible on the light theme) and peach sits too
      close to the surrounding body colour to read. */
-  --gradient-spectrum-stops-core: #37c9e4, #6f78fc, #db47ae;
+  --gradient-spectrum-stops-core:
+    var(--gradient-spectrum-cyan), var(--gradient-spectrum-iris), var(--gradient-spectrum-rose);
 }
 
 /*

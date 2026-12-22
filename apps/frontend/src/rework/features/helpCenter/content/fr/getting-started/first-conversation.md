@@ -31,7 +31,11 @@ Une réponse peut contenir plusieurs choses :
   a été construite. Quand il est disponible, le nom du fichier apparaît dans
   l'étape de lecture et dans le détail de la requête. Si un document est lu en
   plusieurs fois, les étapes indiquent si l'agent commence la lecture, lit un
-  autre passage ou revient sur un passage déjà lu.
+  autre passage ou revient sur un passage déjà lu. L'agent peut publier des
+  messages d'avancement au-dessus de l'activité qu'ils clôturent. Si le volet
+  **Étapes de travail** apparaît au-dessus de la réponse, dépliez-le pour les retrouver. Dépliez une
+  [ligne d'activité](/help/fr/features/chat) pour voir ses appels d'outils et leurs résultats.
+  Une activité terminée affiche un libellé court, accompagné du nombre d'appels et de la durée.
 - **Les documents produits** : certains agents génèrent un fichier, que vous
   téléchargez.
 

@@ -40,15 +40,18 @@ replan") and is expected to fail on the legacy loop.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from dataclasses import dataclass
 from typing import Any, cast
 
 import pytest
+from fred_core.history.history_schema import TraceFailureCategory
 from fred_core.kpi.base_kpi_store import BaseKPIStore
 from fred_core.kpi.kpi_reader_structures import KPIQuery, KPIQueryResult
 from fred_core.kpi.kpi_writer import KPIWriter
 from fred_core.kpi.kpi_writer_structures import KPIEvent
+from fred_runtime.app.execution_diagnostics import classify_terminal_failure
 from fred_runtime.react.react_stream_adapter import extract_interrupt_request
 from fred_runtime.react.react_tool_loop import (
     _V2_MAX_HISTORY_CHARS,
@@ -497,9 +500,12 @@ async def test_hitl_cancel_on_a_batch_skips_every_call_not_just_one() -> None:
         always_require_tools=("update_ticket",),
     )
 
-    await _drive(
+    first = await _drive(
         agent, {"messages": [HumanMessage("update INC-4 and INC-5")]}, "t-batch-cancel"
     )
+    payload = cast(dict[str, Any], _raw_interrupt_values(first)[0])
+    assert [call["tool_call_id"] for call in payload["pending_calls"]] == ["c-1", "c-2"]
+    assert json.loads(payload["metadata"]["approval_sibling_call_ids"]) == ["c-3"]
     updates = await _drive(
         agent, Command(resume={"choice_id": "cancel"}), "t-batch-cancel"
     )
@@ -908,6 +914,10 @@ async def test_oversized_trailing_tool_result_fails_cleanly_not_silently_empty()
         await _drive(agent, {"messages": history}, "t-tool-result-too-big")
 
     assert exc_info.value.actual_chars > _V2_MAX_HISTORY_CHARS
+    assert (
+        classify_terminal_failure(exc_info.value, "execution")
+        == TraceFailureCategory.CONTEXT_LIMIT
+    )
     assert model.calls == []
 
 

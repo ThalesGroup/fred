@@ -26,16 +26,20 @@ import type {
 } from "../../../../slices/runtime/runtimeOpenApi";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import type { RawUiPart } from "@rework/types/parts";
-import type { ThreadMessage } from "@rework/types/thread";
+import type { ContentPreparation, ThreadMessage } from "@rework/types/thread";
+import { hasStreamingDeltaFlag, isCompletedAssistantProgress } from "@rework/utils/assistantProgress";
 import type { TokenUsage } from "@rework/types/conversation";
 import type { SessionAttachment } from "@rework/types/attachments";
 import {
   canonicalPart,
   humanizeToolName,
+  isToolCall,
   isTraceChannel,
   skillLoadOf,
   textOf,
   toolCallId,
+  toolResultId,
+  toolResultOk,
   uiPartsOf,
 } from "../../../utils/traceUtils";
 import { hitlAnswerSummary, type HitlAnswerSummary } from "../../../utils/hitlAnswerSummary";
@@ -70,6 +74,17 @@ function hasLegacyPauseMetadata(m: ChatMessage): boolean {
 
 function hitlRequestPart(m: ChatMessage): HitlRequestPart | undefined {
   return m.parts?.[0] as HitlRequestPart | undefined;
+}
+
+// Only atomic batches explicitly link ungated calls to the approval decision.
+function approvalSiblingIds(raw: unknown): string[] {
+  if (typeof raw !== "string") return [];
+  try {
+    const ids: unknown = JSON.parse(raw);
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
+  } catch {
+    return [];
+  }
 }
 
 function hitlResponsePart(m: ChatMessage): HitlResponsePart | undefined {
@@ -118,6 +133,29 @@ function groupByExchange(messages: ChatMessage[]): { order: string[]; groups: Ma
   return { order, groups };
 }
 
+export function pendingToolsByExchange(
+  pendingHitl: RuntimeAwaitingHumanEvent | null,
+  pendingHitlTabs: readonly RuntimeAwaitingHumanEvent[] = [],
+): ReadonlyMap<string, readonly string[]> {
+  const prompts = pendingHitlTabs.length ? pendingHitlTabs : pendingHitl ? [pendingHitl] : [];
+  const byExchange = new Map<string, string[]>();
+  for (const { exchange_id, payload } of prompts) {
+    const ids = byExchange.get(exchange_id) ?? [];
+    if (payload.stage === "agent_question" && payload.occurrence_id) {
+      ids.push(payload.occurrence_id);
+    } else {
+      for (const call of payload.pending_calls ?? []) {
+        if (call.tool_call_id) ids.push(call.tool_call_id);
+      }
+      if (payload.stage === "tool_approval") {
+        ids.push(...approvalSiblingIds(payload.metadata?.approval_sibling_call_ids));
+      }
+    }
+    byExchange.set(exchange_id, ids);
+  }
+  return byExchange;
+}
+
 // Only confirmed pending questions (or legacy unannotated history) offer actions.
 export function reconstructPendingHitls(messages: ChatMessage[]): RuntimeAwaitingHumanEvent[] {
   const { order, groups } = groupByExchange(
@@ -131,6 +169,7 @@ export function reconstructPendingHitls(messages: ChatMessage[]): RuntimeAwaitin
     .flatMap(({ request }) => {
       const part = hitlRequestPart(request);
       if (!part || (part.resume_status && part.resume_status !== "pending")) return [];
+      const siblings: unknown = request.metadata?.extras?.approval_sibling_call_ids;
       return [
         {
           type: "awaiting_human" as const,
@@ -142,6 +181,10 @@ export function reconstructPendingHitls(messages: ChatMessage[]): RuntimeAwaitin
             choices: part.choices ?? [],
             free_text: part.free_text ?? false,
             stage: part.stage ?? null,
+            metadata:
+              part.stage === "tool_approval" && typeof siblings === "string"
+                ? { approval_sibling_call_ids: siblings }
+                : undefined,
             interrupt_id: part.interrupt_id ?? null,
             occurrence_id: part.occurrence_id ?? null,
             pending_calls: (part.pending_calls ?? []).map((c) => ({
@@ -285,11 +328,45 @@ function dialogueText(message: ChatMessage): string {
     .join("");
 }
 
+function isIntermediateAssistantReply(message: ChatMessage): boolean {
+  return (
+    message.role === "assistant" &&
+    message.channel === "final" &&
+    Array.isArray(message.metadata?.extras?.steered_reply_for)
+  );
+}
+
+function completedExchangeReplyRank(messages: ChatMessage[]): number | null {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index];
+    if (message.metadata?.extras?.steering_state === "pending") continue;
+    if (message.role === "assistant" && message.channel === "final") {
+      return !hasStreamingDeltaFlag(message) &&
+        !isIntermediateAssistantReply(message) &&
+        !["error", "length", "content_filter", "tool_calls"].includes(message.metadata?.finish_reason ?? "") &&
+        (dialogueText(message).trim() || message.metadata?.sources?.length || uiPartsOf(message).length)
+        ? message.rank
+        : null;
+    }
+    if (
+      (message.role === "user" && message.channel === "final") ||
+      message.channel === "hitl_request" ||
+      message.channel === "error" ||
+      isToolCall(message) ||
+      isCompletedAssistantProgress(message)
+    )
+      return null;
+  }
+  return null;
+}
+
 export function toThreadMessages(
   messages: ChatMessage[],
   isStreaming: boolean,
   forkFinalRank?: number | null,
   forkAttachments: readonly SessionAttachment[] = [],
+  streamingExchangeId?: string | null,
+  preparingContent?: ContentPreparation,
 ): ThreadMessage[] {
   const inheritedLocalDocuments = new Set<string>();
   const attachedIds = new Set(forkAttachments.map((file) => file.attachmentId));
@@ -333,7 +410,7 @@ export function toThreadMessages(
         segmentOrigins.set(segmentId, eid);
       }
       groups.get(segmentId)!.push(message);
-      if (Array.isArray(message.metadata?.extras?.steered_reply_for)) splitAfterReplyRank = message.rank;
+      if (isIntermediateAssistantReply(message)) splitAfterReplyRank = message.rank;
     }
   }
 
@@ -341,6 +418,18 @@ export function toThreadMessages(
   const lastEid = [...order]
     .reverse()
     .find((eid) => groups.get(eid)!.some((message) => message.metadata?.extras?.steering_state !== "pending"));
+  const activeExchange = isStreaming
+    ? streamingExchangeId === undefined && lastEid !== undefined
+      ? segmentOrigins.get(lastEid)
+      : streamingExchangeId
+    : undefined;
+  // Steering splits the display, while completion belongs to the entire persisted exchange.
+  const completedReplies = new Map(
+    exchanges.order.map((eid) => [
+      eid,
+      eid === activeExchange ? null : completedExchangeReplyRank(exchanges.groups.get(eid)!),
+    ]),
+  );
   // Rolling anchor for the marginal computation above. Exchanges are walked
   // in order, so each turn sees the context the previous one ended on.
   //
@@ -354,7 +443,11 @@ export function toThreadMessages(
 
   for (const [segmentIndex, eid] of order.entries()) {
     const msgs = groups.get(eid)!;
+    const origin = segmentOrigins.get(eid)!;
+    const workGroupId = origin || eid;
     const isLast = eid === lastEid;
+    const streamingHere =
+      isStreaming && isLast && (streamingExchangeId === undefined || streamingExchangeId === origin);
 
     const userMsg = msgs.find((m) => m.role === "user" && (m.channel as string) !== "hitl_response");
     if (userMsg) {
@@ -379,6 +472,7 @@ export function toThreadMessages(
           : [];
       result.push({
         id: `${eid}:user`,
+        workGroupId,
         historyRanks: userMsg.channel === "final" ? [userMsg.rank] : undefined,
         role: "user",
         text: dialogueText(userMsg),
@@ -407,19 +501,33 @@ export function toThreadMessages(
     }
 
     let traceMessages = msgs.filter((m) => isTraceChannel(m.channel) && !isPauseMetadata(m));
+    const hasProgress = traceMessages.some(isCompletedAssistantProgress);
+    const activityAnchor = (rank: number, pairedApproval = false) =>
+      hasProgress || pairedApproval ? { activityAnchor: { assistantId: `${eid}:assistant`, rank } } : {};
     const resolvedCallIds = new Set(
       traceMessages.flatMap((m) => m.parts.flatMap((p) => (p.type === "tool_result" ? [p.call_id] : []))),
     );
     const traceCallIds = new Set(traceMessages.map(toolCallId).filter(Boolean));
+    const refusedCallIds = new Set<string>();
     const hitlAnswerSummariesByCallId: Record<string, ReturnType<typeof hitlAnswerSummary>> = {};
     const pairs = pairHitlHistory(msgs);
     for (const { request: hitlReqMsg, response: hitlRespMsg } of pairs) {
       const requestPart = hitlRequestPart(hitlReqMsg);
+      const pairedApproval = Boolean(
+        hitlRespMsg &&
+          requestPart?.stage === "tool_approval" &&
+          requestPart.pending_calls?.some((call) => call.tool_call_id && traceCallIds.has(call.tool_call_id)),
+      );
+      const siblingIds =
+        requestPart?.stage === "tool_approval"
+          ? approvalSiblingIds(hitlReqMsg.metadata?.extras?.approval_sibling_call_ids)
+          : [];
       const pairId = requestPart?.occurrence_id ?? String(hitlReqMsg.rank);
       const resumeStatus = !hitlRespMsg ? requestPart?.resume_status : undefined;
       const inactive = resumeStatus === "unavailable" || resumeStatus === "unknown";
       if (inactive) {
         const callIds = new Set((requestPart?.pending_calls ?? []).map((call) => call.tool_call_id));
+        for (const id of siblingIds) callIds.add(id);
         if (requestPart?.stage === "agent_question" && requestPart.occurrence_id) {
           callIds.add(requestPart.occurrence_id);
         }
@@ -452,6 +560,8 @@ export function toThreadMessages(
       if (!(isLast && !hitlRespMsg && !inactive) && !(requestPart?.stage === "agent_question" && hitlRespMsg)) {
         result.push({
           id: `${eid}:hitl_req:${pairId}`,
+          workGroupId,
+          ...activityAnchor(hitlReqMsg.rank, pairedApproval),
           role: "hitl_request",
           text: requestPart?.question ?? "",
           isStreaming: false,
@@ -466,22 +576,31 @@ export function toThreadMessages(
 
       if (hitlRespMsg) {
         const responsePart = hitlResponsePart(hitlRespMsg);
-        // Rebuild cancellations after reload; real or optimistic results take precedence.
         if (responsePart?.choice_id === "cancel") {
-          for (const call of requestPart?.pending_calls ?? []) {
-            if (!call.tool_call_id || resolvedCallIds.has(call.tool_call_id)) continue;
+          const refused = (requestPart?.pending_calls ?? []).map((call) => call.tool_call_id);
+          if (pairedApproval) {
+            for (const id of siblingIds) {
+              if (traceCallIds.has(id) && !resolvedCallIds.has(id)) refused.push(id);
+            }
+          }
+          for (const callId of refused) {
+            if (!callId) continue;
+            refusedCallIds.add(callId);
+            if (resolvedCallIds.has(callId)) continue;
             traceMessages.push({
               ...hitlRespMsg,
               role: "tool",
               channel: "tool_result",
-              parts: [{ type: "tool_result", call_id: call.tool_call_id, ok: false, content: "" }],
+              parts: [{ type: "tool_result", call_id: callId, ok: false, content: "" }],
               metadata: { extras: { cancelled_by_user: true } },
             });
-            resolvedCallIds.add(call.tool_call_id);
+            resolvedCallIds.add(callId);
           }
         }
         result.push({
           id: `${eid}:hitl_resp:${pairId}`,
+          workGroupId,
+          ...activityAnchor(hitlRespMsg.rank, pairedApproval),
           historyRanks: [hitlRespMsg.rank],
           role: "hitl_response",
           text:
@@ -502,6 +621,17 @@ export function toThreadMessages(
         });
       }
     }
+    if (refusedCallIds.size > 0) {
+      // The runtime can report a refused call as a failed result.
+      traceMessages = traceMessages.map((message) =>
+        message.channel === "tool_result" && refusedCallIds.has(toolResultId(message)) && !toolResultOk(message)
+          ? {
+              ...message,
+              metadata: { ...message.metadata, extras: { ...message.metadata?.extras, cancelled_by_user: true } },
+            }
+          : message,
+      );
+    }
     const pairedResponses = new Set(pairs.map((pair) => pair.response));
     for (const message of msgs) {
       if (message.role !== "user" || message.channel !== "hitl_response" || pairedResponses.has(message)) continue;
@@ -509,6 +639,8 @@ export function toThreadMessages(
       if (!response?.text || response.skipped) continue;
       result.push({
         id: `${eid}:hitl_resp_rank:${message.rank}`,
+        workGroupId,
+        ...activityAnchor(message.rank),
         historyRanks: [message.rank],
         role: "hitl_response",
         text: response.text,
@@ -536,12 +668,7 @@ export function toThreadMessages(
       }
     }
 
-    if (
-      traceMessages.length > 0 ||
-      finalMessages.length > 0 ||
-      metadataMessages.length > 0 ||
-      (isStreaming && isLast)
-    ) {
+    if (traceMessages.length > 0 || finalMessages.length > 0 || metadataMessages.length > 0 || streamingHere) {
       const sources: VectorSearchHit[] = [];
       const sourceKeys = new Set<string>();
       const uiParts: RawUiPart[] = [];
@@ -581,9 +708,16 @@ export function toThreadMessages(
       // Raw retention (#1977): every ui_part — link, geo, capability kinds,
       // and kinds this build does not know — survives into the view model.
       const lastFinal = finalMessages[finalMessages.length - 1];
+      const live = streamingHere && !finalMessages.some(isIntermediateAssistantReply);
       const forkExchangeId = lastFinal?.metadata?.extras?.fork_exchange_id;
+      const completedReplyRank = origin
+        ? (completedReplies.get(origin) ?? null)
+        : streamingHere
+          ? null
+          : completedExchangeReplyRank(msgs);
       result.push({
         id: `${eid}:assistant`,
+        workGroupId,
         historyRanks: finalMessages.flatMap((message) =>
           message.role === "assistant" && message.channel === "final" ? [message.rank] : [],
         ),
@@ -593,8 +727,13 @@ export function toThreadMessages(
           ? { inheritedLocalDocuments }
           : {}),
         text: finalMessages.map(dialogueText).join(""),
-        isStreaming:
-          isStreaming && isLast && !finalMessages.some((m) => Array.isArray(m.metadata?.extras?.steered_reply_for)),
+        isStreaming: live,
+        streamPhase: live
+          ? (preparingContent ??
+            (lastFinal && hasStreamingDeltaFlag(lastFinal) ? { kind: "provisional_reply" } : undefined))
+          : undefined,
+        isIntermediateReply: lastFinal ? isIntermediateAssistantReply(lastFinal) : false,
+        completedReplyRank,
         traceMessages,
         hitlAnswerSummariesByCallId,
         sources,
@@ -604,6 +743,23 @@ export function toThreadMessages(
         marginalTokenUsage: marginal,
       });
     }
+  }
+
+  // A continuation starts streaming without an optimistic user message.
+  if (isStreaming && streamingExchangeId && !exchanges.groups.has(streamingExchangeId)) {
+    const pendingIndex = result.findIndex((row) => row.steeringState === "pending");
+    result.splice(pendingIndex === -1 ? result.length : pendingIndex, 0, {
+      id: `${streamingExchangeId}:assistant`,
+      workGroupId: streamingExchangeId,
+      role: "assistant",
+      isStreaming: true,
+      streamPhase: preparingContent,
+      completedReplyRank: null,
+      text: "",
+      traceMessages: [],
+      sources: [],
+      uiParts: [],
+    });
   }
 
   return result;

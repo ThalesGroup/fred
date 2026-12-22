@@ -179,6 +179,8 @@ export interface CapabilityConfigWidgetProps {
   disabled: boolean;
   /** This capability's current config values (the stored-config `config` object). */
   configValues: Record<string, unknown>;
+  /** Persisted values before any pending edits, including across widget remounts. */
+  savedConfigValues?: Record<string, unknown>;
   /** Patch one config value (same contract as `TuningFieldRenderer.onChange`). */
   onConfigChange: (key: string, value: unknown) => void;
   /** Pending asset files for this capability, keyed by `AssetSlot.key` (#1903). */

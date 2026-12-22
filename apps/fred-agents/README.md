@@ -83,8 +83,14 @@ The bundled Azure APIM profiles read `AZURE_TENANT_ID`, `AZURE_AD_CLIENT_ID`,
 Fred's internal MCP catalog and its instructions are loaded from the installed package
 [`fred-capability-mcp`](../../libs/capabilities/fred-capability-mcp/README.md).
 The package contains one `mcp_catalog.yaml` with the Fred / Knowledge Flow servers.
-The app's `config/mcp_catalog_external.yaml` adds deployment-owned servers;
-its default `servers: []` leaves the packaged set unchanged. Set
+The app's `config/mcp_catalog_external.yaml` adds deployment-owned servers.
+It includes two OAuth Ping entries for the local Compose stack. Both require
+an administrator to enable the capability for the test team. OAuth Ping
+discovers its OAuth client from `http://localhost:8445/mcp`. OAuth Ping
+(Keycloak) uses a pre-registered client with the `mcp-dev` realm. Use
+`config/configuration_prod.yaml` and initialize the local Fernet key before
+starting Fred Agents with these entries enabled. The production image ships
+an empty external catalog. Set
 `applications.fred-agents.mcp_catalog_external.servers` in Helm values to add
 servers to a deployed Fred pod.
 Internal HTTP entries use `service: knowledge_flow` and a relative `path`; the
@@ -117,3 +123,39 @@ docker run --rm -it \
   -v "$(pwd)/apps/fred-agents/config:/app/config:ro" \
   fred-agents
 ```
+
+## External MCP OAuth encryption key
+
+A Fernet key is 32 random bytes encoded as URL-safe Base64. For local
+development, run this from the repository root.
+
+```bash
+make setup-mcp-oauth-key
+```
+
+The command requires an existing `apps/fred-agents/config/.env` and fills
+`FRED_MCP_OAUTH_ENCRYPTION_KEY` when the setting is empty or missing. Subsequent
+runs reuse the configured key. For a fresh dev setup, run `make setup-env`
+first to create the file. If `.env` is a symbolic link, configure the key in
+its target file.
+
+For deployments, generate a shared key from a Python environment with
+`cryptography` installed.
+
+```bash
+python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode("ascii"))'
+```
+
+Store the output in the deployment secret and inject it as
+`FRED_MCP_OAUTH_ENCRYPTION_KEY` into every replica that shares the OAuth
+database.
+`mcp_oauth.encryption_key_env` names the variable in the runtime configuration.
+
+Once all replicas have restarted with a new key, connections protected by
+the previous key appear disconnected. Users can authorize their MCP accounts
+again. The runtime replaces the stored credentials once authorization
+succeeds. An OAuth callback started with the previous key needs a new attempt.
+
+See the [MCP OAuth operator guide](../../docs/swift/ops/migrations/mcp-oauth.md)
+for runtime settings and [automatic OAuth discovery](../../docs/swift/ops/migrations/mcp-oauth-discovery.md)
+for URL-only catalog entries, client registration and callback routing.

@@ -37,6 +37,14 @@
   text-align: left;
 }
 
+.textOnly {
+  padding-inline-start: calc(1rem + var(--spacing-2xs));
+}
+
+.textOnly::before {
+  display: none;
+}
+
 /* Timeline rail — drawn per row and full height, exactly like TraceEntryRow, so
    consecutive rows of either kind join into one continuous line. Trimming the
    two ends is ThoughtTrace's job: only it knows which row is first and last. */
@@ -55,6 +63,13 @@
 .row:focus-visible {
   outline: none;
   background: var(--state-on-surface-focused);
+}
+
+@media (forced-colors: active) {
+  .row:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 
 /* The marker sits ON the rail (`--trace-rail-x`, set by ThoughtTrace) so the

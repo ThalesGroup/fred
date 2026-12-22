@@ -5,6 +5,7 @@
 from datetime import datetime
 from uuid import uuid4
 
+from fred_core.model.policy_decision import BlockedAsset, parse_blocked_assets
 from sqlalchemy import (
     JSON,
     BigInteger,
@@ -161,6 +162,13 @@ class CapabilityPreparationRow(Base):
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     cleaned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def blocked_assets(self) -> list[BlockedAsset]:
+        """Only policy failures store a validated decision in the bounded detail field."""
+        if self.error_code == "content_policy_blocked" and self.error_detail:
+            return parse_blocked_assets(self.error_detail)
+        return []
 
 
 class CapabilityPreparationAssetRow(Base):

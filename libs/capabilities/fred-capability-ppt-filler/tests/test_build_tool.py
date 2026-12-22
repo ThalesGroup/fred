@@ -180,6 +180,21 @@ def test_schema_and_description_offer_kinds_never_pattern_ids():
     assert "process" in kinds and "cover" not in kinds and "cards" not in kinds
 
 
+def test_the_description_names_the_only_kinds_that_take_a_picture():
+    """Pictures sent on kinds with no picture zone cost a refused build each."""
+    inventory = analyze_template(TEMPLATE).inventory
+    assert inventory is not None
+    description = tools_mod._description(inventory, "template_slide", 2)
+    assert "Pictures go only where the template has a zone for them: " in description
+    assert "`image`/`images` on image_text slides (only the variants" in description
+    text_only = inventory.model_copy(
+        update={"patterns": [p for p in inventory.patterns if p.kind != "image_text"]}
+    )
+    assert "This template has no picture zone: send no image." in (
+        tools_mod._description(text_only, "template_slide", 2)
+    )
+
+
 def test_a_title_states_the_conclusion_and_the_takeaway_stays_in_the_notes():
     """'title (short)' after the takeaway gave topical titles ("Chronologie clé")."""
     inventory = analyze_template(TEMPLATE).inventory

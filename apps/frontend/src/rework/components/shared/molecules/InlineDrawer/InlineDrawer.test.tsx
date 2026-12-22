@@ -116,3 +116,34 @@ it("omits an opted-in collapsed launcher and lets the host reclaim focus", () =>
   act(() => root.unmount());
   parent.remove();
 });
+
+it("closes the overlay before the push panel that opened it", () => {
+  const parent = document.createElement("div");
+  document.body.appendChild(parent);
+  const root = createRoot(parent);
+  const closePush = vi.fn();
+  const closeOverlay = vi.fn();
+  const render = (overlay: boolean) =>
+    act(() =>
+      root.render(
+        <>
+          <InlineDrawer open layout="push" title="Reasoning" onClose={closePush}>
+            Reasoning
+          </InlineDrawer>
+          <InlineDrawer open={overlay} layout="overlay" title="Tool detail" onClose={closeOverlay}>
+            Tool
+          </InlineDrawer>
+        </>,
+      ),
+    );
+  render(false);
+  render(true);
+  act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
+  expect(closeOverlay).toHaveBeenCalledOnce();
+  expect(closePush).not.toHaveBeenCalled();
+  render(false);
+  act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })));
+  expect(closePush).toHaveBeenCalledOnce();
+  act(() => root.unmount());
+  parent.remove();
+});

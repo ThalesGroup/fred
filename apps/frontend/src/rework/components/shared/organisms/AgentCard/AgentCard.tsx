@@ -16,7 +16,7 @@ import Icon from "@shared/atoms/Icon/Icon.tsx";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu.tsx";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import { resolveAgentIcon } from "@shared/utils/agentIcon.ts";
-import { capabilityPreparingKey } from "@shared/utils/capabilityPreparing.ts";
+import { capabilityPreparingKey, WORD_TEMPLATE_POLICY_BLOCKED } from "@shared/utils/capabilityPreparing.ts";
 import { isPreparing } from "@core/hooks/useTeamAgentInstances.ts";
 import { userDisplayName } from "@core/utils/userDisplayName.ts";
 import { useTranslation } from "react-i18next";
@@ -278,7 +278,9 @@ export default function AgentCard({
                 ? t("rework.agentCard.preparingDetail", { detail: t(preparingKey) })
                 : t("rework.agentCard.preparing")
               : instance.suspension_reason === "capability_pending"
-                ? t("rework.agentCard.preparationFailed", { detail: instance.suspension_detail })
+                ? instance.suspension_detail === WORD_TEMPLATE_POLICY_BLOCKED
+                  ? t("rework.agentCard.wordTemplateBlocked")
+                  : t("rework.agentCard.preparationFailed", { detail: instance.suspension_detail })
                 : t("rework.agentCard.suspended")}
           </div>
         )}

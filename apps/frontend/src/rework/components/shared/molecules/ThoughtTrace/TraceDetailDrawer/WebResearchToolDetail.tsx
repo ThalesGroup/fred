@@ -27,8 +27,9 @@ import webStyles from "./WebResearchToolDetail.module.css";
 interface WebResearchToolDetailProps {
   kind: WebResearchToolKind;
   target: string;
-  /** Null while the call is still running. */
+  /** Null when the call has no recorded result. */
   result: WebResearchTraceResult | null;
+  pendingNotice?: ReactNode;
 }
 
 function ExternalLink({ url, children }: { url: string; children: ReactNode }) {
@@ -77,7 +78,7 @@ function PageItem({ page }: { page: WebResearchPage }) {
 }
 
 /** Curated view for native web research: what was searched or read, then each page found. */
-export function WebResearchToolDetail({ kind, target, result }: WebResearchToolDetailProps) {
+export function WebResearchToolDetail({ kind, target, result, pendingNotice }: WebResearchToolDetailProps) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   return (
@@ -96,6 +97,7 @@ export function WebResearchToolDetail({ kind, target, result }: WebResearchToolD
           )}
         </div>
       )}
+      {!result && pendingNotice}
       {result?.kind === "error" && (
         <div className={styles.errorBox}>
           {/* The search and page-read quotas are separate: say which one is spent. */}

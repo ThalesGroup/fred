@@ -32,7 +32,7 @@
   user-select: none;
 }
 
-.skillRow {
+.rowButton {
   border: 0;
   background: transparent;
   width: 100%;
@@ -51,7 +51,9 @@
 
 .documentReadRow {
   --trace-marker-y: calc(var(--spacing-2xs) + var(--trace-line-h, 1.125rem) / 2);
+}
 
+.documentReadRow {
   align-items: flex-start;
   height: auto;
 }
@@ -99,10 +101,55 @@
   content: "";
 }
 
+.flatRow::before {
+  content: none;
+}
+
+.flatRow {
+  padding-inline: var(--spacing-2xs);
+  height: auto;
+  min-height: 28px;
+}
+
+.flatRow .marker {
+  color: var(--on-surface-retreat);
+  font-size: 1.125rem;
+}
+
+.flatRow .label {
+  font: var(--font-label-large);
+}
+
+.flatRow .answerWrap {
+  flex-basis: calc(100% - 1.5rem);
+  margin-inline-start: 1.5rem;
+}
+
+.compactRow {
+  min-height: 24px;
+}
+
+.compactRow .marker {
+  font-size: 1rem;
+}
+
+.compactRow .label,
+.compactRow .secondary {
+  color: var(--on-surface-retreat);
+  font: var(--font-label-small);
+}
+
 .row:hover,
 .row:focus-visible {
   outline: none;
   background: var(--state-on-surface-focused);
+}
+
+@media (forced-colors: active) {
+  .row:focus-visible {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 
 /* Status dot + step number cluster — its own gap, wider than the gap before
@@ -114,9 +161,7 @@
   gap: var(--spacing-xs);
 }
 
-/* Step number — the only thing that tells two identical tool labels apart at
-   a glance; always visible (a hover-reveal index was too subtle). Fixed width
-   keeps the label column aligned whether or not the row carries a number. */
+/* Fixed slot for replay's step column. */
 .index {
   flex-shrink: 0;
   width: 18px;
@@ -189,7 +234,8 @@
 
 /* Curated result-volume discriminator ("12 rows", "5 sources") — plain dimmed
    text after a middot, not a pill: it is a disambiguator, not a badge. */
-.discriminator {
+.discriminator,
+.toolStatus {
   flex-shrink: 0;
   color: var(--on-surface-retreat);
   font: var(--font-label-medium);
@@ -199,6 +245,10 @@
 .discriminator::before {
   margin-right: var(--spacing-2xs);
   content: "·";
+}
+
+.toolStatus {
+  font: var(--font-label-small);
 }
 
 .documentReadCue::before {

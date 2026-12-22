@@ -14,6 +14,7 @@ import { handlePlatformAccessResponse } from "../../../common/platformAccess";
 // limitations under the License.
 
 import { runtimeExecuteStreamPath } from "../utils/runtimeExecutionUrl";
+import { mcpOAuthRuntimeKey } from "../../../slices/runtime/runtimeApi";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch } from "react-redux";
 import { useTranslation } from "react-i18next";
@@ -53,7 +54,13 @@ import type {
   ToolResultRuntimeEvent,
   TurnPersistedEvent,
 } from "../../../slices/runtime/runtimeOpenApi";
-import { toolResultCallId, upsertOne } from "./chatSseUtils";
+import {
+  hasToolCall,
+  isOptimisticCancelledToolResult,
+  shouldClearStreamingDeltas,
+  toolResultCallId,
+  upsertOne,
+} from "./chatSseUtils";
 import {
   detachTurn,
   readTurnMessages,
@@ -70,6 +77,8 @@ import { countUnicodeCodePoints } from "../utils/chatInput";
 import { personalTeamId } from "../../components/shared/utils/teamId";
 import { normalizeApiError } from "../errors/normalizeApiError";
 import { isInlineHttpFailure } from "@rework/utils/traceUtils";
+import { hasStreamingDeltaFlag } from "@rework/utils/assistantProgress";
+import { CONTENT_FORMATS, type ContentPreparation } from "@rework/types/thread";
 
 function canonicalizeRuntimeTeamId(teamId: string): string {
   return teamId === "personal" ? personalTeamId(KeyCloakService.GetUserId() ?? "") : teamId;
@@ -261,6 +270,13 @@ async function runtimeHttpError(response: Response): Promise<RuntimeHttpError> {
 
 export type RuntimeHitlPayload = HumanInputRequest;
 
+function approvalTraceMetadata(request: RuntimeHitlPayload) {
+  const siblings = request.metadata?.approval_sibling_call_ids;
+  return request.stage === "tool_approval" && typeof siblings === "string"
+    ? { extras: { approval_sibling_call_ids: siblings } }
+    : undefined;
+}
+
 export type HitlBatchAnswer = {
   event: RuntimeAwaitingHumanEvent;
   answer: string | boolean | undefined;
@@ -397,10 +413,12 @@ export function useChatSse(
   callbacksRef.current = params;
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [waitResponse, setWaitResponse] = useState(false);
+  const [preparingContent, setPreparingContent] = useState<ContentPreparation>();
 
   const host = useMemo<TurnHost>(
     () => ({
       read: () => messagesRef.current,
+      setPreparingContent,
       write: (next) => {
         messagesRef.current = next;
         setMessages([...next]);
@@ -465,7 +483,6 @@ export function useChatSse(
       // #1979: publish the instance-bound capability route base URLs so each
       // capability's generated RTK slice can reach its pod routes directly.
       if (prep.capability_base_urls) {
-        dispatch(setCapabilityBaseUrls(prep.capability_base_urls));
         setCapabilityPreparation({
           teamId,
           agentInstanceId,
@@ -473,6 +490,16 @@ export function useChatSse(
           preparedAt: Date.now(),
         });
       }
+      const baseUrls = { ...prep.capability_base_urls };
+      try {
+        baseUrls[mcpOAuthRuntimeKey(teamId, agentInstanceId)] = runtimeExecuteStreamPath(prep.execute_stream_url).slice(
+          0,
+          -"/agents/execute/stream".length,
+        );
+      } catch {
+        // The execution path reports invalid preparation URLs when the user sends.
+      }
+      if (Object.keys(baseUrls).length) dispatch(setCapabilityBaseUrls(baseUrls));
     },
     [agentInstanceId, dispatch, teamId],
   );
@@ -490,9 +517,10 @@ export function useChatSse(
   }, [setAll, releaseCurrentTurn]);
 
   const startTurn = useCallback(
-    (sessionId: string, controller: AbortController): LiveTurn => {
+    (sessionId: string, exchangeId: string, controller: AbortController): LiveTurn => {
       const turn: LiveTurn = {
         sessionId,
+        exchangeId,
         teamId,
         agentInstanceId,
         controller,
@@ -502,6 +530,7 @@ export function useChatSse(
         detachedCallbacks: {},
       };
       liveTurnRef.current = turn;
+      setPreparingContent(undefined);
       registerTurn(turn);
       return turn;
     },
@@ -519,6 +548,7 @@ export function useChatSse(
       abortRef.current = turn.controller;
       turnSessionRef.current = sessionId;
       setAll(turn.messages);
+      setPreparingContent(turn.preparingContent);
       setWaitResponse(true);
       return true;
     },
@@ -578,7 +608,37 @@ export function useChatSse(
         turnCallbacks(turn);
       const ts = new Date().toISOString();
 
-      const emit = (msg: ChatMessage) => writeTurnMessages(turn, upsertOne(readTurnMessages(turn), msg));
+      // This hint belongs to the stream, including when another view adopts it.
+      if (
+        turn.preparingContent &&
+        (turn.terminal ||
+          event.kind === "assistant_delta" ||
+          event.kind === "steered_user_message" ||
+          event.kind === "node_error" ||
+          ((event.kind === "tool_call" || event.kind === "tool_result") &&
+            !hasToolCall(readTurnMessages(turn), sessionId, exchangeId, event.call_id)))
+      ) {
+        turn.preparingContent = undefined;
+        turn.host?.setPreparingContent(undefined);
+      }
+
+      const emit = (msg: ChatMessage) => {
+        const messages = upsertOne(readTurnMessages(turn), msg);
+        // A committed preamble retires its provisional rank, including across a steering boundary.
+        if (
+          deltaRankRef.current !== null &&
+          shouldClearStreamingDeltas(msg) &&
+          !messages.some(
+            (message) =>
+              message.session_id === sessionId &&
+              message.exchange_id === exchangeId &&
+              message.rank === deltaRankRef.current &&
+              hasStreamingDeltaFlag(message),
+          )
+        )
+          deltaRankRef.current = null;
+        writeTurnMessages(turn, messages);
+      };
       const takeRank = (rank?: number | null) => {
         const resolved = rank ?? rankRef.current;
         rankRef.current = Math.max(rankRef.current, resolved + 1);
@@ -791,6 +851,7 @@ export function useChatSse(
               timestamp: ts,
               role: "system",
               channel: "hitl_request",
+              metadata: approvalTraceMetadata(event.request),
               parts: [
                 {
                   type: "hitl_request",
@@ -969,6 +1030,7 @@ export function useChatSse(
                   thought_id: thoughtId,
                   phase: buf.phase,
                   title: buf.title ?? null,
+                  source: buf.source ?? null,
                   conclusion: "Error",
                   duration_ms: null,
                 },
@@ -1020,6 +1082,14 @@ export function useChatSse(
         }
 
         case "status":
+          if (event.status === "preparing_content" && !turn.terminal) {
+            turn.preparingContent = {
+              kind: "preparing_content",
+              format: CONTENT_FORMATS.find((format) => format === event.detail),
+            };
+            turn.host?.setPreparingContent(turn.preparingContent);
+            break;
+          }
           if (event.skill_load) {
             const alreadyLoaded = readTurnMessages(turn).some(
               (message) =>
@@ -1111,7 +1181,7 @@ export function useChatSse(
       onAccepted?.();
 
       const visibleRanks = readTurnMessages(turn)
-        .filter((message) => message.rank >= 0)
+        .filter((message) => message.rank >= 0 && !isOptimisticCancelledToolResult(message))
         .map((message) => message.rank);
       const resumeAnswers = (body.resume_payload as { answers?: unknown[] } | null | undefined)?.answers;
       const openingSlots = body.pending_message_id
@@ -1135,11 +1205,10 @@ export function useChatSse(
           readError = error;
         },
       );
-      let terminal = false;
       try {
         for await (const event of frames) {
           if (["final", "awaiting_human", "execution_interrupted", "execution_error"].includes(event.kind)) {
-            terminal = true;
+            turn.terminal = true;
             turn.traceStopTarget = undefined;
           }
           processEvent(event, { exchangeId, turn, rankRef, deltaRankRef });
@@ -1150,7 +1219,7 @@ export function useChatSse(
       } finally {
         turn.traceStopTarget = undefined;
       }
-      if (!terminal) reportInterruption(readError);
+      if (!turn.terminal) reportInterruption(readError);
     },
     [i18n, processEvent],
   );
@@ -1377,7 +1446,7 @@ export function useChatSse(
         preflightOwnerRef.current = null;
       }
       turnSessionRef.current = effectiveSessionId;
-      const turn = startTurn(effectiveSessionId, ac);
+      const turn = startTurn(effectiveSessionId, exchangeId, ac);
       // A continue sends no message: the composer keeps the user's draft.
       if (!continuing && !pendingMessageId) onTurnStarted?.();
 
@@ -1609,7 +1678,7 @@ export function useChatSse(
       const answersToMirror = batchAnswers ?? [{ event: pending, answer, freeText, skipped }];
 
       setWaitResponse(true);
-      const turn = startTurn(sessionId, ac);
+      const turn = startTurn(sessionId, exchangeId, ac);
 
       // Only flipped once the runtime answers 2xx. A fetch rejection or a
       // 401/502/503 means the resume never ran, so the caller must be told
@@ -1692,10 +1761,17 @@ export function useChatSse(
                     toolResultCallId(x) === call.tool_call_id,
                 );
                 if (alreadyResolved) return;
+                const originalCall = next.find(
+                  (message) =>
+                    message.session_id === pending.session_id &&
+                    message.exchange_id === pending.exchange_id &&
+                    message.channel === "tool_call" &&
+                    message.parts.some((part) => part.type === "tool_call" && part.call_id === call.tool_call_id),
+                );
                 next = upsertOne(next, {
                   session_id: pending.session_id,
                   exchange_id: pending.exchange_id,
-                  rank: rankBase + i,
+                  rank: originalCall?.rank ?? rankBase + i,
                   timestamp: cancelTs,
                   role: "tool",
                   channel: "tool_result",
@@ -1711,7 +1787,12 @@ export function useChatSse(
               // The SSE resume does not emit HITL history rows. Mirror the accepted
               // answer now; a later history load replaces these with persisted rows.
               let next = readTurnMessages(turn);
-              let rank = next.reduce((max, message) => Math.max(max, message.rank), 0) + 1;
+              // Fallback cancellation placeholders use temporary high ranks outside the history sequence.
+              let rank =
+                next.reduce(
+                  (max, message) => (isOptimisticCancelledToolResult(message) ? max : Math.max(max, message.rank)),
+                  0,
+                ) + 1;
               const timestamp = new Date().toISOString();
               for (const item of answersToMirror) {
                 const itemPayload = item.event.payload;
@@ -1741,6 +1822,7 @@ export function useChatSse(
                     timestamp,
                     role: "system",
                     channel: "hitl_request",
+                    metadata: approvalTraceMetadata(itemPayload),
                     parts: [
                       {
                         type: "hitl_request",
@@ -1996,7 +2078,13 @@ export function useChatSse(
   return {
     messages,
     waitResponse,
+    // Stop the activity on the terminal frame. The composer stays locked until the stream drains.
+    streamingExchangeId:
+      waitResponse && !liveTurnRef.current?.terminal && liveTurnRef.current?.controller === abortRef.current
+        ? (liveTurnRef.current?.exchangeId ?? null)
+        : null,
     waitingForContentExplanation: waitResponse && Boolean(liveTurnRef.current?.waitingForContentExplanation),
+    preparingContent: waitResponse ? preparingContent : undefined,
     chatControls,
     capabilityPreparation:
       capabilityPreparation?.teamId === teamId && capabilityPreparation?.agentInstanceId === agentInstanceId

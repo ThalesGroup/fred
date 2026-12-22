@@ -102,6 +102,37 @@ const A_TRACE_MESSAGE: ChatMessage = {
 const PROBE_CARD: RawUiPart = { type: "probe_card", title: "Probe card", body: "HELLO" };
 const UNKNOWN: RawUiPart = { type: "part_kind_from_the_future", payload: "??" };
 
+it("omits a work region when its raw trace was replaced by a separate policy notice", () => {
+  const html = renderToStaticMarkup(
+    <AssistantTurn
+      text=""
+      traceMessages={[]}
+      sources={[]}
+      uiParts={[]}
+      isStreaming={false}
+      workDisclosure={{ hasWork: true, foldable: false, collapsed: false, toggleId: "work", contentId: "content" }}
+    />,
+  );
+  expect(html).toBe("");
+});
+
+it("places the web sources directly after the answer, before document sources and deliverables", () => {
+  const html = renderToStaticMarkup(
+    <AssistantTurn
+      text="the answer"
+      traceMessages={[]}
+      sources={[{ uid: "doc-1", title: "Notes", file_name: "Notes.pdf", content: "Excerpt", score: 1 }]}
+      uiParts={[PROBE_CARD, { type: "link", kind: "citation", href: "https://example.test/article" }]}
+      isStreaming={false}
+    />,
+  );
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  const sources = doc.querySelector("details");
+  expect(sources?.previousElementSibling?.textContent).toBe("the answer");
+  expect(sources?.nextElementSibling?.textContent).toContain("Notes.pdf");
+  expect(sources?.nextElementSibling?.nextElementSibling?.textContent).toContain("Probe card");
+});
+
 it("labels each corpus passage with its filename and first folder and identifies chat attachments", () => {
   const stem = "Annual survey of regional water quality and seasonal changes across monitoring stations.revision-2";
   const corpus = {

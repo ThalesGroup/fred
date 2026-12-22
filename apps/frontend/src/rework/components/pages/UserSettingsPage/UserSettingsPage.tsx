@@ -27,6 +27,7 @@ import { ApplicationContext } from "../../../../app/ApplicationContextProvider.t
 import { getThemeDaylight, uiThemeLabel, type UiTheme } from "../../../../app/uiThemes.ts";
 import { saveUserPreference, updateCurrentUserPreference } from "../../../../app/userPreferences.ts";
 import { KeyCloakService } from "../../../../security/KeycloakService.ts";
+import { displayFullName } from "../../../../utils/displayUserName";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties.ts";
 import { Link, useNavigate } from "react-router-dom";
 import { useFrontendBootstrap } from "../../../../hooks/useFrontendBootstrap.ts";
@@ -45,7 +46,7 @@ export default function UserSettingsPage() {
   const confirmedLanguage = useRef(i18n.language);
   const languageChange = useRef(0);
 
-  const userFullName = KeyCloakService.GetUserFullName();
+  const userFullName = displayFullName();
   const username = KeyCloakService.GetUserName();
   const userEmail = KeyCloakService.GetUserMail();
   const userRoles = KeyCloakService.GetUserRoles();

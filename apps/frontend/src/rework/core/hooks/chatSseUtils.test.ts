@@ -12,13 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { hasStreamingDeltaFlag } from "@rework/utils/assistantProgress";
 import { describe, it, expect } from "vitest";
 import type { ChatMessage } from "../../../slices/runtime/runtimeOpenApi";
+import { ASSISTANT_PROGRESS_THOUGHT_TITLE } from "@rework/utils/assistantProgress";
 import {
   keyOf,
   exchangeKeyOf,
   isOptimisticUserMessage,
-  hasStreamingDeltaFlag,
   shouldClearStreamingDeltas,
   sortMessages,
   upsertOne,
@@ -194,6 +195,66 @@ describe("upsertOne — replace (same key)", () => {
 });
 
 describe("upsertOne — streaming delta accumulation", () => {
+  it("commits the progress prose once and preserves a later round when progress is replayed", () => {
+    const provisional = streamingMsg("I found the document.", 2);
+    const otherTurn = { ...streamingMsg("Other turn", 1), exchange_id: "other" };
+    const partial = msg({
+      rank: 3,
+      channel: "thought",
+      parts: [{ type: "text", text: "I found the document." }],
+      metadata: {
+        extras: {
+          thought_id: "progress-1",
+          title: ASSISTANT_PROGRESS_THOUGHT_TITLE,
+          source: "model_native",
+          phase: "planning",
+          streaming_delta: true,
+        },
+      },
+    });
+    const completed = {
+      ...partial,
+      metadata: { extras: { ...partial.metadata?.extras, streaming_delta: false } },
+    };
+    const nativeReasoning = {
+      ...completed,
+      rank: 4,
+      metadata: { extras: { title: "Model reasoning", source: "model_native", phase: "planning" } },
+    };
+    let state = upsertOne([provisional, otherTurn], partial);
+    expect(state).toContain(provisional);
+    state = upsertOne(state, nativeReasoning);
+    expect(state).toContain(provisional);
+    state = upsertOne(state, completed);
+    expect(state).toContain(completed);
+    expect(state).toContain(otherTurn);
+    expect(state).not.toContain(provisional);
+
+    const nextRound = streamingMsg("The final answer is ready.", 5);
+    state = upsertOne(state, nextRound);
+    state = upsertOne(state, partial);
+    state = upsertOne(state, completed);
+    expect(state.filter((message) => message.rank === completed.rank)).toEqual([completed]);
+    expect(state).toContain(nextRound);
+  });
+  it("pairs a late tool result without removing newer assistant prose", () => {
+    const call = msg({
+      rank: 1,
+      channel: "tool_call",
+      parts: [{ type: "tool_call", call_id: "old", name: "read_document", args: {} }],
+    });
+    const nextProse = streamingMsg("I will check another document.", 2);
+    const result = msg({
+      rank: 3,
+      role: "tool",
+      channel: "tool_result",
+      parts: [{ type: "tool_result", call_id: "old", ok: true, content: "ok" }],
+    });
+    expect(upsertOne([call, nextProse], result)).toEqual([call, nextProse, result]);
+    expect(upsertOne([call, nextProse], call)).toEqual([call, nextProse]);
+    expect(upsertOne([nextProse], result)).toEqual([result]);
+  });
+
   it("appends text from a streaming delta onto an existing streaming message", () => {
     const first = streamingMsg("Hello");
     const state = upsertOne([], first);

@@ -40,6 +40,67 @@ class StagedAsset:
     object_key: str
 
 
+def _selected_assets(
+    slots: tuple[str, ...],
+    hashes: object,
+    previous: list[tuple[str, str, str]],
+    staged: list[StagedAsset],
+    *,
+    names: Mapping[str, str],
+    blocked_ids: AbstractSet[str],
+    library: object = None,
+) -> list[tuple[str, str, str]]:
+    # Single-slot declarations use an ordered list. Multiple slots address
+    # their originals by both slot and hash, even for identical file bytes.
+    by_slot = {slots[0]: hashes} if len(slots) == 1 else hashes
+    if not isinstance(by_slot, dict) or set(by_slot) - set(slots):
+        raise ValueError("Preparation asset hashes are invalid")
+    pool: dict[tuple[str, str], list[tuple[str, str, str]]] = {}
+    for asset in [(item.id, item.slot_key, item.sha256) for item in staged] + previous:
+        pool.setdefault((asset[1], asset[2]), []).append(asset)
+    selected: list[tuple[str, str, str]] = []
+    for slot in slots:
+        slot_hashes = by_slot.get(slot, [])
+        if slot_hashes is None and len(slots) > 1:
+            # A legacy configuration can select an original stored before its hash was recorded.
+            slot_hashes = [asset[2] for asset in previous if asset[1] == slot]
+        if not isinstance(slot_hashes, list) or len(selected) + len(slot_hashes) > 32:
+            raise ValueError("Preparation asset hashes are invalid")
+        if any(
+            not isinstance(sha, str) or re.fullmatch(r"[0-9a-f]{64}", sha) is None
+            for sha in slot_hashes
+        ):
+            raise ValueError("Preparation asset hashes are invalid")
+        counts = Counter(slot_hashes)
+        for sha in slot_hashes:
+            candidates = pool.get((slot, sha))
+            if not candidates:
+                raise ValueError("Preparation asset hash has no uploaded original")
+            if len(candidates) > 1:
+                # Identical bytes can belong to distinct Word library entries:
+                # prefer the saved filename, then drop blocked originals first.
+                index = len(selected)
+                entry = (
+                    library[index]
+                    if isinstance(library, list) and index < len(library)
+                    else None
+                )
+                filename = entry.get("filename") if isinstance(entry, dict) else None
+                removed = len(candidates) > counts[sha]
+                candidates.sort(
+                    key=lambda item: (
+                        names[item[0]] != filename,
+                        removed and item[0] in blocked_ids,
+                    )
+                )
+            selected.append(candidates.pop(0))
+            counts[sha] -= 1
+    selected_ids = {asset[0] for asset in selected}
+    if any(item.id not in selected_ids for item in staged):
+        raise ValueError("Uploaded preparation asset is not selected")
+    return selected
+
+
 async def stage_assets(
     content_store: ContentStore,
     *,
@@ -192,6 +253,7 @@ async def persist_agent_preparations(
         new_assets = staged_by_capability.get(cap_id, [])
         assets: list[tuple[str, str, str]] = []
         previous_sizes: dict[str, int] = {}
+        previous_names: dict[str, str] = {}
         if previous is not None:
             linked = (
                 await session.execute(
@@ -205,8 +267,14 @@ async def persist_agent_preparations(
                 )
             ).all()
             assets = [(asset.id, asset.slot_key, asset.sha256) for _, asset in linked]
+            previous_names = {asset.id: asset.filename for _, asset in linked}
             previous_sizes = {asset.id: asset.size for _, asset in linked}
         previous_assets = list(assets)
+        blocked_ids = (
+            {str(item.asset_id) for item in previous.blocked_assets}
+            if previous
+            else set()
+        )
         if new_assets and spec.asset_sha256_field is None:
             replaced_slots = {asset.slot_key for asset in new_assets}
             assets = [asset for asset in assets if asset[1] not in replaced_slots]
@@ -219,6 +287,14 @@ async def persist_agent_preparations(
         ):
             raise ValueError("Preparation config must be an object")
         full_config: dict[str, object] = dict(raw_config)
+        if (
+            previous is not None
+            and not new_assets
+            and len(spec.asset_slots) > 1
+            and spec.asset_sha256_field is not None
+            and spec.asset_sha256_field not in full_config
+        ):
+            continue  # This is still the stored configuration from before hashed slots.
         if spec.activation_field and not full_config.get(spec.activation_field):
             if new_assets:
                 raise ValueError("Uploaded preparation asset is not selected")
@@ -229,40 +305,24 @@ async def persist_agent_preparations(
                     previous.state = "obsolete"
             continue
         if spec.asset_sha256_field is not None:
-            hashes = full_config.get(spec.asset_sha256_field)
-            if (
-                not isinstance(hashes, list)
-                or len(hashes) > 32
-                or any(
-                    not isinstance(value, str)
-                    or re.fullmatch(r"[0-9a-f]{64}", value) is None
-                    for value in hashes
-                )
-            ):
-                raise ValueError("Preparation asset hashes are invalid")
-            pool: dict[str, list[tuple[str, str, str]]] = {}
-            candidates_all = [
-                *((item.id, item.slot_key, item.sha256) for item in new_assets),
-                *assets,
-            ]
-            for asset in candidates_all:
-                pool.setdefault(asset[2], []).append(asset)
-            selected: list[tuple[str, str, str]] = []
-            for sha in hashes:
-                candidates = pool.get(sha)
-                if not candidates:
-                    raise ValueError("Preparation asset hash has no uploaded original")
-                selected.append(candidates.pop(0))
-            selected_asset_ids = {asset[0] for asset in selected}
-            if any(item.id not in selected_asset_ids for item in new_assets):
-                raise ValueError("Uploaded preparation asset is not selected")
-            sizes = {**previous_sizes, **{item.id: item.size for item in new_assets}}
-            if (
-                sum(sizes[asset_id] for asset_id, _, _ in selected)
-                > spec.max_input_bytes
-            ):
-                raise ValueError("Preparation assets exceed the declared size limit")
-            assets = selected
+            names = {item.id: item.filename for item in new_assets}
+            names.update(previous_names)
+            assets = _selected_assets(
+                spec.asset_slots,
+                full_config.get(spec.asset_sha256_field),
+                assets,
+                new_assets,
+                names=names,
+                blocked_ids=blocked_ids,
+                library=(
+                    full_config.get("template_library")
+                    if cap_id == "word_template"
+                    else None
+                ),
+            )
+        sizes = {**previous_sizes, **{item.id: item.size for item in new_assets}}
+        if sum(sizes[asset_id] for asset_id, _, _ in assets) > spec.max_input_bytes:
+            raise ValueError("Preparation assets exceed the declared size limit")
         config = (
             {key: full_config[key] for key in spec.config_fields if key in full_config}
             if spec.config_fields is not None
@@ -281,6 +341,8 @@ async def persist_agent_preparations(
         ):
             continue
         if previous is not None:
+            if any(asset_id in blocked_ids for asset_id, _, _ in assets):
+                raise ValueError("Remove the blocked file before preparing again")
             previous.is_current = False
             previous.superseded_at = utcnow()
             if previous.state in ("pending", "running"):

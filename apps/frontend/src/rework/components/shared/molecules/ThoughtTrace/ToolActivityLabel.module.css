@@ -1,0 +1,84 @@
+/*
+ * Copyright Thales 2026
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.activity {
+  --wave-strength: 0.35;
+  --wave-opacity: 0.85;
+  --ink-reflection: color-mix(in srgb, var(--gradient-spectrum-peach), white 38%);
+  color: var(--on-surface);
+}
+
+.activityIcon {
+  display: inline-flex;
+}
+
+/* Hover and keyboard focus use a tinted row background. */
+:where(button, [role="button"]):is(:hover, :focus-visible) .activity {
+  --wave-strength: 0.16;
+  --wave-opacity: 0.95;
+}
+
+@media (prefers-contrast: more) {
+  .activity {
+    --wave-strength: 0.16;
+    --wave-opacity: 0.95;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .activityIcon {
+    animation: inkWave var(--wave-period) ease-in-out infinite;
+  }
+
+  .activityLetter {
+    animation:
+      revealLetter var(--reveal-duration) ease-out backwards,
+      inkWave var(--wave-period) ease-in-out infinite;
+  }
+}
+
+@keyframes revealLetter {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes inkWave {
+  0%,
+  24%,
+  100% {
+    opacity: 1;
+    color: var(--on-surface);
+  }
+  4% {
+    opacity: var(--wave-opacity);
+  }
+  7.5% {
+    color: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(100% * var(--wave-strength)));
+  }
+  10% {
+    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-cyan) calc(100% * var(--wave-strength)));
+  }
+  12.5% {
+    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-iris) calc(100% * var(--wave-strength)));
+  }
+  15% {
+    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-peach) calc(100% * var(--wave-strength)));
+  }
+  17.5% {
+    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-rose) calc(100% * var(--wave-strength)));
+  }
+}

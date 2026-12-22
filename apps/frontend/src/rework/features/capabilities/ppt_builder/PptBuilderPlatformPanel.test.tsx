@@ -81,6 +81,10 @@ vi.mock("./api/pptBuilderCapabilityOpenApi", () => ({
   useDeletePptBuilderPlatformTemplateMutation: () => [ok(h.reset), { isLoading: false }],
   usePutPptBuilderPlatformOverridesMutation: () => [ok(h.saveOverrides)],
 }));
+vi.mock("./PptBuilderImageLibrary", () => ({
+  PptBuilderPlatformImages: () => null,
+  PptBuilderAgentImages: () => null,
+}));
 vi.mock("./uploadPlatformTemplate", () => ({ uploadPlatformTemplate: h.upload }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showSuccess: h.showSuccess, showError: h.showError }),

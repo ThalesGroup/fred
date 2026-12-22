@@ -28,3 +28,5 @@ export function capabilityPreparingKey(
     .filter(exists);
   return keys.length === 1 ? keys[0] : undefined;
 }
+
+export const WORD_TEMPLATE_POLICY_BLOCKED = "word_template_policy_blocked";

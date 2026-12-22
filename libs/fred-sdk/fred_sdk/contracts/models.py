@@ -56,8 +56,17 @@ from typing import (
     TypeAlias,
     Union,
 )
+from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, AnyUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    AliasChoices,
+    AnyUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -215,6 +224,92 @@ class ClientAuthMode(str, Enum):
     # The workload's own bearer plus the delegation grant, carried outside tool
     # arguments — the person's token is never forwarded to the server.
     DELEGATED = "delegated"
+    OAUTH = "oauth"
+
+
+MCP_OAUTH_LOOPBACK_HOSTS = ("localhost", "127.0.0.1", "::1")
+
+
+def _validate_oauth_url(value: str) -> str:
+    parts = urlsplit(value)
+    loopback_http = (
+        parts.scheme == "http" and parts.hostname in MCP_OAUTH_LOOPBACK_HOSTS
+    )
+    if (
+        (parts.scheme != "https" and not loopback_http)
+        or not parts.hostname
+        or parts.username is not None
+        or "?" in value
+        or "#" in value
+        or "\\" in value
+        or any(ord(char) <= 32 or ord(char) == 127 for char in value)
+    ):
+        raise ValueError("An MCP OAuth URL must use HTTPS or loopback HTTP")
+    return value
+
+
+def _oauth_client_schema(schema: dict[str, Any]) -> None:
+    """Expose the client binding rules to inline and file-based Helm catalogs."""
+
+    def requires(*fields: str) -> dict[str, Any]:
+        return {
+            "properties": {field: {"type": "string"} for field in fields},
+            "required": list(fields),
+            "additionalProperties": True,
+        }
+
+    schema["if"] = {**requires("flow"), "properties": {"flow": {"const": "id_jag"}}}
+    schema["then"] = requires("issuer", "client_id", "client_secret_env")
+    schema["else"] = {
+        "if": requires("client_secret_env"),
+        "then": requires("issuer", "client_id"),
+        "else": {"if": requires("client_id"), "then": requires("issuer")},
+    }
+
+
+class MCPOAuthConfiguration(BaseModel):
+    """Grant policy and optional issuer or client pin for one MCP resource."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_oauth_client_schema)
+
+    flow: Literal["authorization_code", "id_jag"] = "authorization_code"
+    issuer: str | None = None
+    client_id: str | None = Field(
+        default=None, min_length=1, max_length=1024, pattern=r"\S"
+    )
+    client_secret_env: str | None = Field(
+        default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$"
+    )
+    scopes: list[str] = Field(default_factory=list)
+
+    @field_validator("issuer")
+    @classmethod
+    def validate_issuer(cls, value: str | None) -> str | None:
+        """Validate the operator-pinned issuer and preserve its exact spelling."""
+        return _validate_oauth_url(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def validate_client_binding(self) -> "MCPOAuthConfiguration":
+        if self.client_id and not self.issuer:
+            raise ValueError("A pre-registered MCP client requires an issuer")
+        if self.client_secret_env and not self.client_id:
+            raise ValueError("An MCP client secret requires a pre-registered client")
+        if self.flow == "id_jag":
+            if self.issuer is None or self.client_secret_env is None:
+                raise ValueError(
+                    "ID-JAG requires an issuer, client_id and client_secret_env"
+                )
+            if urlsplit(self.issuer).scheme != "https":
+                raise ValueError("An ID-JAG MCP client requires an HTTPS issuer")
+        return self
+
+
+class MCPServerSettings(BaseModel):
+    """Transport and authentication settings for a catalog entry."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    oauth: MCPOAuthConfiguration | None = None
 
 
 class TeamScopePolicy(str, Enum):
@@ -263,6 +358,7 @@ class MCPServerConfiguration(BaseModel):
     auth_mode: ClientAuthMode = Field(
         ClientAuthMode.USER_TOKEN, description="Client authentication mode."
     )
+    settings: MCPServerSettings = Field(default_factory=MCPServerSettings)
     agent_instructions: str | None = Field(
         default=None,
         description=(
@@ -298,6 +394,29 @@ class MCPServerConfiguration(BaseModel):
             "server per team; default_on makes it usable by every team."
         ),
     )
+
+    @model_validator(mode="after")
+    def validate_oauth_mode(self) -> MCPServerConfiguration:
+        """Bind external OAuth policy to one explicit Streamable HTTP resource."""
+        if self.auth_mode is ClientAuthMode.OAUTH:
+            if self.url is None or self.transport != "streamable_http":
+                raise ValueError("MCP OAuth requires a Streamable HTTP URL")
+            _validate_oauth_url(self.url)
+            if self.settings.oauth is None:
+                self.settings = self.settings.model_copy(
+                    update={"oauth": MCPOAuthConfiguration()}
+                )
+            elif (
+                self.settings.oauth.issuer
+                and urlsplit(self.url).scheme
+                != urlsplit(self.settings.oauth.issuer).scheme
+            ):
+                raise ValueError(
+                    "MCP OAuth resource and issuer must use the same scheme"
+                )
+        elif self.settings.oauth is not None:
+            raise ValueError("MCP oauth settings require auth_mode: oauth")
+        return self
 
 
 class MCPServerRef(BaseModel):
@@ -355,7 +474,7 @@ class PreparationCopyAsset(BaseModel):
 
     slot_key: str = Field(min_length=1, max_length=128)
     filename: str = Field(min_length=1, max_length=255)
-    content_base64: str = Field(min_length=1, max_length=90 * 1024 * 1024)
+    content_base64: str = Field(max_length=90 * 1024 * 1024)
 
 
 class CapabilityConfigCopyRequest(BaseModel):

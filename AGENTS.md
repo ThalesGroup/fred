@@ -77,9 +77,13 @@ will be squash-merged.
 
 ## Guided tutorials
 
-Add or extend a guided tour in the same PR as a new user-facing feature, page
-or capability. For every user-facing change, check which existing tours it
-affects, including tours that pass through shared screens or navigation.
+When a branch introduces a user-facing feature, page or capability, ask the
+developer once whether they want a new guided tour for that branch. Use any
+decision already given for the branch. Add a new tour only after the developer
+opts in. Continue feature work while the decision is pending.
+
+For every user-facing change, check which existing tours it affects, including
+tours that pass through shared screens or navigation.
 Update or remove outdated steps in the same PR. Keep navigation, availability
 conditions, `data-tour` anchors, and French and English text aligned with the UI.
 

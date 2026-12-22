@@ -13,8 +13,47 @@
 // limitations under the License.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 
-import { validateReleaseContract } from "./release-contract.mjs";
+import semver from "semver";
+
+import {
+  loadReleaseContract,
+  validateReleaseContract,
+} from "./release-contract.mjs";
+import { releasePackageNames } from "./release-operation-inputs.mjs";
+
+// Only an explicit SemVer increase opts a package into a platform release.
+export function increasedWorkspaces(contract, previousManifest) {
+  const selected = [];
+  for (const id of selectReleaseMembers(contract)) {
+    const { workspace, name, version } = contract.packages[id];
+    assert(releasePackageNames.includes(workspace), "unknown npm package");
+    const previous = previousManifest(workspace);
+    assert.equal(name, previous.name, "npm package name changed");
+    const difference = semver.compare(version, previous.version);
+    assert(difference >= 0, `${name} version decreased since the last release`);
+    if (difference > 0) selected.push(workspace);
+  }
+  return selected;
+}
+
+if (process.argv[1] === import.meta.filename) {
+  const tag = process.argv[2] ?? "";
+  assert.match(tag, /^code\/v\d+\.\d+\.\d+$/);
+  const selected = increasedWorkspaces(
+    await loadReleaseContract(),
+    (workspace) =>
+      JSON.parse(
+        execFileSync(
+          "git",
+          ["show", `refs/tags/${tag}:libs/frontend/${workspace}/package.json`],
+          { encoding: "utf8" },
+        ),
+      ),
+  );
+  console.log(JSON.stringify(selected));
+}
 
 // A missing option keeps the existing all-member development commands. An
 // explicitly empty option is different: it must not silently pack everything.

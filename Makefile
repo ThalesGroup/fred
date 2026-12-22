@@ -126,6 +126,11 @@ setup-env: ## Create each backend's .env from its .env.template (idempotent), fi
 	fi
 	@echo "✓ setup-env done. Review apps/*/config/.env yourself for anything beyond local docker-compose defaults (Azure, proxy, Prometheus, ...)."
 
+.PHONY: setup-mcp-oauth-key
+# Serialize writes to .env when both setup targets are requested in parallel.
+setup-mcp-oauth-key: $(filter setup-env,$(MAKECMDGOALS)) ## Initialize the MCP OAuth Fernet key in Fred Agents' local .env
+	@uv run scripts/setup_mcp_oauth_key.py
+
 ##@ Run
 
 .PHONY: run-frontend
@@ -148,6 +153,10 @@ run-control-plane: ## Run control-plane backend API only
 # SQLite writer and Knowledge Flow checks Control Plane tables at startup.
 .PHONY: db-upgrade
 db-upgrade: ## Upgrade the three services and installed capability schemas in order
+	@python3 scripts/with-dev-migration-lock.py "$(MAKE)" _db-upgrade
+
+.PHONY: _db-upgrade
+_db-upgrade:
 	@set -e; for dir in $(ENV_APPS); do $(MAKE) -C $$dir db-upgrade; done
 
 .PHONY: run
@@ -244,8 +253,12 @@ libs-version-tests: ## Test independent Python release preparation offline
 publish-libs-tests: ## Test bulk publishing offline with fake packages
 	python3 -m unittest discover -s scripts/tests -p 'test_publish_libs.py'
 
+.PHONY: plan-capability-tags
+plan-capability-tags: ## List missing Git tags for the capability distributions
+	@python3 scripts/capability_tags.py --base "$(BASE_TAG)" $(filter libs/capabilities/%,$(PYPI_PACKAGES))
+
 # PyPI is the reference, not a tag: releases may skip a publication. A package
-# whose version is above PyPI's latest is uploaded; one at PyPI's latest must
+# whose version is above its major's latest is uploaded; a matching one must
 # build the published wheel, or its version was not raised and nothing is
 # uploaded. The check needs every package built, so each target builds them all.
 .PHONY: _build-libs
@@ -254,7 +267,7 @@ _build-libs:
 	@set -e; \
 	for dir in $(PYPI_PACKAGES); do \
 		echo "************ Building $$dir ************"; \
-		env -u VIRTUAL_ENV $(MAKE) -C $$dir UV="$(PYPI_UV)" publish-dry-run; \
+		env -u VIRTUAL_ENV $(MAKE) -C $$dir PYTHON=python3 UV="$(PYPI_UV)" publish-dry-run; \
 		done
 
 .PHONY: publish-libs-dry-run
@@ -270,11 +283,17 @@ validate-python-release: ## Check the built PyPI packages against PyPI: what is 
 publish-libs: ## Build, check against PyPI, then upload in order the packages with a new version (requires PYPI_TOKEN)
 	@test -n "$$PYPI_TOKEN" || { echo "PYPI_TOKEN is not set: nothing was built or uploaded."; exit 1; }
 	@$(MAKE) --no-print-directory _build-libs
+	@$(MAKE) --no-print-directory publish-built-libs
+
+.PHONY: publish-built-libs
+publish-built-libs: ## Recheck and publish the exact archives from publish-libs-dry-run
+	@test -n "$(PYPI_UV)" || { echo "uv is required to publish the PyPI packages."; exit 1; }
 	@set -e; \
 	pending=$$($(PYPI_RELEASE_CHECK) --pypi $(PYPI_PACKAGES)); \
+	if test -n "$$pending" && test -z "$$PYPI_TOKEN"; then echo "Missing PYPI_TOKEN for pending packages."; exit 1; fi; \
 	for dir in $$pending; do \
 		echo "************ Publishing $$dir ************"; \
-		env -u VIRTUAL_ENV $(MAKE) -C $$dir UV="$(PYPI_UV)" publish; \
+		env -u VIRTUAL_ENV $(MAKE) -C $$dir PYTHON=python3 UV="$(PYPI_UV)" publish; \
 	done; \
 	echo "Every PyPI package is published."
 

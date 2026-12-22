@@ -713,8 +713,16 @@ Trace storage keeps the marker separate from the technical category so mixed
 versions can still write and read trace receipts. Previously classified catalog
 rows retain their original category until they have a trusted policy marker.
 
-`runtime_support/content_policy.py` owns the model rules for ReAct, native Deep
-and Graph. Recognized refusals require a provider-owned structured marker.
+`fred_core.model.content_policy` classifies provider errors and completed
+messages for managed chat and Knowledge Flow text completion. The runtime
+adds chat context for ReAct, native Deep and Graph. Knowledge Flow returns
+HTTP 422 with a structured `ModelPolicyDecision` in `detail` for confirmed
+decisions. Workers stop automatic retries for each blocked asset. Local and
+Temporal preparation wait for every template and report all confirmed blocks
+in upload order, even when a sibling exhausts its transient retries. Temporal
+runs at most four analyses per batch and replays older histories with their
+original cancellation behavior. Failed libraries publish no partial result.
+Recognized refusals require a provider-owned structured marker.
 Generic HTTP failures, token limits, and annotation-only filter results follow
 their existing paths. A blocked turn has no assistant-final history row.
 The browser removes provisional assistant output on receipt. Provider-side
@@ -2552,6 +2560,14 @@ change (a new typed field, not an addition to the open `metadata` bag), so
 both `libs/fred-runtime`'s OpenAPI spec and the frontend's generated
 `runtimeOpenApi.ts` were regenerated (`make update-runtime-api`) — see the
 new `PendingToolCall` type there.
+
+For mixed ReAct and Deep batches, the gate adds only the ungated call IDs to
+`metadata.approval_sibling_call_ids` as a JSON string (request metadata holds
+scalars). The live and stored request keep this hint in `metadata.extras`.
+The trace shows those calls waiting for the decision. A refusal marks the
+corresponding unresolved calls in the same trace as cancelled too.
+Other parallel calls and the approval choices stay unchanged. Older requests
+without the hint retain the gated-call behavior.
 
 The approval `question`/`title` text is generic ("Confirm 3 tool
 executions"/lists the N tool names) rather than merging per-call
@@ -5872,6 +5888,53 @@ would cost every real answer its time-to-first-token. A client that wants the
 frontend's behaviour drops content deltas preceding a `tool_calls` chunk in the
 same round; the `<think>` copy is the one carrying `fred.thought` metadata.
 
+**2026-12-18 follow-up: user-facing progress messages.** The completed tool
+round retains its genuine assistant preamble within the existing
+`MAX_PREAMBLE_CHARS` bound, including ordinary prose delivered with a native
+call in a single frame or only in the completed model message. The completed
+text can extend the streamed prefix, while marked Mistral call syntax remains
+excluded and recovered calls use their normalized safe preamble. Provider
+annotation-only text deltas and native compaction summary streams do not
+become assistant prose. Its model-native planning `THOUGHT_START`
+now uses the reserved title `Assistant progress`. Provider-native reasoning
+continues to use `Model reasoning`. The combination of source, phase and title
+is the discriminator for live and persisted progress. The frozen event fields
+and their types stay compatible with older SDK readers. History stores the same
+rank, `thought_id`, text and metadata as before, and keeps one assistant final
+per exchange. Earlier saved preambles remain in the reasoning trace because
+their records do not distinguish them from native reasoning.
+
+The shipped platform instructions encourage a natural, concise synthesis of
+user-relevant findings, their implications and the rationale for significant
+decisions. They also guide the model to acknowledge corrections or clarifications
+during ongoing work and explain how they affect its approach. Updates are
+typically one or two sentences in the user's language, without a recurring
+status formula. The main model produces them as ordinary assistant text before
+meaningful tool rounds and continues the task. No additional model invocation
+is needed. A pod with custom instructions can continue to produce progress
+whenever it emits a genuine preamble.
+
+Managed chat commits a marked preamble when its thought block closes and
+removes the provisional assistant text from the same exchange in that update.
+It renders the completed prose between compact activity sections. Replaying a
+completed progress frame preserves the next round's provisional text, and a
+retired provisional rank is allocated anew for the next text stream. Reasoning
+and tool results remain in their corresponding activity sections, and the final
+answer, approval and model-context semantics are unchanged. Conversation search
+includes the explicitly marked assistant text. Technical replay and OpenAI
+compatibility retain the existing thought projection.
+
+**Live content preparation.** The shared ReAct and Deep executor emits a
+`status` event with `status="preparing_content"` when a top-level streamed
+call names an available content tool. Its `detail` contains only the format
+from the allowlist in `react_runtime.py` (`PowerPoint`, `Excel`, `Word`, `HTML`
+or `diagram`). Within one model round, only a change of format emits another
+event. The signal carries no arguments or tool name.
+It reserves no history rank and has no effect on tool counts, timing, approval
+or execution. Providers that only emit completed messages can skip this phase.
+Clients can ignore the status. The completed model message remains the sole
+source of confirmed progress and actual tool calls.
+
 ### 8.74 ✅ ReAct tool-result classification and user-facing error text converge at one shared trust boundary (2026-09-07)
 
 **What.** `react_runtime.py`'s `is_error` derivation is a true OR of both
@@ -6832,8 +6895,10 @@ future kinds of scope. `FieldSpec` gains the optional `scope_private`. Authoring
 `fred_sdk.contracts.capability.mcp`; runtime imports remain compatibility aliases.
 `fred_sdk.resources.mcp` owns YAML validation and instruction resource loading.
 Pods discover installed `fred.mcp_catalogs` providers when no whole-catalog
-replacement is selected. An optional `mcp_catalog_external.yaml` adds
-deployment-owned servers to those providers; duplicate IDs fail startup.
+replacement is selected. An explicit `FRED_MCP_EXTERNAL_CATALOG_FILE` supplies
+the external servers. Otherwise, the inline `mcp_catalog_external` block and
+the default `config/mcp_catalog_external.yaml` both contribute entries.
+Duplicate IDs fail startup.
 `fred-capability-mcp` supplies only Fred's internal servers and prompt files;
 transport and capability registration consume the same resolved server list.
 Server IDs, team policies, composer controls, prompt rendering and API payloads
@@ -8024,7 +8089,56 @@ publish. Local retry creates a new preparation ID with the original inputs.
 The Temporal dispatcher and worker retain their existing delivery and retry
 policy. See the [local setup and recovery guide](../ops/migrations/local-template-preparation.md).
 
-### 8.129 Agent pods may keep their own runtime database (2026-12-16)
+### 8.129 External MCP OAuth (2026-12-09)
+
+An external Streamable HTTP entry can use `auth_mode: oauth` with
+`settings.oauth.flow` set to `authorization_code` or `id_jag`. The chat shows
+the personal connection controls for the MCP servers selected by the managed
+agent. The same agent admission rules govern connection setup and execution.
+
+The runtime owns the HTTPS callback and stores encrypted credentials in the
+runtime database. A connection binds the verified person to the catalog entry,
+issuer, client and resource URL. Enterprise routes share a workforce assertion
+per person and client, then exchange ID-JAG for a distinct bearer for each
+resource. Tool discovery and calls use the same resource-bound HTTP auth.
+Unavailable OAuth servers are omitted from discovery while independently
+authorized tools stay available. First-party delegation remains the authority
+for the run lifetime.
+
+### 8.130 PowerPoint image library preparation (2026-12-15)
+
+The PowerPoint builder uses the existing preparation service. The platform
+template and image library have separate active and candidate selections.
+An agent save declares both selected slots in one preparation. The worker
+writes an image catalogue and bounded packs. Unusable optional agent images
+produce a diagnostic catalogue while the template can still become ready.
+A failed platform candidate can publish its report without replacing the
+active library. A worker can accept the previous rules version when it still
+understands its inputs.
+
+The managed turn reads the effective catalogue and only the packs that hold
+the requested images. When a slide with only pictures and an optional title
+does not fit, the builder can continue it on up to six compatible slides in
+image order. The deck's stored plan records its published workspace
+path and the hashes of its library images. A targeted edit recovers those
+images from the published deck if the effective library has changed.
+
+### 8.131 External MCP OAuth discovery (2026-12-19)
+
+For `auth_mode: oauth` on a Streamable HTTP URL, omitting `settings.oauth`
+selects authorization code with PKCE. The runtime validates resource metadata
+and resolves one issuer. It uses a configured client first, then an HTTPS
+Client ID Metadata Document (CIMD), then public Dynamic Client Registration
+(DCR). ID-JAG keeps its explicit confidential registration.
+
+Automatic grants bind the runtime callback base as well as the person and
+resource. The encrypted pending state fixes the issuer, client and redirect
+URI. Issuers without response `iss` support use issuer-specific redirect URIs.
+The same client is used on refresh. Replicas share public registrations under
+a bounded SQL lease. Each user keeps an independent grant. See the
+[operator guide](../ops/migrations/mcp-oauth-discovery.md).
+
+### 8.132 Agent pods may keep their own runtime database (2026-12-16)
 
 `AgentPodConfig.storage.control_plane_database` names the Control Plane
 database on the `storage.postgres` server. When set, the pod lifespan builds a

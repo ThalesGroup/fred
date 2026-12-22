@@ -12,31 +12,44 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useMemo } from "react";
+import { useCallback, useId, useMemo } from "react";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import Icon from "@shared/atoms/Icon/Icon";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { HitlAnswerSummary } from "@rework/utils/hitlAnswerSummary";
-import { documentReadTraceSteps } from "@rework/utils/toolDetailProjection";
-import type { TraceRow, TraceSummary } from "../../../../utils/traceUtils";
+import type { ContentPreparation } from "@rework/types/thread";
+import { documentReadTraceSteps, type DocumentReadTraceStep } from "@rework/utils/toolDetailProjection";
+import { activitySummaryLabel } from "@rework/utils/toolActivitySummary";
+import type { TraceEntry, TraceRow, TraceSummary } from "../../../../utils/traceUtils";
 import {
+  entryLabel,
   formatLatencyMs,
   groupTraceEntries,
+  latestReasoningPreview,
+  isReasoningEntry,
+  toolActivityRuns,
   skillLoadOf,
+  statusForEntry,
   traceEntryKey,
   traceRows,
   traceSummary,
   toolCallId,
+  toolStatusKey,
 } from "../../../../utils/traceUtils";
 import { useTraceExpansion } from "../../../../core/hooks/useTraceExpansion";
 import { ReasoningRow } from "./ReasoningRow/ReasoningRow";
 import { TraceEntryRow } from "./TraceEntryRow/TraceEntryRow";
+import { ToolActivityIcon, ToolActivityLabel } from "./ToolActivityLabel";
+import { ToolActionIcon, ToolTraceIcon } from "./ToolTraceIcon";
+import { useTraceDrawer } from "./traceDrawerContext";
+import { useTraceRowFocusReturn } from "./useTraceRowFocusReturn";
 import styles from "./ThoughtTrace.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 interface ThoughtTraceProps {
   messages: ChatMessage[];
-  // False while the turn is still streaming; the trace auto-collapses once true.
+  // False while the turn is streaming. Approval pauses can end the stream.
   done?: boolean;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
@@ -45,21 +58,18 @@ interface ThoughtTraceProps {
   selectedEntryKey?: string;
   alwaysExpanded?: boolean;
   partialHistory?: boolean;
+  /** The managed chat presents tools in a flat list, with reasoning in its side panel. */
+  activityMode?: boolean;
+  turnOpen?: boolean;
+  keepReasoningPreview?: boolean;
+  replyTextVisible?: boolean;
+  preparingContent?: ContentPreparation;
+  showInitialSkillPins?: boolean;
+  showActivityTourAnchor?: boolean;
+  getDocumentReadSteps?: () => ReadonlyMap<string, DocumentReadTraceStep>;
 }
 
-/**
- * Header text: "Reasoning 16.4s · 4 tools".
- *
- * Built from {@link traceSummary} rather than the old `thoughtSummaryLabel`,
- * which announced "Thought for 856ms" — the sum of *tool* latencies — directly
- * above a reasoning row reading 16.4s (#2172).
- */
-function useSummaryLabel(summary: TraceSummary): string {
-  const { t } = useTranslation();
-
-  if (summary.awaitingConfirmation) return t("rework.chatTrace.awaitingConfirmation");
-  if (summary.running) return t("rework.chatTrace.thinking");
-
+function formatReplayMetrics(summary: TraceSummary, t: TFunction): string {
   const parts: string[] = [];
   if (summary.reasoningMs !== null) {
     parts.push(t("rework.chatTrace.summaryReasoning", { duration: formatLatencyMs(summary.reasoningMs) }));
@@ -69,7 +79,7 @@ function useSummaryLabel(summary: TraceSummary): string {
     if (summary.reasoningMs === null && summary.toolMs > 0) parts.push(formatLatencyMs(summary.toolMs));
   }
 
-  return parts.length > 0 ? parts.join(" · ") : t("rework.chatTrace.details");
+  return parts.join(" · ");
 }
 
 /** Stable empty identity, so the collapsed memo never yields a new array. */
@@ -84,109 +94,291 @@ export function ThoughtTrace({
   selectedEntryKey,
   alwaysExpanded = false,
   partialHistory = false,
+  activityMode = false,
+  turnOpen,
+  keepReasoningPreview = false,
+  replyTextVisible = false,
+  preparingContent,
+  showInitialSkillPins = true,
+  showActivityTourAnchor = true,
+  getDocumentReadSteps,
 }: ThoughtTraceProps) {
-  const { t } = useTranslation();
-  // Memoized: this fold runs on every streamed delta, and the page re-renders
-  // for reasons of its own on top of that.
+  const { t, i18n } = useTranslation();
+  const { openTrace, reasoningScope } = useTraceDrawer();
   const entries = useMemo(() => groupTraceEntries(messages), [messages]);
   const initialSkillCount = useMemo(() => {
+    if (!showInitialSkillPins) return 0;
     const nextActivity = entries.findIndex((entry) => {
       const load = entry.kind === "solo" ? skillLoadOf(entry.message) : null;
       return !load || load.origin !== "user" || load.child;
     });
     return nextActivity < 0 ? entries.length : nextActivity;
-  }, [entries]);
-  const initialSkills = useMemo(() => traceRows(entries.slice(0, initialSkillCount)), [entries, initialSkillCount]);
-  const summary = useMemo(() => traceSummary(entries, pendingToolCallIds), [entries, pendingToolCallIds]);
-  const label = useSummaryLabel(summary);
-  const { expanded: userExpanded, toggle } = useTraceExpansion(done, searchMatchCall?.key);
+  }, [entries, showInitialSkillPins]);
+  const initialSkills = useMemo(() => entries.slice(0, initialSkillCount), [entries, initialSkillCount]);
+  const activityEntries = useMemo(
+    () => entries.slice(initialSkillCount).filter((entry) => !activityMode || !isReasoningEntry(entry)),
+    [entries, initialSkillCount, activityMode],
+  );
+  const firstReasoning = activityMode ? entries.find(isReasoningEntry) : undefined;
+  const replaySummary = useMemo(
+    () => (activityMode ? null : traceSummary(entries, pendingToolCallIds)),
+    [activityMode, entries, pendingToolCallIds],
+  );
+  const awaitingConfirmation =
+    replaySummary?.awaitingConfirmation ??
+    Boolean(
+      pendingToolCallIds?.length &&
+        entries.some((entry) => statusForEntry(entry, pendingToolCallIds) === "awaiting_confirmation"),
+    );
+  const activeTurn = turnOpen ?? (!done || awaitingConfirmation);
+  const toolRuns = useMemo(
+    () => (activityMode && activeTurn ? toolActivityRuns(messages, pendingToolCallIds) : undefined),
+    [messages, pendingToolCallIds, activityMode, activeTurn],
+  );
+  const hasRunningCalls = Boolean(toolRuns?.runningCallStarts.size);
+  const running = replaySummary?.running ?? (!done || hasRunningCalls);
+  const showLiveActivity = activityMode && activeTurn && running && !awaitingConfirmation;
+  const preparing = showLiveActivity && !hasRunningCalls && !pendingToolCallIds?.length ? preparingContent : undefined;
+  const liveRun = showLiveActivity && !preparing ? toolRuns?.header : undefined;
+  const animateActivity =
+    showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
+  const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
+  const label = useMemo(() => {
+    if (awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
+    if (preparing) {
+      if (preparing.format === "diagram") return t("rework.chatTrace.preparingDiagram");
+      return preparing.format
+        ? t("rework.chatTrace.preparingFormat", { format: preparing.format })
+        : t("rework.chatTrace.preparingContent");
+    }
+    if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
+    if (running && !replyTextVisible) return t("rework.chatTrace.thinking");
+    if (replaySummary) return formatReplayMetrics(replaySummary, t) || t("rework.chatTrace.details");
+    return activitySummaryLabel(entries.slice(initialSkillCount), t, locale);
+  }, [
+    awaitingConfirmation,
+    replaySummary,
+    preparing,
+    liveRun,
+    running,
+    replyTextVisible,
+    entries,
+    initialSkillCount,
+    locale,
+    t,
+  ]);
+  const traceId = useId();
+  const labelId = `${traceId}-label`;
+  const detailsId = `${traceId}-details`;
+  const disclosureId = `${traceId}-disclosure`;
+  const reasoningId = `${traceId}-reasoning`;
+  const { expanded: userExpanded, toggle } = useTraceExpansion(searchMatchCall?.key);
   const expanded = alwaysExpanded || userExpanded;
-  // Only when open. `toThreadMessages` rebuilds every exchange's traceMessages
-  // array on each streamed frame, so this memo is invalidated for the WHOLE
-  // conversation on every token — and traceRows flattens markdown. Behind the
-  // toggle, a long history's collapsed traces cost nothing per token.
-  const rows = useMemo(
-    () => (expanded ? traceRows(entries).slice(initialSkillCount) : EMPTY_ROWS),
-    [entries, expanded, initialSkillCount],
+  const reasoningOnly = firstReasoning && activityEntries.length === 0;
+  // Late parallel results can animate an earlier activity. Only the current one owns the preview.
+  const showReasoningPreview =
+    activityMode &&
+    (!done || awaitingConfirmation || (keepReasoningPreview && reasoningOnly)) &&
+    !(reasoningScope && entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
+  const latestReasoning = useMemo(
+    () => (showReasoningPreview ? latestReasoningPreview(entries, initialSkillCount) : undefined),
+    [entries, initialSkillCount, showReasoningPreview],
+  );
+  // The replay keeps its numbered timeline. Only an opened replay needs semantic preview reduction.
+  const rows = useMemo<TraceRow[]>(
+    () => (!activityMode && expanded ? traceRows(entries).slice(initialSkillCount) : EMPTY_ROWS),
+    [entries, expanded, activityMode, initialSkillCount],
   );
   const readSteps = useMemo(
-    () => (expanded ? documentReadTraceSteps(entries, partialHistory) : undefined),
-    [entries, expanded, partialHistory],
+    () => (expanded ? (getDocumentReadSteps?.() ?? documentReadTraceSteps(entries, partialHistory)) : undefined),
+    [entries, expanded, partialHistory, getDocumentReadSteps],
   );
-  const hasActivities = entries.length > initialSkillCount;
+  const showHeader = activityEntries.length > 0 || (activityMode && running && !replyTextVisible);
+  const canExpand = activityEntries.length > 0 && !alwaysExpanded;
+  const standalonePreparation = preparing && !canExpand;
+  const rememberFocus = useTraceRowFocusReturn(disclosureId, reasoningId);
+  const trackPreviewFocus = useCallback(
+    (row: HTMLButtonElement | null) => {
+      if (row) return () => rememberFocus(row);
+    },
+    [rememberFocus],
+  );
 
-  if (entries.length === 0) return null;
+  if (entries.length === 0 && !showHeader) return null;
 
-  const summaryText = (
-    <span className={`${styles.summary} ${summary.running ? styles.summaryStreaming : ""}`}>{label}</span>
+  const renderEntry = (entry: TraceEntry, index?: number | null) => {
+    const callId = entry.kind === "combo" ? toolCallId(entry.call) : undefined;
+    const toolActivity =
+      activityMode &&
+      entry.kind === "combo" &&
+      activeTurn &&
+      !pendingToolCallIds?.length &&
+      toolStatusKey(entry, activeTurn, pendingToolCallIds) === "running"
+        ? {
+            runStartedAt: toolRuns?.runningCallStarts.get(toolCallId(entry.call)) ?? entry.call.timestamp,
+            attemptStartedAt: entry.call.timestamp,
+            depth: 1 as const,
+          }
+        : undefined;
+    return (
+      <TraceEntryRow
+        key={traceEntryKey(entry)}
+        entry={entry}
+        index={index}
+        presentation={activityMode ? "flat" : "timeline"}
+        turnOpen={activeTurn}
+        documentReadStep={callId ? readSteps?.get(callId) : undefined}
+        selected={traceEntryKey(entry) === selectedEntryKey}
+        pendingToolCallIds={pendingToolCallIds}
+        searchMatch={callId !== undefined && callId === searchMatchCall?.callId}
+        hitlAnswerSummary={callId === undefined ? undefined : hitlAnswerSummariesByCallId?.[callId]}
+        toolActivity={toolActivity}
+        focusReturnId={activityMode ? (canExpand ? disclosureId : firstReasoning ? reasoningId : undefined) : undefined}
+        onRowDetached={activityMode ? rememberFocus : undefined}
+      />
+    );
+  };
+
+  const liveRunId = liveRun ? toolCallId(liveRun.firstCall) : undefined;
+  const liveIcon = liveRun ? (
+    <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} />
+  ) : (
+    <ToolActionIcon type="edit" />
+  );
+  const summaryMotion = { label, runStartedAt: liveRun?.firstCall.timestamp, depth: 0 as const };
+  const completedTools =
+    activityMode &&
+    !running &&
+    !awaitingConfirmation &&
+    activityEntries.some((entry) => entry.kind === "combo" || skillLoadOf(entry.message));
+  const summaryText =
+    liveRun || preparing ? (
+      <span key={liveRunId ?? label} className={styles.liveTool} data-tool-run-id={liveRunId}>
+        <span className={standalonePreparation ? styles.leadingIcon : styles.toolIcon}>
+          {animateActivity ? <ToolActivityIcon {...summaryMotion}>{liveIcon}</ToolActivityIcon> : liveIcon}
+        </span>
+        {animateActivity ? (
+          <ToolActivityLabel className={styles.summary} {...summaryMotion} />
+        ) : (
+          <span className={styles.summary} aria-hidden="true">
+            {label}
+          </span>
+        )}
+      </span>
+    ) : animateActivity ? (
+      <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
+    ) : (
+      <span
+        className={`${styles.summary} ${completedTools ? styles.completedTools : ""} ${replaySummary?.running ? styles.summaryStreaming : ""}`}
+        aria-hidden={activityMode || undefined}
+      >
+        {label}
+      </span>
+    );
+  const headerContent = (
+    <>
+      {(canExpand || (activityMode && !alwaysExpanded && !preparing)) && (
+        <span className={styles.leadingIcon} aria-hidden="true">
+          {canExpand && <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />}
+        </span>
+      )}
+      {summaryText}
+    </>
+  );
+  const reasoningLabel = t("rework.chatTrace.openActivityReasoning");
+  const reasoningAction = firstReasoning && (
+    <button
+      ref={trackPreviewFocus}
+      id={reasoningOnly ? disclosureId : reasoningId}
+      type="button"
+      className={`${styles.toggle} ${styles.reasoningAction}`}
+      aria-label={reasoningLabel}
+      data-tour={reasoningOnly ? TOUR_ANCHORS.chatTrace : undefined}
+      data-focus-return-id={reasoningOnly || canExpand ? disclosureId : undefined}
+      onClick={() => openTrace(firstReasoning)}
+    >
+      <Icon category="outlined" type="notes" />
+      {reasoningLabel}
+    </button>
   );
 
   return (
     <div
       className={styles.root}
       aria-label={t("rework.chatTrace.ariaLabel")}
-      data-tour={hasActivities && !alwaysExpanded ? TOUR_ANCHORS.chatTraceActivity : undefined}
+      data-tour={showActivityTourAnchor && (canExpand || firstReasoning) ? TOUR_ANCHORS.chatTraceActivity : undefined}
     >
       {initialSkills.length > 0 && (
         <div className={styles.body}>
-          {initialSkills.map(({ entry, index }) => (
-            <TraceEntryRow
-              key={traceEntryKey(entry)}
-              entry={entry}
-              index={index}
-              selected={traceEntryKey(entry) === selectedEntryKey}
-            />
-          ))}
+          {initialSkills.map((entry, index) => renderEntry(entry, activityMode ? undefined : index + 1))}
         </div>
       )}
-      {hasActivities &&
-        (alwaysExpanded ? (
-          <div className={styles.header}>{summaryText}</div>
-        ) : (
-          <button
-            type="button"
-            className={`${styles.header} ${styles.toggle}`}
-            onClick={toggle}
-            aria-expanded={expanded}
-            data-tour={TOUR_ANCHORS.chatTrace}
-            title={t(expanded ? "rework.chatTrace.hide" : "rework.chatTrace.show")}
-          >
-            <span className={styles.chevron} aria-hidden="true">
-              <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
-            </span>
-            {summaryText}
-          </button>
-        ))}
-
-      {/* One sequence, in the order the turn actually unfolded: reasoning and
-          tool steps alternate rather than being stacked into two lanes. */}
-      {expanded && hasActivities && (
-        <div className={styles.body}>
-          {rows.map(({ entry, lane, index, reasoningText, restated }) =>
-            lane === "reasoning" ? (
-              <ReasoningRow
-                key={traceEntryKey(entry)}
-                entry={entry}
-                text={reasoningText ?? ""}
-                restated={restated}
-                selected={traceEntryKey(entry) === selectedEntryKey}
-              />
-            ) : (
-              <TraceEntryRow
-                key={traceEntryKey(entry)}
-                entry={entry}
-                index={index}
-                documentReadStep={readSteps?.get(entry)}
-                selected={traceEntryKey(entry) === selectedEntryKey}
-                pendingToolCallIds={pendingToolCallIds}
-                searchMatch={entry.kind === "combo" && toolCallId(entry.call) === searchMatchCall?.callId}
-                hitlAnswerSummary={
-                  entry.kind === "combo" ? hitlAnswerSummariesByCallId?.[toolCallId(entry.call)] : undefined
-                }
-              />
-            ),
+      {showHeader && (
+        <div className={activityMode ? styles.activityHeader : undefined}>
+          {canExpand ? (
+            <button
+              id={disclosureId}
+              type="button"
+              className={`${styles.header} ${styles.toggle}`}
+              onClick={toggle}
+              aria-expanded={expanded}
+              aria-controls={detailsId}
+              aria-labelledby={activityMode ? labelId : undefined}
+              data-tour={TOUR_ANCHORS.chatTrace}
+              title={t(
+                activityMode
+                  ? expanded
+                    ? "rework.chatTrace.hideTools"
+                    : "rework.chatTrace.showTools"
+                  : expanded
+                    ? "rework.chatTrace.hide"
+                    : "rework.chatTrace.show",
+              )}
+            >
+              {headerContent}
+            </button>
+          ) : (
+            <div className={styles.header}>{headerContent}</div>
           )}
         </div>
+      )}
+      {showHeader && activityMode && (
+        <span id={labelId} className={styles.visuallyHidden} aria-live="polite" aria-atomic="true">
+          {label}
+        </span>
+      )}
+      {reasoningOnly && !latestReasoning && reasoningAction}
+      {activityEntries.length > 0 && (
+        <div id={detailsId} className={styles.body} hidden={!expanded}>
+          {expanded && reasoningAction}
+          {activityMode
+            ? expanded && activityEntries.map((entry) => renderEntry(entry))
+            : rows.map(({ entry, lane, index, reasoningText, restated }) =>
+                lane === "reasoning" ? (
+                  <ReasoningRow
+                    key={traceEntryKey(entry)}
+                    entry={entry}
+                    text={reasoningText ?? ""}
+                    restated={restated}
+                    selected={traceEntryKey(entry) === selectedEntryKey}
+                  />
+                ) : (
+                  renderEntry(entry, index)
+                ),
+              )}
+        </div>
+      )}
+      {latestReasoning && (
+        <ReasoningRow
+          ref={trackPreviewFocus}
+          standaloneId={reasoningOnly ? disclosureId : undefined}
+          entry={latestReasoning.entry}
+          text={latestReasoning.reasoningText ?? ""}
+          restated={false}
+          focusReturnId={reasoningOnly || !expanded ? disclosureId : reasoningId}
+          selected={traceEntryKey(latestReasoning.entry) === selectedEntryKey}
+          preview
+        />
       )}
     </div>
   );

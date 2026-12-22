@@ -404,6 +404,10 @@ class Repo:
             )
             require(self.ancestor(explicit), "Baseline must be an ancestor of HEAD")
             return explicit
+        return self.latest_baseline(target)
+
+    def latest_baseline(self, target=None, reviewed=None):
+        """Only let a guide disambiguate tags on the nearest stable commit."""
         tags = {}
         for tag in self.git(
             "tag", "--merged", self.head, "--list", "code/v*"
@@ -414,6 +418,12 @@ class Repo:
             tags.setdefault(self.resolve(tag), []).append(tag)
         for commit in self.git("rev-list", "--first-parent", self.head).splitlines():
             if commit in tags:
+                if reviewed is not None:
+                    require(
+                        reviewed in tags[commit],
+                        "Package baseline must match the previous stable release",
+                    )
+                    return reviewed
                 require(
                     len(tags[commit]) == 1,
                     "Multiple stable release tags on baseline commit; supply --base",
@@ -728,7 +738,9 @@ def verify_pair(repo, target, attempts=1, delay=5):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("check-pr", "plan", "generate", "verify"))
+    parser.add_argument(
+        "command", choices=("check-pr", "plan", "generate", "verify", "baseline")
+    )
     parser.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--worktree", action="store_true")
@@ -747,11 +759,14 @@ def main(argv=None):
         if args.command in ("generate", "verify"):
             require(args.version, "generate/verify requires --version")
         base = args.base
-        if args.command == "verify" and base is None:
+        if args.command in ("verify", "baseline") and args.version and base is None:
             saved = repo.read(f"{repo.releases_dir}/v{args.version}/migration.md")
             match = re.search(r"^Upgrade from: `(code/v[^`]+)`$", saved, re.M)
             require(match is not None, "Guide is missing its release baseline")
             base = match[1]
+        if args.command == "baseline":
+            print(repo.latest_baseline(args.version, reviewed=base))
+            return 0
         plan, notes = release_plan(repo, base, args.version)
         print(json.dumps(plan, indent=2))
         require(

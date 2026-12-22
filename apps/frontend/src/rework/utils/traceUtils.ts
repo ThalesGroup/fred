@@ -284,10 +284,13 @@ const TOOL_LABEL_KEY_BY_NAME = new Map(
   ),
 );
 
+export function toolLabelSlug(rawName: string): string {
+  return toolSlug(rawName).replace(/^(geo|chart|knowledge|traces)\./, "$1_");
+}
+
 function knownToolLabelKey(rawName: string): string | null {
   if (rawName.startsWith("mcp__") && !rawName.startsWith("mcp__knowledge_flow__")) return null;
-  const slug = toolSlug(rawName).replace(/^(geo|chart|knowledge|traces)\./, "$1_");
-  return TOOL_LABEL_KEY_BY_NAME.get(slug) ?? null;
+  return TOOL_LABEL_KEY_BY_NAME.get(toolLabelSlug(rawName)) ?? null;
 }
 
 // Action verb stems → gerund display form.
@@ -681,12 +684,20 @@ export function traceEntryKey(entry: TraceEntry): string {
   return id ? `thought:${id}` : `msg:${msg.exchange_id}:${msg.rank}`;
 }
 
-// Re-resolve a previously-selected entry from the current messages (null if gone).
-export function findTraceEntry(messages: ChatMessage[], key: string): TraceEntry | null {
-  for (const entry of groupTraceEntries(messages)) {
-    if (traceEntryKey(entry) === key) return entry;
-  }
-  return null;
+export interface TraceSelection {
+  exchangeId: string;
+  entryKey: string;
+}
+
+export function traceSelection(entry: TraceEntry): TraceSelection {
+  const message = entry.kind === "combo" ? entry.call : entry.message;
+  return { exchangeId: message.exchange_id, entryKey: traceEntryKey(entry) };
+}
+
+// A provider may reuse call IDs in later exchanges. Scope before pairing the results.
+export function findTraceEntry(messages: ChatMessage[], selection: TraceSelection): TraceEntry | null {
+  const exchange = messages.filter((message) => message.exchange_id === selection.exchangeId);
+  return groupTraceEntries(exchange).find((entry) => traceEntryKey(entry) === selection.entryKey) ?? null;
 }
 
 // Primary label shown in the row (channel-based)
@@ -812,6 +823,69 @@ export function isCancelledByUser(entry: TraceEntry): boolean {
   if (entry.kind !== "combo" || !entry.result) return false;
   const extras = entry.result.metadata?.extras as { cancelled_by_user?: boolean } | undefined;
   return extras?.cancelled_by_user === true;
+}
+
+export function toolStatusKey(
+  entry: ToolEntry,
+  turnOpen: boolean,
+  pendingToolCallIds?: readonly string[] | null,
+):
+  | "success"
+  | "failure"
+  | "running"
+  | "awaitingConfirmation"
+  | "cancelled"
+  | "interrupted"
+  | "unavailable"
+  | "unknown" {
+  if (isCancelledByUser(entry)) return "cancelled";
+  const status = statusForEntry(entry, pendingToolCallIds);
+  if (status === "unavailable") return inactiveHitlStatus(entry) ?? "unavailable";
+  if (status === "awaiting_confirmation") return "awaitingConfirmation";
+  if (status === "ok") return "success";
+  if (status === "error") return "failure";
+  return turnOpen ? "running" : "interrupted";
+}
+
+type ToolRunCall = { call: ChatMessage; firstCall: ChatMessage };
+
+// Use the latest active call for the label, and the first call for stable timing across retries.
+export function toolActivityRuns(
+  messages: readonly ChatMessage[],
+  pendingToolCallIds?: readonly string[] | null,
+): { header: ToolRunCall; runningCallStarts: ReadonlyMap<string, string> } | undefined {
+  const seenCallIds = new Set<string>();
+  const results = new Map<string, ChatMessage>();
+  let firstCall: ChatMessage | undefined;
+  const calls: ToolRunCall[] = [];
+  for (const message of messages) {
+    if (isToolResult(message)) {
+      results.set(toolResultId(message), message);
+      continue;
+    }
+    if (!isToolCall(message)) continue;
+    const id = toolCallId(message);
+    if (!id || seenCallIds.has(id)) continue;
+    seenCallIds.add(id);
+    const name = toolName(message);
+    if (!firstCall || !name || name !== toolName(firstCall)) {
+      firstCall = message;
+    }
+    calls.push({ call: message, firstCall });
+  }
+  const latest = calls[calls.length - 1];
+  if (!latest) return undefined;
+  let latestRunning: ToolRunCall | undefined;
+  const runningCallStarts = new Map<string, string>();
+  for (const run of calls) {
+    const callId = toolCallId(run.call);
+    const entry: ToolEntry = { kind: "combo", call: run.call, result: results.get(callId) };
+    if (toolStatusKey(entry, true, pendingToolCallIds) === "running") {
+      latestRunning = run;
+      runningCallStarts.set(callId, run.firstCall.timestamp);
+    }
+  }
+  return { header: latestRunning ?? latest, runningCallStarts };
 }
 
 // A "tool_use" thought is a synthetic bookkeeping block the runtime opens/closes
@@ -1323,29 +1397,57 @@ function isStepEntry(entry: TraceEntry): boolean {
   return entry.kind === "combo" || entry.message.channel === "tool_result" || skillLoadOf(entry.message) !== null;
 }
 
-function isReasoningEntry(entry: TraceEntry): boolean {
+type ReasoningEntry = { kind: "solo"; message: ChatMessage & { channel: "thought" | "plan" | "observation" } };
+
+export function isReasoningEntry(entry: TraceEntry): entry is ReasoningEntry {
   if (entry.kind !== "solo") return false;
   const channel = entry.message.channel;
   return channel === "thought" || channel === "plan" || channel === "observation";
 }
 
-// Flattened preview and segments, keyed on the message object itself.
-//
-// `toThreadMessages` rebuilds every exchange's `traceMessages` array on each SSE
-// frame, so this fold re-runs for every OPEN trace in the conversation on every
-// token — and a turn that streamed in this session stays open. The message
-// objects inside those arrays are the same ones, though: only the block still
-// streaming is rebuilt, and it is the only one that misses.
-type ReasoningText = { markdown: string; preview: string; segments: ReasoningSegment[] };
+// Cache by message identity so only changing blocks are flattened again.
+type ReasoningText = { markdown: string; preview: string; segments?: ReasoningSegment[] };
 const reasoningTextCache = new WeakMap<ChatMessage, ReasoningText>();
 
 function reasoningTextFor(message: ChatMessage): ReasoningText {
   const cached = reasoningTextCache.get(message);
   if (cached) return cached;
   const markdown = textOf(message);
-  const computed = { markdown, preview: plainPreviewText(markdown), segments: reasoningSegments(markdown) };
+  const computed = { markdown, preview: plainPreviewText(markdown) };
   reasoningTextCache.set(message, computed);
   return computed;
+}
+
+// Only the expanded trace and code-only previews need semantic segments.
+function segmentsForReasoning(text: ReasoningText): ReasoningSegment[] {
+  return (text.segments ??= reasoningSegments(text.markdown));
+}
+
+function reasoningCodePreview(segments: ReasoningSegment[]): string {
+  return segments.find((segment) => segment.code)?.text.split("\n")[0] ?? "";
+}
+
+export function reasoningPreviewForEntry(entry: TraceEntry): string {
+  if (entry.kind !== "solo") return "";
+  const text = reasoningTextFor(entry.message);
+  return text.preview || reasoningCodePreview(segmentsForReasoning(text));
+}
+
+export function latestReasoningPreview(
+  entries: readonly TraceEntry[],
+  startIndex: number,
+): Pick<TraceRow, "entry" | "reasoningText"> | undefined {
+  for (let index = entries.length - 1; index >= startIndex; index--) {
+    const entry = entries[index];
+    if (entry.kind !== "solo" || !isReasoningEntry(entry)) continue;
+    const reasoningText = reasoningPreviewForEntry(entry);
+    const { title, conclusion } = thoughtExtras(entry.message);
+    // Keep the last readable block until the next thought receives content.
+    if (reasoningText || conclusion || (title && sourceForEntry(entry) !== "model_native")) {
+      return { entry, reasoningText };
+    }
+  }
+  return undefined;
 }
 
 // How many leading segments of a block were already said, valid while the blocks
@@ -1405,7 +1507,9 @@ export function traceRows(entries: TraceEntry[]): TraceRow[] {
 
   return entries.map((entry) => {
     if (isReasoningEntry(entry) && entry.kind === "solo") {
-      const { markdown, preview, segments } = reasoningTextFor(entry.message);
+      const text = reasoningTextFor(entry.message);
+      const { markdown, preview } = text;
+      const segments = segmentsForReasoning(text);
       const streaming = statusForEntry(entry) === "streaming";
       const lead = restatedLead(entry.message, segments, earlier, said, streaming);
       said.push(...segments);
@@ -1421,7 +1525,7 @@ export function traceRows(entries: TraceEntry[]): TraceRow[] {
               .map((segment) => segment.text)
               .join(" ");
       // A block whose only new part is code previews the code's first line, not an empty row.
-      const reasoningText = prose || (rest.find((segment) => segment.code)?.text.split("\n")[0] ?? "");
+      const reasoningText = prose || reasoningCodePreview(rest);
       // A block still streaming may yet add something, so it is not called a restatement.
       return {
         entry,

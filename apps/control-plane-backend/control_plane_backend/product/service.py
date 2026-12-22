@@ -390,6 +390,7 @@ _PLATFORM_ROLE_CHECKS: dict[PlatformRoleRelation, OrganizationPermission] = {
     PlatformRoleRelation.FEATURE_MANAGER: OrganizationPermission.IS_FEATURE_MANAGER,
     PlatformRoleRelation.PROMPT_EDITOR: OrganizationPermission.IS_PROMPT_EDITOR,
     PlatformRoleRelation.TRACE_READER: OrganizationPermission.CAN_MANAGE_CONVERSATION_TRACES,
+    PlatformRoleRelation.COMPLIANCE_OFFICER: OrganizationPermission.CAN_EXPORT_COMPLIANCE,
 }
 
 
@@ -464,6 +465,7 @@ async def build_frontend_bootstrap(
             deps.configuration.app.team_admin_charter_version is not None
         ),
         kpi_analytics_available=deps.get_kpi_store() is not None,
+        compliance_export_available=deps.team_dependencies.rebac.enabled,
         feature_flags=deps.configuration.platform.frontend.feature_flags,
         permissions=permissions,
         upload_warning=deps.configuration.platform.frontend.upload_warning,
@@ -618,6 +620,14 @@ async def _fetch_runtime_templates(
 async def _fetch_runtime_templates_uncached(
     base_url: str, include_non_public: bool = False
 ) -> list[_RuntimeTemplatePayload]:
+    payload = await fetch_runtime_template_catalog(base_url, include_non_public)
+    return [_RuntimeTemplatePayload.model_validate(item) for item in payload]
+
+
+async def fetch_runtime_template_catalog(
+    base_url: str, include_non_public: bool = False
+) -> list[dict[str, Any]]:
+    """Fetch the wire catalog for consumers that need different template fields."""
     url = f"{base_url.rstrip('/')}/agents/templates"
     params = {"include_non_public": "true"} if include_non_public else None
     try:
@@ -639,7 +649,11 @@ async def _fetch_runtime_templates_uncached(
             http_status=503,
         ) from exc
     payload = response.json()
-    return [_RuntimeTemplatePayload.model_validate(item) for item in payload]
+    if not isinstance(payload, list):
+        raise EnrollmentError(
+            "The agent runtime returned an invalid template catalog.", http_status=502
+        )
+    return payload
 
 
 async def _refresh_tuning_contract_from_runtime(

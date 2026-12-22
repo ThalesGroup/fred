@@ -1,6 +1,44 @@
 import { pptBuilderCapabilityApi as api } from "./pptBuilderCapabilityApi";
 const injectedRtkApi = api.injectEndpoints({
   endpoints: (build) => ({
+    getPptBuilderImagesAvailable: build.query<
+      GetPptBuilderImagesAvailableApiResponse,
+      GetPptBuilderImagesAvailableApiArg
+    >({
+      query: () => ({ url: `/images/available` }),
+    }),
+    getPptBuilderPlatformImages: build.query<GetPptBuilderPlatformImagesApiResponse, GetPptBuilderPlatformImagesApiArg>(
+      {
+        query: () => ({ url: `/platform/images` }),
+      },
+    ),
+    putPptBuilderPlatformImages: build.mutation<
+      PutPptBuilderPlatformImagesApiResponse,
+      PutPptBuilderPlatformImagesApiArg
+    >({
+      query: (queryArg) => ({ url: `/platform/images`, method: "PUT", body: queryArg.bodyPutPptBuilderPlatformImages }),
+    }),
+    deletePptBuilderPlatformImages: build.mutation<
+      DeletePptBuilderPlatformImagesApiResponse,
+      DeletePptBuilderPlatformImagesApiArg
+    >({
+      query: (queryArg) => ({
+        url: `/platform/images`,
+        method: "DELETE",
+        params: {
+          preparation_id: queryArg.preparationId,
+          candidate: queryArg.candidate,
+        },
+      }),
+    }),
+    getPptBuilderAgentImages: build.query<GetPptBuilderAgentImagesApiResponse, GetPptBuilderAgentImagesApiArg>({
+      query: (queryArg) => ({
+        url: `/analysis/${queryArg.instanceId}/images`,
+        params: {
+          team_id: queryArg.teamId,
+        },
+      }),
+    }),
     getPptBuilderPlatform: build.query<GetPptBuilderPlatformApiResponse, GetPptBuilderPlatformApiArg>({
       query: () => ({ url: `/platform` }),
     }),
@@ -70,6 +108,27 @@ const injectedRtkApi = api.injectEndpoints({
   overrideExisting: false,
 });
 export { injectedRtkApi as pptBuilderCapabilityApi };
+export type GetPptBuilderImagesAvailableApiResponse = /** status 200 Successful Response */ ImagesAvailability;
+export type GetPptBuilderImagesAvailableApiArg = void;
+export type GetPptBuilderPlatformImagesApiResponse =
+  /** status 200 Successful Response */ PlatformImageLibrariesResponseRead;
+export type GetPptBuilderPlatformImagesApiArg = void;
+export type PutPptBuilderPlatformImagesApiResponse =
+  /** status 200 Successful Response */ PlatformImageLibrariesResponseRead;
+export type PutPptBuilderPlatformImagesApiArg = {
+  bodyPutPptBuilderPlatformImages: BodyPutPptBuilderPlatformImages;
+};
+export type DeletePptBuilderPlatformImagesApiResponse =
+  /** status 200 Successful Response */ PlatformImageLibrariesResponseRead;
+export type DeletePptBuilderPlatformImagesApiArg = {
+  preparationId: string;
+  candidate?: boolean;
+};
+export type GetPptBuilderAgentImagesApiResponse = /** status 200 Successful Response */ ImageLibraryResponseRead;
+export type GetPptBuilderAgentImagesApiArg = {
+  instanceId: string;
+  teamId: string;
+};
 export type GetPptBuilderPlatformApiResponse = /** status 200 Successful Response */ PlatformTemplateResponse;
 export type GetPptBuilderPlatformApiArg = void;
 export type GetPptBuilderPlatformPatternsApiResponse = /** status 200 Successful Response */ any;
@@ -102,6 +161,105 @@ export type GetPptBuilderAnalysisPatternsApiResponse = /** status 200 Successful
 export type GetPptBuilderAnalysisPatternsApiArg = {
   instanceId: string;
   teamId?: string | null;
+};
+export type ImagesAvailability = {
+  available: boolean;
+  max_upload_bytes?: number;
+};
+export type LibraryImage = {
+  /** Readable path without extension, e.g. pictos/securite. */
+  path: string;
+  /** Name of the image in the pack. */
+  member: string;
+  pack?: string;
+  sha256?: string | null;
+  /** The sanitised SVG in the pack, when rasterised. */
+  source?: string | null;
+  width: number;
+  height: number;
+  /** What the picture shows, written by vision. */
+  description?: string | null;
+  /** French and English search keywords. */
+  keywords?: string[];
+};
+export type LibraryImageRead = {
+  /** Readable path without extension, e.g. pictos/securite. */
+  path: string;
+  /** Name of the image in the pack. */
+  member: string;
+  pack?: string;
+  sha256?: string | null;
+  /** The sanitised SVG in the pack, when rasterised. */
+  source?: string | null;
+  width: number;
+  height: number;
+  /** What the picture shows, written by vision. */
+  description?: string | null;
+  /** French and English search keywords. */
+  keywords?: string[];
+  /** The value build_presentation takes to place this image. */
+  id: string;
+};
+export type RejectedImage = {
+  name: string;
+  /** Why, for the UI to translate. */
+  code?:
+    | (
+        | "unsupported_format"
+        | "too_many_images"
+        | "file_too_large"
+        | "library_too_large"
+        | "not_an_image"
+        | "unreadable"
+      )
+    | null;
+  /** The detail, in English. */
+  reason: string;
+};
+export type ImageLibraryResponse = {
+  images?: LibraryImage[];
+  rejected?: RejectedImage[];
+  rejected_count?: number;
+  /** The detail, in English. */
+  error?: string | null;
+  /** Why the whole library failed, for the UI to translate. */
+  error_code?: ("unreadable_zip" | "no_usable_image") | null;
+  preparation_id?: string | null;
+  state?: string | null;
+  filename?: string | null;
+};
+export type ImageLibraryResponseRead = {
+  images?: LibraryImageRead[];
+  rejected?: RejectedImage[];
+  rejected_count?: number;
+  /** The detail, in English. */
+  error?: string | null;
+  /** Why the whole library failed, for the UI to translate. */
+  error_code?: ("unreadable_zip" | "no_usable_image") | null;
+  preparation_id?: string | null;
+  state?: string | null;
+  filename?: string | null;
+};
+export type PlatformImageLibrariesResponse = {
+  active?: ImageLibraryResponse | null;
+  candidate?: ImageLibraryResponse | null;
+};
+export type PlatformImageLibrariesResponseRead = {
+  active?: ImageLibraryResponseRead | null;
+  candidate?: ImageLibraryResponseRead | null;
+};
+export type ValidationError = {
+  loc: (string | number)[];
+  msg: string;
+  type: string;
+  input?: any;
+  ctx?: object;
+};
+export type HttpValidationError = {
+  detail?: ValidationError[];
+};
+export type BodyPutPptBuilderPlatformImages = {
+  file: string;
 };
 export type AnalysisSummary = {
   patterns: number;
@@ -265,16 +423,6 @@ export type PlatformTemplateResponse = {
   replacement_filename?: string | null;
   use_vision?: boolean;
 };
-export type ValidationError = {
-  loc: (string | number)[];
-  msg: string;
-  type: string;
-  input?: any;
-  ctx?: object;
-};
-export type HttpValidationError = {
-  detail?: ValidationError[];
-};
 export type BodyPutPptBuilderPlatformTemplate = {
   file: string;
   use_vision?: boolean;
@@ -296,6 +444,14 @@ export type AnalyzeResult = {
   dropped_overrides?: string[];
 };
 export const {
+  useGetPptBuilderImagesAvailableQuery,
+  useLazyGetPptBuilderImagesAvailableQuery,
+  useGetPptBuilderPlatformImagesQuery,
+  useLazyGetPptBuilderPlatformImagesQuery,
+  usePutPptBuilderPlatformImagesMutation,
+  useDeletePptBuilderPlatformImagesMutation,
+  useGetPptBuilderAgentImagesQuery,
+  useLazyGetPptBuilderAgentImagesQuery,
   useGetPptBuilderPlatformQuery,
   useLazyGetPptBuilderPlatformQuery,
   useGetPptBuilderPlatformPatternsQuery,

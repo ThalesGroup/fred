@@ -71,11 +71,14 @@
   color: var(--on-error-container);
 }
 
-.statusBadge[data-status="running"] {
+.statusBadge[data-status="running"],
+.statusBadge[data-status="awaitingConfirmation"] {
   background: var(--warning-container);
   color: var(--on-warning-container);
 }
 
+.statusBadge[data-status="cancelled"],
+.statusBadge[data-status="interrupted"],
 .statusBadge[data-status="unavailable"],
 .statusBadge[data-status="unknown"] {
   background: var(--surface-container-highest);

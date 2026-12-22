@@ -5,12 +5,17 @@ description: Add or update a guided tutorial in Fred's frontend. Use for tours s
 
 # Add or update a guided tour
 
+Follow the [guided tutorial workflow](../../../AGENTS.md#guided-tutorials).
+Ask the developer once per branch whether they want a new tour if they have
+yet to decide. Create a new tour only when they opt in. Continue feature work
+and maintain affected tours while the decision is pending.
+
 Check which tours already cover the user's goal or touch the changed UI, including
 shared navigation. Extend the existing tour when the goal stays the same.
 
 Read the current UX guidance and the live `TourDefinition` and `TourStep` types.
-Use `CONVERSATION_TRACES_TOUR` as the page-bound, permission-gated example,
-`WIKI_TOUR` as the cross-page example, and `ADVANCED_CHAT_TOUR` for composer focus.
+Use `ADVANCED_CHAT_TOUR` for a page-bound tour with composer focus and
+`WIKI_TOUR` for a cross-page tour that requires a feature.
 [Guided tutorial UX](../../../docs/swift/ux/COMPONENT-UX.md#guided-tutorial-featuresonboarding---functional) and [tours.ts](../../../apps/frontend/src/rework/features/onboarding/tours.ts)
 
 ## Register the tour and match its availability to the UI

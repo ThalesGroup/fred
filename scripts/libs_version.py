@@ -136,6 +136,17 @@ def candidates(root: Path, base: str) -> dict[str, list[str]]:
     return result
 
 
+def dependency_floor(specifier: str) -> str:
+    """Setuptools can reorder the bounds of a Swift dependency."""
+    parts = sorted(specifier.replace(" ", "").split(","))
+    floor = parts[-1].removeprefix(">=")
+    if parts != ["<5", f">={floor}"] or not PATCH.fullmatch(floor):
+        raise ValueError(f"{specifier}: expected only a single stable floor and <5")
+    if int(floor.split(".")[0]) >= 5:
+        raise ValueError(f"{specifier}: Swift dependencies must stay below 5")
+    return floor
+
+
 def rewrite(text: str, version: str, floors: dict[str, str]) -> str:
     """Set one project's version and only selected internal dependency floors."""
     table = PROJECT_TABLE.search(text)
@@ -152,20 +163,16 @@ def rewrite(text: str, version: str, floors: dict[str, str]) -> str:
 
     def floor(match: re.Match[str]) -> str:
         name, extras, specifier = match.group(1), match.group(2) or "", match.group(3)
-        if not re.fullmatch(r">=\s*[^,;\s]+", specifier):
-            raise ValueError(
-                f"{name}{extras}{specifier}: only a single `>=` floor is rewritten"
-            )
-        old_floor = specifier[2:].strip()
-        if PATCH.fullmatch(old_floor) is None:
-            raise ValueError(f"{name}{extras}{specifier}: expected a stable floor")
+        old_floor = dependency_floor(specifier)
         if tuple(map(int, old_floor.split("."))) > tuple(
             map(int, floors[name].split("."))
         ):
             raise ValueError(
                 f"{name}{extras}{specifier}: floor exceeds prepared {floors[name]}"
             )
-        return f'"{name}{extras}>={floors[name]}"'
+        updated = f">={floors[name]},<5"
+        dependency_floor(updated)
+        return f'"{name}{extras}{updated}"'
 
     return requirement.sub(floor, text)
 

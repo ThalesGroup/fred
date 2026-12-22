@@ -85,7 +85,9 @@ const TRACE: ChatMessage[] = [
 ];
 
 function render(messages: ChatMessage[], done: boolean, pendingToolCallIds?: readonly string[] | null): string {
-  return renderToStaticMarkup(<ThoughtTrace messages={messages} done={done} pendingToolCallIds={pendingToolCallIds} />);
+  return renderToStaticMarkup(
+    <ThoughtTrace messages={messages} done={done} pendingToolCallIds={pendingToolCallIds} alwaysExpanded={!done} />,
+  );
 }
 
 describe("ThoughtTrace", () => {
@@ -147,7 +149,7 @@ describe("ThoughtTrace", () => {
     const renderReads = (messages: ChatMessage[], partialHistory = false) =>
       renderToStaticMarkup(
         <TraceDrawerProvider value={{ openTrace: () => {}, attachmentNames }}>
-          <ThoughtTrace messages={messages} partialHistory={partialHistory} />
+          <ThoughtTrace messages={messages} partialHistory={partialHistory} alwaysExpanded />
         </TraceDrawerProvider>,
       );
     const readSteps = (html: string) =>
@@ -220,6 +222,15 @@ describe("ThoughtTrace", () => {
     expect(html).not.toContain("rework.chatTrace.phase.");
   });
 
+  it("offers a text action for reasoning before tool rows without repeating the reasoning in history", () => {
+    const html = renderToStaticMarkup(<ThoughtTrace messages={TRACE} alwaysExpanded activityMode done />);
+    expect(html).not.toContain('data-icon="neurology"');
+    expect(html).toContain(">rework.chatTrace.openActivityReasoning</button>");
+    expect(html).toContain('aria-label="rework.chatTrace.openActivityReasoning"');
+    expect(html).not.toContain("I should list the tabular documents first");
+    expect(html).not.toContain('aria-label="ok"');
+  });
+
   it("names each reasoning row by its own text, so successive rounds are distinguishable", () => {
     const html = render(TRACE, false);
     expect(html).toContain('aria-label="I should list the tabular documents first"');
@@ -252,7 +263,7 @@ describe("ThoughtTrace", () => {
     const labels = [...render([long], false).matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]);
     const label = labels.reduce((a, b) => (b.length > a.length ? b : a), "");
     expect(label.length).toBeLessThan(280);
-    expect(label.endsWith("…")).toBe(true);
+    expect(label.endsWith("...")).toBe(true);
   });
 
   it("keeps reasoning and tool steps in the order they happened", () => {
@@ -304,7 +315,7 @@ describe("ThoughtTrace", () => {
     expect(html).toContain(`chatbot.skills.origin${origin === "user" ? "User" : child ? "Child" : "Agent"}`);
   });
 
-  it("collapses to the summary line alone once the turn is done", () => {
+  it("shows a duration summary on a finished turn that has not been opened", () => {
     const html = render(TRACE, true);
     expect(html).not.toContain("rework.chatTrace.phase.planning");
     expect(html).not.toContain("258ms");
@@ -338,7 +349,7 @@ describe("ThoughtTrace", () => {
 
   it("renders a HITL-gated call as awaiting confirmation, not as a running step", () => {
     const html = render([PENDING_TOOL_CALL], false, ["c3"]);
-    expect(html).toContain("rework.chatTrace.awaitingConfirmation");
+    expect(html).toContain("rework.chatTrace.toolStatus.awaitingConfirmation");
     expect(html).toContain('aria-label="awaiting_confirmation"');
     expect(html).not.toContain("rework.chatTrace.running");
     expect(html).not.toContain('aria-label="pending"');

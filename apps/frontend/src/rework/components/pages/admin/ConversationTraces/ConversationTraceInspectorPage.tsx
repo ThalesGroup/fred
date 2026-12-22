@@ -62,7 +62,6 @@ import {
 } from "./traceControls";
 import styles from "./ConversationTraces.module.css";
 import { useRefetchOnWindowFocus } from "@rework/core/hooks/crossSessionRefresh";
-import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 type Call = TraceCall;
 
@@ -593,11 +592,7 @@ function ConversationTraceInspector({ sessionId }: { sessionId?: string }) {
               <TracePageButtons pager={pager} nextCursor={conversation.next_cursor} disabled={trace.isFetching} />
             </nav>
           </aside>
-          <div
-            className={styles.tracePanel}
-            data-trace-inspector-panel
-            data-tour={TOUR_ANCHORS.conversationTraceInspector}
-          >
+          <div className={styles.tracePanel} data-trace-inspector-panel>
             <div className={styles.traceModes} role="group" aria-label={t("inspectionViews")}>
               <Button
                 size="small"

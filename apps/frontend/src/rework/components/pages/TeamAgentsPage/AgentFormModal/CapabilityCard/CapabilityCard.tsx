@@ -116,6 +116,7 @@ export function CapabilityConfigForm({
   runtimeId,
   configFields,
   configValues,
+  savedConfigValues,
   disabled,
   lockedFieldKey,
   teamId,
@@ -130,6 +131,7 @@ export function CapabilityConfigForm({
   runtimeId?: string;
   configFields: NonNullable<CapabilityCatalogEntry["config_fields"]>;
   configValues: Record<string, unknown>;
+  savedConfigValues?: Record<string, unknown>;
   disabled: boolean;
   lockedFieldKey?: string;
   teamId?: string;
@@ -177,6 +179,7 @@ export function CapabilityConfigForm({
               agentDisplayName={agentDisplayName}
               disabled={disabled}
               configValues={configValues}
+              savedConfigValues={savedConfigValues}
               onConfigChange={onConfigChange}
               assetFiles={assetFiles}
               onAssetFileChange={onAssetFileChange}

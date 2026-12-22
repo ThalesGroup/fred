@@ -759,6 +759,9 @@ The [Grafana investigation dashboard](../../../deploy/grafana/README.md#chat-fai
 uses `agent.turn_error_total` with one reason derived from the terminal
 exception for each recorded failed turn. Admin traces and saved-history
 incidents shared with support show the same value as the failure category.
+When the runtime rejects a turn that still exceeds the model-input character
+budget after trimming, it records `context_limit`. The rejection happens
+before the next model call, so it adds no failed model invocation.
 The denominator remains
 `agent.turn_completed` across all recorded turns. Recoverable tool failures
 and successful Fred retries do not add a failed turn. Platform stops retain

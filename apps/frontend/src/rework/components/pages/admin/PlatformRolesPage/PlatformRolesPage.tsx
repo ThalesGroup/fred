@@ -192,6 +192,7 @@ export default function PlatformRolesPage() {
     "prompt_editor",
     "platform_observer",
     "trace_reader",
+    "compliance_officer",
     "platform_admin",
   ];
 

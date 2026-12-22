@@ -18,9 +18,8 @@ console**.
 
 ## Getting there
 
-**Profile menu** (bottom of the navigation panel) → **Administration**. Everyone
-lands on the first page they are allowed to see; two administrators therefore
-do not necessarily reach the same page.
+Select **Technical console** in the main navigation. The console opens the
+first administration page your roles give you access to.
 
 ## What is in it
 
@@ -113,6 +112,14 @@ built-in template until changed):
   slides the same way.
 - **Resetting to the built-in template** — deletes the template and every edit,
   including edits to the built-in template, after a confirmation.
+- **Upload a ZIP of images** - pictograms and pictures (JPEG, PNG, SVG, WebP,
+  GIF; 64 MiB at most) that agents without a template of their own can place in
+  their decks. When a vision model is available, each image is described
+  automatically, so agents find it by what it shows, not only by its file name. Invalid files are ignored and listed; the
+  previous library stays in use until the new one is ready, and removing it asks
+  for a confirmation. An agent with its own ZIP uses its own images instead.
+  The replacement has its own status and file report. Use **Discard the
+  replacement ZIP** to keep the active library.
 
 A change reaches every agent within a minute.
 
@@ -162,6 +169,51 @@ export; your choice is remembered.
 
 **Export** downloads the current period and scope as a workbook, with
 the same figures and explanations. It contains no names, emails or messages.
+
+## Compliance export
+
+In **Administration > Compliance**, choose a usage period and select
+**Download ZIP export**. The period selector is shared with **Analytics**.
+Choose **Last 12 completed months** for a historical export,
+**Last completed month** for monthly reporting, or a month from the timeline.
+To set your own period, enter a start date and an inclusive end date, then
+select **Apply**. Select **Until now** to include usage through the download
+time. Dates use the Europe/Paris time zone.
+
+The ZIP contains three Excel workbooks with English column headers.
+
+- The team inventory has one filterable row per collaborative team, with the
+  team name first and one column per list. If Excel cannot fit the list in
+  a cell or display the administrator contacts in alignment, the cell refers
+  to **List details**, where the full list can be filtered by team.
+  People with both administrator and editor roles appear
+  in both columns and count as one team member. The other members column
+  lists people who hold neither role.
+- The assistant inventory has one filterable row per assistant, with its name
+  first, its assigned capabilities, active catalog tools and period totals
+  for conversations, turns, tokens and compute time. An active tool must be
+  activated for the assistant and permitted for its team. The filename uses
+  the configured plural name in lowercase, with `agents.xlsx` as the fallback
+  for an incompatible filename.
+- `usage.xlsx` has **Period** and **By month** worksheets, one row per assistant
+  in each. **By month** has five columns per month, such as
+  `2026-10 Tokens used` and `2026-10 Unique users`. An account counts once per
+  assistant in each month it uses it. **Period** counts each account once per
+  assistant across the full selected date range. **About** records the exact
+  dates.
+
+Names and email addresses come from the configured directory. Administrator
+names and email addresses appear in adjacent columns in both inventories.
+Blank usage cells indicate missing values or an unavailable usage read. Check
+the source for each worksheet in **About**. Recent events can appear in one
+worksheet first because the period total and monthly detail are read separately.
+When the platform enforces relationship-based access control (ReBAC),
+platform administrators and holders of the **Compliance officer** role
+can download the export.
+
+A platform administrator can grant and revoke **Compliance officer** in
+**Administration > Platform roles**. This role gives access to the Compliance
+page and its export.
 
 ## A team's analytics
 

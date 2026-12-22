@@ -18,6 +18,11 @@ version: 1
 operations:
   - service: control-plane
     method: GET
+    path: /control-plane/v1/admin/compliance/export
+    review_status: approved
+    required_permission: can_export_compliance_and_own_credential
+  - service: control-plane
+    method: GET
     path: /control-plane/v1/admin/conversation-traces/settings
     review_status: approved
     required_permission: can_manage_conversation_traces_and_own_credential
@@ -1713,6 +1718,11 @@ operations:
   - service: control-plane
     method: DELETE
     path: /control-plane/v1/platform/capability-preparations/{runtime_id}/{capability_id}/{slot_key}
+    review_status: approved
+    required_permission: can_manage_capabilities
+  - service: control-plane
+    method: DELETE
+    path: /control-plane/v1/platform/capability-preparations/{runtime_id}/{capability_id}/{slot_key}/revisions/{preparation_id}
     review_status: approved
     required_permission: can_manage_capabilities
   - service: control-plane

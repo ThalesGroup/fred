@@ -8,6 +8,15 @@ import asyncio
 import secrets
 
 import httpx
+from fred_core.model.policy_decision import ModelPolicyDecision
+
+
+class TextPolicyBlocked(Exception):
+    """Only a typed Knowledge Flow decision can stop preparation retries."""
+
+    def __init__(self, decision: ModelPolicyDecision) -> None:
+        super().__init__(decision.notice.code)
+        self.decision = decision
 
 
 class TextServiceUnavailable(Exception):
@@ -32,6 +41,12 @@ class KnowledgeFlowTextClient:
                 response = await self._client.post(
                     "/internal/text/complete", json={"system": system, "user": user}
                 )
+            if response.status_code == 422:
+                body = response.json()
+                if isinstance(body, dict):
+                    raise TextPolicyBlocked(
+                        ModelPolicyDecision.model_validate(body.get("detail"))
+                    )
             response.raise_for_status()
             answer = response.json().get("text")
             if not isinstance(answer, str) or not answer or len(answer) > 32_000:

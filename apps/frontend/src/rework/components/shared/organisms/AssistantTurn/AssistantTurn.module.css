@@ -27,9 +27,70 @@
   user-select: text;
 }
 
-.traceSummary {
-  color: var(--on-surface-retreat);
-  font: var(--font-label-medium);
+.workSteps {
+  display: grid;
+  grid-template-rows: 1fr;
+  min-width: 0;
+}
+
+.workStepsContent {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-s);
+  min-width: 0;
+  min-height: 0;
+}
+
+.turn[hidden],
+.workSteps[hidden] {
+  display: none;
+}
+
+.workSteps[data-work-foldable="true"]:not([inert]) {
+  padding-inline-start: var(--spacing-xs);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* Earlier segments remove a whole row. The last one keeps the reply in place. */
+  .turn[data-animate-work="turn"] {
+    --work-gap: 0px;
+    transition: margin-block-end var(--duration-medium-2) var(--easing-standard);
+  }
+
+  .turn[data-animate-work="turn"]:has(> .workSteps[inert]) {
+    margin-block-end: calc(-1 * var(--spacing-m));
+  }
+
+  .turn[data-animate-work] > .workSteps {
+    transition:
+      grid-template-rows var(--duration-medium-2) var(--easing-standard),
+      margin-block-end var(--duration-medium-2) var(--easing-standard),
+      padding-inline-start 0s var(--duration-medium-2),
+      opacity var(--duration-short-4) ease-out;
+  }
+
+  .turn[data-animate-work] .workStepsContent {
+    overflow: clip;
+    overflow-clip-margin: var(--spacing-2xs);
+  }
+
+  .turn[data-animate-work] > .workSteps[inert] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    margin-block-end: calc(-1 * var(--work-gap, var(--spacing-s)));
+  }
+
+  @starting-style {
+    .turn[data-animate-work="turn"] {
+      margin-block-end: calc(-1 * var(--spacing-m));
+    }
+
+    .turn[data-animate-work] > .workSteps {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      margin-block-end: calc(-1 * var(--work-gap, var(--spacing-s)));
+    }
+  }
 }
 
 .sources {

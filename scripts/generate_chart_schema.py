@@ -404,7 +404,20 @@ _MCP_EXTERNAL_SERVER = _obj({
     "transport": {"enum": ["sse", "stdio", "websocket", "streamable_http", None]},
     "url": {"anyOf": [_STRING, {"type": "null"}]},
     "enabled": _BOOL,
-    "auth_mode": {"enum": ["user_token", "no_token", "delegated"]},
+    "auth_mode": {"enum": ["user_token", "no_token", "delegated", "oauth"]},
+    "settings": _obj({
+        "oauth": _obj({
+            "flow": {"enum": ["authorization_code", "id_jag"]},
+            "issuer": _STRING,
+            "client_id": _STRING,
+            "client_secret_env": _STRING,
+            "scopes": _arr(_STRING),
+        }) | {
+            "dependencies": {"client_id": ["issuer"], "client_secret_env": ["client_id"]},
+            "if": {"properties": {"flow": {"const": "id_jag"}}, "required": ["flow"]},
+            "then": {"required": ["issuer", "client_id", "client_secret_env"]},
+        },
+    }),
     "sse_read_timeout": {"anyOf": [_INT, {"type": "null"}]},
     "command": {"anyOf": [_STRING, {"type": "null"}]},
     "args": {"anyOf": [_arr(_STRING), {"type": "null"}]},

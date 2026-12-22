@@ -56,53 +56,16 @@ The following sections of this document are **superseded** by the mockup design:
 
 | Section                | Old spec                          | New direction                                                                                                 |
 | ---------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| §1 ThoughtTrace visual | Vertical timeline with dots       | Left-border accordion — see §0.4                                                                              |
+| §1 ThoughtTrace visual | Vertical timeline with dots       | Activity line with expandable timeline. See §1.4                                                              |
 | §7 SourcesPanel layout | Vertical card stack               | Horizontal scrollable row — see §0.5                                                                          |
 | §8 ChatInputBar        | TextArea + send IconButton        | Borderless textarea, no send button — see §0.6                                                                |
 | §6 UserMessage         | `background: --primary-container` | `background: --surface-container`, `border: 0.5px solid --outline-muted`, `border-radius: 16px 16px 4px 16px` |
 
 Behavioural specs (data model, SSE wiring, props) remain unchanged in §1–9.
 
-### 0.4 ThoughtTrace — Updated Visual
+### 0.4 ThoughtTrace activity line
 
-Replaces the "vertical timeline with dots" described in §1.4–1.8.
-
-```css
-.thoughtTrace {
-  border-left: 1.5px solid #9fe1cb;
-  padding: 5px 10px;
-  margin-bottom: var(--spacing-m);
-  cursor: pointer;
-}
-
-.thoughtHeader {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font: var(--font-label-small); /* 11px, weight 500 */
-  color: var(--on-surface-retreat);
-  letter-spacing: 0.04em;
-  user-select: none;
-}
-
-.chevron {
-  transition: transform 0.18s ease;
-}
-.chevron[data-open="true"] {
-  transform: rotate(180deg);
-}
-
-.thoughtBody {
-  font-size: 12px;
-  color: var(--on-surface-retreat);
-  line-height: 1.6;
-  padding-top: 4px;
-}
-```
-
-- Header label: `"Raisonnement"` while streaming, `"Raisonnement (Xms)"` after `final`.
-- Collapsed by default after `final`. Open by default while streaming.
-- `▾` chevron rotates to `▴` when expanded.
+The live activity line and expandable timeline are described in §1.
 
 ### 0.5 SourcesPanel — Updated Visual
 
@@ -201,16 +164,37 @@ Hint text: `"Les agents Fred peuvent faire des erreurs · Shift+Entrée pour sau
 ### 1.1 Concept
 
 Progressive-disclosure component that renders the agent's internal reasoning
-and tool usage. It sits at the top of an `AssistantTurn` and uses a
-**vertical timeline metaphor**.
+and tool usage. Each activity in an `AssistantTurn` has a compact disclosure
+for calls. Its first row opens the activity's recorded reasoning when available.
+Confirmed assistant progress messages divide the turn into activity sections.
+These messages convey user-relevant findings, explain decisions and acknowledge
+clarifications during ongoing work. Each confirmed message appears above the
+activity it closes. Each section starts collapsed, retains its own disclosure choice and shows its
+short action summary once the section closes and its calls settle. When the
+exchange has a confirmed final reply and is no longer running, each user
+message followed by work gets an independent **Work steps** disclosure.
+Clarifications start a new segment. Consecutive user messages with no work
+between them stay adjacent. The work within a segment shrinks and fades on
+completion or manual collapse and stops receiving input immediately. Manual expansion restores the segments with the reverse
+transition. Search reveals its match immediately. Reduced motion skips both
+transitions.
+When reasoning was the only activity, the completed answer retains its
+clickable preview above the response without a work disclosure.
+The clarifications, final answer and its outputs remain visible. Incomplete and paused exchanges keep
+their work accessible, and a search hit opens the fold containing the match.
+The active section
+shows its current status:
 
-The component has two visual states driven by the streaming lifecycle:
-
-| State         | When                                   | Appearance                             |
-| ------------- | -------------------------------------- | -------------------------------------- |
-| **Streaming** | After first trace step, before `final` | Expanded, steps animated               |
-| **Collapsed** | After `final` event                    | Single summary line with elapsed time  |
-| **Reopened**  | User clicks summary                    | Expanded again, static (no animations) |
+| State | Label |
+| --- | --- |
+| Before a tool starts | Thinking... |
+| Provisional text unchanged for 1.5 seconds, no active tool | Thinking... below the paragraph |
+| Content generation announced in the stream | Pencil and format, e.g. Preparing Excel content, until the real tool starts |
+| Tool running | Most recently started tool that is still running |
+| Between calls in an open activity | Latest tool name, animated |
+| Calls settled, reply streaming | Latest tool name, static |
+| Approval pause | Awaiting confirmation |
+| Finished | Compact action title |
 
 ### 1.2 Entry Model
 
@@ -223,151 +207,86 @@ type TraceEntry =
   | { kind: "combo"; call: ChatMessage; result?: ChatMessage };
 ```
 
-Rules (see `CHAT-UI-BACKLOG.md §1.6` for the full grouping algorithm):
+Entry pairing rules:
 
 - `tool_call` opens a `combo`; its matching `tool_result` closes it in-place
 - all other channels (`plan`, `thought`, `observation`, `system_note`, `error`) are `solo`
 - only channels in `TRACE_CHANNELS` are shown
 - ordered by `rank` ascending
 
-### 1.3 Timer Logic
+Managed chat lists each visible call at its original position inside its
+activity. `splitAssistantActivity()` assigns late results to the activity that
+owns the call. The same `TraceEntry` model powers tool details and the compact
+rows in the full reasoning panel.
 
-ThoughtTrace records its own wall-clock elapsed time independently of backend
-latency fields:
+### 1.3 Call details
 
-```typescript
-// On first trace step received:
-const startTimeRef = useRef<number>(Date.now());
+Chat activity titles and tool rows omit call counts and execution times.
+**Work steps** uses `--on-secondary-container` and completed tool summaries
+use `--primary`. Chevrons, status text and individual completed calls keep
+their neutral colours.
+Selecting a call opens its details, including the recorded latency when
+available. Administrative replay retains its duration summary and call count.
 
-// On final event:
-const elapsedMs = Date.now() - startTimeRef.current;
-const elapsedLabel =
-  elapsedMs < 1000 ? `${elapsedMs}ms` : `${(elapsedMs / 1000).toFixed(1)}s`;
-// → summary: "Thought for 1.4s"
-```
+### 1.4 Activity line
 
-The elapsed time is display-only. It is not sent to any API.
+The header shows one localized tool name. If calls overlap, it follows the
+most recently started tool that is still running. The expanded list shows
+the individual calls on separate rows. Consecutive starts of the same tool
+keep one header label and animation phase. Thinking and each newly
+started tool's label appear letter by letter within half a second. Each wave
+briefly lowers glyph opacity to 85% in both light and dark themes. The
+colours move through an apricot reflection and the chat
+gradient's cyan, indigo, peach and rose stops. The accent colours mix into
+the normal text colour at a maximum of 35% in a 2.2-second loop. The same wave
+travels from the activity header to visible running calls with a delay at each
+level. The action icon leads its label by 55 ms on each pass, including the
+preparation pencil. Focus, hover and increased contrast reduce the fade and accent strengths.
+The first call of each tool run sets the phase, including when details
+open mid-call or a retry joins a later pass.
+The wave continues while any tool call in the activity is running and between
+calls in an open activity before visible assistant prose arrives. When parallel
+calls finish out of order, the header falls back to the latest outstanding
+sequence and each running row keeps its animation. A
+section closed by a progress message retains its animation until its pending
+calls settle. After the last result, the tool label becomes static when the
+assistant starts writing its response. The individual call rows become static
+on their own result. A new call resumes the wave. Approval pauses use static labels. Reduced motion
+presents each label immediately. Assistive technology receives the full
+activity label as a single update even when the visible text is truncated.
 
-### 1.4 Summary Line (Collapsed Header)
+The active or paused section shows up to three lines from the start of its
+latest readable reasoning, including before the first tool and after progress.
+The preview stays below the activity whether its calls are open or closed.
+Selecting the preview opens the right-hand panel for that activity. The preview
+disappears while its reasoning is open. If any tool ran in the exchange,
+including before a clarification, the preview disappears on completion.
+The panel interleaves reasoning blocks with compact call rows in message
+order. The activity's completed title is computed from its recorded calls in
+`toolActivitySummary.ts`. The same action classification powers its icons.
+Repeated actions are combined into a concise label, favouring file creation
+or editing over incidental preparatory steps. Mixed retrieval activities can
+show "Searching and reading", and multiple output types can show "Creating
+deliverables". Known file formats can be named when the list is short. No
+additional model invocation is needed.
 
-```
-🧠  Thought for 1.4s                                          ›
-```
+### 1.5 Expanded activity
 
-| Element      | Spec                                                                                                           |
-| ------------ | -------------------------------------------------------------------------------------------------------------- |
-| Left icon    | 14 px "brain" or "sparkle" icon (`var(--on-surface-retreat)`)                                                  |
-| Text         | `"Thought for {elapsed}"` when collapsed; live status text while streaming (e.g. `"Searching documentation…"`) |
-| Right icon   | Chevron-down when collapsed, chevron-up when expanded                                                          |
-| Typography   | `var(--font-label-small)`, weight `500`, `var(--on-surface-retreat)`                                           |
-| Cursor       | `pointer`                                                                                                      |
-| Click target | Full width of the summary line                                                                                 |
+Each activity expands to a flat list of tool calls with action-specific
+outline icons, localized names and neutral outcome text. Web searches use
+Material Symbols `language` and page reads use `newsmode`. The `menu_book`,
+`text_snippet` and `image` icons identify document reading, targeted extraction
+and image inspection.
+File creation and editing use a pencil.
+Each call is directly selectable. Explicit user-selected skill pins remain
+visible above the activity. Administrative replay uses the numbered trace
+with a timeline rail and status dots.
 
-**Live status text while streaming:** use the `primaryText` of the last
-received `TraceEntry` as the running label. Fall back to `"Thinking…"` if no
-step has arrived yet.
+### 1.6 Lifecycle
 
-### 1.5 Timeline (Expanded View)
-
-A vertically stacked list of `TraceEntryRow` molecules connected by a left-hand
-guideline.
-
-```
-│  ● Tool call   get_relevant_documents(…)          1.2s   [<>]
-│  ● Thought     Analysing the retrieved content…
-│  ● Tool call   summarise_document(…)     waiting…        [<>]
-```
-
-**Guideline:**
-
-- `1.5px` solid `var(--outline-muted)`, positioned `10px` from the left edge
-- runs from the centre of the first dot to the centre of the last dot
-- implemented as a pseudo-element on the container (avoids layout side effects)
-
-**Container:**
-
-- `background: transparent`
-- no border, no box-shadow
-- `padding-left: var(--spacing-sm)` to offset rows from the guideline
-- `margin-bottom: var(--spacing-md)` to separate from `AssistantMessage`
-
-### 1.6 Entry Dot States
-
-Each `TraceEntryRow` has an 8 px circle centred on the guideline.
-
-| State                             | Colour                 | Animation                           |
-| --------------------------------- | ---------------------- | ----------------------------------- |
-| Active (streaming, no result yet) | `var(--primary)`       | `pulse` keyframe, 1.2 s ease-in-out |
-| Success                           | `var(--outline-muted)` | None                                |
-| Error                             | `var(--error)`         | None                                |
-| Neutral (non-tool solo)           | `var(--outline-muted)` | None                                |
-
-```css
-@keyframes pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 40%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 4px transparent;
-  }
-}
-```
-
-### 1.7 Lifecycle
-
-1. `ThoughtTrace` renders `null` until the first trace step arrives.
-2. On first step: `startTimeRef.current = Date.now()`, `isOpen = true`.
-3. While streaming: `isOpen = true`, summary text = last step primary text.
-4. On `final`: calculate elapsed, `isOpen = false`, summary text = `"Thought for {elapsed}"`.
-5. User can click summary line to toggle `isOpen` at any time after `final`.
-
-### 1.8 CSS Module Blueprint
-
-```css
-.container {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  padding-left: var(--spacing-sm, 0.5rem);
-  margin-bottom: var(--spacing-md, 1rem);
-}
-
-.container::before {
-  content: "";
-  position: absolute;
-  left: 10px;
-  top: 12px;
-  bottom: 12px;
-  width: 1.5px;
-  background: var(--outline-muted, #cac4d0);
-}
-
-.summaryLine {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs, 0.5rem);
-  cursor: pointer;
-  font: var(--font-label-small, 500 0.75rem/1.25 sans-serif);
-  color: var(--on-surface-retreat, #6e6e7a);
-  padding: var(--spacing-2xs, 0.25rem) 0;
-  user-select: none;
-}
-
-.summaryLine:hover {
-  color: var(--on-surface, #1c1b1f);
-}
-
-.summaryText {
-  flex: 1;
-}
-
-.rows {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-```
+The disclosure retains its state throughout streaming, approval and completion.
+Search reveals the matching call's activity. Foreground progress messages
+close the preceding activity, including between two calls of the same tool.
 
 ---
 
@@ -375,137 +294,20 @@ Each `TraceEntryRow` has an 8 px circle centred on the guideline.
 
 **Path:** `src/rework/components/shared/molecules/ThoughtTrace/TraceEntryRow/TraceEntryRow.tsx`
 
-### 2.1 Layout
+The shared row supports three presentations:
 
-```
-  ●  [LABEL]  Primary text summary                  1.2s   [<>]
-```
+| Presentation | Consumer | Content |
+| --- | --- | --- |
+| Flat | Managed chat | Action icon, localized name, outcome and available result metadata |
+| Compact | Full reasoning panel | Action icon, localized name and outcome |
+| Timeline | Administrative replay | Status marker, step number, name, metadata and latency |
 
-Single-line row, `min-height: 28px`, `align-items: center`.
-
-| Column         | Width                          | Content                                                                                               |
-| -------------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Dot            | `20px` fixed                   | Entry dot (see §1.6)                                                                                  |
-| Index          | `auto`, hover-only             | `12px` monospace, `var(--on-surface-muted)`, `opacity: 0` → `1` on row hover                          |
-| Label chip     | `auto`                         | `"TOOL"` / `"THOUGHT"` / `"PLAN"` / `"OBS"` / `"ERROR"` — 10 px all-caps, `var(--on-surface-retreat)` |
-| Primary text   | `flex: 1`, max 400px, ellipsis | Summary string (see `CHAT-UI-BACKLOG.md §1.6` derivation rules)                                       |
-| Secondary text | `auto`                         | Latency or `"waiting…"`, `var(--on-surface-retreat)`                                                  |
-| Detail trigger | `24px` icon button             | Visible `opacity: 0` → `1` on row hover; opens `TraceDetailDrawer`                                    |
-
-### 2.2 Label Values
-
-| Entry type                    | Label     |
-| ----------------------------- | --------- |
-| `combo` (tool call)           | `TOOL`    |
-| `solo`, channel `thought`     | `THOUGHT` |
-| `solo`, channel `plan`        | `PLAN`    |
-| `solo`, channel `observation` | `OBS`     |
-| `solo`, channel `system_note` | `NOTE`    |
-| `solo`, channel `error`       | `ERROR`   |
-
-### 2.3 Streaming Variants
-
-While a `combo` has no result yet (`combo.result === undefined`):
-
-- primary text is italic
-- a `…` suffix is appended to the text
-- dot pulses (see §1.6)
-- secondary text: `"waiting…"`
-
-### 2.4 CSS Blueprint
-
-```css
-.row {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm, 0.75rem);
-  position: relative;
-  min-height: 28px;
-  font-size: 13px;
-  font-family: var(--font-family-base);
-  padding: var(--spacing-2xs, 0.25rem) var(--spacing-xs, 0.5rem);
-  border-radius: var(--radius-xs, 0.25rem);
-  transition: background 0.1s;
-}
-
-.row:hover {
-  background: var(--surface-container-low);
-}
-
-.index {
-  font-family: monospace;
-  font-size: 12px;
-  color: var(--on-surface-muted);
-  opacity: 0;
-  transition: opacity 0.1s;
-  min-width: 2ch;
-  text-align: right;
-}
-
-.row:hover .index {
-  opacity: 1;
-}
-
-.label {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--on-surface-retreat);
-  min-width: 40px;
-}
-
-.primary {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 400px;
-}
-
-.primaryPending {
-  font-style: italic;
-  color: var(--on-surface-retreat);
-}
-
-.secondary {
-  font-size: 12px;
-  color: var(--on-surface-retreat);
-  white-space: nowrap;
-}
-
-.detailTrigger {
-  opacity: 0;
-  transition: opacity 0.1s;
-}
-
-.row:hover .detailTrigger {
-  opacity: 1;
-}
-
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex-shrink: 0;
-  position: relative;
-  z-index: 1;
-}
-
-.dotNeutral {
-  background: var(--outline-muted, #cac4d0);
-}
-.dotSuccess {
-  background: var(--outline-muted, #cac4d0);
-}
-.dotError {
-  background: var(--error, #b3261e);
-}
-.dotActive {
-  background: var(--primary, #6750a4);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-```
+`toolStatusKey()` determines running, awaiting confirmation, success, failure,
+cancelled, interrupted, unavailable and unknown outcomes for real calls.
+Result pairing and projected metadata follow `traceUtils` and
+`toolDetailProjection`. The entire row opens the existing tool detail drawer;
+keyboard selection uses Enter or Space. A pending call in the current activity
+shares the animated label's phase when the activity names the same tool run.
 
 ---
 
@@ -515,21 +317,17 @@ While a `combo` has no result yet (`combo.result === undefined`):
 
 ### 3.1 Behaviour
 
-- MUI `<Drawer anchor="right">`, width `640px`, full-screen on `xs`
-- Opens when user clicks the detail trigger on any `TraceEntryRow`
-- Closed by the × button in the header or by clicking the backdrop
+The shared `InlineDrawer` opens as a 720px right-hand overlay, capped to the
+viewport width. The selected call's row opens it from the chat or the reasoning
+panel. The close button, backdrop and Escape dismiss it. An overlay opened
+from a side panel closes first on Escape. Chat and administrative replay resolve
+the selected call and its result within the same exchange, even when the
+provider reuses a call ID later in the conversation.
 
 ### 3.2 Header
 
-```
-[channel · tool name · node/task]                              ×
-```
-
-- Typography: `var(--font-title-medium)`, weight `600`
-- Parts joined by `·`, built from: `formatChannel(channel)`, tool name (combo
-  entries), `extras.node` or `extras.task`
-- Background: `var(--surface-container)` — solid readable surface
-- `color: var(--on-surface)` — explicit to survive MUI Drawer theme inheritance
+The localized tool label, recorded status and latency share the drawer header.
+The existing drawer provides its own close button and theme tokens.
 
 ### 3.3 Body
 
@@ -575,31 +373,23 @@ live updates and reloaded history, including partially failed batches.
 
 Container organism that groups all output for one assistant exchange.
 
-### 4.2 Vertical Stack
+### 4.2 Vertical stack
 
-```
-┌──────────────────────────────────────── max-width 75% ─────┐
-│  ThoughtTrace          (null when no trace steps)           │
-│  AssistantMessage      (always present)                     │
-│  SourcesPanel          (null when no sources)               │
-└─────────────────────────────────────────────────────────────┘
-```
+The assistant turn fills the centered conversation lane. Confirmed progress
+prose precedes the activity it closes, followed by any subsequent activities
+before the final answer and source cards. The conversation lane
+owns its maximum width and reflows when a push panel opens.
 
-- `align-self: flex-start` — left-aligned in the messages column
-- `max-width: 75%`
-- `display: flex; flex-direction: column; gap: 0` — internal gap owned by children
+### 4.3 Activity partition
 
-### 4.3 Props
-
-```typescript
-interface AssistantTurnProps {
-  message: ConversationMessage; // the presentation model owned by ManagedChatPage
-  isStreaming: boolean;
-}
-```
-
-`ThoughtTrace` receives the raw `ChatMessage[]` steps filtered to trace channels.
-`AssistantMessage` receives the current text and streaming state.
+`AssistantTurn` partitions its raw trace messages at completed progress
+blocks. Each `ThoughtTrace` receives the ordered activity for its section, with
+late results attached to their original calls and document-reading context
+shared across the turn. Confirmed progress text uses `AssistantMessage` above
+the corresponding activity. Saved confirmation cards retain their order
+relative to the progress messages. The final `AssistantMessage` receives the answer text and streaming
+state, and owns the existing answer actions. Search selects progress by its
+original history rank.
 `SourcesPanel` receives `sources` — renders null when the array is empty.
 
 ---
@@ -637,33 +427,10 @@ fred-doc-hr                          ← agent name label
 - **Phase CHAT-01:** plain text rendered in a `<p>` with `white-space: pre-wrap`
 - **Phase CHAT-02:** replaced by `<MarkdownRenderer>` — no structural change to `AssistantMessage`
 
-### 5.3 Streaming Cursor
+### 5.3 Streaming
 
-When `isStreaming === true`, append a `<StreamingCursor />` atom after the text.
-Remove it on `final`.
-
-```css
-/* StreamingCursor atom */
-.cursor {
-  display: inline-block;
-  width: 2px;
-  height: 1em;
-  background: currentColor;
-  margin-left: 1px;
-  vertical-align: text-bottom;
-  animation: blink 1s step-end infinite;
-}
-
-@keyframes blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0;
-  }
-}
-```
+The activity line is visible before the first answer text. The message bubble
+appears when the text starts streaming.
 
 ### 5.4 Error State
 
@@ -1182,9 +949,8 @@ attachment count) stay attached to the composer:
   scrolls to bottom on every render only when the user is within 120px of
   the bottom. If the user scrolled up, auto-scroll suspends for the rest of
   that turn and resumes on the next.
-- **No blinking cursor during streaming.** The waiting state (before the
-  first chunk) uses `ThinkingDots`; once text is flowing, no cursor element
-  renders alongside or after it.
+- The turn's activity line shows progress before the first text. The streamed
+  answer appears in its message bubble.
 
 ### 12.4 No blocking modals
 

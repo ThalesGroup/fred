@@ -1,6 +1,7 @@
 ---
 schema: 1
 title: "Prepare conversation forks on a single-user SQLite workstation"
+after: [shared-development-sqlite]
 impact: minor
 configuration: local
 configuration_reason: "The development configuration.yaml files opt into local-dev forks and select the memory scheduler in Control Plane as in Knowledge Flow. All three applications use the shared development database. PostgreSQL uses its existing shared database. Production values and the Temporal worker are unchanged."

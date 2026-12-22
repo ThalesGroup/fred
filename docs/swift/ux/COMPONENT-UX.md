@@ -85,7 +85,14 @@ and tells the user where to go. The dimmed page ignores clicks. Progress is
 Popover descriptions preserve paragraph breaks from translated text, including
 the numbered comparison in the document tour.
 The advanced chat tour highlights the conversation title and ends when the
-inline field opens with focus.
+inline field opens with focus. The external MCP connection step is included
+when the agent in the current chat shows at least one OAuth connection action.
+The puzzle icon in the composer opens external tool connections. The sign-in
+icon beside a server opens authorization in a separate browser window. After
+successful authorization, the window closes and the chat refreshes the
+connection status. The sign-out icon disconnects the external account.
+The menu shows each connection's status and lists servers that share an
+enterprise SSO session under one connection action.
 
 Adding a tour: (1) a `TourDefinition` in `tours.ts` listed in `NEW_DISCOVER_TOURS`,
 kebab-case id; (2) `data-tour` anchors from `TOUR_ANCHORS` on the page;
@@ -722,6 +729,57 @@ _(none)_
 **Spec:** [`CHAT-COMPONENT-SPECS.md §1`](../design/CHAT-COMPONENT-SPECS.md)
 **Status:** `Functional`
 
+The chat shows compact activity lines between assistant progress messages and
+before the final answer. The current line starts with Thinking, shows the
+most recently started tool that is still running, and switches to Awaiting confirmation for an approval pause. A
+progress message or the end of the turn closes the activity. A confirmed progress
+message appears above the activity it closes. Once its calls
+settle, it displays a concise tool summary in `--primary`. The **Work steps**
+title uses `--on-secondary-container` to distinguish the two levels.
+Thinking and each newly started tool's name appear letter by letter,
+then each pass briefly lowers letter opacity to 85% as an apricot reflection
+leads into the chat gradient's cyan, indigo, peach and rose stops. Each accent
+mixes into the normal text colour at a maximum of 35%, and the wave repeats
+every 2.2 seconds.
+The wave crosses the action icon just before the first letter. Opening the
+activity shows the same wave on each running call, staggered from the header
+to the call. Retries keep the current activity label and join
+the same animation phase. The header shows one label, even when calls overlap.
+Each active row in the expanded list keeps its own wave. An open activity keeps its wave between tool calls
+until visible reply prose arrives. Parallel calls and late results keep their
+activity animated until every call has settled, even across a progress-message
+boundary. The header becomes static while the assistant writes the reply after
+the last result. Individual completed tool rows become static immediately. Reduced motion
+displays the full label immediately.
+
+With no outstanding call, a 1.5 second pause in provisional prose shows
+Thinking below the paragraph. A live `preparing_content` status switches
+that line to a pencil and a format label such as Preparing PowerPoint content.
+When there are no calls to expand, the pencil occupies the chevron's space
+so the label aligns with Thinking and completed activities.
+An absent or unknown format falls back to Preparing content. Without a paragraph
+the status uses the current activity header. Work steps, activity headers
+and expanded tool names use the large label token. Both waiting states use
+the existing wave. Neither adds a
+tool, a history entry or a duration. Text, an actual call, a confirmation
+request or the end of the stream clears the temporary indication.
+
+Each activity section starts collapsed. Its disclosure keeps its state while
+the section streams, pauses or finishes. Explicit skill pins at the start of
+the turn are visible within the work steps. A search result can open its matching activity.
+
+During a running or paused turn, the current activity shows the beginning of
+its latest readable reasoning below the calls, even when expanded or following
+a progress message. The preview keeps up to three lines stable as text streams.
+It retains the prior block until a new one has content. Selecting it opens the
+activity's reasoning panel and hides the matching preview. Closing the panel
+restores the preview for a live activity or a completed reasoning-only reply.
+
+When reasoning is available, **View reasoning** is the first row above the
+calls in the expanded activity. Focus can return to this action or the activity toggle
+when the preview disappears. The completed title uses the existing call names
+and action classification, with compact combinations for retrieval and file creation.
+
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment
 inventory in chat and recorded sources or document search and tree results in
@@ -737,16 +795,15 @@ reading label covers calls launched in parallel and replay windows that lack
 enough history to distinguish the step. A complete single read uses the usual
 row.
 
-#### Open UX issues
-
-- **Column width** — `ThoughtTrace` is now in a fixed 210px left column alongside the agent
-  response. Validate this width at different viewport sizes: is 210px too wide on small
-  screens, and should it collapse below a breakpoint? On mobile the two-column layout
-  likely needs to stack vertically.
-
-- **Label chip style** — channel labels (`THOUGHT`, `TOOL_CALL`, etc.) are uppercase
-  monospace on a light background. May be too visually heavy for secondary UI. Consider
-  lowercase with a subtler pill, or icon-only at narrow widths.
+Managed chat displays each recorded call in chronological order, including
+repeated calls. The flat `TraceEntryRow` shows an action-specific outline icon,
+localized tool name, outcome text and available result metadata.
+Selecting a call opens its details, including execution time when available.
+`toolStatusKey()` is shared with
+the reasoning panel and tool details, including pending confirmation,
+cancellation, interrupted and unavailable historical calls. An outstanding
+call remains running while its turn can still receive a result. The replay
+keeps its existing numbered timeline and status markers.
 
 #### Resolved
 
@@ -822,10 +879,11 @@ row.
   `traceMessages` array on each SSE frame, so an ungated memo re-flattened the markdown of the
   WHOLE conversation's collapsed history on every token (measured at ~0.036 ms per KB of
   reasoning text, so ~3.5 ms per frame on a long conversation — main-thread time competing with
-  React's own render). What survives that gate — a turn that streamed in this session stays
-  open, by design — is covered by a `WeakMap` cache of the flattened preview text keyed on the
-  message object: `upsertOne` rebuilds a streaming block as a new object each delta, so the live
-  block misses the cache and every settled one hits (measured 0.035 ms → 0.001 ms per block).
+  React's own render). A collapsed active turn scans backward for its latest
+  readable reasoning. Semantic segmentation is deferred until the expanded
+  trace or a code-only preview needs it. Expanded turns benefit from a `WeakMap` cache of the flattened
+  preview text keyed on the message object. `upsertOne` rebuilds a streaming block
+  on each delta, so settled blocks continue to use their cached text.
 
   Three consequences worth knowing. The grouping card behind the tool rows is gone: rows of
   both kinds now sit directly in `.body` as one flat timeline, so the rail's end trimming
@@ -857,22 +915,16 @@ row.
   because one model-native block bracketed the tool calls; since 2026-09-04 the blocks are
   disjoint and it is their sum.
 
-- **Collapse behaviour (2026-07-30, #2172)** — `expanded` was initialised `true` and never
-  collapsed; `done` only drove the pulse animation, despite a comment claiming otherwise. The
-  block is now open while streaming, auto-collapsed once the turn is done, and an explicit
-  toggle is persisted in `localStorage` (`useTraceExpansion`, precedence rule unit-tested via
-  the pure `resolveTraceExpanded()`). The stored preference is snapshotted at mount so
-  toggling one turn does not retroactively flip every other trace on screen. This also settles
-  the history-load question: past turns follow the stored preference, defaulting to collapsed.
+- **Collapse behaviour (2026-07-30, #2172).** The trace used to open as soon as the
+  turn started and persist the last disclosure choice. The current trace starts
+  collapsed and keeps each disclosure choice local to its turn.
 
 - **Chevron legibility (2026-07-30)** — the `›` character is replaced by the `Icon` atom
   (`expand_more` / `expand_less`).
 
-- **Timeline guideline alignment (2026-07-30)** — the guideline is positioned off the
-  step-number column width, and `TraceEntryRow` always renders the number slot (empty for
-  unnumbered notes) so every status dot sits on the same vertical line. It lived on the
-  `.entries` card until that card was dropped on 2026-09-04; it is now `.body`'s own
-  `--trace-rail-x`.
+- **Timeline guideline alignment (2026-07-30)** - all status dots sit on the same
+  vertical line at `.body`'s `--trace-rail-x`. The replay reserves the step-number
+  column for administrative replay. Managed chat uses flat action rows.
 
 - **i18n (2026-07-30)** — the trace surface was hardcoded English inside a translated app.
   Its static strings now live under `rework.chatTrace.*` (en + fr). The `phase.*` keys were
@@ -900,14 +952,17 @@ row.
 **Location:** `src/rework/components/shared/molecules/ThoughtTrace/ReasoningRow/ReasoningRow.tsx`
 **Status:** `Functional`
 
-One reasoning entry, sequenced in the trace where it happened (#2172, reordered #2565): a
-`settings` marker on the timeline rail, a 3-line clamp of the block's text, and the duration
-trailing right.
-Clicking opens `TraceDetailDrawer` for the rendered markdown.
+One reasoning entry, sequenced in the trace where it happened, with a 3-line
+clamp of the block's text and the duration trailing right. The managed chat
+uses an inset, text-only row. The replay shows a reasoning marker on the
+timeline rail. Clicking opens `TraceDetailDrawer` for the rendered markdown.
 
-The text is supplied by `traceRows()`, not derived here: it is trimmed of the sentences the
-previous reasoning row already showed, which only the caller walking the sequence can know.
-It is clamped to 3 lines — see the 2026-09-04 entry under `ThoughtTrace`.
+Chronological rows receive their preview text from `traceRows()`, with
+repeated leading sentences trimmed. The active preview uses the latest
+readable block from the same trace entries.
+Previews are clamped to the first three lines, including the latest readable
+block of an active turn. A bounded text prefix avoids moving the displayed
+text as new tokens arrive. The complete block stays available in the drawer.
 
 Deliberately not a `TraceEntryRow`: reasoning is not a tool step, so it gets no step number
 and no status dot. Successive rounds of weight-trimming, each from developer review:
@@ -926,15 +981,14 @@ and no status dot. Successive rounds of weight-trimming, each from developer rev
 The row is named by its own text (title, preview, conclusion) rather than a fixed "Open the
 full reasoning" label — a turn holds one row per ReAct round, so a static label would announce
 them all identically and the reasoning would never reach assistive tech. The generic label
-remains only for a block that has streamed nothing yet. The name is capped near the three
+remains only for an empty reasoning block in replay. In managed chat the
+live preview holds the last readable block until some new text arrives. The name is capped near the three
 clamped lines the row actually shows: the thread is an `aria-live` region, so an unbounded name
 would have a screen reader read a whole reasoning block aloud, re-announced on every delta.
 
-The marker rides the first line of text rather than the row's centre, so a two-line preview
-does not drag it off the rail. Two variables carry that geometry, both set by `ThoughtTrace`
-on `.body`: `--trace-rail-x` (where the rail runs) and `--trace-line-h` (one line of row
-text). The row publishes its resulting marker position back as `--trace-marker-y`, which is
-how `ThoughtTrace` trims the rail when a reasoning row opens or closes the sequence.
+The first line of reasoning text defines the rail anchor. `ThoughtTrace` sets
+`--trace-rail-x` on `.body` and shares `--trace-line-h` with the activity preview. Each row publishes
+`--trace-marker-y` to trim the rail at the ends of the sequence.
 
 ---
 
@@ -980,12 +1034,12 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
 
 - **Step numbers + curated discriminator (2026-07-30, #2172)** — two calls to the same tool
   rendered as byte-identical rows ("READING QUERY" ×2), because the redaction rule from
-  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Rows now carry a permanent
-  1-based step number (replacing the hover-reveal index, which was too subtle) and, when the
+  #1774/CHAT-13 shows neither the raw tool name nor the arguments. Replay steps carry a permanent 1-based step number. Managed chat identifies
+  each call through its label, result metadata and outcome. When the
   result matches a recognised curated shape, a volume discriminator chip: `12 rows`
   (`SqlQueryResult`) or `5 sources` (`RagSearchResult`), from `traceUtils.toolDiscriminator()`.
   Only volume metadata is exposed — raw arguments and raw result content stay redacted.
-  Failed and unrecognised results get no chip; the red status dot already carries the failure.
+  Failed and unrecognised results get no chip; the call's status communicates the failure.
 
 - **Row layout (2026-07-30)** — the two-row grid is replaced by a single flex line
   `[n] ● label · discriminator … latency`, with latency trailing right. The second grid row
@@ -1065,8 +1119,9 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
   http(s)-only link with host, snippet, collapsible extracted text and localized per-page
   or tool error codes. Query and URL are the step's user-facing subject, so they are the
   one argument exception to the redacted row. Each successful call also emits
-  `LinkPart(kind="citation")` parts. Under the answer, a collapsed Sources list shows up to
-  five overlapping favicons from distinct domains and a Sources label.
+  `LinkPart(kind="citation")` parts. Directly below the final answer, a collapsed Sources
+  list shows up to five overlapping favicons from distinct domains and a Sources label.
+  Document source cards follow this list, then any generated files or other outputs.
   For more than five sources, an overflow indicator shows the count beyond five.
   The list expands to plain http(s) links with page titles, domains and favicons.
   Other link kinds use authenticated `ArtifactLinkChip` downloads.
@@ -1186,23 +1241,6 @@ how `ThoughtTrace` trims the rail when a reasoning row opens or closes the seque
 
 ---
 
-### `ToolBadge`
-
-**Location:** `src/rework/components/shared/atoms/ToolBadge/ToolBadge.tsx`
-**Status:** `Functional`
-
-#### Open UX issues
-
-- **`color-mix` fallback** — uses `color-mix(in srgb, ...)` for background tints. Verify browser
-  support in the target deployment (Firefox 113+, Chrome 111+). Add a plain-color fallback if
-  older browsers are in scope.
-
-#### Resolved
-
-_(none yet)_
-
----
-
 ### `UserMessage`
 
 **Location:** `src/rework/components/shared/molecules/UserMessage/UserMessage.tsx`
@@ -1225,17 +1263,12 @@ _(none yet)_
 **Location:** `src/rework/components/shared/molecules/AssistantMessage/AssistantMessage.tsx`
 **Status:** `Functional`
 
-#### Open UX issues
-
-_(none — streaming indicator resolved 2026-05-18)_
+Before any reply text arrives, the turn's [activity line](#thoughttrace) shows
+the current status. The message bubble appears as the text starts streaming.
 
 #### Resolved
 
 - **Markdown** — Phase CHAT-02: `AssistantMessage` now renders via `MarkdownRenderer` (2026-05-04).
-
-- **Thinking indicator replaced with `ThinkingDots` (2026-05-18)** — the bare blinking cursor shown
-  before the first chunk arrived was removed. `ThinkingDots` (three animated wave dots) is shown
-  instead. It communicates processing without visual noise.
 
 - **Inline streaming cursor removed (2026-05-18)** — the `StreamingCursor` rendered after the last
   markdown paragraph during streaming was removed. Text appearing continuously is the signal;
@@ -1508,6 +1541,18 @@ built-in template.
 - **Guide link.** Last line of the template card: "How to prepare your
   template?", a Body Small `primary` link (underlined on hover) opening the
   Help Center guide `guides/prepare-powerpoint-template` in a new tab.
+- **Image library** (`PptBuilderAgentImages`). A setting card under the
+  template card: outlined "Upload a ZIP of images" button (`.zip`) and a
+  `Chip` (`image`) naming the agent's ZIP or indicating that the platform
+  library applies when available. With a custom template and no ZIP, the card
+  indicates that the agent has no company library. A caption gives the accepted
+  formats and the size limit (`max_upload_bytes` of `GET /images/available`),
+  checked before the upload. A staged ZIP is prepared after the save; its
+  catalogue (`GET /analysis/{instance_id}/images`, polled every 3 s while
+  preparing) shows the image count and the ignored files with their translated
+  reason (`code`; the English detail as a tooltip), each folded in a
+  `<details>`. Removing the chip clears the selected original on the next save.
+  The ZIP picker is available only when the pod offers shared preparation.
 - **Plan approval** (`PptBuilderPlanSettings`). A setting card right under
   the template card, outside the advanced settings: the switch row "Validate
   the plan before building" (default off) with its Body Small description.
@@ -1575,6 +1620,14 @@ settings".
   Fred) template until it ends", polled every 3 s; a failed replacement is an
   `error` line saying agents keep the previous template, plus the backend's
   reason.
+- **Image library card** (`PptBuilderPlatformImages`). Capability managers see
+  the active ZIP and its catalogue. While a ZIP uploads, the card shows an
+  announced status (`role="status"`). A separate replacement card shows the
+  candidate's state and ignored-file report; a whole-library failure shows its
+  translated `error_code`, the English detail as a tooltip. Discarding the replacement keeps
+  the active library; removing the active library asks first
+  (`ConfirmationDialog`, critical). The cards use `GET/PUT/DELETE
+  /platform/images` and require shared preparation.
 - **Vision settings**: the agent form's `PptBuilderVisionSettings`, its first
   option "The platform's default AI model", then the catalogue's vision
   profiles; applied at the next upload or re-run.
@@ -1810,36 +1863,23 @@ single push-drawer slot.
 
 **Status:** `Functional`
 
-Expert view of the agent's whole reasoning across the conversation, in one
-block. The chain of thought stays the condensed view: each `ReasoningRow` is
-clamped to three lines and trimmed of what earlier rows said. This panel is the
-opposite, every reasoning block (`thought`, `plan`, `observation`) untrimmed and
-markdown-rendered, grouped by turn under the user's question, with the block's
-duration. The tools run _between_ two blocks collapse into one marker (`build`
-glyph, humanized labels): they are why the reasoning resumed. Tools before the
-first block or after the last are left out. Each part has its own look so they
-tell apart at a glance: a block sits in a `surface-main` container (`--radius-s`),
-the tool marker is `primary` text, and the user's message is a
-`secondary-container` / `on-secondary-container` container (`--radius-m`). The header's copy action
-exports the same content as markdown (`## question`, blocks, `_→ tools_`).
+The activity's preview and **View reasoning** open the same right-hand
+`ChatSidePanel`. It renders complete markdown blocks
+(`thought`, `plan`, `observation`), with recorded authored titles, conclusions
+and durations. The activity scope is resolved by the selected reasoning entry's
+stable key against the rendered thread and `splitAssistantActivity()`. Confirmed
+progress text belongs to the conversation. Calls and their matching results
+appear in their recorded order using the compact `TraceEntryRow` presentation,
+including parallel calls and retries. The panel copy action exports the blocks,
+localized tool names and outcomes as markdown.
 
-**Launcher.** At the rail's foot (expert tooling), above the admin-only raw
-message dump, with the glyph a reasoning row carries (`settings`, **filled**:
-`ChatLauncher.iconFilled`) and the rail's usual tooltip. **Every user** gets
-it, not only admins: each block is already readable one at a time in
-`TraceDetailDrawer`, so restricting the panel would protect nothing.
-
-**Hide restatements.** A switch pinned above the turns (off by default) trims
-each block the way the chain of thought does (`traceRows`, same detection), but
-keeps its markdown: `TraceRow.reasoningMarkdown` cuts the original text at the
-dropped paragraph or item, so the lists and code after the cut still render.
-Only the rest of a paragraph cut mid-way comes back flattened. A block with
+**Hide restatements.** The existing optional switch uses `traceRows()` to trim
+repeated reasoning while preserving markdown. It starts off. A block with
 nothing new shows `rework.chatTrace.restatedReasoning`. Copy follows the switch.
 
-**Streaming.** `fullReasoning()` runs only while the panel is open, since
-`messages` changes on every token. Each block is a memoized component, so a
-token re-renders the block it lands in, not the markdown of the whole
-conversation.
+**Streaming.** `fullReasoning()` runs while the panel is open. The default flow
+uses `groupTraceEntries()` directly, and semantic reasoning reduction runs only
+if the user enables the switch. Each block is memoized while new tokens arrive.
 
 ---
 
@@ -2135,13 +2175,9 @@ _(none)_
   presentation only now. Two owners on one scroll container cannot be reasoned about, and the hook
   is the one that also has to decide when _not_ to move.
 
-- **Trace no longer collapses under the reader (2026-09-04, #2566)** — `ThoughtTrace` collapsed
-  itself on `done`, contracting the layout by tens of pixels at the exact moment the reader started
-  on the answer, every turn. `resolveTraceExpanded` takes a fourth input: a block that watched its
-  own turn stream stays open. Captured at mount rather than latched over time — `done` briefly goes
-  false on the _previous_ turn during the pre-flight between `waitResponse` flipping and the new user
-  message landing, and a running latch would pin that history block open for good. History blocks
-  still mount collapsed, so opening a long conversation is unchanged.
+- **Trace no longer collapses under the reader (2026-09-04, #2566).** Automatic
+  collapse when an answer finished shifted the text the reader had just started
+  reading. Today a turn's disclosure keeps its state when that turn finishes.
 
 - **Streaming auto-scroll with user override (2026-05-18 — removed since, superseded 2026-09-04)** —
   described a `useLayoutEffect` scrolling to bottom on every render during streaming, suspended
@@ -2179,14 +2215,34 @@ _(none)_
 **Location:** `src/rework/components/shared/organisms/AssistantTurn/AssistantTurn.tsx`
 **Status:** `Functional`
 
+One assistant turn interleaves independently collapsible activities with
+confirmed user-facing progress prose, displayed above the activity it closes.
+The progress messages persist with the
+original trace and history ranks. The exchange closes as a whole. Each user
+message followed by work then gets an independent **Work steps** disclosure.
+An ordinary clarification starts a segment. A saved confirmation and its
+decision fold with the associated call even without a progress message.
+Consecutive messages with no work between them remain adjacent.
+On completion and manual collapse, the affected steps shrink over 300 ms
+and fade out over 200 ms. Manual expansion reverses the transition.
+Reduced motion and search navigation skip the animation.
+Expanded work is slightly inset and retains its position
+relative to user messages. Earlier user
+messages, the final answer, sources, artifacts and the usage footer stay visible.
+Expanding the steps restores the activity disclosure choices. Interrupted
+and paused exchanges keep their work visible, and search navigation opens the
+fold containing a match. Late tool results stay with the original call.
+Reasoning alone leaves no **Work steps** control on a completed reply.
+The same clickable three-line preview stays above the answer in chat and
+history. A call anywhere in the exchange, including before a clarification,
+disables the completed preview. Confirmed progress remains accessible even
+when there are no tool calls.
+
 #### Open UX issues
 
-- **`ThoughtTrace` + `AssistantMessage` stacking** — components now stack vertically (trace on top,
-  reply below) per spec §1.2. Previous implementation placed them side-by-side. Validate on a real
-  conversation that the vertical flow reads well, particularly when `ThoughtTrace` is long.
-
-- **`max-width: 75%`** on `AssistantTurn` — validates alignment with the `MessageBubble` assistant
-  variant. Confirm both are visually consistent across viewport widths.
+- **Vertical activity and message flow** - validate the spacing of alternating
+  compact activities, progress prose and the final answer, including a long
+  expanded activity.
 
 - **Multi-turn selection copy (#2346)** — a manual selection contained inside one reply gets the
   clean clipboard serialisation described below; one that spans multiple assistant replies (or
@@ -2546,7 +2602,7 @@ group-by-agent control. It opens a focused search dialog. Each result shows the
 agent icon and bold name, the conversation title, the message date, and an
 excerpt with the matching text in bold. Selecting it opens the matching message
 with a brief highlight. Search includes the current owner's text and code in
-delivered user messages and final replies. The dialog shows up to five results
+delivered user messages, confirmed progress messages and final replies. The dialog shows up to five results
 at a time and requests the next group in the background. The control plane
 scans the underlying history batches in that request. **Show more results**
 reveals the prepared group immediately, including a shorter final group.
@@ -2671,6 +2727,11 @@ no hint that it is the sort control.
 
 ### `AgentCard`
 
+A policy-blocked Word template keeps chat unavailable. The card and form banner
+direct editors to Word templates. The editor expands the list, shows the
+reason under each blocked filename and asks for all flagged files to be
+removed in one save. Retry remains available for transient failures.
+
 **Location:** `src/rework/components/shared/organisms/AgentCard/AgentCard.tsx`
 **Status:** `Functional`
 
@@ -2694,7 +2755,13 @@ Displays one managed agent instance. Current layout (#2096, superseding the #207
 #### Open UX issues
 
 - Not yet design-reviewed against a live stack. First functional pass only.
-- **Gradient animation colours** — the spectrum stops (`#37c9e4`, `#6f78fc`, `#e4ae66`, `#db47ae` — saturated and moderately darkened 2026-08-21 from the original pastels, same hues: the pastels washed out on the light theme, a fully darkened pass sank into the dark one, so these sit halfway between; one gradient serves both themes) are intentional branding colours outside the semantic token system — confirm with designer whether they should be folded into it or kept as-is. Since 2026-08-27 they live once in `styles/gradients.css` as `--gradient-spectrum-stops` (full, for borders) and `--gradient-spectrum-stops-core` (saturated run only, for gradients clipped to text), with the rotating-border recipe in the `spectrum-border` SCSS mixin. Three consumers: this Chat button, the Home page's recently-used agent tiles (same "start a conversation with this agent" affordance), and the composer's `Boost` text.
+- **Gradient animation colours**. Confirm with design whether the shared branding
+  palette belongs in the semantic token system. Its individual color stops live
+  in `styles/gradients.css`. The Chat card button, recently used agent tiles
+  and New conversation button share the continuous spectrum through the
+  `spectrum-border` mixin. Chat activity labels use a subtle mix of the
+  same stops with the normal text colour, adapted to hover, keyboard focus
+  and increased contrast preferences.
 
 #### Resolved
 
@@ -6645,7 +6712,6 @@ partial evidence on the affected turns.
 The catalog and inspector show **Content blocked 400** or **Content blocked 422**
 when the provider status is known. **Content blocked** covers unknown or other
 statuses, and the outcome picker groups all three labels under that category.
-The Conversation traces tutorial explains these labels to trace readers.
 A conversation with a recorded failure keeps its latest failed badge even
 after a successful follow-up.
 The catalog reuses the Analytics team and time controls and fetches filtered
@@ -6923,3 +6989,27 @@ title, and description. Choosing a card starts the export. Full export includes
 original evidence where consent covers it and masked evidence elsewhere. For
 a single unshared conversation, the Full export card is disabled and explains
 why. The dialog reports a changed selection or grant and prompts for a retry.
+
+## Admin Compliance (2026-12-15)
+
+Platform administrators and holders of **Compliance officer** see
+**Compliance** in Administration. Compliance is the landing page for a user
+whose only platform role is Compliance officer. Platform administrators manage
+the role from **Platform roles**.
+
+Compliance uses the Analytics `TimeRangeSelector` with Europe/Paris calendar
+dates. It offers the last completed month, the last 12 completed months, a
+month timeline and a custom period with an inclusive end date or **Until now**
+for usage through the download time.
+**Download ZIP export** retrieves three workbooks with English data headers.
+The teams inventory starts with the team name and uses one column for each
+list. People who hold both administrator and editor roles appear in both
+columns. Cells that exceed Excel's text or contact display capacity refer to
+**List details**.
+The agent inventory starts with the agent name and includes assigned
+capabilities, active catalog tools and period totals. Its filename uses the
+configured plural label in lowercase. Both inventories place administrator
+names and emails in adjacent columns. `usage.xlsx` contains **Period** and
+**By month** worksheets with one row per agent, plus **About** with generation
+details. **Period** counts each user once per agent across the selected dates.
+**By month** counts each user once per agent in each month of use.

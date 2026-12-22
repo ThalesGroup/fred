@@ -18,9 +18,8 @@ vivent dans la **console d'administration**.
 
 ## Y accéder
 
-**Menu profil** (en bas du panneau de navigation) → **Administration**. Chacun
-arrive sur la première page qu'il a le droit de voir ; deux administrateurs
-n'accèdent donc pas nécessairement à la même page.
+Sélectionnez **Console technique** dans la barre de navigation principale. La
+console ouvre la première page d'administration accessible à vos rôles.
 
 ## Ce qu'on y trouve
 
@@ -124,6 +123,16 @@ qui n'en ont pas à eux (le template intégré tant que rien n'est changé) :
   téléversé, vous corrigez de la même façon les slides du template intégré.
 - **Réinitialisation au template intégré** — supprime le template et toutes les
   corrections, celles du template intégré comprises, après confirmation.
+- **Déposer un ZIP d'images** - pictos et images (JPEG, PNG, SVG, WebP, GIF ;
+  64 Mio au plus) que les agents sans template propre peuvent placer dans leurs
+  présentations. Si un modèle de vision est disponible, chaque image est décrite
+  automatiquement : les agents la trouvent par ce qu'elle montre, pas seulement
+  par son nom de fichier. Les
+  fichiers invalides sont ignorés et listés ; la bibliothèque précédente reste
+  utilisée tant que la nouvelle n'est pas prête, et la retirer demande une
+  confirmation. Un agent qui a son propre ZIP utilise ses images à la place.
+  Le remplacement a son propre état et son rapport. Choisissez **Retirer le ZIP
+  de remplacement** pour conserver la bibliothèque active.
 
 Un changement atteint tous les agents en moins d'une minute.
 
@@ -179,6 +188,54 @@ l'export ; ce choix est gardé pour vous.
 **Exporter** télécharge la période et le périmètre affichés dans un
 classeur, avec les mêmes chiffres et explications. Il ne contient ni noms, ni
 adresses e-mail, ni messages.
+
+## L'export Compliance
+
+Dans **Administration > Compliance**, choisissez la période d'usage, puis
+cliquez sur **Télécharger l'export ZIP**. Le sélecteur est partagé avec
+**Analytiques**. Sélectionnez **12 derniers mois clos** pour une reprise
+historique, **Dernier mois clos** pour le suivi mensuel ou un mois dans la
+frise. Pour une période personnalisée, indiquez une date de début et une date
+de fin incluse, puis cliquez sur **Appliquer**. Cochez **Jusqu'à maintenant**
+pour inclure l'usage jusqu'au téléchargement. Les dates suivent le fuseau
+Europe/Paris.
+
+Le ZIP contient trois classeurs Excel dont les colonnes sont nommées en anglais.
+
+- L'inventaire des équipes contient une ligne filtrable par équipe
+  collaborative, avec son nom en première colonne et une colonne par liste.
+  Si Excel ne peut pas contenir une liste dans une cellule ou garder
+  les contacts d'administration alignés, la cellule renvoie vers l'onglet
+  **Détail des listes**, où la liste entière est filtrable par équipe.
+  Une personne qui cumule les rôles d'administrateur et d'éditeur
+  figure dans les deux colonnes et compte pour un seul membre. La colonne
+  des autres membres regroupe ceux qui n'ont aucun de ces deux rôles.
+- L'inventaire des assistants contient une ligne filtrable par assistant,
+  avec son nom en première colonne, les capacités attribuées, les outils
+  actifs du catalogue et les totaux de la période pour les conversations,
+  les tours, les jetons et le temps de calcul. Un outil actif doit être
+  activé pour l'assistant et autorisé pour son équipe. Le fichier porte le
+  nom au pluriel configuré en minuscules, avec `agents.xlsx` comme nom de repli.
+- `usage.xlsx` contient les onglets **Période** et **Par mois**, chacun avec
+  une ligne par assistant. **Par mois** contient cinq colonnes pour chaque mois,
+  dont `2026-10 Tokens used` et `2026-10 Unique users`. Un compte est compté une
+  fois par assistant et par mois d'utilisation. **Période** compte chaque
+  compte une fois par assistant sur toute la période choisie. Les bornes
+  exactes figurent dans l'onglet **À propos**.
+
+Les noms et les e-mails proviennent de l'annuaire configuré. Ceux des
+administrateurs figurent dans deux colonnes côte à côte dans les inventaires.
+Une cellule d'usage vide signale une valeur manquante ou une lecture indisponible.
+Consultez la source de chaque onglet dans **À propos**. Les totaux et le détail
+mensuel sont lus séparément. Un événement récent peut apparaître d'abord dans
+un seul onglet.
+Lorsque la plateforme applique le contrôle d'accès par relations (ReBAC), les
+administrateurs de la plateforme et les titulaires du rôle **Responsable
+conformité** peuvent télécharger l'export.
+
+Un administrateur de la plateforme peut attribuer et retirer ce rôle dans
+**Administration > Rôles plateforme**. Le rôle donne accès à la page
+**Compliance** et à son export.
 
 ## Les analytiques d'une équipe
 

@@ -18,6 +18,7 @@ import styles from "./DateTimeInput.module.scss";
 
 export interface DateTimeInputProps extends Omit<ComponentPropsWithRef<"input">, "type"> {
   label?: string;
+  type?: "date" | "datetime-local";
 }
 
 // Map app language codes to locales that render 24h time in datetime-local pickers.
@@ -27,7 +28,7 @@ const LANG_TO_24H_LOCALE: Record<string, string> = {
   en: "en-GB",
 };
 
-export default function DateTimeInput({ label, ...props }: DateTimeInputProps) {
+export default function DateTimeInput({ label, type = "datetime-local", ...props }: DateTimeInputProps) {
   const id = useId();
   const { i18n } = useTranslation();
   const lang = i18n.language?.split("-")[0] ?? "en";
@@ -40,7 +41,7 @@ export default function DateTimeInput({ label, ...props }: DateTimeInputProps) {
           {label}
         </label>
       )}
-      <input id={id} type="datetime-local" lang={pickerLang} className={styles.input} {...props} />
+      <input id={id} type={type} lang={pickerLang} className={styles.input} {...props} />
     </div>
   );
 }

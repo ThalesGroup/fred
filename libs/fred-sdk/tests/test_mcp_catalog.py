@@ -10,6 +10,8 @@ import yaml
 from fred_sdk.contracts.services import FredService
 from fred_sdk.resources.mcp import load_mcp_catalog, load_packaged_mcp_catalog
 
+SECRET_VARIABLE = "MCP_TEST_SECRET"  # pragma: allowlist secret
+
 
 @dataclass
 class ServiceEndpoints:
@@ -18,6 +20,116 @@ class ServiceEndpoints:
     def get_base_url(self, service: FredService) -> str:
         assert service is FredService.KNOWLEDGE_FLOW
         return self.base_url
+
+
+@pytest.mark.parametrize(
+    ("flow", "resource", "issuer"),
+    [
+        (
+            "authorization_code",
+            "https://gateway.example/mcp/tickets",
+            "https://login.example",
+        ),
+        ("id_jag", "https://gateway.example/mcp/tickets", "https://login.example"),
+        ("authorization_code", "http://localhost:8445/mcp", "http://localhost:8445/"),
+        ("authorization_code", "http://127.0.0.1:8445/mcp", "http://127.0.0.1:8445/"),
+        ("authorization_code", "http://[::1]:8445/mcp", "http://[::1]:8445/"),
+    ],
+)
+def test_oauth_catalog_accepts_supported_urls(
+    tmp_path: Path, flow: str, resource: str, issuer: str
+) -> None:
+    catalog_path = tmp_path / "mcp.yaml"
+    _write_instructions_catalog(
+        catalog_path,
+        url=resource,
+        transport="streamable_http",
+        auth_mode="oauth",
+        settings={
+            "oauth": {
+                "flow": flow,
+                "issuer": issuer,
+                "client_id": "fred",
+                **({"client_secret_env": SECRET_VARIABLE} if flow == "id_jag" else {}),
+            }
+        },
+    )
+
+    server = load_mcp_catalog(catalog_path).servers[0]
+    assert server.settings.oauth is not None
+    assert server.settings.oauth.flow == flow
+    assert server.url == resource
+    assert server.settings.oauth.issuer == issuer
+
+
+def test_oauth_catalog_discovers_from_resource_url(tmp_path: Path) -> None:
+    catalog_path = tmp_path / "mcp.yaml"
+    _write_instructions_catalog(
+        catalog_path,
+        url="http://localhost:8445/mcp",
+        transport="streamable_http",
+        auth_mode="oauth",
+    )
+    oauth = load_mcp_catalog(catalog_path).servers[0].settings.oauth
+    assert oauth and oauth.flow == "authorization_code"
+    assert oauth.issuer is None and oauth.client_id is None and not oauth.scopes
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"transport": "stdio"},
+        {"auth_mode": "user_token"},
+        {"settings": {"oauth": {"client_id": "unbound"}}},
+        {"settings": {"oauth": {"client_secret_env": SECRET_VARIABLE}}},
+        {"settings": {"oauth": {"flow": "id_jag"}}},
+        {"url": "http://gateway.example/mcp/tickets"},
+        {"url": "http://localhost:8445/mcp"},
+        {
+            "url": "http://localhost:8445/mcp",
+            "settings": {
+                "oauth": {
+                    "issuer": "http://localhost.example:8445/",
+                    "client_id": "fred",
+                }
+            },
+        },
+        {
+            "url": "http://localhost:8445/mcp",
+            "settings": {
+                "oauth": {
+                    "flow": "id_jag",
+                    "issuer": "http://localhost:8445/",
+                    "client_id": "fred",
+                    "client_secret_env": SECRET_VARIABLE,
+                }
+            },
+        },
+        {
+            "settings": {
+                "oauth": {
+                    "flow": "id_jag",
+                    "issuer": "https://login.example",
+                    "client_id": "fred",
+                }
+            }
+        },
+    ],
+)
+def test_oauth_catalog_rejects_unbound_credentials(
+    tmp_path: Path, fields: dict[str, object]
+) -> None:
+    catalog_path = tmp_path / "mcp.yaml"
+    entry = {
+        "url": "https://gateway.example/mcp/tickets",
+        "transport": "streamable_http",
+        "auth_mode": "oauth",
+        "settings": {"oauth": {"issuer": "https://login.example", "client_id": "fred"}},
+    }
+    _write_instructions_catalog(catalog_path, **(entry | fields))
+
+    with pytest.raises(ValueError):
+        load_mcp_catalog(catalog_path)
 
 
 @pytest.mark.parametrize(

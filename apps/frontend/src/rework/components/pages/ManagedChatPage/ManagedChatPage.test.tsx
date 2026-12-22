@@ -185,7 +185,12 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
         data-search-rank={props.searchMatch?.rank}
       >
         {props.messages.map((message) => (
-          <ThoughtTrace key={message.id} messages={message.traceMessages ?? []} />
+          <ThoughtTrace
+            key={message.id}
+            messages={message.traceMessages ?? []}
+            done={!message.isStreaming}
+            activityMode
+          />
         ))}
       </div>
     );
@@ -302,7 +307,10 @@ vi.mock("@shared/molecules/DebugRawDrawer/DebugRawDrawer", () => ({
     <div data-testid="debug-drawer" data-show-raw={showRaw} data-sharing={Boolean(sharing)} />
   ),
 }));
-vi.mock("@shared/molecules/FullReasoningPanel/FullReasoningPanel", () => ({ FullReasoningPanel: () => null }));
+vi.mock("@shared/molecules/FullReasoningPanel/FullReasoningPanel", () => ({
+  FullReasoningPanel: ({ open, scopeEntryKey }: { open: boolean; scopeEntryKey?: string }) =>
+    open ? <div data-testid="reasoning-panel" data-scope={scopeEntryKey ?? "conversation"} /> : null,
+}));
 vi.mock("@shared/molecules/AttachmentChips/AttachmentChips", () => ({ AttachmentChips: () => null }));
 vi.mock("@shared/molecules/SessionAttachmentsDrawer/SessionAttachmentsDrawer", () => ({
   SessionAttachmentsDrawer: ({ attachments }: { attachments: { attachmentId: string }[] }) => {
@@ -531,10 +539,24 @@ describe("ManagedChatPage conversation files", () => {
       waitResponse: true,
     };
 
-    const html = renderToStaticMarkup(<ManagedChatPage />);
-    expect(html).toContain("rework.chatTrace.toolLabels.capabilities.documents.read_document: Service charter.pdf.");
-    expect(html).toContain(">Service charter.pdf</span>");
-    expect(html).not.toContain("ingested-doc");
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      const toggle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]');
+      expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+      act(() => toggle!.click());
+      const row = container.querySelector('[data-trace-entry-key="tool:read"]');
+      expect(row?.getAttribute("aria-label")).toContain(
+        "rework.chatTrace.toolLabels.capabilities.documents.read_document: Service charter.pdf",
+      );
+      expect(row?.textContent).toContain("Service charter.pdf");
+      expect(container.innerHTML).not.toContain("ingested-doc");
+    } finally {
+      act(() => root.unmount());
+      container.remove();
+    }
   });
 });
 
@@ -1246,24 +1268,20 @@ describe("ManagedChatPage restores a panel behind the conversation", () => {
   it.each([
     ["an admin", "team-1", true],
     ["a member of a shared team", "personal-team", false],
-  ])(
-    "offers %s full reasoning and owner sharing while preserving the raw debug permission",
-    (_label, activeTeamId, showRaw) => {
-      bootstrap.activeTeamId = activeTeamId;
-      try {
-        mount();
-        expect(rail.footerLaunchers.map((l) => l.key)).toEqual(["full-reasoning", "debug"]);
-        expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-show-raw")).toBe(
-          String(showRaw),
-        );
-        expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-sharing")).toBe("true");
-        // The glyph a reasoning row carries in the chain of thought.
-        expect(rail.footerLaunchers[0]).toMatchObject({ icon: "neurology" });
-      } finally {
-        bootstrap.activeTeamId = "team-1";
-      }
-    },
-  );
+  ])("offers %s owner sharing while preserving the raw debug permission", (_label, activeTeamId, showRaw) => {
+    bootstrap.activeTeamId = activeTeamId;
+    try {
+      mount();
+      expect(rail.footerLaunchers.map((l) => l.key)).toEqual(["debug"]);
+      expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-show-raw")).toBe(
+        String(showRaw),
+      );
+      expect(container.querySelector('[data-testid="debug-drawer"]')?.getAttribute("data-sharing")).toBe("true");
+      expect(rail.footerLaunchers[0]).toMatchObject({ icon: "bug_report" });
+    } finally {
+      bootstrap.activeTeamId = "team-1";
+    }
+  });
 
   it("drops a held request when the user leaves for another conversation", () => {
     mount();
@@ -1570,9 +1588,12 @@ describe("ManagedChatPage skill preview", () => {
     const root = createRoot(container);
     try {
       act(() => root.render(<ManagedChatPage />));
-      const skill = container.querySelector<HTMLButtonElement>(
-        '[aria-label="1. chatbot.skills.loaded: meeting-minutes"]',
-      );
+      if (origin === "agent") {
+        const toggle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]');
+        expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+        act(() => toggle!.click());
+      }
+      const skill = container.querySelector<HTMLButtonElement>('[aria-label="chatbot.skills.loaded: meeting-minutes"]');
       expect(skill?.type).toBe("button");
       act(() => skill!.click());
       expect(skillPreviewQuery).toHaveBeenLastCalledWith(
@@ -1639,7 +1660,7 @@ describe("ManagedChatPage skill preview", () => {
       );
       act(() => skill!.click());
       expect(container.textContent).toContain("Compare alternatives");
-      act(() => rail.footerLaunchers.find((launcher) => launcher.key === "full-reasoning")!.onOpen());
+      act(() => rail.footerLaunchers.find((launcher) => launcher.key === "debug")!.onOpen());
       expect(container.textContent).not.toContain("Compare alternatives");
       chatValue.input = "/review ";
       act(() => root.render(<ManagedChatPage />));
@@ -1657,6 +1678,40 @@ describe("ManagedChatPage skill preview", () => {
       act(() => root.unmount());
       container.remove();
       previewResult.currentData = undefined;
+    }
+  });
+});
+
+describe("ManagedChatPage activity reasoning", () => {
+  it("opens reasoning for the selected activity directly from chat without a rail shortcut", () => {
+    const thought = {
+      session_id: "session-1",
+      exchange_id: "exchange-1",
+      rank: 1,
+      timestamp: "2026-12-18T10:00:00Z",
+      role: "assistant",
+      channel: "thought",
+      parts: [{ type: "text", text: "Read the document." }],
+      metadata: { extras: { thought_id: "plan" } },
+    };
+    chatValue = { ...baseChatValue([thought]), threadMessages: [{ ...renderedTurn, traceMessages: [thought] }] };
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      act(() => root.render(<ManagedChatPage />));
+      const reasoningAction = container.querySelector<HTMLButtonElement>(
+        'button[aria-label="rework.chatTrace.openActivityReasoning"]',
+      )!;
+      expect(reasoningAction).not.toBeNull();
+      act(() => reasoningAction.click());
+      expect(container.querySelector('[data-testid="reasoning-panel"]')?.getAttribute("data-scope")).toBe(
+        "thought:plan",
+      );
+      expect(rail.footerLaunchers.some((item) => item.key === "full-reasoning")).toBe(false);
+    } finally {
+      act(() => root.unmount());
+      container.remove();
     }
   });
 });
@@ -1695,12 +1750,10 @@ describe("ManagedChatPage historical HITL detail", () => {
     const root = createRoot(container);
     try {
       act(() => root.render(<ManagedChatPage />));
-      const toggle = container.querySelector<HTMLButtonElement>('button[title="rework.chatTrace.show"]');
+      const toggle = container.querySelector<HTMLButtonElement>('button[title="rework.chatTrace.showTools"]');
       if (toggle) act(() => toggle.click());
-      const row = container.querySelector<HTMLElement>(
-        '[role="button"][aria-label="1. rework.chatTrace.toolLabels.platform.askUser"]',
-      );
-      expect(row).not.toBeNull();
+      const row = container.querySelector<HTMLElement>('[role="button"][data-trace-entry-key="tool:question"]');
+      expect(row?.getAttribute("aria-label")).toContain("rework.chatTrace.toolLabels.platform.askUser");
       act(() => row!.click());
       expect(container.querySelector('[data-testid="trace-detail-status"]')?.textContent).toBe(status);
     } finally {
@@ -1758,10 +1811,13 @@ describe("ManagedChatPage skill reference preview", () => {
         act(() => root.render(<ManagedChatPage />));
         act(() => container.querySelector<HTMLButtonElement>('[aria-label="chatbot.skills.open"]')!.click());
         expect(container.textContent).toContain("Current skill description");
-        const row = container.querySelector<HTMLElement>(
-          '[aria-label="1. rework.chatTrace.toolLabels.platform.readSkillFile: references/model.md"]',
+        const toggle = container.querySelector<HTMLButtonElement>('button[data-tour="chat-trace"]');
+        expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+        act(() => toggle!.click());
+        const row = container.querySelector<HTMLElement>('[data-trace-entry-key="tool:ref"]');
+        expect(row?.getAttribute("aria-label")).toContain(
+          "rework.chatTrace.toolLabels.platform.readSkillFile: references/model.md",
         );
-        expect(row).not.toBeNull();
         act(() => row!.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true, cancelable: true })));
         expect(container.textContent).not.toContain("Current skill description");
         expect(container.querySelector('aside[data-open="true"]')?.textContent).toContain("Historical");
