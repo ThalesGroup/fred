@@ -1621,7 +1621,8 @@ settings".
   `error` line saying agents keep the previous template, plus the backend's
   reason.
 - **Image library card** (`PptBuilderPlatformImages`). Capability managers see
-  the active ZIP and its catalogue. A separate replacement card shows the
+  the active ZIP and its catalogue. While a ZIP uploads, the card shows an
+  announced status (`role="status"`). A separate replacement card shows the
   candidate's state and ignored-file report; a whole-library failure shows its
   translated `error_code`, the English detail as a tooltip. Discarding the replacement keeps
   the active library; removing the active library asks first
