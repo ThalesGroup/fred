@@ -47,7 +47,7 @@
     "i18next": "^26.3.4",
     "i18next-browser-languagedetector": "^8.2.0",
     "jszip": "^3.10.1",
-    "katex": "^0.18.8",
+    "katex": "^0.18.9",
     "leaflet": "1.9.4",
     "mdast-util-from-markdown": "^2.0.3",
     "mermaid": "^11.16.1",
@@ -94,7 +94,7 @@
     "prettier-plugin-css-order": "^2.2.0",
     "rollup-plugin-visualizer": "^7.0.0",
     "typescript": "^5.9.3",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "vite-tsconfig-paths": "6.1.1",
     "vitest": "^5.0.0"
   },
