@@ -466,6 +466,59 @@ async def test_an_unreadable_pack_leaves_its_image_out_without_asking_a_search(
     assert workspace.writes, text
 
 
+def _http_error(status: int) -> Exception:
+    error = RuntimeError(f"HTTP {status}")
+    error.response = SimpleNamespace(status_code=status)  # type: ignore[attr-defined]
+    return error
+
+
+async def _build_with_document_error(monkeypatch, error: Exception):
+    async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):
+        return None
+
+    monkeypatch.setattr(tools_mod, "convert_office_bytes_to_pdf", _no_pdf)
+    template = build_showcase_template()
+    inventory = analyze_template(template).inventory
+    assert inventory is not None
+    workspace = FakeWorkspace()
+    ctx = _ctx(_Bound(), workspace=workspace)
+    documents = SimpleNamespace(fetch_raw=AsyncMock(side_effect=error))
+    ctx = dataclasses.replace(
+        ctx,
+        services=dataclasses.replace(ctx.services, document_content=documents),
+    )
+
+    async def load() -> bytes:
+        return template
+
+    tools = {t.name: cast(Any, t) for t in build_builder_tools(ctx, load, inventory)}
+    text, _ = await tools[BUILD_TOOL_NAME].coroutine(
+        slides=[
+            {"title": "Kick-off", "subtitle": "Team"},
+            {"title": "Safety first", "image": "12c246c0b2a8471cb94b7e6de449cb45"},
+        ]
+    )
+    return text, workspace
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [TimeoutError("slow"), _http_error(503)])
+async def test_a_document_that_fails_to_load_is_left_out_without_a_search(
+    monkeypatch, error
+):
+    text, workspace = await _build_with_document_error(monkeypatch, error)
+    assert "not an image id" not in text
+    assert "could not be loaded right now and was left out" in text
+    assert workspace.writes, text
+
+
+@pytest.mark.asyncio
+async def test_a_refused_document_id_asks_for_a_search(monkeypatch):
+    text, workspace = await _build_with_document_error(monkeypatch, _http_error(403))
+    assert "is not an image id" in text
+    assert not workspace.writes
+
+
 @pytest.mark.asyncio
 async def test_words_in_place_of_an_image_id_ask_for_a_search_once(monkeypatch):
     async def _no_pdf(_bytes: bytes, *, suffix: str, **_options):

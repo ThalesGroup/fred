@@ -796,6 +796,8 @@ def _unusable(raw: object) -> Optional[str]:
     (header only: cheap)."""
     if isinstance(raw, ImageBudgetError):
         return f"was left out: {raw}"
+    if isinstance(raw, Exception) and not _names_no_document(raw):
+        return _NOT_LOADED
     if not isinstance(raw, bytes):
         return _NOT_AN_IMAGE
     try:
@@ -813,15 +815,28 @@ _NOT_AN_IMAGE = (
 )
 
 
+_NOT_LOADED = (
+    "could not be loaded right now and was left out: build again later to add it"
+)
+
+# Answers meaning the value names no document this user can read.
+_NOT_A_DOCUMENT_STATUSES = frozenset({400, 403, 404, 422})
+
+
+def _names_no_document(error: object) -> bool:
+    """A refused id, not a picture that failed to load (timeout, 5xx, quota)."""
+    if isinstance(error, ImageLibraryUnavailable):
+        return False
+    if isinstance(error, LookupError):
+        return True
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    return status in _NOT_A_DOCUMENT_STATUSES
+
+
 def _unknown_images(prefetched: Mapping[str, object]) -> set[str]:
     """Values found neither in the library nor as a document: words written in
     place of an id, not a picture that failed to load."""
-    return {
-        value
-        for value, raw in prefetched.items()
-        if isinstance(raw, Exception)
-        and not isinstance(raw, (ImageBudgetError, ImageLibraryUnavailable))
-    }
+    return {value for value, raw in prefetched.items() if _names_no_document(raw)}
 
 
 def _search_first(unknown: set[str]) -> str:
