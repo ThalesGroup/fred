@@ -1,7 +1,7 @@
 [
   {
     "space": "acme",
-    "pack": "../../../../skill-packs/en",
+    "pack": "../../skill-packs/en",
     "skills": [
       "analyze-data",
       "compare-options",

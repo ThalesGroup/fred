@@ -1,0 +1,34 @@
+[
+  {
+    "username": "alice.watson",
+    "email": "alice@acme.example",
+    "first_name": "Alice",
+    "last_name": "Watson",
+    "password": "Azerty123_",
+    "platform_roles": []
+  },
+  {
+    "username": "lea.morel",
+    "email": "lea@acme.example",
+    "first_name": "Léa",
+    "last_name": "Morel",
+    "password": "Azerty123_",
+    "platform_roles": []
+  },
+  {
+    "username": "elena.rossi",
+    "email": "elena@acme.example",
+    "first_name": "Elena",
+    "last_name": "Rossi",
+    "password": "Azerty123_",
+    "platform_roles": []
+  },
+  {
+    "username": "marta.silva",
+    "email": "marta@acme.example",
+    "first_name": "Marta",
+    "last_name": "Silva",
+    "password": "Azerty123_",
+    "platform_roles": []
+  }
+]

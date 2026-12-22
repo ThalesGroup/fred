@@ -11,6 +11,7 @@ from contextlib import AsyncExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import UUID
 
 
 class ModelHandler(BaseHTTPRequestHandler):
@@ -170,6 +171,8 @@ async def main():
     os.environ["PATH"] = str(wrapper) + os.pathsep + os.environ["PATH"]
     ModelHandler.failure_file = folder / "fail-model"
     os.environ.update(
+        ENV_FILE=os.devnull,
+        CONFIG_FILE=str(Path("config/configuration.yaml").resolve()),
         OPENSEARCH_PASSWORD="fixture",
         OPENAI_API_KEY="fixture",
         MANAGER_WORKER_CLIENT_SECRET="fixture",
@@ -186,7 +189,7 @@ async def main():
     from knowledge_flow_worker.features.scheduler.worker import _build_worker
     from temporalio.client import Client
 
-    model = ThreadingHTTPServer(("127.0.0.1", 0), ModelHandler)
+    model = ThreadingHTTPServer(("127.0.0.1", fixture["model_port"]), ModelHandler)
     threading.Thread(target=model.serve_forever, daemon=True).start()
     config = load_configuration().model_dump(mode="json")
     database = urlsplit(fixture["postgres"])
@@ -194,6 +197,7 @@ async def main():
         "host": database.hostname,
         "port": database.port,
         "database": database.path.lstrip("/"),
+        "schema": "knowledge",
         "username": database.username,
         "password": database.password,
     }
@@ -211,21 +215,12 @@ async def main():
         "allow_insecure": True,
         "vector_store": {"type": "pgvector", "collection_name": "manager_fixture"},
     }
-    for name in ("embedding_model", "chat_model", "vision_model"):
-        config[name] = {
-            "provider": "openai",
-            "name": "fixture",
-            "settings": {
-                "base_url": f"http://127.0.0.1:{model.server_port}/v1",
-                "max_retries": 0,
-                "check_embedding_ctx_length": False,
-            }
-            if name == "embedding_model"
-            else {
-                "base_url": f"http://127.0.0.1:{model.server_port}/v1",
-                "max_retries": 0,
-            },
+    config["inference_credentials"] = [
+        {
+            "credential_binding": "fixture",
+            "api_root": f"http://127.0.0.1:{model.server_port}/v1",
         }
+    ]
     config["scheduler"]["temporal"]["host"] = fixture["temporal"]
     config["scheduler"]["temporal"]["task_queue"] = "ingestion"
     config["observability"]["kpi"] = {
@@ -244,23 +239,36 @@ async def main():
     context._kpi_writer = NoOpKPIWriter()
 
     from langchain_core.documents import Document
+    from langchain_core.embeddings import FakeEmbeddings
+    from fred_knowledge.vector.factory import build_vector_store
 
-    legacy_uid = "00000000-0000-0000-0000-000000000001"
-    legacy = context.get_create_vector_store(context.get_embedder())
-    if not legacy.list_document_uids():
-        legacy.add_documents(
+    other_uid = "00000000-0000-0000-0000-000000000001"
+    # Seed a separate organization's corpus through the real store. The worker
+    # must neither read nor mutate it while processing this organization's files.
+    other = build_vector_store(
+        FakeEmbeddings(size=4),
+        context.configuration.manager_processing.vector_store,
+        organization_id=UUID("00000000-0000-0000-0000-000000000002"),
+        embedding_model_name="fixture-embed",
+        opensearch_config=None,
+        postgres_config=context.configuration.storage.postgres,
+        kpi=context.get_kpi_writer(),
+        splitter=context.get_text_splitter(),
+    )
+    if not other.list_document_uids():
+        other.add_documents(
             [
                 Document(
-                    page_content="Legacy corpus stays isolated.",
+                    page_content="The other organization stays isolated.",
                     metadata={
-                        "document_uid": legacy_uid,
-                        "document_name": "legacy.txt",
+                        "document_uid": other_uid,
+                        "document_name": "other-organization.txt",
                     },
                 )
             ],
-            ids=[legacy_uid],
+            ids=[other_uid],
         )
-    assert legacy.list_document_uids() == [legacy_uid]
+    assert other.list_document_uids() == [other_uid]
 
     # Fail if the adapter reaches a legacy resource store.
     def guarded(original):
@@ -299,11 +307,11 @@ async def main():
             )
         while not (folder / "stop").exists():
             await asyncio.sleep(0.2)
-    manager_vectors = context.get_manager_vector_store()
+    manager_vectors = context.get_corpus_store(UUID(fixture["organization_id"]))
     manager_ids = set(manager_vectors.list_document_uids())
-    assert manager_ids and legacy_uid not in manager_ids
-    assert legacy.list_document_uids() == [legacy_uid]
-    legacy.delete_vectors_for_document(document_uid=next(iter(manager_ids)))
+    assert manager_ids and other_uid not in manager_ids
+    assert other.list_document_uids() == [other_uid]
+    other.delete_vectors_for_document(document_uid=next(iter(manager_ids)))
     assert set(manager_vectors.list_document_uids()) == manager_ids
     model.shutdown()
 

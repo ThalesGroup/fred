@@ -129,4 +129,18 @@ describe("ProvisioningPage", () => {
     expect(container.querySelector("dl")).toBeNull();
     expect(h.submit).not.toHaveBeenCalled();
   });
+  it("says nothing was written when preflight rejects the bundle", () => {
+    h.result.error = {
+      status: 409,
+      data: {
+        detail: "provisioning preflight refused: new identity email is already in use",
+        code: "provisioning_rejected",
+      },
+    };
+    render();
+    const alert = container.querySelector('[role="alert"]')?.textContent;
+    expect(alert).toContain("new identity email is already in use");
+    expect(alert).toContain("rework.provisioning.rejected");
+    expect(alert).not.toContain("rework.provisioning.replay");
+  });
 });

@@ -29,7 +29,7 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
   const created = await creating;
   assert.equal(created.status(), 201);
   const folder = await created.json();
-  await page.getByRole("button", { name: "Originals", exact: true }).click();
+  await page.getByRole("button", { name: "Originals", exact: true }).dblclick();
   const bytes = Buffer.from("Stored without ingestion.\n".repeat(4096));
   const file = { name: "original.txt", mimeType: "text/plain", buffer: bytes };
   const select = async (files) => {
@@ -101,11 +101,11 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
   assert.equal(receipt.status, "stored");
   assert.equal(receipt.document_id, stored.document_id);
   await page.goto(`${origin}/team/${space}/resources`);
-  await page.getByRole("button", { name: "Originals", exact: true }).click();
+  await page.getByRole("button", { name: "Originals", exact: true }).dblclick();
   await expect(page.getByText("original.txt", { exact: true }).first()).toBeVisible();
   await page.reload();
   // Folder selection is page state, so re-enter it after a full navigation.
-  await page.getByRole("button", { name: "Originals", exact: true }).click();
+  await page.getByRole("button", { name: "Originals", exact: true }).dblclick();
   // The existing DataTable renders CSS grid rows rather than native table rows.
   const documentRow = (name) =>
     page.locator('[class*="datatable-row"]').filter({ has: page.getByText(name, { exact: true }) });
@@ -131,7 +131,7 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
   // One conflict decision preserves the original and permits the other file.
   const conflicts = await select([file, { ...file, name: "second.txt", buffer: Buffer.from("second") }]);
   await conflicts.getByRole("button", { name: /^Import/ }).click();
-  await expect(conflicts.getByRole("button", { name: "Replace all", exact: true })).toBeDisabled();
+  await expect(conflicts.getByRole("button", { name: "Replace all", exact: true })).toBeEnabled();
   await conflicts.getByRole("button", { name: "Skip all", exact: true }).click();
   await conflicts.getByRole("button", { name: /^Import/ }).click();
   await expect(documentRow("second.txt")).toBeVisible();

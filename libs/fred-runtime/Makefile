@@ -6,6 +6,7 @@ include ../../scripts/makefiles/python-vars.mk
 include ../../scripts/makefiles/python-deps.mk
 include ../../scripts/makefiles/python-code-quality.mk
 include ../../scripts/makefiles/python-test.mk
+test-integration-standalone: export FRED_PREPARATION_TEMPORAL_TEST := 1
 include ../../scripts/makefiles/python-clean.mk
 include ../../scripts/makefiles/python-publish.mk
 include ../../scripts/makefiles/alembic.mk

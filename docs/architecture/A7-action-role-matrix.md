@@ -103,7 +103,7 @@ use the same self authorization and the server-resolved spaces of that organizat
 
 ## Model administration and the first managed chat
 
-Companion to [Alice and Bob's journey](02.3-agent-administration.md). Model-source
+Companion to [Alice and Elena's journey](02.3-agent-administration.md). Model-source
 connections and credentials are deployment prerequisites, not an additional role.
 The ordinary admission and organization-isolation conditions above still apply.
 
@@ -113,12 +113,12 @@ The ordinary admission and organization-isolation conditions above still apply.
 | Read model inventory/policy, refresh an approved source, change permitted models/default/fallback | `Manage` on the organization | Alice's Acme owner role qualifies. A team owner, editor or organization admin alone does not. |
 | List, declare or edit MCP connections; discover and validate tools; activate a connection | `Manage` on the owning organization | Same business Owner boundary; a platform or organization Admin role alone does not qualify. Current management accepts organization spaces only. |
 | Authorize use of an MCP offer | `Manage` on the organization | Existing capability governance, restricted to the connection's owning organization. Does not select the connection for every agent. |
-| Create or edit an agent instance | `Write` on its supported space, plus template-use permission | Bob's Research editor role qualifies when the template is authorized. |
+| Create or edit an agent instance | `Write` on its supported space, plus template-use permission | Elena's Bid editor role qualifies when the template is authorized. |
 | Manage the common PowerPoint template, including previews and downloads | `Manage` on the organization | The organization Owner governs the common template for its logical pod; this adds no content write. |
 | Configure an agent's own PowerPoint template | Existing agent authoring permissions | Editor rights remain required; normal use of the common fallback is resolved through the authorized agent. |
 | Prepare a chat and see its model offers | `Read` on its supported space, plus template-use permission | The instance must be executable; a supplied session must belong to the person and instance. Browser offers contain no inference credentials. |
-| Resolve execution for an admitted turn | The person's `Read` and template-use permission, plus trusted delegation for a workload | A service token alone does not authorize Bob's turn; model policy and conversation binding remain enforced. |
-| Search documents through an assistant | An admitted turn, hence the person's `Read` on the space | Results are limited to that space and, for an assistant of a parent space, its own space, narrowed by the folders chosen there (I30), and to live, published, retrievable documents. Carl qualifies in Research through the membership his owner role implies; a platform role alone does not. |
+| Resolve execution for an admitted turn | The person's `Read` and template-use permission, plus trusted delegation for a workload | A service token alone does not authorize Elena's turn; model policy and conversation binding remain enforced. |
+| Search documents through an assistant | An admitted turn, hence the person's `Read` on the space | Results are limited to that space and, for an assistant of a parent space, its own space, narrowed by the folders chosen there (I30), and to live, published, retrievable documents. Léa qualifies in Bid through the membership her owner role implies; a platform role alone does not. |
 | Read an assistant's memory notes - `GET .../agent-instances/{id}/memory` | `Read` on its space, or an admitted turn of that instance | A delegated call must name the person's live conversation with the instance. |
 | Add, edit or forget memory notes - `POST`, `PATCH`, `DELETE` on `.../memory` | `Read` on its space, or an admitted turn of that instance | A turn may write only in the instance's owning space and without a parent conversation; inherited and child conversations cannot write or propose, even for an editor (`409 agent_memory_read_only`). Otherwise, without `Write`, the call records a pending proposal (`202`). By default, a delegated note change after external content waits for the person's approval. |
 | Approve or reject a memory proposal - `POST .../memory/proposals/{id}` | `Write` on its space, as the person's own call | The proposer alone may withdraw it. Never delegated: the agent does not decide on its memory. |

@@ -41,6 +41,7 @@ from knowledge_flow_worker.core.processors.input.excel_processor.excel_processor
 # Export du classeur de démo (intégration, via demo_run)
 # ========================================================================== #
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 def test_markdown_summary_written(demo_run):
     md = os.path.join(demo_run.output_dir, "output.md")
     assert os.path.exists(md)
@@ -53,6 +54,7 @@ def test_markdown_summary_written(demo_run):
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 def test_one_csv_per_non_empty_table(demo_run):
     csv_dir = os.path.join(demo_run.output_dir, "csv")
     files = sorted(os.listdir(csv_dir))
@@ -62,6 +64,7 @@ def test_one_csv_per_non_empty_table(demo_run):
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 def test_csv_filenames_are_sanitized(demo_run):
     csv_dir = os.path.join(demo_run.output_dir, "csv")
     files = os.listdir(csv_dir)
@@ -71,6 +74,7 @@ def test_csv_filenames_are_sanitized(demo_run):
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 def test_csv_roundtrip_typage(demo_run):
     csv_dir = os.path.join(demo_run.output_dir, "csv")
     df = pd.read_csv(os.path.join(csv_dir, "Typage.t1.csv"), sep=";", dtype=str)
@@ -90,6 +94,7 @@ def test_csv_roundtrip_typage(demo_run):
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 def test_markdown_references_csv_links(demo_run):
     md = os.path.join(demo_run.output_dir, "output.md")
     with open(md, encoding="utf-8") as f:
@@ -98,6 +103,7 @@ def test_markdown_references_csv_links(demo_run):
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 def test_tables_json_lists_every_non_empty_table(demo_run):
     with open(os.path.join(demo_run.output_dir, "tables.json"), encoding="utf-8") as f:
         entries = json.load(f)

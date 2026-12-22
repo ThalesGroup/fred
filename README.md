@@ -20,9 +20,23 @@ shared identity, permissions and organization governance.
   dedicated services per organization, deployment responsibilities and UI registration.
 - [Run Fred locally](deploy/k3d/README.md#first-start): k3d or Docker Compose, from
   empty infrastructure to a first answer from documents.
-- [Nova coexistence exercise](apps/control-plane/tests/fixtures/import_export/nova_migration/README.md):
+- [Nova coexistence exercise](apps/control-plane/demos/nova/README.md):
   generate the isolated Weaver bundle with `make bundle-migration`.
 - [Coding conventions](docs/CONVENTIONS.md) and [agent instructions](AGENTS.md).
+
+## Tests
+
+From the repository root:
+
+```bash
+make test-unit                    # All unit suites; no deployed services
+make test-integration-standalone  # Self-contained integrations; disposable dependencies
+```
+
+Neither command uses demo accounts or fred-deployment-factory. Standalone
+integrations prepare their own data and local services; Docker and development
+tools are required. Tests against operator-supplied infrastructure remain
+separate. See [validation boundaries and prerequisites](validation/README.md).
 
 ## Components
 

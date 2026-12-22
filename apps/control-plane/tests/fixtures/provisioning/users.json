@@ -1,0 +1,34 @@
+[
+  {
+    "username": "test.org-admin",
+    "email": "org-admin@tests.example",
+    "first_name": "Test",
+    "last_name": "Admin",
+    "password": "test-password",
+    "platform_roles": []
+  },
+  {
+    "username": "test.org-owner",
+    "email": "org-owner@tests.example",
+    "first_name": "Test",
+    "last_name": "Organization Owner",
+    "password": "test-password",
+    "platform_roles": []
+  },
+  {
+    "username": "test.team-owner",
+    "email": "team-owner@tests.example",
+    "first_name": "Test",
+    "last_name": "Team Owner",
+    "password": "test-password",
+    "platform_roles": []
+  },
+  {
+    "username": "test.editor",
+    "email": "editor@tests.example",
+    "first_name": "Test",
+    "last_name": "Editor",
+    "password": "test-password",
+    "platform_roles": []
+  }
+]

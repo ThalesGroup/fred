@@ -32,7 +32,8 @@ metadata = DocumentMetadata(
 pipeline.process_input(original, output, metadata.model_copy(deep=True))
 
 
-def publish(d, directory, **counts):
+def publish(d, directory, *, retained=frozenset(), **counts):
+    assert not retained, "Extraction publishes local artifacts only"
     return Manifest(generation=d.generation, artifacts=[describe(path, path.name) for path in directory.iterdir()], **counts)
 
 

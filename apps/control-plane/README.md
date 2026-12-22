@@ -18,7 +18,7 @@ and role-mutation ownership. Docker builds use the repository root as context.
 cp config/.env.template config/.env   # once: the four secrets
 make run                              # http://localhost:8222/control-plane/v1
 make test                             # offline unit tests
-make test-integration                 # throwaway Postgres and Keycloak containers
+make test-integration                 # throwaway dependencies; includes ignored library/SQL tests
 make test-lifecycle-temporal          # disposable SQL/Temporal worker recovery
 make code-quality                     # model parity + clippy + rustfmt
 make -C ../../docs/architecture check # the dossier still matches the code
@@ -1355,15 +1355,16 @@ The nested `prompt` follows `CreatePromptRequest` (logical name, display name,
 description, text and optional tags); `category_id` must be omitted or null.
 Categories are resolved by name in the destination space. The packager reads
 `prompt_packs.json` with the same `space` and `pack` fields and a `prompts` list;
-each name selects `<pack>/<name>.json`. The demo installs the four French Swift
-starter prompts and their categories in Acme from `prompt-packs/fr`.
-The texts are copied unchanged from Swift `a773325202ee6ea55d9b19824884b68b0dfd66f3`,
-`apps/control-plane-backend/control_plane_backend/product/prompt_starter_kit.py`.
+each name selects `<pack>/<name>.json`. The Acme demo installs the four English
+starter prompts and their categories from `prompt-packs/en`. They are English
+adaptations of the French Swift starter kit retained in `prompt-packs/fr`
+(original source: Swift `a773325202ee6ea55d9b19824884b68b0dfd66f3`,
+`apps/control-plane-backend/control_plane_backend/product/prompt_starter_kit.py`).
 They are bundle data, never seeded by the binary or ordinary space creation.
 
 The demo's people, spaces and roles are listed once in
 [Example people and spaces](../../docs/architecture/02-journeys.md#example-people-and-spaces);
-the [fixture README](tests/fixtures/import_export/demo_provisioning/README.md) gives
+the [fixture README](demos/acme/README.md) gives
 its counts and test password. `make bundle-demo` is the only demo build target.
 The [declaration contract](../../docs/architecture/A2-manager-contracts.md#provisioning-declarations)
 defines explicit parent references and roles, including projects. Old JSON and
@@ -1403,9 +1404,11 @@ Success returns JSON counts only after completion. A failed run reports a safe
 phase and acknowledgment counts; correct the cause and replay with a valid token.
 There is no cross-system rollback, so failure does not prove absence of effects.
 
-`make test-integration` imports the actual Make artifact over HTTP with disposable
-Keycloak, PostgreSQL, verifies replay and identity preservation, and
-imports a variant with a project.
+Integration tests package their own `tests/fixtures/provisioning` input and
+import it over HTTP into disposable Keycloak and PostgreSQL. They verify replay,
+identity preservation and a project variant without reading `demos/` or a demo ZIP.
+See [validation boundaries](../../validation/README.md) for the distinction between
+unit tests, integration tests, browser journeys and manual demo reception.
 
 ### Nova coexistence bundle
 
@@ -1419,7 +1422,7 @@ administrator; `nova.responsable` owns Nova and Pilote and explicitly holds
 Nova and `editor` on Pilote, allowing the document exercise while the responsible
 person reads Pilote as its owner without writing to it.
 
-Follow the [Nova fixture and Chrome walkthrough](tests/fixtures/import_export/nova_migration/README.md)
+Follow the [Nova fixture and Chrome walkthrough](demos/nova/README.md)
 for credentials, shared-SSO collision checks and the manual import steps. This
 is fresh provisioning in Weaver, not a transfer of Swift data. The browser
 journey remains an operator validation step.
@@ -1443,14 +1446,14 @@ make test-provisioning-browser
 The test needs Docker, Node/npm and the Rust/protoc prerequisites above. It starts
 throwaway PostgreSQL and Keycloak plus the real manager governance router
 and Vite frontend, then removes its services. Starting with no root or consent,
-it bootstraps through the UI, accepts CGU, imports the actual Make ZIP, replays it,
+it bootstraps through the UI, accepts CGU, imports its synthetic test ZIP, replays it,
 imports a project variant, then switches accounts in the same browser. It checks
 consent isolation, empty root memberships, persisted hierarchy/roles, reports,
 refusals, unsupported direct URLs and keyboard logout through the existing account
 menu. Control Plane is real; unavailable Knowledge Flow and external runtime
 requests receive explicit failures. Screenshots are
 written under the frontend's ignored `target/` directory. The manager's
-`make test-browser` invokes the same journey and integration suite when frontend
+`make test-browser` invokes only the same browser journey when frontend
 dependencies and Chromium are already installed.
 
 From `apps/control-plane`, `make test-prompts-browser` reuses this fixture for prompt management in four spaces,

@@ -287,6 +287,7 @@ async def test_background_conversions_queue_on_their_own_worker(
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 @pytest.mark.asyncio
 async def test_convert_bytes_with_real_libreoffice() -> None:
     """End-to-end conversion via the real ``soffice`` binary (skipped when absent)."""

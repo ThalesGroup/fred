@@ -15,7 +15,7 @@ const manager = process.env.CONTROL_PLANE_BROWSER_URL;
 const realm = process.env.CONTROL_PLANE_BROWSER_REALM;
 const bundle = process.env.CONTROL_PLANE_BROWSER_BUNDLE;
 const port = Number(process.env.CONTROL_PLANE_BROWSER_PORT);
-assert(manager && realm && bundle && port, "Run make test-provisioning-browser to create isolated services");
+assert(manager && realm && bundle && port, "Run make test-browser in apps/control-plane to create isolated services");
 for (const url of [manager, realm]) assert.equal(new URL(url).hostname, "127.0.0.1");
 process.env.VITE_BACKEND_URL_CONTROL_PLANE = manager;
 const { createServer } = await import("vite");
@@ -33,7 +33,7 @@ const expect = baseExpect.configure({ timeout: 60_000 });
 
 async function login(username, password, path = "/admin/provisioning") {
   const context = await browser.newContext({ locale: "en", viewport: { width: 1280, height: 900 } });
-  if (process.env.CONTROL_PLANE_BROWSER_PROMPTS_ONLY === "1") context.setDefaultTimeout(30_000);
+  context.setDefaultTimeout(30_000);
   await context.route(/\/(knowledge-flow|fred-agents|agentic-backend|runtime)\/v1\//, async (route) => {
     unavailableServices.push(new URL(route.request().url()).pathname);
     await route.fulfill({
@@ -79,6 +79,7 @@ async function login(username, password, path = "/admin/provisioning") {
       await page.keyboard.press("Escape");
     }
     await page.goto(origin + path);
+    await expect(page.getByLabel("Bootstrap secret", { exact: false })).toBeVisible();
     // Logout before consent must not imply acceptance when the person returns.
     await logout(page);
     await page.locator("#username").fill(username);
@@ -100,12 +101,12 @@ async function login(username, password, path = "/admin/provisioning") {
     await expect(page.getByRole("heading", { name: "Organizations", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Home", exact: true })).toHaveCount(0);
     assert.deepEqual(await get(context, bearer, "/me/spaces"), []);
-    await page.getByRole("button", { name: "Technical console", exact: true }).click();
     await page.getByRole("link", { name: "Provisioning", exact: true }).click();
   }
   if (username !== "root") await acceptTerms(page);
   if (process.env.CONTROL_PLANE_BROWSER_PROMPTS_ONLY !== "1") {
-    await expect(page.getByRole("heading", { name: path === "/home" ? /^Hello / : "Provisioning" })).toBeVisible();
+    await expect(page).toHaveURL(origin + (username === "root" ? "/admin/provisioning" : path));
+    await expect(page.getByRole("heading", path === "/home" ? { level: 1 } : { name: "Provisioning" })).toBeVisible();
   }
   return { context, page, bearer };
 }
@@ -120,14 +121,16 @@ async function logout(page) {
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("menuitem").first()).toBeFocused();
-  for (let item = 1; item < (await page.getByRole("menuitem").count()); item++) await page.keyboard.press("Tab");
+  await page.keyboard.press("End");
   await expect(disconnect).toBeFocused();
   await page.keyboard.press("Enter");
 }
 
 async function assertPreservedNavigation(page) {
-  await expect(page.getByRole("navigation", { name: "Main navigation", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Marketplace", exact: true })).toBeVisible();
+  const navigation = page.locator("[data-nav-panel]");
+  await expect(navigation).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Marketplace", exact: true })).toBeVisible();
+  await expect(navigation.getByRole("link", { name: "Home", exact: true })).toBeVisible();
   for (const path of [
     "/team/unknown/resources",
     "/team/unknown/agents",
@@ -168,8 +171,8 @@ async function assertAccountPages({ page, context, bearer }, owner) {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(origin + "/settings");
   await expect(page.getByText("Your profile", { exact: true })).toBeVisible();
-  await expect(page.getByText(owner ? "Root Admin" : "Bob Rigg", { exact: true })).toBeVisible();
-  await expect(page.getByText(owner ? "root@example.com" : "bob@acme.example", { exact: true })).toBeVisible();
+  await expect(page.getByText(owner ? "Root Admin" : "Test Editor", { exact: true })).toBeVisible();
+  await expect(page.getByText(owner ? "root@example.com" : "editor@tests.example", { exact: true })).toBeVisible();
   if (!owner) await expect(page.getByText("root@example.com", { exact: true })).toHaveCount(0);
   const access = page.getByRole("region", { name: "My roles and spaces", exact: true });
   const roles = access.getByText(/^Platform roles:/);
@@ -179,9 +182,9 @@ async function assertAccountPages({ page, context, bearer }, owner) {
   } else {
     await expect(roles).toHaveText("Platform roles: None");
     await expect(page.getByText("Platform admin", { exact: true })).toHaveCount(0);
-    await expect(access.getByText(/^Organization\s*:\s*Acme$/)).toBeVisible();
+    await expect(access.getByText(/^Organization\s*:\s*Test Organization$/)).toBeVisible();
   }
-  await expect(page.getByText("Profile picture", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Profile picture", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "UI theme", exact: true }).click();
   await page.getByRole("option", { name: "Cloud", exact: true }).click();
   await page.reload();
@@ -287,14 +290,14 @@ try {
     assert.deepEqual(pageErrors, [], "Browser application errors");
   } else if (process.env.CONTROL_PLANE_BROWSER_DOCUMENTS_ONLY === "1") {
     await importFile(root.page, bundle);
-    const carl = await login("weber.carl", "Azerty123_", "/home");
-    const opening = carl.page.waitForResponse((r) => r.url().endsWith("/me/personal-space"));
-    await carl.page.getByRole("button", { name: "Personal space", exact: true }).click();
+    const teamOwner = await login("test.team-owner", "test-password", "/home");
+    const opening = teamOwner.page.waitForResponse((r) => r.url().endsWith("/me/personal-space"));
+    await teamOwner.page.getByRole("button", { name: "My personal space", exact: true }).click();
     const opened = await opening;
     assert.equal(opened.status(), 201);
     const personal = await opened.json();
-    await carl.page.goto(`${origin}/team/${personal.id}/resources`);
-    await documentStorageJourney({ ...carl, origin, space: personal.id, expect });
+    await teamOwner.page.goto(`${origin}/team/${personal.id}/resources`);
+    await documentStorageJourney({ ...teamOwner, origin, space: personal.id, expect });
     assert.deepEqual(pageErrors, [], "Browser application errors");
     console.log(
       "Manager document browser acceptance passed: original upload, lost acknowledgment, navigation, reload, conflict skip and identical download without processing services.",
@@ -336,8 +339,8 @@ try {
     await expect(root.page.getByRole("heading", { name: "Import completed" })).toHaveCount(0);
     release();
     const first = await firstPromise;
-    assert.equal(first.identities_resolved, 7);
-    assert.equal(first.identities_created, 7);
+    assert.equal(first.identities_resolved, 4);
+    assert.equal(first.identities_created, 4);
     assert.equal(first.spaces_reconciled, 3);
     // Registry metadata needs its own platform role, not platform-admin inheritance.
     const registryDenied = await root.context.request.get(`${origin}/control-plane/v1/admin/teams`, {
@@ -350,14 +353,14 @@ try {
       { headers: { Authorization: root.bearer } },
     );
     assert.equal(registryGrant.status(), 204);
-    // Atlas belongs to this navigation test, never to the distributed Acme bundle.
+    // This journey creates its own project before checking project navigation.
     const projectFixture = new JSZip();
     for (const [name, value] of Object.entries({
       manifest: { format_version: 2, users_schema_version: 2, source_platform: "swift" },
-      users: [{ username: "rigg.bob" }],
-      organizations: [{ ref: "acme", name: "Acme", roles: {} }],
-      teams: [{ ref: "research", name: "Research", organization: "acme", roles: {} }],
-      projects: [{ ref: "atlas", name: "Atlas", team: "research", roles: { "rigg.bob": ["owner", "editor"] } }],
+      users: [{ username: "test.editor" }],
+      organizations: [{ ref: "org", name: "Test Organization", roles: {} }],
+      teams: [{ ref: "team", name: "Test Team", organization: "org", roles: {} }],
+      projects: [{ ref: "project", name: "Test Project", team: "team", roles: { "test.editor": ["owner", "editor"] } }],
     }))
       projectFixture.file(`${name}.json`, JSON.stringify(value));
     await importFile(root.page, {
@@ -388,18 +391,19 @@ try {
     assert.equal(failure.detail, "not_yet_supported");
     await expect(root.page.getByRole("alert")).toContainText("This bundle format is not yet supported.");
     await expect(root.page.getByRole("alert")).toContainText("Some changes may already be applied.");
+    assert.deepEqual(await get(root.context, root.bearer, "/admin/teams"), teamsBefore);
 
     assert.deepEqual(await get(root.context, root.bearer, "/me/spaces"), []);
     // Switch identities in the same browser, exercising logout and fresh Redux state.
-    let bobBearer;
+    let editorBearer;
     root.page.on("request", (request) => {
-      if (request.url() === `${origin}/control-plane/v1/me`) bobBearer = request.headers().authorization;
+      if (request.url() === `${origin}/control-plane/v1/me`) editorBearer = request.headers().authorization;
     });
     await logout(root.page);
-    await root.page.locator("#username").fill("rigg.bob");
-    await root.page.locator("#password").fill("Azerty123_");
+    await root.page.locator("#username").fill("test.editor");
+    await root.page.locator("#password").fill("test-password");
     await root.page.locator("#kc-login").click();
-    // Leave Bob's consent pending, return to root, then check Bob still needs his own consent.
+    // Leave the editor's consent pending; returning to root must not accept it.
     await expect(root.page.getByRole("button", { name: "Accept the TOS", exact: true })).toBeVisible();
     await logout(root.page);
     await root.page.locator("#username").fill("root");
@@ -407,130 +411,84 @@ try {
     await root.page.locator("#kc-login").click();
     await root.page.goto(origin + "/home");
     await expect(root.page.getByRole("heading", { name: "Organizations", exact: true })).toBeVisible();
-    await expect(root.page.getByRole("heading", { name: "Atlas", exact: true })).toHaveCount(0);
+    await expect(root.page.getByRole("heading", { name: "Test Project", exact: true })).toHaveCount(0);
     await logout(root.page);
-    await root.page.locator("#username").fill("rigg.bob");
-    await root.page.locator("#password").fill("Azerty123_");
+    await root.page.locator("#username").fill("test.editor");
+    await root.page.locator("#password").fill("test-password");
     await root.page.locator("#kc-login").click();
     await acceptTerms(root.page);
-    await root.page.getByRole("button", { name: "Home", exact: true }).click();
-    await expect(root.page.getByRole("heading", { name: /^Hello / })).toBeVisible();
-    await expect(root.page.getByRole("link", { name: "Acme", exact: true })).toHaveCount(0);
-    const projectLink = root.page.getByRole("link", { name: "Atlas", exact: true });
+    await root.page.getByRole("link", { name: "Home", exact: true }).click();
+    await expect(root.page).toHaveURL(origin + "/home");
+    await expect(root.page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(root.page.getByRole("link", { name: "Test Organization", exact: true })).toHaveCount(0);
+    await root.page.getByRole("link", { name: "Test Team", exact: true }).click();
+    await expect(root.page).toHaveURL(/\/team\/[^/]+\/projects$/);
+    const projectLink = root.page
+      .getByRole("link")
+      .filter({ has: root.page.getByText("Test Project", { exact: true }) });
     const projectHref = await projectLink.getAttribute("href");
-    assert.match(projectHref, /^\/team\/[^/]+\/agents$/);
+    assert.match(projectHref, /^\/team\/[^/]+$/);
     await projectLink.click();
-    await expect(root.page).toHaveURL(origin + projectHref);
+    await expect(root.page).toHaveURL(origin + projectHref + "/agents");
     await expect(root.page.getByRole("link", { name: "Prompts", exact: true })).toBeVisible();
-    await expect(root.page.getByRole("link", { name: "Resources", exact: true })).toBeVisible();
+    await expect(root.page.getByRole("link", { name: "Documents", exact: true })).toBeVisible();
     await root.page.screenshot({ path: "target/provisioning-spaces-narrow.png", fullPage: true });
     await root.page.setViewportSize({ width: 1280, height: 900 });
     await root.page.screenshot({ path: "target/provisioning-spaces.png", fullPage: true });
-    const bob = { page: root.page, context: root.context, bearer: bobBearer };
-    await assertAccountPages(bob, false);
-    await assertPreservedNavigation(bob.page);
-    await expect(bob.page.getByRole("button", { name: "Technical console", exact: true })).toHaveCount(0);
-    await bob.page.goto(origin + "/admin/provisioning");
-    await expect(bob.page.getByRole("alert")).toContainText("Provisioning requires a platform administrator role");
-    await expect(bob.page.locator('input[type="file"]')).toHaveCount(0);
-    await expect(bob.page.getByRole("link", { name: "Provisioning", exact: true })).toHaveCount(0);
-    const spaces = await get(bob.context, bob.bearer, "/me/spaces");
-    const project = spaces.find((space) => space.name === "Atlas");
-    const north = spaces.find((space) => space.name === "Research");
-    const organization = spaces.find((space) => space.name === "Acme");
+    const editor = { page: root.page, context: root.context, bearer: editorBearer };
+    await assertAccountPages(editor, false);
+    await assertPreservedNavigation(editor.page);
+    await expect(editor.page.getByRole("button", { name: "Technical console", exact: true })).toHaveCount(0);
+    await editor.page.goto(origin + "/admin/provisioning");
+    await expect(editor.page.getByRole("alert")).toContainText("Provisioning requires a platform administrator role");
+    await expect(editor.page.locator('input[type="file"]')).toHaveCount(0);
+    await expect(editor.page.getByRole("link", { name: "Provisioning", exact: true })).toHaveCount(0);
+    const spaces = await get(editor.context, editor.bearer, "/me/spaces");
+    const project = spaces.find((space) => space.name === "Test Project");
+    const north = spaces.find((space) => space.name === "Test Team");
+    const organization = spaces.find((space) => space.name === "Test Organization");
     assert.deepEqual(project.path, [organization.id, north.id, project.id]);
-    assert.deepEqual([...project.roles].sort(), ["editor", "owner"]);
-    assert.deepEqual(north.roles, ["editor"]);
-    const denied = await bob.context.request.post(`${origin}/control-plane/v1/import-export/import`, {
-      headers: { Authorization: bob.bearer },
-      multipart: { file: { name: "demo.zip", mimeType: "application/zip", buffer: await readFile(bundle) } },
+    assert.deepEqual([...project.roles].sort(), ["editor", "member", "owner"]);
+    assert.deepEqual([...north.roles].sort(), ["editor", "member"]);
+    const denied = await editor.context.request.post(`${origin}/control-plane/v1/import-export/import`, {
+      headers: { Authorization: editor.bearer },
+      multipart: {
+        file: { name: "provisioning-test.zip", mimeType: "application/zip", buffer: await readFile(bundle) },
+      },
     });
     assert.equal(denied.status(), 403);
 
     // Organization ownership alone cannot import; explicitly appoint the second platform admin.
     const governance = await get(root.context, root.bearer, `/admin/organizations/${organization.id}`);
-    const aliceIdentity = governance.owners.find((owner) => owner.username === "watson.alice");
-    assert(aliceIdentity);
+    const orgOwnerIdentity = governance.owners.find((owner) => owner.username === "test.org-owner");
+    assert(orgOwnerIdentity);
     const adminGrant = await root.context.request.put(
-      `${origin}/control-plane/v1/users/${aliceIdentity.id}/platform-roles/platform_admin`,
+      `${origin}/control-plane/v1/users/${orgOwnerIdentity.id}/platform-roles/platform_admin`,
       { headers: { Authorization: root.bearer } },
     );
     assert.equal(adminGrant.status(), 204);
-    const alice = await login("watson.alice", "Azerty123_");
+    const orgOwner = await login("test.org-owner", "test-password");
     // Another platform admin reaches the page and replays the bundle without changes.
-    await expect(alice.page.locator('input[type="file"]')).toHaveCount(1);
-    await importFile(alice.page, bundle, 200);
+    await expect(orgOwner.page.locator('input[type="file"]')).toHaveCount(1);
+    await importFile(orgOwner.page, bundle, 200);
     assert.deepEqual(await get(root.context, root.bearer, "/admin/teams"), teamsBefore);
-    assert.deepEqual(await get(bob.context, bob.bearer, "/me/spaces"), spaces);
-    // Any business role qualifies for a personal space; Bob is an editor of Research.
-    await bob.page.goto(origin + "/home");
-    await expect(bob.page.getByRole("button", { name: "Personal space", exact: true })).toHaveCount(1);
-    const bobOpen = await bob.context.request.post(`${origin}/control-plane/v1/me/personal-space`, {
-      headers: { Authorization: bob.bearer },
+    assert.deepEqual(await get(editor.context, editor.bearer, "/me/spaces"), spaces);
+    // Organization membership permits a personal space without ownership.
+    await editor.page.goto(origin + "/home");
+    await expect(editor.page.getByRole("button", { name: "My personal space", exact: true })).toHaveCount(1);
+    const editorOpen = await editor.context.request.post(`${origin}/control-plane/v1/me/personal-space`, {
+      headers: { Authorization: editor.bearer },
       data: { organization_id: organization.id },
     });
-    assert.equal(bobOpen.status(), 201);
+    assert.equal(editorOpen.status(), 201);
 
-    const carl = await login("weber.carl", "Azerty123_", "/home");
-    await assertAccountAtBottom(carl.page);
-    const beforePersonal = await get(carl.context, carl.bearer, "/me/spaces");
+    const teamOwner = await login("test.team-owner", "test-password", "/home");
+    await assertAccountAtBottom(teamOwner.page);
+    const beforePersonal = await get(teamOwner.context, teamOwner.bearer, "/me/spaces");
     assert.equal(beforePersonal.filter((space) => space.personal_owner).length, 0);
-    const personalEntry = carl.page.getByRole("button", { name: "Personal space", exact: true });
-    let personalCalls = 0;
-    let releasePersonal;
-    let enteredPersonal;
-    const personalHeld = new Promise((resolve) => {
-      releasePersonal = resolve;
-    });
-    const personalEntering = new Promise((resolve) => {
-      enteredPersonal = resolve;
-    });
-    await carl.page.route(
-      "**/control-plane/v1/me/personal-space",
-      async (route) => {
-        personalCalls++;
-        enteredPersonal();
-        await personalHeld;
-        await route.continue();
-      },
-      { times: 1 },
-    );
-    const firstPersonal = carl.page.waitForResponse((r) => r.url().endsWith("/me/personal-space"));
-    await personalEntry.focus();
-    await carl.page.keyboard.press("Enter");
-    await personalEntering;
-    await expect(personalEntry).toBeDisabled();
-    await carl.page.keyboard.press("Enter");
-    releasePersonal();
-    const createdPersonal = await firstPersonal;
-    assert.equal(createdPersonal.status(), 201);
-    const personal = await createdPersonal.json();
-    assert.equal(personalCalls, 1);
-    await expect(carl.page).toHaveURL(origin + `/team/${personal.id}/agents`);
-    await expect(carl.page.getByText("Personal space", { exact: true })).toBeVisible();
-    const personalMembership = (await get(carl.context, carl.bearer, "/me/spaces")).find((s) => s.id === personal.id);
-    assert.equal(personalMembership.organization_id, organization.id);
-    assert.deepEqual(personalMembership.path, [personal.id]);
-    await carl.page.getByRole("button", { name: "Home", exact: true }).click();
-    await expect(carl.page.getByRole("link", { name: "Research", exact: true })).toBeVisible();
-    // Carl owns Research but receives no content permission from that role.
-    const repeated = carl.page.waitForResponse((r) => r.url().endsWith("/me/personal-space"));
-    await personalEntry.click();
-    const reused = await repeated;
-    assert.equal(reused.status(), 200);
-    assert.equal((await reused.json()).id, personal.id);
-    await expect(carl.page).toHaveURL(origin + `/team/${personal.id}/agents`);
-    await carl.page.reload();
-    await expect(carl.page.getByText("Personal space", { exact: true })).toBeVisible();
-    await carl.page.screenshot({ path: "target/personal-space.png", fullPage: true });
-    await carl.page.setViewportSize({ width: 390, height: 844 });
-    await expect
-      .poll(() => carl.page.locator("main").evaluate((node) => node.scrollWidth <= node.clientWidth))
-      .toBe(true);
-    await carl.page.screenshot({ path: "target/personal-space-narrow.png", fullPage: true });
-    await carl.page.getByRole("button", { name: "Home", exact: true }).click();
+    const personalEntry = teamOwner.page.getByRole("button", { name: "My personal space", exact: true });
     // A transport refusal stays visible and requires a fresh deliberate action.
-    await carl.page.route(
+    await teamOwner.page.route(
       "**/control-plane/v1/me/personal-space",
       (route) =>
         route.fulfill({
@@ -541,17 +499,74 @@ try {
       { times: 1 },
     );
     await personalEntry.click();
-    await expect(carl.page.getByRole("alert")).toBeVisible();
+    await expect(teamOwner.page.getByRole("alert")).toBeVisible();
     await expect(personalEntry).toBeEnabled();
-    await personalEntry.click();
-    await expect(carl.page.getByRole("alert")).toHaveCount(0);
-    // Retained navigation reaches the original Resources screen. Folder lifecycle
+    let personalCalls = 0;
+    let releasePersonal;
+    let enteredPersonal;
+    const personalHeld = new Promise((resolve) => {
+      releasePersonal = resolve;
+    });
+    const personalEntering = new Promise((resolve) => {
+      enteredPersonal = resolve;
+    });
+    await teamOwner.page.route(
+      "**/control-plane/v1/me/personal-space",
+      async (route) => {
+        personalCalls++;
+        enteredPersonal();
+        await personalHeld;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const firstPersonal = teamOwner.page.waitForResponse((r) => r.url().endsWith("/me/personal-space"));
+    await personalEntry.focus();
+    await teamOwner.page.keyboard.press("Enter");
+    await personalEntering;
+    await expect(personalEntry).toBeDisabled();
+    await teamOwner.page.keyboard.press("Enter");
+    releasePersonal();
+    const createdPersonal = await firstPersonal;
+    assert.equal(createdPersonal.status(), 201);
+    const personal = await createdPersonal.json();
+    assert.equal(personalCalls, 1);
+    await expect(teamOwner.page.getByRole("alert")).toHaveCount(0);
+    await expect(teamOwner.page).toHaveURL(origin + `/team/${personal.id}/agents`);
+    await expect(teamOwner.page.getByText("Personal space", { exact: true })).toBeVisible();
+    const personalMembership = (await get(teamOwner.context, teamOwner.bearer, "/me/spaces")).find(
+      (s) => s.id === personal.id,
+    );
+    assert.equal(personalMembership.organization_id, organization.id);
+    assert.deepEqual(personalMembership.path, [personal.id]);
+    await teamOwner.page.getByRole("button", { name: "Home", exact: true }).click();
+    await expect(teamOwner.page.getByRole("link", { name: "Test Team", exact: true })).toBeVisible();
+    // Reopening uses the existing link; the creation endpoint also remains idempotent.
+    const reused = await teamOwner.context.request.post(`${origin}/control-plane/v1/me/personal-space`, {
+      headers: { Authorization: teamOwner.bearer },
+      data: { organization_id: organization.id },
+    });
+    assert.equal(reused.status(), 200);
+    assert.equal((await reused.json()).id, personal.id);
+    await teamOwner.page.getByRole("link", { name: "My personal space", exact: true }).click();
+    await expect(teamOwner.page).toHaveURL(origin + `/team/${personal.id}/agents`);
+    await teamOwner.page.reload();
+    await expect(teamOwner.page.getByText("Personal space", { exact: true })).toBeVisible();
+    await teamOwner.page.screenshot({ path: "target/personal-space.png", fullPage: true });
+    await teamOwner.page.setViewportSize({ width: 390, height: 844 });
+    await expect
+      .poll(() => teamOwner.page.locator("main").evaluate((node) => node.scrollWidth <= node.clientWidth))
+      .toBe(true);
+    await teamOwner.page.screenshot({ path: "target/personal-space-narrow.png", fullPage: true });
+    await teamOwner.page.getByRole("button", { name: "Home", exact: true }).click();
+    await teamOwner.page.getByRole("link", { name: "My personal space", exact: true }).click();
+    // Retained navigation reaches the Documents screen. Folder lifecycle
     // and visual parity have separate focused acceptance.
-    await carl.page.setViewportSize({ width: 1280, height: 900 });
-    await carl.page.getByRole("link", { name: "Resources", exact: true }).click();
-    await expect(carl.page).toHaveURL(origin + `/team/${personal.id}/resources`);
-    await documentStorageJourney({ ...carl, origin, space: personal.id, expect });
-    assert(!(await get(bob.context, bob.bearer, "/me/spaces")).some((item) => item.id === personal.id));
+    await teamOwner.page.setViewportSize({ width: 1280, height: 900 });
+    await teamOwner.page.getByRole("link", { name: "Documents", exact: true }).click();
+    await expect(teamOwner.page).toHaveURL(origin + `/team/${personal.id}/resources`);
+    await documentStorageJourney({ ...teamOwner, origin, space: personal.id, expect });
+    assert(!(await get(editor.context, editor.bearer, "/me/spaces")).some((item) => item.id === personal.id));
     assert.deepEqual(pageErrors, [], "Browser application errors");
     console.log(
       "Manager browser acceptance passed: admission, account pages, provisioning/replay, memberships, personal opening and retained product navigation with unavailable non-migrated services. Original upload, conflict skip, reload and identical download pass without processing services.",

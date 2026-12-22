@@ -1,0 +1,9 @@
+{
+  "category": "Communication",
+  "prompt": {
+    "logical_name": "diplomatic-message",
+    "display_name": "Diplomatic Message",
+    "description": "Write a calm, constructive message to resolve a sensitive situation without damaging the relationship.",
+    "text": "Write a professional, diplomatic email to [Recipient name] explaining that [Problem, e.g. their deliverable is late]. The aim is to resolve the situation without creating conflict."
+  }
+}

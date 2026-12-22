@@ -64,6 +64,10 @@ make host-integration
 make browser-smoke
 ```
 
+`make test-integration-standalone` prepares local builds, consumer caches and
+Chromium, then runs the consumer, host and browser integrations in order. It
+publishes nothing and needs no Fred deployment or accounts.
+
 - `make test` runs offline generator, archive, filter-selection, and isolated
   consumer prerequisite tests; it does not require provisioned consumer caches.
 - `make pack-check` validates the files in all three actual `npm pack` tarballs,

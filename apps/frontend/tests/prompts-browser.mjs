@@ -76,7 +76,11 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
           "test-peer": ["member"],
         },
       },
-      { ref: "other", name: "Other prompt tests", roles: { "test-maintainer": maintain, "test-outsider": ["member"] } },
+      {
+        ref: "other",
+        name: "Other prompt tests",
+        roles: { "test-maintainer": [...maintain, "organization_admin"], "test-outsider": ["member"] },
+      },
     ],
     teams: [{ ref: "team", name: "Team", organization: "org", roles: { "test-maintainer": maintain } }],
     projects: [{ ref: "project", name: "Project", team: "team", roles: { "test-maintainer": maintain } }],
@@ -87,16 +91,17 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
     mimeType: "application/zip",
     buffer: await fixture.generateAsync({ type: "nodebuffer" }),
   });
+  await root.page.goto("about:blank");
   try {
     const editor = (actors.maintainer = await login("test-maintainer", "test-password", "/home"));
     const memberships = await request(editor, "GET", "/me/spaces");
     const collective = ["Prompt tests", "Team", "Project"].map((name) => memberships.find((m) => m.name === name));
     const selectOrganization = async () => {
-      await editor.page.getByRole("button", { name: "Organization", exact: true }).click();
-      await editor.page.getByRole("option", { name: "Prompt tests", exact: true }).click();
+      await editor.page.getByRole("button", { name: /'s account$/ }).click();
+      await editor.page.getByRole("menuitemradio", { name: "Prompt tests", exact: true }).click();
     };
     await selectOrganization();
-    await editor.page.getByRole("link", { name: /Organization prompts/ }).click();
+    await editor.page.getByRole("link", { name: "Prompts", exact: true }).click();
     await expect(editor.page).toHaveURL(`${origin}/team/${collective[0].id}/prompts`);
     await editor.page.goto(`${origin}/home`);
     await selectOrganization();
@@ -104,7 +109,7 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
       editor.page,
       "POST",
       "/me/personal-space",
-      () => editor.page.getByRole("button", { name: "Personal space", exact: true }).click(),
+      () => editor.page.getByRole("button", { name: "My personal space", exact: true }).click(),
       201,
     );
     assert.equal(
@@ -198,23 +203,44 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
 
     await editor.page.goto(`${origin}/home`);
     // The global search dialog (Ctrl K) stays open behind each prompt it opens.
+    const searchLauncher = editor.page.getByRole("button", { name: /Search for an agent, a project/ });
+    await expect(searchLauncher).toBeVisible();
+    await searchLauncher.focus();
     await editor.page.keyboard.press("Control+KeyK");
+    await expect(editor.page.getByPlaceholder("Search agents, teams, prompts…")).toBeFocused();
     for (const item of created) {
       await editor.page.getByPlaceholder("Search agents, teams, prompts…").fill(item.prompt.display_name);
       await editor.page.getByRole("option").filter({ hasText: item.prompt.display_name }).click();
-      await expect(editor.page.getByText(item.prompt.text, { exact: true })).toBeVisible();
-      await editor.page.getByRole("button", { name: "Close", exact: true }).click();
+      const preview = editor.page.getByRole("dialog", { name: item.prompt.display_name, exact: true });
+      await expect(preview.getByText(item.prompt.text, { exact: true })).toBeVisible();
+      await preview.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(editor.page.getByPlaceholder("Search agents, teams, prompts…")).toBeVisible();
     }
     await editor.page.keyboard.press("Escape");
     log("Global search: current prompt definitions from all four spaces passed");
 
     await editor.page.goto(`${origin}/admin/self-test`);
-    const family = editor.page.locator('[data-family="prompts"]');
-    await expect(family).toBeVisible();
-    await editor.page.screenshot({ path: "target/prompts-self-test.png", fullPage: true });
+    const levelLabels = { organization: "Organization", team: "Team", project: "Project", personal: "Personal space" };
+    const spaceLabel = (space) => `${levelLabels[space.kind]}: ${space.name}`;
     for (const item of created) {
-      await family.getByRole("button", { name: "Scenario space", exact: true }).click();
-      await editor.page.getByRole("option").filter({ hasText: item.space.id }).click();
+      const selector =
+        item.space.kind === "team"
+          ? "Team (optional)"
+          : item.space.kind === "project"
+            ? "Project (optional)"
+            : "Organization, directly accessible space or personal space";
+      await editor.page.getByRole("button", { name: selector, exact: true }).click();
+      await editor.page.getByRole("option", { name: spaceLabel(item.space), exact: true }).click();
+      const path =
+        item.space.kind === "personal"
+          ? [item.space]
+          : collective.slice(0, collective.findIndex((space) => space.id === item.space.id) + 1);
+      const group = editor.page.locator("details").filter({
+        has: editor.page.locator("summary").getByText(path.map(spaceLabel).join(" / "), { exact: true }),
+      });
+      await group.locator("summary").click();
+      const family = group.locator('[data-family="prompts"]');
+      await expect(family).toBeVisible();
       await family.getByRole("button", { name: "Run", exact: true }).click();
       log(`Real prompt self-test launcher: ${item.space.kind} started`);
       await expect(family.getByRole("button", { name: "Run", exact: true })).toBeEnabled();
@@ -233,8 +259,11 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
     }
 
     // Real roles, on collective spaces only. Never grant another person a role in a personal space.
+    // Keep authenticated contexts for API checks without retaining seven loaded applications.
+    await editor.page.goto("about:blank");
     for (const username of ["reader", "analyst", "owner", "admin", "outsider", "peer"]) {
       actors[username] = await login(`test-${username}`, "test-password", "/home");
+      await actors[username].page.goto("about:blank");
     }
     for (const space of collective) {
       await request(editor, "PUT", `/spaces/${space.id}/roles/member/${subject(actors.reader)}`, 204);
@@ -254,7 +283,10 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
       await expect(actor.page.getByText("Unauthorized", { exact: true })).toBeVisible();
       await expect(actor.page.locator('[data-family="prompts"]')).toHaveCount(0);
       for (const item of created) {
-        const readable = canRead && item.space.kind !== "personal";
+        // Every direct space role includes membership, including owner and organization admin.
+        const readable =
+          item.space.kind !== "personal" &&
+          (canRead || (item.space.kind === "organization" && ["owner", "admin"].includes(name)));
         const denied = name === "outsider" ? 404 : 403;
         await request(actor, "GET", item.collection, readable ? 200 : denied);
         await request(actor, "GET", item.path, readable ? 200 : denied);
@@ -284,29 +316,31 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
           await actor.page.getByRole("button", { name: "Close", exact: true }).click();
         } else {
           await actor.page.goto(`${origin}/team/${item.space.id}/prompts`);
+          // The organization guard rejects unknown memberships before mounting the prompt page.
           await expect(
-            actor.page.getByText("This space is unavailable or you do not have access.", { exact: true }),
+            actor.page.getByText("Unable to load your access. Retry or reload this page.", { exact: true }),
           ).toBeVisible();
           await expect(actor.page.getByRole("button", { name: "Create prompt", exact: true })).toHaveCount(0);
           await expect(actor.page.getByText(item.prompt.display_name, { exact: true })).toHaveCount(0);
         }
       }
       log(`Prompt permissions: ${name} passed across four spaces`);
+      await actor.page.goto("about:blank");
     }
-    // A child owner must first hold content access in its parent. Test each level
-    // before granting the parent membership needed to reach the next one.
+    // Ownership includes read membership only in the granted space, never content write.
+    // Test each child before moving to the next level.
     for (let index = 1; index < collective.length; index += 1) {
       const space = collective[index];
       const item = created.find((candidate) => candidate.space.id === space.id);
       await request(editor, "PUT", `/spaces/${collective[index - 1].id}/roles/member/${subject(actors.owner)}`, 204);
       await request(editor, "PUT", `/spaces/${space.id}/roles/owner/${subject(actors.owner)}`, 204);
-      await request(actors.owner, "GET", item.path, 403);
+      await request(actors.owner, "GET", item.path, 200);
       await request(actors.owner, "PATCH", item.path, 403, { display_name: "Owner is not editor" });
-      await actors.owner.page.goto(`${origin}/team/${space.id}/prompts`);
-      await expect(
-        actors.owner.page.getByText("This space is unavailable or you do not have access.", { exact: true }),
-      ).toBeVisible();
-      log(`Prompt permissions: owner alone in ${space.kind} passed`);
+      await open(actors.owner, space);
+      await expect(actors.owner.page.getByText(item.prompt.display_name, { exact: true })).toBeVisible();
+      await expect(actors.owner.page.getByRole("button", { name: "Create prompt", exact: true })).toHaveCount(0);
+      await expect(actors.owner.page.getByRole("button", { name: /^Actions for / })).toHaveCount(0);
+      log(`Prompt permissions: owner reads but cannot edit in ${space.kind} passed`);
     }
 
     const templates = await request(editor, "GET", `/organizations/${collective[0].id}/agents`);

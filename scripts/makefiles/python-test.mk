@@ -31,6 +31,10 @@ test-one: dev ## Run a specific test by setting TEST=...
 	fi
 	${UV} run pytest $(PYTEST_OPTS) -v $(subst ::,::,$(TEST))
 
+.PHONY: test-integration-standalone
+test-integration-standalone: dev ## Run explicitly self-contained integrations, with no supplied infrastructure
+	ENV_FILE=/dev/null VIRTUAL_ENV= ${UV} run pytest $(PYTEST_OPTS) -m integration_standalone -ra
+
 INTEGRATION_COMPOSE := $(CURDIR)/docker-compose.integration.yml
 
 .PHONY: integration-up

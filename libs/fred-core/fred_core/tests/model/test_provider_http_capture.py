@@ -324,6 +324,7 @@ async def test_native_anthropic_early_failure(
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 @pytest.mark.asyncio
 async def test_vertex_gemini_sdk_owned_aiohttp(
     capture: _Capture, monkeypatch: pytest.MonkeyPatch

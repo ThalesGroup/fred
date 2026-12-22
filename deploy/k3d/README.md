@@ -79,27 +79,27 @@ checkout on the host. It ends with your first login as platform admin
 ([journey](../../docs/architecture/02.1-user-journeys.md#from-an-empty-platform-to-an-organizations-first-user)).
 
 **3. Example people and spaces.** Build the demo bundle, then import it as the
-owner in **Provisioning**:
+platform administrator (`admin`) in **Provisioning**:
 
 ```sh
 make bundle-demo   # -> apps/control-plane/target/acme.zip
 ```
 
-It creates Acme with the Research and Bid teams, no projects, and the seven
+It creates Acme with the Bid and Cybersecurity teams, no projects, and the four
 accounts of the [example table](../../docs/architecture/02-journeys.md#example-people-and-spaces);
 each account's password is `Azerty123_`.
 
-**4. Models and assistant template.** As `watson.alice`, authorize chat models in
+**4. Models and assistant template.** As `alice.watson`, authorize chat models in
 **Models**: those your key's provider lists, for example `mistral-small-latest` or
 `gpt-4o-mini`. Choose a default, then activate `fred.github.assistant` in the organization's **Agents**
 ([journey](../../docs/architecture/02.3-agent-administration.md)).
 
-**5. First answer from documents.** As `rigg.bob`, in Research: upload a text PDF in
-**Resources** with profile `fast` and wait until it is processed
+**5. First answer from documents.** As `elena.rossi`, in Bid: upload a text PDF in
+**Documents** with profile `fast` and wait until it is processed
 ([journey](../../docs/architecture/02.2-document-journey.md)). Create a Custom
 assistant with **Team documents** enabled and ask about the PDF: the answer cites
 it and its sources are visible
-([journey](../../docs/architecture/02.3-agent-administration.md#bobs-assistant-answers-from-researchs-documents)).
+([journey](../../docs/architecture/02.3-agent-administration.md#elenas-assistant-answers-from-bids-documents)).
 
 **Functional scope.** The [architecture dossier](../../docs/architecture/README.md)
 describes the validated Weaver scope. Component READMEs distinguish implemented

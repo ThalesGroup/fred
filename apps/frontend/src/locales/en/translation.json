@@ -7233,6 +7233,7 @@
       "failed": "The import did not complete successfully.",
       "unsupported": "This bundle format is not yet supported.",
       "networkError": "The result could not be received.",
+      "rejected": "Nothing was written. Correct the cause, then import the bundle again.",
       "replay": "Some changes may already be applied. Correct the cause, then explicitly import the same bundle again.",
       "completed": "Import completed",
       "additive": "Re-importing preserves existing identities, spaces, roles and skills, and adds the declarations in the bundle. Existing passwords and skills already present remain unchanged.",

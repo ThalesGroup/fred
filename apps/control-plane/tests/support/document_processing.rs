@@ -847,6 +847,41 @@ async fn processing_existing_worker_journey_without_kf_http() {
     let app = d.app.clone();
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let folder = tempfile::tempdir().unwrap();
+    let model_port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    // The real worker receives models admitted by the Control Plane, using a local provider.
+    let mut source: sqlx::types::Json<control_plane::model_catalog::config::ModelSource> =
+        sqlx::query_scalar("select configuration from model_source where source_id='fixture'")
+            .fetch_one(&d.e.pool)
+            .await
+            .unwrap();
+    let original_source = source.0.clone();
+    source.source_id = "worker-fixture".into();
+    source.allow_insecure_http = true;
+    source.inference.api_root = format!("http://127.0.0.1:{model_port}/v1");
+    source.inference.dialect = fred_rust_sdk::inference::ModelDialect::OpenaiCompatible;
+    source.inventory = serde_json::from_value(
+        json!({"kind":"declared","models":[{"id":"fixture-embed"},{"id":"fixture-vision"}]}),
+    )
+    .unwrap();
+    control_plane::model_catalog::configure_sources(
+        &d.e.pool,
+        &[original_source, source.0.clone()],
+    )
+    .await
+    .unwrap();
+    control_plane::model_catalog::refresh(&d.e.pool, &source)
+        .await
+        .unwrap();
+    sqlx::query("insert into organization_model_source (organization_id,source_id) select organization_id,'worker-fixture' from organization_model_policy")
+        .execute(&d.e.pool).await.unwrap();
+    sqlx::query("insert into organization_model_permission (organization_id,source_id,upstream_model_id) select organization_id,'worker-fixture',model from organization_model_policy cross join unnest(array['fixture-embed','fixture-vision']) model")
+        .execute(&d.e.pool).await.unwrap();
+    sqlx::query("update organization_model_policy set embedding_source_id='worker-fixture',vision_source_id='worker-fixture',vision_upstream_model_id='fixture-vision'")
+        .execute(&d.e.pool).await.unwrap();
     let now = chrono::Utc::now().timestamp();
     let token=d.identity.sign(json!({"sub":"worker","preferred_username":"service-account-manager-worker","iss":d.identity.realm,"aud":"app","azp":"manager-worker","client_id":"manager-worker","iat":now,"exp":now+600}));
     d.identity.control.lock().await.worker_token = Some(token);
@@ -854,7 +889,12 @@ async fn processing_existing_worker_journey_without_kf_http() {
         .fetch_one(&d.e.pool)
         .await
         .unwrap();
-    let fixture = json!({"manager":url,"issuer":d.identity.realm,"object_endpoint":d.bucket.config.endpoint,"postgres":format!("{}/{}",std::env::var("CONTROL_PLANE_IT_POSTGRES").unwrap(),database),"temporal":host,"contract":std::fs::canonicalize("tests/fixtures/processing/worker-contract.json").unwrap()});
+    let organization_id: Uuid = sqlx::query_scalar("select organization_id from space where id=$1")
+        .bind(d.folder.space_id)
+        .fetch_one(&d.e.pool)
+        .await
+        .unwrap();
+    let fixture = json!({"manager":url,"issuer":d.identity.realm,"object_endpoint":d.bucket.config.endpoint,"postgres":format!("{}/{}",std::env::var("CONTROL_PLANE_IT_POSTGRES").unwrap(),database),"temporal":host,"model_port":model_port,"organization_id":organization_id,"contract":std::fs::canonicalize("tests/fixtures/processing/worker-contract.json").unwrap()});
     let input = folder.path().join("fixture.json");
     std::fs::write(&input, fixture.to_string()).unwrap();
     async fn spawn_worker(input: &std::path::Path) -> tokio::process::Child {
@@ -1101,6 +1141,11 @@ async fn processing_existing_worker_journey_without_kf_http() {
         }
         let mut outcome = summary;
         for _ in 0..240 {
+            if fault.is_some() {
+                // Exercise real closed-workflow reconciliation without waiting its two-minute cadence.
+                sqlx::query("update document_processing set delivery_due_at=clock_timestamp() where id=$1 and error_code is not null")
+                    .bind(outcome.id).execute(&d.e.pool).await.unwrap();
+            }
             outcome = store::row(&d.e.pool, outcome.id).await.unwrap().summary;
             if outcome.status.terminal() {
                 break;

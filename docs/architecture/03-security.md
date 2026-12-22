@@ -92,9 +92,9 @@ flowchart TB
 ```
 
 **A role applies only to the space where it is granted.** No role reaches a child
-space. Alice owns Acme but does not see Research; Elena edits Bid but does not
-see Research either. Roles held at several levels are independent: Bob edits
-Research and can become owner and editor of a project created there explicitly.
+space. Alice owns Acme but does not see Bid; Elena edits Bid but does not
+see Cybersecurity. Roles held at several levels are independent: Marta edits Bid
+and owns Cybersecurity.
 
 To hold a role on a team or project, a person first needs to be a member of its
 parent. This prerequisite grants nothing on the child. In the other
@@ -126,11 +126,11 @@ provides exact permissions, conditions and implementation references.
 ## 3.5. Model permission and conversation access
 
 Alice, Acme's organization owner, can authorize a model for Acme without being
-allowed to read Bob's Research conversation. Oscar's organization-admin role
-does not grant model-management permission. Bob needs access to the space and
+allowed to read Elena's Bid conversation. Alice manages models through her
+Owner role, not her Organization Admin role. Elena needs access to the space and
 permission to use its assistant;
-Carl's ownership of the same Research team lets him read its shared documents,
-but does not open Bob's conversation. Selecting the same model never merges their
+Marta's Editor role in the same Bid team lets her read its shared documents,
+but does not open Elena's conversation. Selecting the same model never merges their
 rights or conversations.
 
 The browser's choice is a request, not authority. Fred verifies it on the server.
@@ -144,9 +144,9 @@ explains how the person's rights stay distinct from the pod's service identity.
 An assistant reads documents on behalf of the person in the conversation, never
 with broader rights. Using it requires membership of its space. Its search is
 limited to the space where it is used and its own space, both readable by the
-person, never a level in between or above. From Research, Bob's assistant searches
-Research, not Acme, although Bob is a member of Acme. A Research assistant opened
-in the Atlas project searches Atlas and the folders chosen for it in Research.
+person, never a level in between or above. From Bid, Elena's assistant searches
+Bid, not Acme, although Elena is a member of Acme. A Bid assistant opened
+in the NOVA-DOC 2027 project searches NOVA-DOC 2027 and the folders chosen for it in Bid.
 
 The vector index is not an authorization source. Each result is checked against
 the document's current placement and publication before the model sees it.
@@ -171,17 +171,17 @@ data; a deployment that requires it places an AI gateway in front of the model p
 
 ## 3.7. What an assistant may write
 
-An assistant acting in Bob's conversation never changes the space's content on
+An assistant acting in Elena's conversation never changes the space's content on
 its own authority. It may propose a Wiki draft bound to that conversation.
 The person confirms sharing it with their own token and an editor accepts it.
 An editor's confirmation publishes immediately; a member's confirmation awaits
 an editor. It may remember, edit or forget notes only in its own memory, bound to
-Bob's live conversation with it. By default, note changes after the turn read
-external content wait for Bob's approval. If Bob is not an editor, a note
+Elena's live conversation with it. By default, note changes after the turn read
+external content wait for Elena's approval. If Elena is not an editor, a note
 change only becomes a proposal that an editor approves or rejects. It may propose
 to create, rename, move or delete a folder, to save, rename, move or delete a
 document, or to add a new version of one in the conversation's space, or to link a
 project document to a deliverable of the project's process. Control Plane checks
-the proposal with Bob's rights and stores it; Bob's card carries it out with his
+the proposal with Elena's rights and stores it; Elena's card carries it out with her
 own rights at that moment, or nothing happens. The
 [technical annex](A6-security.md#delegated-writes) lists the checks.

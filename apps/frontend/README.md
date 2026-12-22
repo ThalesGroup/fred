@@ -592,7 +592,8 @@ non-migrated services and switches accounts in the same browser.
 ```sh
 make update-control-plane-api       # offline Rust OpenAPI + generated RTK client
 make install-test-browser         # install Chromium once
-make test-provisioning-browser    # isolated real import journey and integration suite
+make test-provisioning-browser    # only the isolated real import journey
+make test-integration-standalone  # prepare Chromium; run import, prompt and document journeys
 ```
 
 Browser-test prerequisites and isolation are documented in the

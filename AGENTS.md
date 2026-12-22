@@ -251,6 +251,12 @@ checks or fix unrelated failures to obtain a pass. Report blockers honestly.
 Documentation/instruction-only edits need scoped link, syntax and consistency
 checks, not application compilation or runtime tests.
 
+Demo bundles are user-facing data under `apps/control-plane/demos/`, not test
+fixtures. Unit, integration and automated browser tests must own their inputs
+and must never read demo declarations or distributed demo ZIPs. Reuse the import
+contract and packager with synthetic inputs; do not align test identities or
+counts with a demo roster. See [validation boundaries](validation/README.md).
+
 The developer owns functional validation. Unless requested, do not launch test,
 benchmark, load, deployment or independent-review campaigns. A specialized skill
 must not silently widen this scope. When tests or reviews are requested, use the

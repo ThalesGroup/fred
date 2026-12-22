@@ -156,7 +156,7 @@ such membership hides the space and refuses new Control Plane access without era
 its data; restoring a membership makes the same space available again. A missing
 organization link is refused (409) rather than repaired or duplicated. No personal
 space is created by import or organization creation. In the demo, everyone is
-eligible. See the [personal-space journey](02.1-user-journeys.md#carl-opens-his-personal-space).
+eligible. See the [personal-space journey](02.1-user-journeys.md#marta-opens-her-personal-space).
 
 SQL stores each space's identity, kind, name, personal owner and immutable placement:
 `organization_id` is the root's own ID for an organization, and the containing
@@ -170,26 +170,26 @@ level selection can remove candidates but never add them.
 ```mermaid
 flowchart TB
     acme["Acme<br/>organization<br/>path: O"]
-    research["Research<br/>team<br/>path: O, T"]
-    personal["Bob's personal space<br/>path: P"]
-    project["Atlas<br/>project<br/>path: O, T, J"]
-    acme -- parent --> research
-    research -- parent --> project
+    bid["Bid<br/>team<br/>path: O, T"]
+    personal["Elena's personal space<br/>path: P"]
+    project["NOVA-DOC 2027<br/>project<br/>path: O, T, J"]
+    acme -- parent --> bid
+    bid -- parent --> project
     acme -. organization .-> personal
 
     classDef neutral fill:#F1F5F9,stroke:#64748B,color:#0F172A
-    class acme,research,personal,project neutral
+    class acme,bid,personal,project neutral
 ```
 
-| Bob's scope requested from | Search scope (`space_id` in) |
+| Elena's scope requested from | Search scope (`space_id` in) |
 | --- | --- |
-| Research | Acme, Research |
-| Atlas | Acme, Research, Atlas |
-| Atlas, levels `project` | Atlas |
-| Bob's personal space | Bob's personal space |
+| Bid | Acme, Bid |
+| NOVA-DOC 2027 | Acme, Bid, NOVA-DOC 2027 |
+| NOVA-DOC 2027, levels `project` | NOVA-DOC 2027 |
+| Elena's personal space | Elena's personal space |
 
-Bob reads Acme, Research and Atlas through his own direct roles, so each ancestor
-is included. An ancestor the caller cannot read directly is left out. The letters
+After NOVA-DOC 2027 is created and Elena is added as Editor, she reads Acme,
+Bid and the project through her direct roles, so each ancestor is included. An ancestor the caller cannot read directly is left out. The letters
 stand for canonical space IDs, not display-name paths.
 
 A caller may restrict a scope to `organization`, `team`, `project` or `personal`;

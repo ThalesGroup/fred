@@ -30,7 +30,7 @@ import pytest
 
 from knowledge_flow_worker.core.processors.input.excel_processor.excel_processor import ExcelProcessor
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.integration_standalone]
 
 # --------------------------------------------------------------------------- #
 # Vue d'ensemble

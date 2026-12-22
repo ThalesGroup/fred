@@ -170,7 +170,7 @@ can leave remote effects already completed; it does not promise rollback. Correc
 the reported cause before replaying. Replay preserves committed space identities
 and does not remove grants absent from the bundle.
 
-## Carl opens his personal space
+## Marta opens her personal space
 
 Any member of an active organization, team or project can open Personal space;
 every space role implies that membership, organization admin included, while a
@@ -182,12 +182,12 @@ agent turn; the existing policy for already admitted turns is unchanged.
 
 The personal space belongs to the organization for governance but inherits no
 organization or team content rights. Opening it does not repair revoked roles.
-The existing space sidebar provides Resources. A business user may instead choose
+The existing space sidebar provides Documents. A business user may instead choose
 an ordinary team on Home if their roles allow it.
 
-## Bob opens Resources
+## Elena opens Documents
 
-Resources displays the selected space's current directory. The breadcrumb identifies
+Documents displays the selected space's current directory. The breadcrumb identifies
 the destination; opening a folder changes that destination. The existing creation
 controls open the folder-name dialog, at the root or inside the current folder.
 

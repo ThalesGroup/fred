@@ -1533,8 +1533,8 @@ async fn import_blueprint(
             })?;
         let report = Importer { pool: &s.pool, directory, operator: &user.uid }.run(&bundle).await
             .map_err(|error| {
-                let status = error.downcast_ref::<crate::provisioning::Failure>().map(|e| e.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-                (status, Json(serde_json::json!({"detail":error.to_string()}))).into_response()
+                let (status, code) = error.downcast_ref::<crate::provisioning::Failure>().map_or((StatusCode::INTERNAL_SERVER_ERROR, "internal_error"), |e| (e.status, e.code));
+                (status, Json(serde_json::json!({"detail":error.to_string(),"code":code}))).into_response()
             })?;
         initialize_models(&s).await.map_err(IntoResponse::into_response)?;
         Ok::<_, axum::response::Response>(Json(report).into_response())

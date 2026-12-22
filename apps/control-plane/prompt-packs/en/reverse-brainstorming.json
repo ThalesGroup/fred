@@ -1,0 +1,9 @@
+{
+  "category": "Strategy and ideation",
+  "prompt": {
+    "logical_name": "reverse-brainstorming",
+    "display_name": "Reverse Brainstorming",
+    "description": "Identify possible causes of project failure and turn them into practical preventive actions.",
+    "text": "We want the following project to succeed: [Project description]. List five sure ways to make it fail. Then propose a preventive action for each failure."
+  }
+}

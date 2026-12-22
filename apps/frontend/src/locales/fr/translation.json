@@ -7233,6 +7233,7 @@
       "failed": "L'import ne s'est pas terminé avec succès.",
       "unsupported": "Ce format de bundle n'est pas encore pris en charge.",
       "networkError": "Le résultat n'a pas pu être reçu.",
+      "rejected": "Rien n'a été écrit. Corrigez la cause, puis importez le bundle à nouveau.",
       "replay": "Certaines modifications peuvent déjà être appliquées. Corrigez la cause, puis importez explicitement le même bundle à nouveau.",
       "completed": "Import terminé",
       "additive": "Réimporter préserve les identités, les espaces, les rôles et les skills existants, et ajoute les déclarations du bundle. Les mots de passe existants et les skills déjà présents ne sont pas modifiés.",

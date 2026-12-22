@@ -388,9 +388,9 @@ def test_pdf_kpi_timer_swallows_setup_failure(monkeypatch: pytest.MonkeyPatch, p
 
 
 @pytest.mark.integration
-def test_pdf_processor_end_to_end(processor: PdfMarkdownProcessor, sample_pdf_file):
-    output_dir = Path("/tmp/knowledge_flow/test/output")
-    output_dir.mkdir(exist_ok=True, parents=True)
+@pytest.mark.integration_standalone
+def test_pdf_processor_end_to_end(processor: PdfMarkdownProcessor, sample_pdf_file, tmp_path):
+    output_dir = tmp_path
 
     assert processor.check_file_validity(sample_pdf_file)
 

@@ -1,0 +1,9 @@
+{
+  "category": "Analysis and synthesis",
+  "prompt": {
+    "logical_name": "explain-technical-concept",
+    "display_name": "Explain a Technical Concept",
+    "description": "Turn a technical topic into a clear explanation tailored to its audience.",
+    "text": "Explain [Complex concept] to [Audience, e.g. beginners or decision makers]. Use a concrete metaphor and limit the explanation to three key points."
+  }
+}

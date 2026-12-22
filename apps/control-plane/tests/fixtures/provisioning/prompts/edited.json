@@ -1,0 +1,9 @@
+{
+  "category": "edited category",
+  "prompt": {
+    "logical_name": "edited",
+    "display_name": "Test edited",
+    "description": "Synthetic provisioning prompt.",
+    "text": "Read the supplied test input."
+  }
+}

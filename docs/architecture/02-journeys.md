@@ -17,39 +17,46 @@ or use of external tools.
 
 ## Example people and spaces
 
-The Acme demo has seven fictional people and two teams. Usernames follow
-`lastname.firstname`. Their rights come only from the roles listed here; the
-[roles annex](A11-roles.md) defines each role.
+The demo uses four business accounts in `firstname.lastname` format. A person
+may hold several roles: the demo keeps the people simple while the
+[roles annex](A11-roles.md) keeps each permission and responsibility explicit.
 
 ```mermaid
 flowchart TB
-    acme["Acme (organization)<br/>Oscar: admin · Alice: owner"]
-    research["Research (team)<br/>Carl: owner · Bob: editor"]
-    bid["Bid (team)<br/>Léa: owner, editor<br/>Elena, Marta: editor"]
-    acme --> research
+    acme["Acme<br/>Alice: admin and owner"]
+    bid["Bid<br/>Léa: owner<br/>Elena and Marta: editors"]
+    cyber["Cybersecurity<br/>Marta: owner and sole member"]
     acme --> bid
+    acme --> cyber
 
     classDef default fill:#F1F5F9,stroke:#64748B,color:#0F172A
 ```
 
-| Person and username | Acme | Research | Bid | What the example shows |
-| --- | --- | --- | --- | --- |
-| **Oscar Reyes** (`reyes.oscar`) | `organization_admin` | - | - | Technical administration of Acme; no role in its teams. |
-| **Alice Watson** (`watson.alice`) | `owner` | - | - | Manages Acme's models and teams; ownership does not grant content write access. |
-| **Carl Weber** (`weber.carl`) | `member` | `owner` | - | Manages Research and its members. |
-| **Bob Rigg** (`rigg.bob`) | `member` | `editor` | - | Contributes documents and assistants to Research. |
-| **Léa Morel** (`morel.lea`) | `member` | - | `owner`, `editor` | Manages Bid and contributes to its content. |
-| **Elena Rossi** (`rossi.elena`) | `member` | - | `editor` | Contributes to Bid. |
-| **Marta Silva** (`silva.marta`) | `member` | - | `editor` | Contributes to Bid. |
+| Person and username | Acme | Bid | Cybersecurity |
+| --- | --- | --- | --- |
+| **Alice Watson** (`alice.watson`) | `organization_admin`, `owner`, `editor`, `analyst` | - | - |
+| **Léa Morel** (`lea.morel`) | `member` | `owner`, `editor`, `analyst` | - |
+| **Elena Rossi** (`elena.rossi`) | `member` | `editor` | - |
+| **Marta Silva** (`marta.silva`) | `member` | `editor` | `owner`, `editor`, `analyst` |
 
-Every role includes membership of its space. Team roles rest on membership of
-Acme; that prerequisite grants nothing on another team. Research is the space
-for the ArxivAI corpus; Bid is the space for the collaborative tender scenario.
-The bundle creates neither documents nor projects. A project such as Atlas in
-the architecture examples is created explicitly under Research, with Bob as
-owner and editor; NOVA-DOC is created manually under Bid during its demo.
+**Alice configures Acme's models, agents, capabilities and MCP connections.** Her
+Owner role governs the available means; Editor permits content and agent
+authoring where supported, and Analyst supplies the evaluation permissions.
+Deployment credentials and service availability remain prerequisites, not rights
+created by these grants.
 
-Everyone may open a personal space. None is created during import. None of these
-people holds a platform role; the platform administrator is bootstrapped
-separately. Model connections in chapter 2.3 are deployment prerequisites,
-not another persona or Fred role.
+Léa is the main account for the Bid journey. Elena and Marta collaborate on its
+technical and security work. Marta also manages Cybersecurity, with explicit
+Editor and Analyst grants there. No additional person or permission role is needed.
+
+Every space role includes membership of that space. Team roles require Acme
+membership but grant nothing in a sibling team. Alice's organization roles do
+not give her access to Bid or Cybersecurity. The role distinctions and denied
+operations can be checked with isolated test data, without extra demo personas.
+
+The existing `admin` account bootstraps the platform and imports `acme.zip`.
+It is not included in the ZIP and has no implicit business-content access. None
+of the four business accounts has a platform role. The bundle creates Acme, Bid
+and Cybersecurity, with English starter prompts and skills, but no documents,
+projects or personal spaces. NOVA-DOC 2027 is created explicitly under Bid when
+the tender journey reaches that step; personal spaces are created on demand.

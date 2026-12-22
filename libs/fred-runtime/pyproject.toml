@@ -82,6 +82,7 @@ minversion = "8.0"
 addopts = "-ra"
 markers = [
   "integration: marks tests that require external services",
+  "integration_standalone: integration test that owns its local dependencies and data",
   "integration_postgres: integration tests that specifically need a real PostgreSQL",
 ]
 testpaths = ["tests"]
