@@ -8,16 +8,18 @@ configuration_reason: "External MCP entries can opt in to OAuth. OAuth callback 
 
 ## Applicability
 
-Fred runtime deployments adding external Streamable HTTP MCP entries that
-require OAuth. Configure the external gateway when it supplies the MCP routes.
+The Runtime database migration applies to Swift upgrades. The remaining setup
+applies when enabling OAuth for external Streamable HTTP MCP entries. Configure
+the external gateway when it supplies the MCP routes.
 
 ## Prerequisites
 
-Use an HTTPS runtime public URL on the frontend origin and shared PostgreSQL
-across its replicas. Register Fred with the authorization server protecting
-each MCP resource. The redirect URI is the public runtime base URL followed by
-`/agents/mcp-oauth/callback`. For enterprise SSO, register a separate confidential
-OIDC client with the workforce issuer used by Fred. Enable the ID-JAG grant with
+To enable OAuth, use an HTTPS Runtime public URL on the frontend origin and
+shared PostgreSQL across Runtime replicas. If you use a fixed client, register Fred with the
+authorization server for that resource. The redirect URI is the public runtime
+base URL followed by `/agents/mcp-oauth/callback`. For compatible personal OAuth
+servers, follow the [discovery procedure](mcp-oauth-discovery.md). For
+enterprise SSO, register a separate confidential OIDC client with the workforce issuer used by Fred. Enable the ID-JAG grant with
 both the workforce issuer and the resource authorization server. Configure an
 identity claim stable across both Fred client registrations.
 
@@ -47,7 +49,8 @@ The runtime replaces the credentials once authorization succeeds. Users
 restart any authorization flow opened before the key change.
 
 In `applications.fred-agents.mcp_catalog_external.servers`, set
-`auth_mode: oauth` and provide an issuer and client registration for the URL.
+`auth_mode: oauth`. For a fixed client, provide the issuer and client
+registration for the URL.
 For a directly launched runtime, use the same `mcp_catalog_external` block in
 the runtime YAML. The default `config/mcp_catalog_external.yaml` also contributes
 entries. An explicit `FRED_MCP_EXTERNAL_CATALOG_FILE` selects a single file.
@@ -77,8 +80,12 @@ the project's registered OAuth client. Google documents the required scope as
 
 ## Upgrade
 
-Apply the runtime migration job before rolling out the matching images and
-chart. The migration creates the encrypted MCP OAuth credential store.
+Apply Runtime revision `91d2e70fa9c4` before starting the new Runtime. Use the
+Fred Agents migration job if enabled by your Helm values, or run the usual
+`python -m fred_runtime migrate` command with the new image and the deployment's
+Runtime database configuration. The revision creates the encrypted MCP OAuth
+credential store. Complete the Control Plane and preparation worker rollout
+before routing traffic to the new Runtime.
 
 ## Validation
 
