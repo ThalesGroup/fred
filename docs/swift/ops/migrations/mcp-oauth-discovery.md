@@ -4,6 +4,7 @@ title: "Connect external MCP servers using OAuth discovery"
 impact: minor
 configuration: production
 configuration_reason: "External catalogs can omit OAuth settings. Automatic registration may require public metadata and issuer-specific callback routes."
+after: [mcp-oauth, ppt-builder-image-library]
 ---
 
 ## Applicability

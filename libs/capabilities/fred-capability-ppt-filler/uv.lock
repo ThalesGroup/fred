@@ -543,7 +543,7 @@ wheels = [
 
 [[package]]
 name = "fred-capability-ppt-filler"
-version = "4.5.9"
+version = "4.5.10"
 source = { editable = "." }
 dependencies = [
     { name = "fastapi" },
@@ -627,7 +627,7 @@ dev = [
 
 [[package]]
 name = "fred-core"
-version = "4.6.14"
+version = "4.6.15"
 source = { editable = "../../fred-core" }
 dependencies = [
     { name = "aiohttp" },
@@ -773,7 +773,7 @@ dev = [
 
 [[package]]
 name = "fred-sdk"
-version = "4.6.14"
+version = "4.6.15"
 source = { editable = "../../fred-sdk" }
 dependencies = [
     { name = "fred-pod" },

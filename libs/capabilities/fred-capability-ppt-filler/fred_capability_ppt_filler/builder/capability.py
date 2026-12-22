@@ -1415,7 +1415,7 @@ class PptBuilderCapability(
     manifest = CapabilityManifest(
         id=PPT_BUILDER_CAPABILITY_ID,
         supports_default_activation=True,
-        version="0.1.5",
+        version="0.1.6",
         name="capability.ppt_builder.name",
         description="capability.ppt_builder.description",
         icon="co_present",

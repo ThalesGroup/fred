@@ -4,11 +4,12 @@ title: "Add an image library to the presentation builder"
 impact: minor
 configuration: none
 configuration_reason: "The library is uploaded from the UI and prepared by the existing capability preparation; no configuration key or default changes."
+after: [3932-compliance-export]
 ---
 ## Applicability
 
-Existing Fred deployments with capability preparation enabled on the runtime
-that serves `ppt_builder`. Without it, the image library is not offered.
+Follow the coordinated rollout for deployments with capability preparation
+enabled on the Runtime serving `ppt_builder`. Uploading a library is optional.
 
 ## Prerequisites
 
