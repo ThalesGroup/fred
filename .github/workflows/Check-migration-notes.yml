@@ -2,7 +2,7 @@ name: Check migration notes
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
     types: [checks_requested]
 
@@ -16,7 +16,9 @@ concurrency:
 jobs:
   migration-notes:
     name: Migration notes
-    if: ${{ github.event_name == 'merge_group' || github.event.pull_request.user.login != 'dependabot[bot]' }}
+    if: >-
+      github.event_name == 'merge_group' ||
+      (!github.event.pull_request.draft && github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
