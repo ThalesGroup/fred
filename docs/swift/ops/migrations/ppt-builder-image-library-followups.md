@@ -38,4 +38,4 @@ Roll back to the previous images. Nothing is stored differently.
 
 ## Limitations
 
-A refused document id (400, 403, 404, 422) is still treated as an unknown id.
+A refused document id (Knowledge Flow answers 403 or 404) is still treated as an unknown id.
