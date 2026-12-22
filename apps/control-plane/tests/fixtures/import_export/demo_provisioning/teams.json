@@ -4,42 +4,28 @@
     "name": "Research",
     "organization": "acme",
     "roles": {
-      "carl": [
+      "weber.carl": [
         "owner"
       ],
-      "bob": [
+      "rigg.bob": [
         "editor"
-      ],
-      "elena": [
-        "analyst"
-      ],
-      "carol": [
-        "member"
-      ],
-      "boss": [
-        "owner",
-        "member",
-        "editor",
-        "analyst"
       ]
     }
   },
   {
-    "ref": "support",
-    "name": "Support",
-    "organization": "globex",
+    "ref": "bid",
+    "name": "Bid",
+    "organization": "acme",
     "roles": {
-      "grace": [
-        "owner"
-      ],
-      "zoe": [
+      "morel.lea": [
+        "owner",
         "editor"
       ],
-      "boss": [
-        "owner",
-        "member",
-        "editor",
-        "analyst"
+      "rossi.elena": [
+        "editor"
+      ],
+      "silva.marta": [
+        "editor"
       ]
     }
   }

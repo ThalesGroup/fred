@@ -176,9 +176,13 @@ async fn provisioning_browser_journey() {
             .fetch_one(&e.pool)
             .await
             .unwrap(),
-        7
+        6
     );
-    let oscar = directory.find_username("oscar").await.unwrap().unwrap();
+    let oscar = directory
+        .find_username("reyes.oscar")
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         control_plane::authorization::authorize(
             &e.pool,

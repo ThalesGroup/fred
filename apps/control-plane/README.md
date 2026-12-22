@@ -1336,7 +1336,7 @@ make bundle-demo
 make bundle-demo DEMO_PROVISIONING_FIXTURE_DIR="/path/to/fixtures" DEMO_BUNDLE_FILE="/path/to/demo.zip"
 ```
 
-The default output is `apps/control-plane/target/demo-provisioning-bundle.zip`
+The default output is `apps/control-plane/target/acme.zip`
 (path from the repository root). Both entry points delegate to the same packager.
 
 The ZIP contains exactly `manifest.json`, `users.json`, `organizations.json`,
@@ -1348,7 +1348,7 @@ its package must satisfy the [space skills](#space-skills) contract, once per sp
 and name. A Control Plane without this support rejects the file as `not_yet_supported`.
 The packager builds it from an optional `skill_packs.json` in the fixture directory,
 `[{"space": "<ref>", "pack": "<directory relative to the fixture>", "skills": ["<name>"]}]`;
-the demo installs `en` in Acme and `fr` in Globex.
+the demo installs the English skills in Acme.
 
 `prompts.json` entries use `{"space": "<ref>", "category": "<name>", "prompt": {...}}`.
 The nested `prompt` follows `CreatePromptRequest` (logical name, display name,
@@ -1356,7 +1356,7 @@ description, text and optional tags); `category_id` must be omitted or null.
 Categories are resolved by name in the destination space. The packager reads
 `prompt_packs.json` with the same `space` and `pack` fields and a `prompts` list;
 each name selects `<pack>/<name>.json`. The demo installs the four French Swift
-starter prompts and their categories in both organizations from `prompt-packs/fr`.
+starter prompts and their categories in Acme from `prompt-packs/fr`.
 The texts are copied unchanged from Swift `a773325202ee6ea55d9b19824884b68b0dfd66f3`,
 `apps/control-plane-backend/control_plane_backend/product/prompt_starter_kit.py`.
 They are bundle data, never seeded by the binary or ordinary space creation.
@@ -1373,7 +1373,7 @@ After compatible initialization, root bootstrap and personal CGU acceptance, sav
 access token in a private file and run:
 
 ```sh
-make import-provisioning BUNDLE=target/demo-provisioning-bundle.zip TOKEN_FILE=/path/to/operator-token
+make import-provisioning BUNDLE=target/acme.zip TOKEN_FILE=/path/to/operator-token
 # Equivalent binary command:
 control-plane import-provisioning /path/to/bundle.zip --token-file /path/to/operator-token
 ```

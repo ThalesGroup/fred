@@ -92,9 +92,9 @@ flowchart TB
 ```
 
 **A role applies only to the space where it is granted.** No role reaches a child
-space. Léa, an editor of Acme, does not see the Research team; Elena, an analyst
-of Research, does not see its Atlas project. Roles held at several levels are
-independent: Carol reads Research and edits Atlas.
+space. Alice owns Acme but does not see Research; Elena edits Bid but does not
+see Research either. Roles held at several levels are independent: Bob edits
+Research and can become owner and editor of a project created there explicitly.
 
 To hold a role on a team or project, a person first needs to be a member of its
 parent. This prerequisite grants nothing on the child. In the other
@@ -129,7 +129,7 @@ Alice, Acme's organization owner, can authorize a model for Acme without being
 allowed to read Bob's Research conversation. Oscar's organization-admin role
 does not grant model-management permission. Bob needs access to the space and
 permission to use its assistant;
-Carol's membership in the same Research team lets her read its shared documents,
+Carl's ownership of the same Research team lets him read its shared documents,
 but does not open Bob's conversation. Selecting the same model never merges their
 rights or conversations.
 

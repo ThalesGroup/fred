@@ -1791,11 +1791,11 @@ async fn provisioning_prompts_preserve_edits_and_categories_on_replay() {
         operator: "root",
     };
     let first = importer.run(&bundle).await.unwrap();
-    assert_eq!((first.prompts_created, first.prompts_kept), (8, 0));
+    assert_eq!((first.prompts_created, first.prompts_kept), (4, 0));
     let acme = named_space(&e.pool, None, "Acme").await.unwrap().unwrap();
     let counts: Vec<(String, i64)> = sqlx::query_as("select s.kind::text, count(*) from prompt p join space s on s.id=p.space_id group by s.kind")
         .fetch_all(&e.pool).await.unwrap();
-    assert_eq!(counts, [("organization".into(), 8)]);
+    assert_eq!(counts, [("organization".into(), 4)]);
     // Rename a category, remove another, and edit all user-controlled prompt fields.
     sqlx::query(
         "update prompt_category set name='My category' where space_id=$1 and name='Communication'",
@@ -1820,13 +1820,13 @@ async fn provisioning_prompts_preserve_edits_and_categories_on_replay() {
     };
     let before = snapshot().fetch_one(&e.pool).await.unwrap();
     let replay = importer.run(&bundle).await.unwrap();
-    assert_eq!((replay.prompts_created, replay.prompts_kept), (0, 8));
+    assert_eq!((replay.prompts_created, replay.prompts_kept), (0, 4));
     assert_eq!(snapshot().fetch_one(&e.pool).await.unwrap(), before);
     // An absent prompt is recreated using the existing category, without duplicating it.
     let category: Uuid = sqlx::query_scalar("delete from prompt where space_id=$1 and logical_name='vulgarisation-technique' returning category_id")
         .bind(acme.id).fetch_one(&e.pool).await.unwrap();
     let restored = importer.run(&bundle).await.unwrap();
-    assert_eq!((restored.prompts_created, restored.prompts_kept), (1, 7));
+    assert_eq!((restored.prompts_created, restored.prompts_kept), (1, 3));
     let restored_category: Uuid = sqlx::query_scalar("select category_id from prompt where space_id=$1 and logical_name='vulgarisation-technique'")
         .bind(acme.id).fetch_one(&e.pool).await.unwrap();
     assert_eq!(restored_category, category);
@@ -1834,7 +1834,7 @@ async fn provisioning_prompts_preserve_edits_and_categories_on_replay() {
         .fetch_one(&e.pool)
         .await
         .unwrap();
-    assert_eq!(categories, 7);
+    assert_eq!(categories, 3);
 }
 
 // Proves: I4, I8, I17
@@ -2403,8 +2403,22 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
         };
         assert!(grants.contains(&(subject, role)));
     }
-    // Same IAM identities, separate Fred instance: one person cannot join a second
-    // organization on the original instance. Identity preservation is still tested.
+    // Pre-existing demo identity: import must preserve its ID, profile and password.
+    kc.post(
+        "/admin/realms/app/users",
+        serde_json::json!({
+            "username": "watson.alice", "enabled": true, "email": "preserved-alice@example.com",
+            "firstName": "Alice", "lastName": "Example",
+            "credentials": [{"type": "password", "value": "private-password", "temporary": false}]
+        }),
+    )
+    .await;
+    let alice = directory
+        .find_username("watson.alice")
+        .await
+        .unwrap()
+        .unwrap();
+    // Same IAM directory, separate Fred instance for the public demo artifact.
     let e = env().await;
     bootstrap::grant_root(&e.pool, &root.uid).await.unwrap();
     // Acceptance uses the artifact built by the actual public Make command over HTTP.
@@ -2433,11 +2447,11 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
     });
     let (status, report) = http_import(&app, &token, &bytes).await;
     assert_eq!(status, 200, "{report}");
-    assert_eq!(report["identities_created"], 12); // Alice and Bob already exist.
-    assert_eq!(report["spaces_reconciled"], 5);
-    assert_eq!(report["skills_created"], 16);
+    assert_eq!(report["identities_created"], 6); // Alice already exists.
+    assert_eq!(report["spaces_reconciled"], 3);
+    assert_eq!(report["skills_created"], 8);
     assert_eq!(report["skills_kept"], 0);
-    assert_eq!(report["prompts_created"], 8);
+    assert_eq!(report["prompts_created"], 4);
     assert_eq!(report["prompts_kept"], 0);
     let acme = named_space(&e.pool, None, "Acme").await.unwrap().unwrap();
     // A provisioned package is ordinary space content: an edit survives replay.
@@ -2471,7 +2485,12 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
         .await
         .unwrap()
         .unwrap();
-    let carl = directory.find_username("carl").await.unwrap().unwrap();
+    let bob = directory.find_username("rigg.bob").await.unwrap().unwrap();
+    let carl = directory
+        .find_username("weber.carl")
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         control_plane::authorization::authorize(&e.pool, &carl.id, research.id, Permission::Read)
             .await
@@ -2488,29 +2507,30 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
             .await
             .is_ok()
     );
-    // Demo provisioning adds platform authority only to the `boss` convenience account.
-    let boss = directory.find_username("boss").await.unwrap().unwrap();
-    let mut platform = control_plane::authorization::platform_grants(&e.pool)
+    // No demo account receives platform authority or a precreated project.
+    let platform = control_plane::authorization::platform_grants(&e.pool)
         .await
         .unwrap();
-    platform.sort();
-    let mut expected: Vec<_> = control_plane::roles::PlatformRole::ALL
-        .into_iter()
-        .map(|role| (boss.id.clone(), role))
-        .chain([(
+    assert_eq!(
+        platform,
+        vec![(
             root.uid.clone(),
-            control_plane::roles::PlatformRole::PlatformAdmin,
-        )])
-        .collect();
-    expected.sort();
-    assert_eq!(platform, expected);
-    let globex = named_space(&e.pool, None, "Globex").await.unwrap().unwrap();
-    let support = named_space(&e.pool, Some(globex.id), "Support")
+            control_plane::roles::PlatformRole::PlatformAdmin
+        )]
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("select count(*) from space where kind='project'")
+            .fetch_one(&e.pool)
+            .await
+            .unwrap(),
+        0
+    );
+    let bid = named_space(&e.pool, Some(acme.id), "Bid")
         .await
         .unwrap()
         .unwrap();
     assert!(
-        control_plane::authorization::authorize(&e.pool, &bob.id, support.id, Permission::Read)
+        control_plane::authorization::authorize(&e.pool, &bob.id, bid.id, Permission::Read)
             .await
             .is_err()
     );
@@ -2518,9 +2538,9 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
     assert_eq!(status, 200, "{report}");
     assert_eq!(report["identities_created"], 0);
     assert_eq!(report["skills_created"], 0);
-    assert_eq!(report["skills_kept"], 16);
+    assert_eq!(report["skills_kept"], 8);
     assert_eq!(report["prompts_created"], 0);
-    assert_eq!(report["prompts_kept"], 8);
+    assert_eq!(report["prompts_kept"], 4);
     let revision: String =
         sqlx::query_scalar("select revision from skill where space_id=$1 and name='graph'")
             .bind(acme.id)
@@ -2537,7 +2557,12 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
         acme.id
     );
     assert_eq!(
-        directory.find_username("alice").await.unwrap().unwrap().id,
+        directory
+            .find_username("watson.alice")
+            .await
+            .unwrap()
+            .unwrap()
+            .id,
         alice.id
     );
     let preserved = kc
@@ -2545,9 +2570,9 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
         .await;
     assert_eq!(preserved["firstName"], "Alice");
     assert_eq!(preserved["lastName"], "Example");
-    assert_eq!(preserved["email"], "alice@example.com");
+    assert_eq!(preserved["email"], "preserved-alice@example.com");
     let alice_token = kc
-        .password_token("app", "app", "alice", "private-password")
+        .password_token("app", "app", "watson.alice", "private-password")
         .await;
     use tower::ServiceExt;
     let response = app
@@ -2576,9 +2601,18 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
             .any(|s| s["id"] == acme.id.to_string())
     );
     // Variant declares a project and uses the same HTTP path and real directory.
-    let variant = fixture_zip(br#"{"users":[{"username":"carl"},{"username":"bob"}],"organizations":[{"ref":"acme","name":"Acme","roles":{}}],"teams":[{"ref":"research","name":"Research","organization":"acme","roles":{"carl":["member"]}}],"projects":[{"ref":"project","name":"Project","team":"research","roles":{"carl":["owner"],"bob":["member","editor","analyst"]}}]}"#);
+    let variant = fixture_zip(br#"{"users":[{"username":"weber.carl"},{"username":"rigg.bob"}],"organizations":[{"ref":"acme","name":"Acme","roles":{}},{"ref":"other","name":"Other test organization","roles":{"weber.carl":["owner"]}}],"teams":[{"ref":"research","name":"Research","organization":"acme","roles":{"weber.carl":["member"]}}],"projects":[{"ref":"project","name":"Project","team":"research","roles":{"weber.carl":["owner"],"rigg.bob":["member","editor","analyst"]}}]}"#);
     let (status, report) = http_import(&app, &token, &variant).await;
     assert_eq!(status, 200, "{report}");
+    let other = named_space(&e.pool, None, "Other test organization")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        control_plane::authorization::authorize(&e.pool, &bob.id, other.id, Permission::Read)
+            .await
+            .is_err()
+    );
     let project = named_space(&e.pool, Some(research.id), "Project")
         .await
         .unwrap()

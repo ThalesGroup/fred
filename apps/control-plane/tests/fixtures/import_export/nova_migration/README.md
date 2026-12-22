@@ -2,7 +2,7 @@
 
 This bundle starts the coexistence exercise with a new organization in Weaver.
 It does not transfer any Swift user, permission or content. It uses the existing
-provisioning importer, independently of the Acme/Globex demo.
+provisioning importer, independently of the Acme demo.
 
 | Account | Nova | Pilote team |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ reimporting needs no application rebuild or deployment.
    Weaver bootstrap if necessary, then accept its terms. Confirm the displayed
    identity and Weaver URL before opening **Provisioning**.
 3. Select `nova-migration-bundle.zip` and import it once. Check the successful
-   report and the Nova/Pilote hierarchy. Do not import the Acme/Globex demo for this
+   report and the Nova/Pilote hierarchy. Do not import the Acme demo for this
    exercise.
 4. In a separate session, sign in as `nova.admin`, accept this account's terms,
    and check Nova's technical administration. It is a member of Nova through that

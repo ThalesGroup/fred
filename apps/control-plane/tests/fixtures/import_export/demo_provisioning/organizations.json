@@ -3,56 +3,26 @@
     "ref": "acme",
     "name": "Acme",
     "roles": {
-      "oscar": [
+      "reyes.oscar": [
         "organization_admin"
       ],
-      "alice": [
+      "watson.alice": [
         "owner"
       ],
-      "lea": [
-        "editor"
-      ],
-      "carl": [
+      "weber.carl": [
         "member"
       ],
-      "bob": [
+      "rigg.bob": [
         "member"
       ],
-      "elena": [
+      "morel.lea": [
         "member"
       ],
-      "carol": [
+      "rossi.elena": [
         "member"
       ],
-      "boss": [
-        "organization_admin",
-        "owner",
-        "member",
-        "editor",
-        "analyst"
-      ]
-    }
-  },
-  {
-    "ref": "globex",
-    "name": "Globex",
-    "roles": {
-      "olivia": [
-        "organization_admin"
-      ],
-      "grace": [
-        "owner",
+      "silva.marta": [
         "member"
-      ],
-      "zoe": [
-        "member"
-      ],
-      "boss": [
-        "organization_admin",
-        "owner",
-        "member",
-        "editor",
-        "analyst"
       ]
     }
   }

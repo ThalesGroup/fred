@@ -12,19 +12,5 @@
       "meeting-minutes",
       "summarize-document"
     ]
-  },
-  {
-    "space": "globex",
-    "pack": "../../../../skill-packs/fr",
-    "skills": [
-      "analyze-data",
-      "compare-options",
-      "graph",
-      "grill-me",
-      "grounded-research",
-      "handoff",
-      "meeting-minutes",
-      "summarize-document"
-    ]
   }
 ]

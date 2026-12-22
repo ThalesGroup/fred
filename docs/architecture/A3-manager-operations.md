@@ -535,7 +535,7 @@ token in a private file:
 
 ```sh
 make bundle-demo
-make import-provisioning BUNDLE=target/demo-provisioning-bundle.zip TOKEN_FILE=/path/to/platform-admin-token
+make import-provisioning BUNDLE=target/acme.zip TOKEN_FILE=/path/to/platform-admin-token
 ```
 
 `bundle-demo` packages the five checked-in JSON files with Python's standard
@@ -543,8 +543,8 @@ ZIP library and atomically replaces its output. `DEMO_PROVISIONING_FIXTURE_DIR`
 and `DEMO_BUNDLE_FILE` override source/output paths, including paths with spaces;
 no running service is needed. The bundle's current account roster is maintained
 in the [component README](../../apps/control-plane/README.md#import-a-provisioning-bundle).
-The demo fixture also includes the Atlas project and the privileged `boss` account;
-its full roster is described in the
+It contains Acme, Research, Bid, seven accounts and no precreated projects or
+platform-role grants; its contents are described in the
 [fixture README](../../apps/control-plane/tests/fixtures/import_export/demo_provisioning/README.md).
 The `admin` account is bootstrapped separately and is absent from the bundle.
 The manifest retains `source_platform: "swift"`, the value required by the current

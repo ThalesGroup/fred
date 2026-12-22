@@ -17,50 +17,39 @@ or use of external tools.
 
 ## Example people and spaces
 
-These fictional people and spaces are the only cast used by the examples and by the
-demo provisioning bundle. Each person illustrates one rule; their rights come only
-from the roles listed here. The [roles annex](A11-roles.md) defines each role.
+The Acme demo has seven fictional people and two teams. Usernames follow
+`lastname.firstname`. Their rights come only from the roles listed here; the
+[roles annex](A11-roles.md) defines each role.
 
 ```mermaid
 flowchart TB
-    acme["Acme (organization)<br/>Oscar: admin · Alice: owner · Léa: editor<br/>Carl, Bob, Elena, Carol: member"]
-    research["Research (team)<br/>Carl: owner · Bob: editor<br/>Elena: analyst · Carol: member"]
-    atlas["Atlas (project)<br/>Bob: owner, editor · Carol: editor"]
-    globex["Globex (organization)<br/>Olivia: admin · Grace: owner, member<br/>Zoe: member"]
-    support["Support (team)<br/>Grace: owner · Zoe: editor"]
-    acme --> research --> atlas
-    globex --> support
+    acme["Acme (organization)<br/>Oscar: admin · Alice: owner"]
+    research["Research (team)<br/>Carl: owner · Bob: editor"]
+    bid["Bid (team)<br/>Léa: owner, editor<br/>Elena, Marta: editor"]
+    acme --> research
+    acme --> bid
 
     classDef default fill:#F1F5F9,stroke:#64748B,color:#0F172A
 ```
 
-| Person | Acme | Research | Atlas | What the example shows | Spaces they see |
-| --- | --- | --- | --- | --- | --- |
-| **Oscar** (`oscar`) | `organization_admin` | - | - | Technical admin: names Acme's owners. A member of Acme through that role. | Acme |
-| **Alice** (`alice`) | `owner` | - | - | Acme's owner: manages models and created Research, naming Carl its owner. Every role includes membership, so she reads Acme. | Acme |
-| **Léa** (`lea`) | `editor` | - | - | Maintains Acme's common resources but does not see Research: a role stays on its space. | Acme |
-| **Carl** (`carl`) | `member` | `owner` | - | Research's owner: manages its members and created Atlas, naming Bob its owner. A member of Research through that role. | Acme, Research |
-| **Bob** (`bob`) | `member` | `editor` | `owner`, `editor` | Contributes to Research. Holds two roles on Atlas. | Acme, Research, Atlas |
-| **Elena** (`elena`) | `member` | `analyst` | - | Evaluates Research and does not see Atlas: a team role does not reach its projects. | Acme, Research |
-| **Carol** (`carol`) | `member` | `member` | `editor` | Reader in Research, editor in Atlas: roles at different levels are independent. | Acme, Research, Atlas |
-
-| Person | Globex | Support | What the example shows | Spaces they see |
+| Person and username | Acme | Research | Bid | What the example shows |
 | --- | --- | --- | --- | --- |
-| **Olivia** (`olivia`) | `organization_admin` | - | The same technical admin role in another organization. | Globex |
-| **Grace** (`grace`) | `owner`, `member` | `owner` | One person holding roles at two levels. | Globex, Support |
-| **Zoe** (`zoe`) | `member` | `editor` | Globex content, invisible from Acme and the reverse. | Globex, Support |
+| **Oscar Reyes** (`reyes.oscar`) | `organization_admin` | - | - | Technical administration of Acme; no role in its teams. |
+| **Alice Watson** (`watson.alice`) | `owner` | - | - | Manages Acme's models and teams; ownership does not grant content write access. |
+| **Carl Weber** (`weber.carl`) | `member` | `owner` | - | Manages Research and its members. |
+| **Bob Rigg** (`rigg.bob`) | `member` | `editor` | - | Contributes documents and assistants to Research. |
+| **Léa Morel** (`morel.lea`) | `member` | - | `owner`, `editor` | Manages Bid and contributes to its content. |
+| **Elena Rossi** (`rossi.elena`) | `member` | - | `editor` | Contributes to Bid. |
+| **Marta Silva** (`silva.marta`) | `member` | - | `editor` | Contributes to Bid. |
 
-The bundle also prepares three identities for manual setup: **Léa Morel**
-(`lea.morel`), **Elena Rossi** (`elena.rossi`) and **Marta Silva**
-(`marta.silva`). They have no platform roles or space memberships. Creating an
-identity alone does not grant access to an organization. No Asteria organization,
-team or project is provisioned by this bundle.
+Every role includes membership of its space. Team roles rest on membership of
+Acme; that prerequisite grants nothing on another team. Research is the space
+for the ArxivAI corpus; Bid is the space for the collaborative tender scenario.
+The bundle creates neither documents nor projects. A project such as Atlas in
+the architecture examples is created explicitly under Research, with Bob as
+owner and editor; NOVA-DOC is created manually under Bid during its demo.
 
-Every role includes membership of its space. Every team or project role above
-rests on membership of the parent: Carl, Bob, Elena and Carol are members of
-Acme, Grace and Zoe of Globex. That prerequisite grants nothing on the child.
-Everyone may open a personal space. None of these people
-holds a platform role; the platform account is bootstrapped separately. Model
-connections in chapter 2.3 are deployment prerequisites, not another persona or
-Fred role. The demo bundle creates these accounts, spaces and roles, and no
-personal space.
+Everyone may open a personal space. None is created during import. None of these
+people holds a platform role; the platform administrator is bootstrapped
+separately. Model connections in chapter 2.3 are deployment prerequisites,
+not another persona or Fred role.

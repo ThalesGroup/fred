@@ -14,7 +14,7 @@ pub fn router(pool: PgPool, directory: Directory) -> axum::Router {
     axum::Router::new().route("/test-fixture/resources", axum::routing::post(move || {
         let (pool, directory) = (pool.clone(), directory.clone());
         async move {
-            let carl = directory.find_username("carl").await.unwrap().unwrap();
+            let carl = directory.find_username("weber.carl").await.unwrap().unwrap();
             let memberships = control_plane::spaces::memberships(&pool, &carl.id).await.unwrap();
             let team = memberships.iter().find(|m| m.space.name == "Research").unwrap().space.id;
             let personal = memberships.iter().find(|m| m.space.personal_owner.as_deref() == Some(&carl.id)).unwrap().space.id;

@@ -283,12 +283,11 @@ try {
   browser = await chromium.launch({ headless: true });
   const root = await login("root", "it-root", "/admin");
   if (process.env.CONTROL_PLANE_BROWSER_PROMPTS_ONLY === "1") {
-    await importFile(root.page, bundle);
-    await promptsJourney({ login, root, origin, expect });
+    await promptsJourney({ login, root, origin, expect, importFile });
     assert.deepEqual(pageErrors, [], "Browser application errors");
   } else if (process.env.CONTROL_PLANE_BROWSER_DOCUMENTS_ONLY === "1") {
     await importFile(root.page, bundle);
-    const carl = await login("carl", "Azerty123_", "/home");
+    const carl = await login("weber.carl", "Azerty123_", "/home");
     const opening = carl.page.waitForResponse((r) => r.url().endsWith("/me/personal-space"));
     await carl.page.getByRole("button", { name: "Personal space", exact: true }).click();
     const opened = await opening;
@@ -337,9 +336,9 @@ try {
     await expect(root.page.getByRole("heading", { name: "Import completed" })).toHaveCount(0);
     release();
     const first = await firstPromise;
-    assert.equal(first.identities_resolved, 14);
-    assert.equal(first.identities_created, 14);
-    assert.equal(first.spaces_reconciled, 5);
+    assert.equal(first.identities_resolved, 7);
+    assert.equal(first.identities_created, 7);
+    assert.equal(first.spaces_reconciled, 3);
     // Registry metadata needs its own platform role, not platform-admin inheritance.
     const registryDenied = await root.context.request.get(`${origin}/control-plane/v1/admin/teams`, {
       headers: { Authorization: root.bearer },
@@ -351,6 +350,21 @@ try {
       { headers: { Authorization: root.bearer } },
     );
     assert.equal(registryGrant.status(), 204);
+    // Atlas belongs to this navigation test, never to the distributed Acme bundle.
+    const projectFixture = new JSZip();
+    for (const [name, value] of Object.entries({
+      manifest: { format_version: 2, users_schema_version: 2, source_platform: "swift" },
+      users: [{ username: "rigg.bob" }],
+      organizations: [{ ref: "acme", name: "Acme", roles: {} }],
+      teams: [{ ref: "research", name: "Research", organization: "acme", roles: {} }],
+      projects: [{ ref: "atlas", name: "Atlas", team: "research", roles: { "rigg.bob": ["owner", "editor"] } }],
+    }))
+      projectFixture.file(`${name}.json`, JSON.stringify(value));
+    await importFile(root.page, {
+      name: "navigation-project.zip",
+      mimeType: "application/zip",
+      buffer: await projectFixture.generateAsync({ type: "nodebuffer" }),
+    });
     const teamsBefore = await get(root.context, root.bearer, "/admin/teams");
     const grantsBefore = await get(root.context, root.bearer, "/users/platform-roles");
     const replay = await importFile(root.page, bundle);
@@ -382,7 +396,7 @@ try {
       if (request.url() === `${origin}/control-plane/v1/me`) bobBearer = request.headers().authorization;
     });
     await logout(root.page);
-    await root.page.locator("#username").fill("bob");
+    await root.page.locator("#username").fill("rigg.bob");
     await root.page.locator("#password").fill("Azerty123_");
     await root.page.locator("#kc-login").click();
     // Leave Bob's consent pending, return to root, then check Bob still needs his own consent.
@@ -395,7 +409,7 @@ try {
     await expect(root.page.getByRole("heading", { name: "Organizations", exact: true })).toBeVisible();
     await expect(root.page.getByRole("heading", { name: "Atlas", exact: true })).toHaveCount(0);
     await logout(root.page);
-    await root.page.locator("#username").fill("bob");
+    await root.page.locator("#username").fill("rigg.bob");
     await root.page.locator("#password").fill("Azerty123_");
     await root.page.locator("#kc-login").click();
     await acceptTerms(root.page);
@@ -435,14 +449,14 @@ try {
 
     // Organization ownership alone cannot import; explicitly appoint the second platform admin.
     const governance = await get(root.context, root.bearer, `/admin/organizations/${organization.id}`);
-    const aliceIdentity = governance.owners.find((owner) => owner.username === "alice");
+    const aliceIdentity = governance.owners.find((owner) => owner.username === "watson.alice");
     assert(aliceIdentity);
     const adminGrant = await root.context.request.put(
       `${origin}/control-plane/v1/users/${aliceIdentity.id}/platform-roles/platform_admin`,
       { headers: { Authorization: root.bearer } },
     );
     assert.equal(adminGrant.status(), 204);
-    const alice = await login("alice", "Azerty123_");
+    const alice = await login("watson.alice", "Azerty123_");
     // Another platform admin reaches the page and replays the bundle without changes.
     await expect(alice.page.locator('input[type="file"]')).toHaveCount(1);
     await importFile(alice.page, bundle, 200);
@@ -457,7 +471,7 @@ try {
     });
     assert.equal(bobOpen.status(), 201);
 
-    const carl = await login("carl", "Azerty123_", "/home");
+    const carl = await login("weber.carl", "Azerty123_", "/home");
     await assertAccountAtBottom(carl.page);
     const beforePersonal = await get(carl.context, carl.bearer, "/me/spaces");
     assert.equal(beforePersonal.filter((space) => space.personal_owner).length, 0);

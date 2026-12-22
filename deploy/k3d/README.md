@@ -82,19 +82,19 @@ checkout on the host. It ends with your first login as platform admin
 owner in **Provisioning**:
 
 ```sh
-make bundle-demo   # -> apps/control-plane/target/demo-provisioning-bundle.zip
+make bundle-demo   # -> apps/control-plane/target/acme.zip
 ```
 
-It creates Acme (team Research) and Globex (team Support) with the thirteen
+It creates Acme with the Research and Bid teams, no projects, and the seven
 accounts of the [example table](../../docs/architecture/02-journeys.md#example-people-and-spaces);
 each account's password is `Azerty123_`.
 
-**4. Models and assistant template.** As `alice`, authorize chat models in
+**4. Models and assistant template.** As `watson.alice`, authorize chat models in
 **Models**: those your key's provider lists, for example `mistral-small-latest` or
 `gpt-4o-mini`. Choose a default, then activate `fred.github.assistant` in the organization's **Agents**
 ([journey](../../docs/architecture/02.3-agent-administration.md)).
 
-**5. First answer from documents.** As `bob`, in Research: upload a text PDF in
+**5. First answer from documents.** As `rigg.bob`, in Research: upload a text PDF in
 **Resources** with profile `fast` and wait until it is processed
 ([journey](../../docs/architecture/02.2-document-journey.md)). Create a Custom
 assistant with **Team documents** enabled and ask about the PDF: the answer cites

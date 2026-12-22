@@ -48,10 +48,10 @@ import-provisioning: dev ## Import a bundle as platform owner (BUNDLE=<zip path>
 	$(CARGO) run -- import-provisioning "$$BUNDLE" --token-file "$$TOKEN_FILE"
 
 DEMO_PROVISIONING_FIXTURE_DIR ?= tests/fixtures/import_export/demo_provisioning
-DEMO_BUNDLE_FILE ?= target/demo-provisioning-bundle.zip
+DEMO_BUNDLE_FILE ?= target/acme.zip
 export DEMO_PROVISIONING_FIXTURE_DIR DEMO_BUNDLE_FILE
 .PHONY: bundle-demo
-bundle-demo: ## Build the Acme/Globex demo provisioning ZIP without running services
+bundle-demo: ## Build the Acme demo provisioning ZIP without running services
 	python3 tools/build_provisioning_bundle.py "$$DEMO_PROVISIONING_FIXTURE_DIR" "$$DEMO_BUNDLE_FILE"
 
 MIGRATION_BUNDLE_FILE ?= target/nova-migration-bundle.zip

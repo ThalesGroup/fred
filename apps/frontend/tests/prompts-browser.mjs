@@ -3,10 +3,11 @@
 import assert from "node:assert/strict";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
+import JSZip from "jszip";
 
 // Runs only inside provisioning-browser's disposable SQL/Keycloak/Control Plane.
 // All prompt and permission responses are real; no marketplace publication.
-export async function promptsJourney({ login, root, origin, expect }) {
+export async function promptsJourney({ login, root, origin, expect, importFile }) {
   const actors = {};
   const base = `${origin}/control-plane/v1`;
   const request = async (actor, method, path, expected = 200, data) => {
@@ -50,13 +51,49 @@ export async function promptsJourney({ login, root, origin, expect }) {
     console.log(message);
     appendFileSync("target/prompts-browser-progress.log", `${message}\n`);
   };
+  // Permission actors belong to this isolated test, not to the public demo roster.
+  const fixture = new JSZip();
+  const maintain = ["owner", "member", "editor"];
+  for (const [name, value] of Object.entries({
+    manifest: { format_version: 2, users_schema_version: 2, source_platform: "swift" },
+    users: ["maintainer", "reader", "analyst", "owner", "admin", "outsider", "peer"].map((role) => ({
+      username: `test-${role}`,
+      password: "test-password",
+      first_name: "Test",
+      last_name: role,
+      platform_roles: role === "maintainer" ? ["platform_admin"] : [],
+    })),
+    organizations: [
+      {
+        ref: "org",
+        name: "Prompt tests",
+        roles: {
+          "test-maintainer": maintain,
+          "test-reader": ["member"],
+          "test-analyst": ["member"],
+          "test-owner": ["owner"],
+          "test-admin": ["organization_admin"],
+          "test-peer": ["member"],
+        },
+      },
+      { ref: "other", name: "Other prompt tests", roles: { "test-maintainer": maintain, "test-outsider": ["member"] } },
+    ],
+    teams: [{ ref: "team", name: "Team", organization: "org", roles: { "test-maintainer": maintain } }],
+    projects: [{ ref: "project", name: "Project", team: "team", roles: { "test-maintainer": maintain } }],
+  }))
+    fixture.file(`${name}.json`, JSON.stringify(value));
+  await importFile(root.page, {
+    name: "prompt-permissions.zip",
+    mimeType: "application/zip",
+    buffer: await fixture.generateAsync({ type: "nodebuffer" }),
+  });
   try {
-    const editor = (actors.boss = await login("boss", "Azerty123_", "/home"));
+    const editor = (actors.maintainer = await login("test-maintainer", "test-password", "/home"));
     const memberships = await request(editor, "GET", "/me/spaces");
-    const collective = ["Acme", "Research", "Atlas"].map((name) => memberships.find((m) => m.name === name));
+    const collective = ["Prompt tests", "Team", "Project"].map((name) => memberships.find((m) => m.name === name));
     const selectOrganization = async () => {
       await editor.page.getByRole("button", { name: "Organization", exact: true }).click();
-      await editor.page.getByRole("option", { name: "Acme", exact: true }).click();
+      await editor.page.getByRole("option", { name: "Prompt tests", exact: true }).click();
     };
     await selectOrganization();
     await editor.page.getByRole("link", { name: /Organization prompts/ }).click();
@@ -196,21 +233,21 @@ export async function promptsJourney({ login, root, origin, expect }) {
     }
 
     // Real roles, on collective spaces only. Never grant another person a role in a personal space.
-    for (const username of ["carol", "elena", "alice", "oscar", "zoe", "bob"]) {
-      actors[username] = await login(username, "Azerty123_", "/home");
+    for (const username of ["reader", "analyst", "owner", "admin", "outsider", "peer"]) {
+      actors[username] = await login(`test-${username}`, "test-password", "/home");
     }
     for (const space of collective) {
-      await request(editor, "PUT", `/spaces/${space.id}/roles/member/${subject(actors.carol)}`, 204);
-      await request(editor, "DELETE", `/spaces/${space.id}/roles/editor/${subject(actors.carol)}`, 204);
-      await request(editor, "PUT", `/spaces/${space.id}/roles/analyst/${subject(actors.elena)}`, 204);
-      await request(editor, "PUT", `/spaces/${space.id}/roles/editor/${subject(actors.bob)}`, 204);
+      await request(editor, "PUT", `/spaces/${space.id}/roles/member/${subject(actors.reader)}`, 204);
+      await request(editor, "DELETE", `/spaces/${space.id}/roles/editor/${subject(actors.reader)}`, 204);
+      await request(editor, "PUT", `/spaces/${space.id}/roles/analyst/${subject(actors.analyst)}`, 204);
+      await request(editor, "PUT", `/spaces/${space.id}/roles/editor/${subject(actors.peer)}`, 204);
     }
     for (const [name, canRead] of [
-      ["carol", true],
-      ["elena", true],
-      ["alice", false],
-      ["oscar", false],
-      ["zoe", false],
+      ["reader", true],
+      ["analyst", true],
+      ["owner", false],
+      ["admin", false],
+      ["outsider", false],
     ]) {
       const actor = actors[name];
       await actor.page.goto(`${origin}/admin/self-test`);
@@ -218,7 +255,7 @@ export async function promptsJourney({ login, root, origin, expect }) {
       await expect(actor.page.locator('[data-family="prompts"]')).toHaveCount(0);
       for (const item of created) {
         const readable = canRead && item.space.kind !== "personal";
-        const denied = name === "zoe" ? 404 : 403;
+        const denied = name === "outsider" ? 404 : 403;
         await request(actor, "GET", item.collection, readable ? 200 : denied);
         await request(actor, "GET", item.path, readable ? 200 : denied);
         await request(actor, "PATCH", item.path, denied, { display_name: "Forbidden edit" });
@@ -261,13 +298,13 @@ export async function promptsJourney({ login, root, origin, expect }) {
     for (let index = 1; index < collective.length; index += 1) {
       const space = collective[index];
       const item = created.find((candidate) => candidate.space.id === space.id);
-      await request(editor, "PUT", `/spaces/${collective[index - 1].id}/roles/member/${subject(actors.alice)}`, 204);
-      await request(editor, "PUT", `/spaces/${space.id}/roles/owner/${subject(actors.alice)}`, 204);
-      await request(actors.alice, "GET", item.path, 403);
-      await request(actors.alice, "PATCH", item.path, 403, { display_name: "Owner is not editor" });
-      await actors.alice.page.goto(`${origin}/team/${space.id}/prompts`);
+      await request(editor, "PUT", `/spaces/${collective[index - 1].id}/roles/member/${subject(actors.owner)}`, 204);
+      await request(editor, "PUT", `/spaces/${space.id}/roles/owner/${subject(actors.owner)}`, 204);
+      await request(actors.owner, "GET", item.path, 403);
+      await request(actors.owner, "PATCH", item.path, 403, { display_name: "Owner is not editor" });
+      await actors.owner.page.goto(`${origin}/team/${space.id}/prompts`);
       await expect(
-        actors.alice.page.getByText("This space is unavailable or you do not have access.", { exact: true }),
+        actors.owner.page.getByText("This space is unavailable or you do not have access.", { exact: true }),
       ).toBeVisible();
       log(`Prompt permissions: owner alone in ${space.kind} passed`);
     }
@@ -304,7 +341,7 @@ export async function promptsJourney({ login, root, origin, expect }) {
 
     for (const item of created) {
       await request(root, "GET", item.path, 404); // Platform administration is not business content access.
-      const deleter = item.space.kind === "personal" ? editor : actors.bob;
+      const deleter = item.space.kind === "personal" ? editor : actors.peer;
       if (deleter !== editor) {
         await request(editor, "DELETE", `/spaces/${item.space.id}/roles/editor/${subject(editor)}`, 204);
         await request(editor, "PATCH", item.path, 403, { description: "Author has no special write right" });
