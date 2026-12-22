@@ -4,17 +4,18 @@ title: "Presentation builder image library: review fixes"
 impact: none
 configuration: none
 configuration_reason: "No configuration key or default changes; the longer agent preparation deadline is declared by the capability itself."
-no_action_reason: "The fixes ship with the fred-agents image and need no operator step beyond the rollout order already declared for the image library."
+no_action_reason: "The fixes ship with the fred-agents image and need no operator step beyond the image library rollout in this release."
+after: [ppt-builder-image-library]
 ---
 ## Applicability
 
-Fred deployments running the PowerPoint builder (`ppt_builder`) with the image
-library introduced by the previous release note.
+Fred deployments using the [presentation image library](ppt-builder-image-library.md)
+introduced in v3.23.0.
 
 ## Prerequisites
 
-The image library release must already be deployed; these fixes add no
-dependency of their own.
+Follow the presentation image library rollout. This release includes the
+original library and its review fixes together.
 
 ## Configuration
 

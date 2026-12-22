@@ -4,6 +4,7 @@ title: "Add the administration compliance inventory export"
 impact: minor
 configuration: none
 configuration_reason: "Manually managed OpenFGA rollouts can use the existing authorization_model_id setting to select the new model."
+after: [mcp-oauth]
 ---
 
 ## Applicability
@@ -28,9 +29,11 @@ The export uses the existing KPI store.
 
 ## Upgrade
 
-Roll out the control plane with the new model, then deploy the frontend and
-agent runtimes. After all control-plane replicas are upgraded, a platform
-administrator can optionally grant **Compliance officer** from Platform roles.
+Roll out the Control Plane with the new model. Follow the
+[presentation preparation rollout](ppt-builder-image-library.md) before routing
+agent requests to the new Runtime. After all Control Plane replicas are upgraded,
+a platform administrator can optionally grant **Compliance officer** from
+Platform roles.
 Existing platform administrators already inherit the permission.
 
 ## Validation
