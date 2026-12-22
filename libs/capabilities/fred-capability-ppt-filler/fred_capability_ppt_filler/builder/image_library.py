@@ -66,7 +66,7 @@ _CONVERTED = {"WEBP", "GIF"}
 _PNG_END = b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
 _LIBRARY_TOO_LARGE: Tuple[RejectionCode, str] = (
     "library_too_large",
-    "the library exceeds 60 MB of images",
+    "the library exceeds 60 MiB of images",
 )
 SVG_RASTER_SIDE = 1024
 _SVG_DROPPED_TAGS = {"script", "foreignObject"}
@@ -391,7 +391,7 @@ def prepare_image_library(content: bytes) -> Tuple[ImageCatalog, dict[str, bytes
             for info, path, extension in candidates:
                 if info.file_size > MAX_IMAGE_BYTES:
                     failures.append(
-                        (info.filename, "file_too_large", "file larger than 20 MB")
+                        (info.filename, "file_too_large", "file larger than 20 MiB")
                     )
                     continue
                 if total_bytes + info.file_size > MAX_PACK_BYTES:
