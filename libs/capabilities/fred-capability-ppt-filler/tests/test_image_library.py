@@ -495,7 +495,7 @@ async def _build_with_document_error(monkeypatch, error: Exception):
     text, _ = await tools[BUILD_TOOL_NAME].coroutine(
         slides=[
             {"title": "Kick-off", "subtitle": "Team"},
-            {"title": "Safety first", "image": "12c246c0b2a8471cb94b7e6de449cb45"},
+            {"title": "Safety first", "image": "team-picture-belgian-flag"},
         ]
     )
     return text, workspace
