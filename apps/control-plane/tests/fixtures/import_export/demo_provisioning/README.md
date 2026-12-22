@@ -11,11 +11,17 @@ Other bundles are supported when they follow the provisioning contract.
 
 The people, spaces and roles are described once, with the rule each person
 illustrates, in [Example people and spaces](../../../../../../docs/architecture/02-journeys.md#example-people-and-spaces).
-Keep that table and these files identical. The bundle contains 11 accounts,
+Keep that roster and these files identical. The bundle contains 14 accounts,
 two organizations (Acme, Globex), two teams (Research, Support) and one project
 (Atlas, in Research). Every account uses the test password `Azerty123_`. No
 personal space is created during import; the platform account is bootstrapped
 separately.
+
+The `lea.morel`, `elena.rossi` and `marta.silva` accounts have no platform roles
+or space memberships. They prepare the manual Asteria Digital bid demo:
+the operator creates the organization,
+team and project through the UI after import. They are separate from Acme's `lea`
+and `elena` accounts. Reimport preserves existing identities and passwords.
 
 `boss` is a test convenience account, not a persona: it holds every role on every
 space of both organizations plus all platform roles. Never use it to demonstrate or

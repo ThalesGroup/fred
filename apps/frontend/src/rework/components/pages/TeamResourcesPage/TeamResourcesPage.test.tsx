@@ -299,6 +299,6 @@ describe("TeamResourcesPage health gate", () => {
 it("uses manager personal-space metadata even when the local display subject differs", () => {
   probe.isPersonalTeam = true;
   render();
-  expect(container.textContent).toContain("rework.resources.pageTitlePersonal");
-  expect(container.textContent).toContain("rework.resources.pageSubtitlePersonal");
+  expect(container.textContent).toContain('rework.resources.pageTitle {"context":"personal"}');
+  expect(container.textContent).toContain('rework.resources.pageSubtitle {"context":"personal"}');
 });

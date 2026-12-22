@@ -123,7 +123,11 @@ import {
   useMoveDocumentMutation,
   useMoveFolderMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { Document as ManagerDocument, Folder } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  Document as ManagerDocument,
+  Folder,
+  SpaceKind,
+} from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   presentManagerDocument,
   managerProcessingErrors,
@@ -162,6 +166,7 @@ interface DocumentWorkspaceProps {
    *  already the real one. */
   importScopeId?: string;
   isPersonalTeam: boolean;
+  spaceKind?: SpaceKind;
   /** Notified after any action that adds or removes a document (upload,
    * single/bulk removal, folder deletion) — lets the parent page's storage
    * stats cards (file count/size by type) refresh without owning any of
@@ -257,11 +262,13 @@ function DocumentWorkspace({
   rootFolderId,
   importScopeId,
   isPersonalTeam,
+  spaceKind = isPersonalTeam ? "personal" : "team",
   onDocumentsChanged,
   rootTagId,
   readOnly = false,
 }: DocumentWorkspaceProps) {
   const { t } = useTranslation();
+  const corpusLabel = t("rework.resources.roots.resources", { context: spaceKind });
   const dispatch = useDispatch();
   // One place the sortable columns get their label, shared by the column
   // definitions and by the sort-state translation both ways.
@@ -2250,7 +2257,7 @@ function DocumentWorkspace({
   // The tree's top node: the space's resources, or the Knowledge Base folder this view is rooted at.
   const managerRootName = rootFolderId
     ? (directory?.ancestors.find((folder) => folder.id === rootFolderId)?.name ?? "")
-    : t("rework.resources.roots.resources");
+    : corpusLabel;
   const managerTreeRoot = useMemo<TagNode>(
     () => ({ name: managerRootName, full: rootFolderId ?? "", children: new Map(), tagsHere: [] }),
     [managerRootName, rootFolderId],
@@ -2262,7 +2269,7 @@ function DocumentWorkspace({
         ...(!rootFolderId
           ? [
               {
-                label: t("rework.resources.roots.resources"),
+                label: corpusLabel,
                 onClick: currentFull ? () => navigateTo(null) : undefined,
               },
             ]
@@ -2276,7 +2283,7 @@ function DocumentWorkspace({
       ];
     // Rooted inside a library, the trail starts at the library itself: the
     // corpus above it is not somewhere this workspace can go.
-    const rootLabel = baseFull ? baseFull.split("/").pop()! : t("rework.resources.roots.resources");
+    const rootLabel = baseFull ? baseFull.split("/").pop()! : corpusLabel;
     if (currentFull === baseFull) return [{ label: rootLabel }];
     const relative = baseFull ? currentFull!.slice(baseFull.length + 1) : currentFull!;
     const parts = relative.split("/");
@@ -2294,7 +2301,7 @@ function DocumentWorkspace({
       segments.push({ label: part, onClick: isLast ? undefined : () => navigateTo(stepPath) });
     });
     return segments;
-  }, [currentFull, baseFull, t, navigateTo, managerSpaceId, rootFolderId, directory]);
+  }, [currentFull, baseFull, corpusLabel, navigateTo, managerSpaceId, rootFolderId, directory]);
 
   const failedInitialLoad = managerSpaceId
     ? failedManagerRead.current
@@ -2434,13 +2441,7 @@ function DocumentWorkspace({
       <div className={styles.explorerLayout} data-tour={TOUR_ANCHORS.resourcesExplorer}>
         <ResourceTreeDrawer
           root={managerSpaceId ? managerTreeRoot : baseFull ? findNode(tree, baseFull) : tree}
-          rootLabel={
-            managerSpaceId
-              ? managerTreeRoot.name
-              : baseFull
-                ? baseFull.split("/").pop()!
-                : t("rework.resources.roots.resources")
-          }
+          rootLabel={managerSpaceId ? managerTreeRoot.name : baseFull ? baseFull.split("/").pop()! : corpusLabel}
           rootFull={managerSpaceId ? (rootFolderId ?? null) : baseFull}
           manager={
             managerSpaceId

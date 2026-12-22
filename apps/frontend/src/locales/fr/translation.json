@@ -4809,9 +4809,18 @@
       "workspaceTitle": "Fichiers",
       "pageTitle": "Documents de l'équipe",
       "pageSubtitle": "Gérer les documents locaux, manuellement ajoutés à l'équipe",
+      "pageTitle_organization": "Documents de l'organisation",
+      "pageTitle_project": "Documents du projet",
+      "pageTitle_personal": "Vos documents personnels",
+      "pageSubtitle_organization": "Gérer les documents locaux, manuellement ajoutés à l'organisation",
+      "pageSubtitle_project": "Gérer les documents locaux, manuellement ajoutés au projet",
+      "pageSubtitle_personal": "Gérez vos documents locaux, manuellement ajoutés à votre espace personnel.",
       "storageQuota": "Stockage",
       "roots": {
         "resources": "Corpus d'équipe",
+        "resources_organization": "Corpus de l'organisation",
+        "resources_project": "Corpus du projet",
+        "resources_personal": "Corpus personnel",
         "indexed": "corpus indexé",
         "private": "privé · dans {{team}}",
         "privatePersonal": "privé · personnel",
@@ -5062,8 +5071,6 @@
         "relaunchStarted_one": "Ingestion relancée",
         "relaunchStarted_other": "Ingestion relancée pour {{count}} documents"
       },
-      "pageTitlePersonal": "Vos documents personnels",
-      "pageSubtitlePersonal": "Gérez vos documents locaux, manuellement ajoutés à votre espace personnel.",
       "relaunchProfileHelp": "Choisissez un profil pour les documents dont le profil d’ingestion initial est inconnu. Les autres conservent leur profil initial.",
       "relaunchProfileLabel": "Profil d’ingestion",
       "managerCreate": {

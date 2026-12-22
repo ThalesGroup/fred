@@ -4809,9 +4809,18 @@
       "workspaceTitle": "Files",
       "pageTitle": "Team documents",
       "pageSubtitle": "Manage local documents, manually added to the team",
+      "pageTitle_organization": "Organization documents",
+      "pageTitle_project": "Project documents",
+      "pageTitle_personal": "Your personal documents",
+      "pageSubtitle_organization": "Manage local documents, manually added to the organization",
+      "pageSubtitle_project": "Manage local documents, manually added to the project",
+      "pageSubtitle_personal": "Manage your local documents, manually added to your personal space.",
       "storageQuota": "Storage",
       "roots": {
         "resources": "Team corpus",
+        "resources_organization": "Organization corpus",
+        "resources_project": "Project corpus",
+        "resources_personal": "Personal corpus",
         "indexed": "indexed corpus",
         "private": "private · in {{team}}",
         "privatePersonal": "private · personal",
@@ -5062,8 +5071,6 @@
         "relaunchStarted_one": "Ingestion relaunched",
         "relaunchStarted_other": "Ingestion relaunched for {{count}} documents"
       },
-      "pageTitlePersonal": "Your personal documents",
-      "pageSubtitlePersonal": "Manage your local documents, manually added to your personal space.",
       "relaunchProfileHelp": "Choose a profile for documents whose original ingestion profile is unknown. Other documents keep their original profile.",
       "relaunchProfileLabel": "Ingestion profile",
       "managerCreate": {

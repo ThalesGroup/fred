@@ -38,7 +38,8 @@ export default function TeamResourcesPage() {
   const { teamId = "" } = useParams<{ teamId: string }>();
   const userId = KeyCloakService.GetUserId() ?? "";
   const memberships = useMySpacesQuery();
-  const isPersonalTeam = memberships.currentData?.find((space) => space.id === teamId)?.kind === "personal";
+  const spaceKind = memberships.currentData?.find((space) => space.id === teamId)?.kind ?? "team";
+  const isPersonalTeam = spaceKind === "personal";
   const fsTeamId = teamId;
   const [statsOpen, setStatsOpen] = useState(false);
   const corpusStats = useSummaryQuery({ id: teamId }, { refetchOnMountOrArgChange: true });
@@ -81,12 +82,8 @@ export default function TeamResourcesPage() {
     <div className={styles.page} data-shell-scroll="contained" data-tour={TOUR_ANCHORS.resourcesPage}>
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>
-            {isPersonalTeam ? t("rework.resources.pageTitlePersonal") : t("rework.resources.pageTitle")}
-          </h1>
-          <p className={styles.subtitle}>
-            {isPersonalTeam ? t("rework.resources.pageSubtitlePersonal") : t("rework.resources.pageSubtitle")}
-          </p>
+          <h1 className={styles.title}>{t("rework.resources.pageTitle", { context: spaceKind })}</h1>
+          <p className={styles.subtitle}>{t("rework.resources.pageSubtitle", { context: spaceKind })}</p>
         </div>
         <div className={styles.headerEnd}>
           <Tooltip text={t("rework.resources.stats.toggle")}>
@@ -134,6 +131,7 @@ export default function TeamResourcesPage() {
             teamId={teamId}
             importScopeId={fsTeamId}
             isPersonalTeam={isPersonalTeam}
+            spaceKind={spaceKind}
             onDocumentsChanged={() => {
               if (!corpusStats.isUninitialized) void corpusStats.refetch();
             }}

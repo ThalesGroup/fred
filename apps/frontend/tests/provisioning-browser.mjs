@@ -337,8 +337,8 @@ try {
     await expect(root.page.getByRole("heading", { name: "Import completed" })).toHaveCount(0);
     release();
     const first = await firstPromise;
-    assert.equal(first.identities_resolved, 11);
-    assert.equal(first.identities_created, 11);
+    assert.equal(first.identities_resolved, 14);
+    assert.equal(first.identities_created, 14);
     assert.equal(first.spaces_reconciled, 5);
     // Registry metadata needs its own platform role, not platform-admin inheritance.
     const registryDenied = await root.context.request.get(`${origin}/control-plane/v1/admin/teams`, {

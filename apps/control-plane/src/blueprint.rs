@@ -964,7 +964,7 @@ mod tests {
         assert!(status.success());
         let bytes = std::fs::read(&output).unwrap();
         let b = Bundle::parse(&bytes).unwrap();
-        assert_eq!(b.users.len(), 11);
+        assert_eq!(b.users.len(), 14);
         // Only the undocumented `boss` convenience account carries platform roles.
         assert!(
             b.users

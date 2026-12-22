@@ -50,6 +50,12 @@ flowchart TB
 | **Grace** (`grace`) | `owner`, `member` | `owner` | One person holding roles at two levels. | Globex, Support |
 | **Zoe** (`zoe`) | `member` | `editor` | Globex content, invisible from Acme and the reverse. | Globex, Support |
 
+The bundle also prepares three identities for manual setup: **Léa Morel**
+(`lea.morel`), **Elena Rossi** (`elena.rossi`) and **Marta Silva**
+(`marta.silva`). They have no platform roles or space memberships. Creating an
+identity alone does not grant access to an organization. No Asteria organization,
+team or project is provisioned by this bundle.
+
 Every role includes membership of its space. Every team or project role above
 rests on membership of the parent: Carl, Bob, Elena and Carol are members of
 Acme, Grace and Zoe of Globex. That prerequisite grants nothing on the child.

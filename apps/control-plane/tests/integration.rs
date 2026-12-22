@@ -2433,7 +2433,7 @@ async fn real_keycloak_service_account_provisions_complete_bundle() {
     });
     let (status, report) = http_import(&app, &token, &bytes).await;
     assert_eq!(status, 200, "{report}");
-    assert_eq!(report["identities_created"], 9); // Alice and Bob already exist.
+    assert_eq!(report["identities_created"], 12); // Alice and Bob already exist.
     assert_eq!(report["spaces_reconciled"], 5);
     assert_eq!(report["skills_created"], 16);
     assert_eq!(report["skills_kept"], 0);

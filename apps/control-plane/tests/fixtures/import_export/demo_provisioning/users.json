@@ -80,6 +80,30 @@
     "platform_roles": []
   },
   {
+    "username": "lea.morel",
+    "email": "lea@asteria.example",
+    "first_name": "Léa",
+    "last_name": "Morel",
+    "password": "Azerty123_",
+    "platform_roles": []
+  },
+  {
+    "username": "elena.rossi",
+    "email": "elena@asteria.example",
+    "first_name": "Elena",
+    "last_name": "Rossi",
+    "password": "Azerty123_",
+    "platform_roles": []
+  },
+  {
+    "username": "marta.silva",
+    "email": "marta@asteria.example",
+    "first_name": "Marta",
+    "last_name": "Silva",
+    "password": "Azerty123_",
+    "platform_roles": []
+  },
+  {
     "username": "boss",
     "email": "boss@acme.example",
     "first_name": "Boss",
