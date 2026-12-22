@@ -1448,6 +1448,19 @@
         "postgres": {
           "$ref": "#/$defs/PostgresStoreConfig"
         },
+        "control_plane_database": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Database holding the Control Plane tables (platform access, users, terms) on the same server and credentials as `postgres`. Set it when this pod keeps its runtime data in its own database; unset, `postgres` must be the shared Control Plane database.",
+          "title": "Control Plane Database"
+        },
         "opensearch": {
           "anyOf": [
             {

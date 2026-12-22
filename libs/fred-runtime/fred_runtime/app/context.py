@@ -135,6 +135,7 @@ class PodApplicationContext:
         self.configuration = configuration
         self._sql_engine: AsyncEngine | None = None
         self._file_write_engine: AsyncEngine | None = None
+        self._control_plane_engine: AsyncEngine | None = None
         self._checkpointer: object | None = None
         self._history_store: HistoryStorePort | None = None
         self._filesystem: BaseFilesystem | None = None
@@ -261,15 +262,15 @@ class PodApplicationContext:
         postgres_config = self.configuration.storage.postgres
         engine = create_async_engine_from_config(postgres_config)
 
-        async def _ping() -> None:
+        async def _ping(target: AsyncEngine) -> None:
             # SQLAlchemy async engines are lazy — nothing above opened a real
             # connection. Without this, an unreachable/misconfigured Postgres
             # would pass initialize_sql() silently and only fail mid-turn.
-            async with engine.connect() as conn:
+            async with target.connect() as conn:
                 await conn.execute(text("SELECT 1"))
 
         try:
-            await asyncio.wait_for(_ping(), timeout=_SQL_BOOT_PING_TIMEOUT_S)
+            await asyncio.wait_for(_ping(engine), timeout=_SQL_BOOT_PING_TIMEOUT_S)
         except Exception as exc:
             logger.error(
                 "[fred-runtime] SQL storage unreachable at startup — "
@@ -318,7 +319,38 @@ class PodApplicationContext:
             await engine.dispose()
             raise
 
-        init_user_store(engine)
+        control_plane_engine = engine
+        control_plane_database = self.configuration.storage.control_plane_database
+        if control_plane_database:
+            try:
+                control_plane_engine = create_async_engine_from_config(
+                    postgres_config.model_copy(
+                        update={"database": control_plane_database}
+                    )
+                )
+                await asyncio.wait_for(
+                    _ping(control_plane_engine), timeout=_SQL_BOOT_PING_TIMEOUT_S
+                )
+                await require_tables(
+                    control_plane_engine,
+                    ["users"],
+                    component="fred-runtime control plane",
+                    migrate_command="make db-upgrade (apps/control-plane-backend)",
+                    version_table="alembic_version_control_plane",
+                )
+            except Exception as exc:
+                logger.error(
+                    "[fred-runtime] Control Plane database unusable at startup "
+                    "— database=%s error_type=%s",
+                    control_plane_database,
+                    type(exc).__name__,
+                )
+                if control_plane_engine is not engine:
+                    await control_plane_engine.dispose()
+                await engine.dispose()
+                raise
+            self._control_plane_engine = control_plane_engine
+        init_user_store(control_plane_engine)
         checkpointer = FredSqlCheckpointer(engine, kpi=self.get_kpi_writer())
         trace_sql_slots = int(
             postgres_config.pool_size != 1 or postgres_config.max_overflow != 0
@@ -468,6 +500,10 @@ class PodApplicationContext:
     def get_sql_engine(self) -> AsyncEngine | None:
         return self._sql_engine
 
+    def get_control_plane_engine(self) -> AsyncEngine | None:
+        """Engine reading Control Plane tables: platform access, users, terms."""
+        return self._control_plane_engine or self._sql_engine
+
     def get_checkpointer(self) -> object | None:
         return self._checkpointer
 
@@ -532,6 +568,8 @@ class PodApplicationContext:
             logger.info("[fred-runtime] SQL engine disposed")
         if self._file_write_engine is not None:
             await self._file_write_engine.dispose()
+        if self._control_plane_engine is not None:
+            await self._control_plane_engine.dispose()
         if self._platform_sql is not None:
             await self._platform_sql.dispose()
             logger.info("[fred-runtime] platform SQL engine disposed")

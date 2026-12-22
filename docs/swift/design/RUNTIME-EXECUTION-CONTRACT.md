@@ -8137,3 +8137,16 @@ URI. Issuers without response `iss` support use issuer-specific redirect URIs.
 The same client is used on refresh. Replicas share public registrations under
 a bounded SQL lease. Each user keeps an independent grant. See the
 [operator guide](../ops/migrations/mcp-oauth-discovery.md).
+
+### 8.132 Agent pods may keep their own runtime database (2026-12-16)
+
+`AgentPodConfig.storage.control_plane_database` names the Control Plane
+database on the `storage.postgres` server. When set, the pod lifespan builds a
+second engine, pings it and checks its `users` table at startup, and gives it to the user store (terms,
+local directory) and to `initialize_platform_access`. Runtime history,
+checkpoints and migrations stay on `storage.postgres`. When unset, both use the
+`storage.postgres` engine, as before. An application built on the published
+packages can therefore keep its runtime data in its own database while platform
+admission stays enforced. Grants and topology:
+[DATABASE_MIGRATIONS.md](../ops/DATABASE_MIGRATIONS.md), "Agent pods with their
+own database".

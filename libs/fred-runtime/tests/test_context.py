@@ -259,8 +259,76 @@ async def test_initialize_sql_succeeds_and_wires_checkpointer_and_history_store(
     await container.initialize_sql()
 
     assert container.get_sql_engine() is not None
+    assert container.get_control_plane_engine() is container.get_sql_engine()
     assert container.get_checkpointer() is not None
     assert container.get_history_store() is not None
+
+
+@pytest.mark.asyncio
+async def test_initialize_sql_reads_control_plane_tables_from_their_own_database(
+    minimal_config, tmp_path, monkeypatch
+) -> None:
+    """A pod with its own runtime database reads users and platform access
+    from the Control Plane database named in storage.control_plane_database."""
+    import fred_core.sql.base_sql as base_sql_module
+    import fred_core.users.store.postgres_user_store as user_store_module
+
+    config = _sqlite_config(minimal_config, tmp_path)
+    _migrate_sqlite(config)
+    with sqlite3.connect(config.storage.postgres.sqlite_path) as connection:
+        connection.execute("CREATE TABLE users (id TEXT PRIMARY KEY)")
+    config.storage.control_plane_database = "fred"
+    create_engine = base_sql_module.create_async_engine_from_config
+    databases: list[str | None] = []
+
+    def _record(engine_config):
+        databases.append(engine_config.database)
+        return create_engine(engine_config)
+
+    user_store_engines: list[object] = []
+    monkeypatch.setattr(base_sql_module, "create_async_engine_from_config", _record)
+    monkeypatch.setattr(user_store_module, "init_user_store", user_store_engines.append)
+    container = PodApplicationContext(config)
+    container.initialize_kpi_writer()
+
+    await container.initialize_sql()
+
+    control_plane_engine = container.get_control_plane_engine()
+    assert databases[-1] == "fred"
+    assert control_plane_engine is not container.get_sql_engine()
+    assert user_store_engines == [control_plane_engine]
+    await container.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_initialize_sql_aborts_and_disposes_when_control_plane_db_is_unreachable(
+    minimal_config, tmp_path, monkeypatch
+) -> None:
+    import fred_core.sql.base_sql as base_sql_module
+
+    config = _sqlite_config(minimal_config, tmp_path)
+    _migrate_sqlite(config)
+    config.storage.control_plane_database = "fred"
+    create_engine = base_sql_module.create_async_engine_from_config
+    runtime_engines: list[object] = []
+    control_plane_engine = _UnreachableEngine()
+
+    def _engine(engine_config):
+        if engine_config.database == "fred":
+            return control_plane_engine
+        runtime_engines.append(create_engine(engine_config))
+        return runtime_engines[-1]
+
+    monkeypatch.setattr(base_sql_module, "create_async_engine_from_config", _engine)
+    container = PodApplicationContext(config)
+    container.initialize_kpi_writer()
+
+    with pytest.raises(ConnectionRefusedError):
+        await container.initialize_sql()
+
+    assert control_plane_engine.disposed is True
+    assert container.get_sql_engine() is None
+    assert container.get_control_plane_engine() is None
 
 
 @pytest.mark.asyncio

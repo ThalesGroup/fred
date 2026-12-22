@@ -9736,10 +9736,11 @@ def create_agent_app(
                     initialize_platform_access,
                 )
 
-                platform_engine = container.get_sql_engine()
+                platform_engine = container.get_control_plane_engine()
                 if platform_engine is None or rebac_engine is None:
                     raise ValueError(
-                        "Platform access requires shared PostgreSQL and ReBAC"
+                        "Platform access requires the Control Plane PostgreSQL "
+                        "database and ReBAC"
                     )
                 await initialize_platform_access(
                     security, platform_engine, rebac_engine

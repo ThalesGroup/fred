@@ -377,6 +377,15 @@ class PodStorageConfig(BaseModel):
     """
 
     postgres: PostgresStoreConfig = Field(default_factory=default_postgres_store_config)
+    control_plane_database: Optional[str] = Field(
+        default=None,
+        description=(
+            "Database holding the Control Plane tables (platform access, users, "
+            "terms) on the same server and credentials as `postgres`. Set it when "
+            "this pod keeps its runtime data in its own database; unset, "
+            "`postgres` must be the shared Control Plane database."
+        ),
+    )
     opensearch: Optional[OpenSearchStoreConfig] = None
     log_store: Optional[LogStorageConfig] = None
     object_store: RuntimeFilesystemConfig = Field(
