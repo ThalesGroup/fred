@@ -403,6 +403,76 @@ class PodChartTests(unittest.TestCase):
                     "set 0.0.0.0",
                 )
 
+    def test_fred_rolls_only_consumers_of_changed_chart_resources(self):
+        extraction_workers = tuple(
+            f"knowledge-flow-worker-extraction-{profile}" for profile in ("fast", "medium", "rich")
+        )
+        knowledge_flow_workers = ("knowledge-flow-worker", *extraction_workers)
+        deployment_values = {
+            "applications": {
+                name: {"enabled": True, "deployment": {"enabled": True}}
+                for name in ("control-plane-worker", *knowledge_flow_workers)
+            }
+        }
+        deployment_values["applications"]["knowledge-flow-backend"] = {
+            "extraVolumes": [
+                {"name": "shared-catalog", "configMap": {"name": "control-plane-backend-catalog"}}
+            ],
+            "extraVolumeMounts": [
+                {
+                    "name": "shared-catalog",
+                    "mountPath": "/etc/fred/conversation_policy_catalog.yaml",
+                    "subPath": "conversation_policy_catalog.yaml",
+                }
+            ],
+        }
+        baseline = self.render("fred", deployment_values)
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+
+        def deployment(rendered, name):
+            marker = f"kind: Deployment\nmetadata:\n  name: {name}\n"
+            return next(doc for doc in rendered.split("\n---\n") if marker in doc)
+
+        cases = (
+            (
+                "control-plane-backend",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                ("control-plane-backend", "control-plane-worker"),
+            ),
+            (
+                "knowledge-flow-backend",
+                {"dotenv": {"RELOAD_PROBE": "test"}},
+                ("knowledge-flow-backend", *knowledge_flow_workers),
+            ),
+            (
+                "control-plane-backend",
+                {
+                    "conversation_policy_catalog": {
+                        "conversation_policies": {"purge": {"default": {"retention": "PT45S"}}}
+                    }
+                },
+                ("control-plane-backend", "knowledge-flow-backend"),
+            ),
+        )
+        deployments = (
+            "control-plane-backend",
+            "control-plane-worker",
+            "knowledge-flow-backend",
+            *knowledge_flow_workers,
+            "fred-agents",
+            "frontend",
+        )
+        for owner, values, consumers in cases:
+            with self.subTest(owner=owner, values=values):
+                result = self.render(
+                    "fred", merged(deployment_values, {"applications": {owner: values}})
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for name in deployments:
+                    before = deployment(baseline.stdout, name)
+                    after = deployment(result.stdout, name)
+                    self.assertEqual(before != after, name in consumers, name)
+
     def test_knowledge_base_publish_job(self):
         rendered = self.render("knowledge-base", KNOWLEDGE_BASE).stdout
         self.assertIn("helm.sh/hook: post-install,post-upgrade,post-rollback", rendered)
