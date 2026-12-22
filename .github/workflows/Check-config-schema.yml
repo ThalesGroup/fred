@@ -6,6 +6,7 @@ on:
       - main
       - swift
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches:
       - main
       - swift
@@ -34,6 +35,7 @@ permissions:
 jobs:
   check-config:
     name: "${{ matrix.app }}"
+    if: ${{ github.event_name == 'push' || !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     strategy:
       matrix:

@@ -304,8 +304,9 @@ example.
 
 ## CI checks
 
-A CI workflow (`Check-migrations.yml`) runs on every PR that touches migration
-files or ORM models. It validates migrations against both SQLite and PostgreSQL.
+Once a PR is ready for review, `Check-migrations.yml` validates migrations
+against SQLite and PostgreSQL for changes to the paths listed in the workflow,
+including migration files and ORM models.
 
 You can run the same checks locally:
 
