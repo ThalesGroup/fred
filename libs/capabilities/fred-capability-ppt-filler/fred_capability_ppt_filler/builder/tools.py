@@ -97,6 +97,7 @@ from fred_capability_ppt_filler.builder.charts import left_out_series, over_cap
 from fred_capability_ppt_filler.builder.checks import SlideReport
 from fred_capability_ppt_filler.builder.deck_plans import get_deck_plan_store
 from fred_capability_ppt_filler.builder.image_library import (
+    IMAGE_ID_PREFIX,
     IMAGES_SLOT,
     MAX_IMAGE_BYTES,
     ImageLibrary,
@@ -796,6 +797,8 @@ def _unusable(raw: object) -> Optional[str]:
     (header only: cheap)."""
     if isinstance(raw, ImageBudgetError):
         return f"was left out: {raw}"
+    if isinstance(raw, Exception) and not _names_no_document(raw):
+        return _NOT_LOADED
     if not isinstance(raw, bytes):
         return _NOT_AN_IMAGE
     try:
@@ -813,15 +816,28 @@ _NOT_AN_IMAGE = (
 )
 
 
+_NOT_LOADED = (
+    "could not be loaded right now and was left out: build again later to add it"
+)
+
+# Knowledge Flow checks access first: an unknown or malformed uid answers 403.
+_NOT_A_DOCUMENT_STATUSES = frozenset({403, 404})
+
+
+def _names_no_document(error: object) -> bool:
+    """A refused id, not a picture that failed to load (timeout, 5xx, quota)."""
+    if isinstance(error, ImageLibraryUnavailable):
+        return False
+    if isinstance(error, LookupError):
+        return True
+    status = getattr(getattr(error, "response", None), "status_code", None)
+    return status in _NOT_A_DOCUMENT_STATUSES
+
+
 def _unknown_images(prefetched: Mapping[str, object]) -> set[str]:
     """Values found neither in the library nor as a document: words written in
     place of an id, not a picture that failed to load."""
-    return {
-        value
-        for value, raw in prefetched.items()
-        if isinstance(raw, Exception)
-        and not isinstance(raw, (ImageBudgetError, ImageLibraryUnavailable))
-    }
+    return {value for value, raw in prefetched.items() if _names_no_document(raw)}
 
 
 def _search_first(unknown: set[str]) -> str:
@@ -1680,17 +1696,27 @@ async def _prefetch_deck_images(
     ordered = sorted(retained) + sorted(image_ids - retained)
     allowed = set(ordered[:MAX_PREFETCHED_IMAGES])
     found: dict[str, LibraryImage] = {}
+    pictures: Dict[str, object] = {}
     if library is not None and allowed:
         try:
             found = await library.lookup(allowed)
-        except Exception:  # noqa: BLE001 - a previous deck can still supply its images
+        except Exception as exc:  # noqa: BLE001 - a previous deck can still supply its images
             logger.warning("[PPTBUILD][TOOL] image library unreadable", exc_info=True)
+            # Library ids are not document ids: never send them to Knowledge Flow.
+            unreadable = ImageLibraryUnavailable("the image library is unavailable")
+            unreadable.__cause__ = exc
+            pictures = {
+                value: unreadable
+                for value in allowed
+                if value.strip().lower().startswith(IMAGE_ID_PREFIX)
+            }
     wanted = {
         value: image
         for value, image in found.items()
         if value not in retained or previous[value] == image.sha256
     }
-    pictures = await library.read(wanted, slot=slot) if library is not None else {}
+    if library is not None:
+        pictures.update(await library.read(wanted, slot=slot))
     missing = {
         value: previous[value]
         for value in retained & allowed

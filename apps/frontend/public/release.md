@@ -1,3 +1,29 @@
+**v3.23.0** - 2026-12-22
+
+- **Summary**
+
+  Follow your agent's progress during long tasks and open its work steps when you need more detail. Use your own sign-in for compatible external tools and create presentations with approved company images.
+
+- **Features**
+
+  - Connect compatible external tools from chat with your own account or your organization's single sign-on, where configured (#3869, #3993)
+  - Add a shared or agent-specific image library so the presentation builder can find and place company images in slides (#3874)
+  - Export team, agent and usage inventories as Excel workbooks from Compliance with the appropriate platform role (#3932)
+
+- **Improvements**
+
+  - Follow tool activity and agent updates in chat, then expand Work steps to inspect recorded reasoning and individual attempts (#3968, #3982)
+
+- **Bug Fixes**
+
+  - See which Word templates were blocked by content policy and why, so you can remove them and finish setup (#3949)
+  - Get a context-limit message when a conversation or its tool results exceed the model's input budget (#3962)
+  - See normalized display names when the identity provider sends irregular capitalization (#3995)
+
+- **Deployment note**
+
+  Run the Runtime migration, review OpenFGA model selection, and update the Control Plane and presentation preparation workers before routing traffic to the new Runtime. Follow the operator guide for the rollout order and optional external-tool sign-in setup.
+
 **v3.22.0** - 2026-12-16
 
 - **Summary**

@@ -32,6 +32,8 @@ vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialog", () => ({
     ) : null,
 }));
 vi.mock("./api/pptBuilderCapabilityApi", () => ({ CAPABILITY_ID: "ppt_builder" }));
+vi.mock("../../../../security/KeycloakService", () => ({ KeyCloakService: { GetToken: () => "token" } }));
+vi.mock("../../../../common/platformAccess", () => ({ handlePlatformAccessResponse: vi.fn() }));
 vi.mock("./api/pptBuilderCapabilityOpenApi", () => ({
   useGetPptBuilderImagesAvailableQuery: () => ({ data: state.availability }),
   useGetPptBuilderAgentImagesQuery: () => ({}),
@@ -79,6 +81,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   state.availability = { available: true, max_upload_bytes: 64 * 1024 * 1024 };
   state.platform = undefined;
 });
@@ -127,6 +130,21 @@ it("refuses a ZIP above the limit before uploading it", async () => {
   Object.defineProperty(input, "files", { value: [big] });
   await act(() => input?.dispatchEvent(new Event("change", { bubbles: true })));
   expect(state.showError).toHaveBeenCalledWith({ summary: `${K}.tooLarge` });
+});
+
+it("shows an announced status while the platform ZIP uploads", async () => {
+  let answer: (response: Response) => void = () => undefined;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))),
+  );
+  await render(<PptBuilderPlatformImages canManage />);
+  const input = host.querySelector<HTMLInputElement>('input[type="file"]');
+  Object.defineProperty(input, "files", { value: [new File(["x"], "library.zip")] });
+  await act(() => input?.dispatchEvent(new Event("change", { bubbles: true })));
+  expect(host.querySelector('[role="status"]')?.textContent).toContain(`${K}.uploading`);
+  await act(async () => answer(new Response(JSON.stringify({}), { status: 200 })));
+  expect(host.textContent).not.toContain(`${K}.uploading`);
 });
 
 it("shows the upload limit before the agent has its own ZIP", async () => {

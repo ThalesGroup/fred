@@ -627,7 +627,7 @@ def _build_router() -> APIRouter:
         if len(content) > MAX_LIBRARY_UPLOAD_BYTES:
             raise HTTPException(
                 status_code=413,
-                detail=f"The ZIP exceeds {MAX_LIBRARY_UPLOAD_BYTES // (1024 * 1024)} MB.",
+                detail=f"The ZIP exceeds {MAX_LIBRARY_UPLOAD_BYTES // (1024 * 1024)} MiB.",
             )
         await manager.upload_platform_candidate(
             PPT_BUILDER_CAPABILITY_ID,
@@ -1415,7 +1415,7 @@ class PptBuilderCapability(
     manifest = CapabilityManifest(
         id=PPT_BUILDER_CAPABILITY_ID,
         supports_default_activation=True,
-        version="0.1.5",
+        version="0.1.6",
         name="capability.ppt_builder.name",
         description="capability.ppt_builder.description",
         icon="co_present",

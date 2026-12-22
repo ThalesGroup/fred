@@ -953,6 +953,7 @@
         "remove": "Retirer la bibliothèque d'images",
         "staged": "{{name}} sera préparé à l'enregistrement.",
         "preparing": "Préparation des images en cours...",
+        "uploading": "Envoi du ZIP en cours...",
         "failed": "La préparation des images a échoué.",
         "errors": {
           "unreadable_zip": "Le fichier n'est pas une archive ZIP lisible.",
@@ -971,9 +972,9 @@
         "uploadError": "Le ZIP d'images n'a pas pu être déposé",
         "removeError": "Le ZIP d'images n'a pas pu être retiré",
         "loadError": "La bibliothèque d'images n'a pas pu être chargée.",
-        "limit": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mo maximum.",
-        "limitShared": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mo maximum avec le modèle de l'agent.",
-        "tooLarge": "Ce ZIP dépasse {{size}} Mo.",
+        "limit": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mio maximum.",
+        "limitShared": "ZIP d'images JPEG, PNG, SVG, WebP ou GIF, {{size}} Mio maximum avec le modèle de l'agent.",
+        "tooLarge": "Ce ZIP dépasse {{size}} Mio.",
         "removeConfirm": {
           "title": "Retirer la bibliothèque d'images ?",
           "message": "Les agents ne pourront plus utiliser les images de {{name}}.",
@@ -983,8 +984,8 @@
         "reasons": {
           "unsupported_format": "format non pris en charge",
           "too_many_images": "trop d'images dans le ZIP (2000 maximum)",
-          "file_too_large": "fichier de plus de 20 Mo",
-          "library_too_large": "la bibliothèque dépasse 60 Mo d'images",
+          "file_too_large": "fichier de plus de 20 Mio",
+          "library_too_large": "la bibliothèque dépasse 60 Mio d'images",
           "not_an_image": "image illisible ou non conforme",
           "unreadable": "fichier illisible"
         }
