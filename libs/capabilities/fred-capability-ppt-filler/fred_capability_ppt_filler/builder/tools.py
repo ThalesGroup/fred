@@ -819,8 +819,8 @@ _NOT_LOADED = (
     "could not be loaded right now and was left out: build again later to add it"
 )
 
-# Answers meaning the value names no document this user can read.
-_NOT_A_DOCUMENT_STATUSES = frozenset({400, 403, 404, 422})
+# Knowledge Flow checks access first: an unknown or malformed uid answers 403.
+_NOT_A_DOCUMENT_STATUSES = frozenset({403, 404})
 
 
 def _names_no_document(error: object) -> bool:
