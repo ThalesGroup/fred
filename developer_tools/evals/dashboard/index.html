@@ -1,0 +1,30 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Managed eval comparison</title><style>@CSS@</style><small>MANAGED EVALUATIONS</small>
+<section id="overview"><h1>Evaluation results</h1><a id="suite" href="suite.html">Browse prompts, files and scoring</a>
+<p>Choose runs below. Open a task in the results table to inspect its traces.</p>
+<details><summary>How to read scores</summary><p id="summary">All recorded attempts count, including errors and pending reviews. GDPval percentages use the official weighted rubric. @JUDGE@ Means include every scored file, even when execution failed. Gold comparisons are automated. Pending means a comparison is incomplete. Inconsistent means the two orders disagreed. Both are excluded from win-or-tie rates. Open a task for evidence. Review means ungraded. No run means skipped.</p>
+</details><div id="pickers"></div><button id="reset">Restore baseline runs</button>
+<div class="charts">
+<article class="wide"><h2>Pass rate by harness</h2>
+<label><input id="shared" type="checkbox" checked> Compare shared tasks only</label>
+<span id="scope"></span><div id="legend"></div><div class="plot" id="passes"></div></article>
+<article><h2>Pass rate vs execution time</h2><p>Median recorded duration per attempt</p><div class="plot" id="time"></div></article>
+<article><h2>Pass rate vs estimated cost</h2>
+<select id="metric" aria-label="Cost measure"><option value="mean">Mean cost per task</option><option value="median">Median cost per task</option><option value="total">Total benchmark cost</option><option value="success">Cost per successful task</option></select>
+<div class="plot" id="cost"></div></article></div>
+<p id="coverage"></p>
+<details><summary>Chart values, coverage and pricing</summary>
+<p>Each round counts as one attempt. Pass rates include all recorded outcomes on the chart tasks. Time and cost exclude missing measurements. Totals sum priced attempts across rounds. Cost per success divides that sum by passes among priced attempts.</p>
+<p>Estimates cover reported parent tokens only. Delegated calls, judging and other unreported work can add cost. Standard short-context rates in USD per million tokens, assuming short cache writes.</p>
+<div id="rates"></div><div class="scroll"><table aria-label="Chart values" id="values"></table></div></details>
+<h2>Results by task</h2><p>All recorded tasks, including GDPval. Select a row to compare traces.</p>
+<div class="scroll"><table id="outcomes" aria-label="Task outcomes by run"><thead></thead><tbody></tbody><tfoot></tfoot></table></div></section>
+<div id="detail" hidden><a id="back">Back to all tasks</a> <a id="inputs">Task prompt, files and scoring</a><h1>Compare a task</h1>
+<select aria-label="Task" id="task"></select> <button onclick="document.querySelectorAll('details').forEach(d=>d.open=false)">Collapse all</button>
+<p>Toggle runs to inspect additional attempts. Time and tokens reflect the recorded parent stream.</p><div id="choices"></div><main></main></div>
+<details><summary>Apache ECharts 6.0.0 license</summary><pre>@LICENSE@</pre></details>
+<script>@ECHARTS@</script>
+<script>
+@PAYLOAD@
+@CHARTS@
+@APP@
+</script></html>
