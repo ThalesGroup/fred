@@ -12,7 +12,7 @@ pub mod initialization;
 pub(crate) mod instance;
 mod local_policy;
 mod metadata;
-mod policy;
+pub(crate) mod policy;
 pub(crate) mod sources;
 mod store;
 

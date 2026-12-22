@@ -182,7 +182,6 @@ impl PodInventory {
                 .map(|link| catalog::TemplateCapability {
                     source_agent_id: link.source_agent_id,
                     capability_id: link.capability_id,
-                    default_selected: link.default_selected,
                 })
                 .collect(),
         };
@@ -347,8 +346,9 @@ pub(super) async fn read_inventory(
             enabled,
             observation: match &observation {
                 None => CatalogObservationState::NotObserved,
-                Some(value) if value.reachable => CatalogObservationState::Observed,
-                Some(_) => CatalogObservationState::Unavailable,
+                Some(value) if !value.reachable => CatalogObservationState::Unavailable,
+                Some(value) if value.observed_at.is_some() => CatalogObservationState::Observed,
+                Some(_) => CatalogObservationState::NotObserved,
             },
             checked_at: observation.as_ref().map(|value| value.checked_at),
             observed_at: observation.and_then(|value| value.observed_at),
@@ -507,7 +507,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
     utoipa_axum::router::OpenApiRouter::new()
         .routes(utoipa_axum::routes!(organization_capabilities))
         .routes(utoipa_axum::routes!(refresh_organization_capabilities))
-        .routes(utoipa_axum::routes!(set_organization_capability_default))
+        .routes(utoipa_axum::routes!(set_organization_capability_auto_add))
         .routes(utoipa_axum::routes!(organization_capability_revoke_impact))
         .merge(super::local_policy::routes())
 }
@@ -614,6 +614,7 @@ async fn refresh_organization_capabilities(
     }
     // No SQL connection or organization lock survives the bounded pod request.
     let snapshot = fetch(source).await;
+    let templates = super::fetch_runtime_templates(&super::catalog_client()?, source).await;
     let (mut tx, _) = spaces::governance_mutation(
         &s.pool,
         &user.uid,
@@ -622,7 +623,12 @@ async fn refresh_organization_capabilities(
     )
     .await?;
     match &snapshot {
-        Ok(snapshot) => catalog::replace(&mut tx, &source.runtime_id, snapshot).await?,
+        Ok(snapshot) => {
+            catalog::replace(&mut tx, &source.runtime_id, snapshot).await?;
+            if let Ok(templates) = &templates {
+                catalog::replace_templates(&mut tx, &source.runtime_id, templates).await?;
+            }
+        }
         Err(_) => catalog::mark_unreachable(&mut tx, &source.runtime_id).await?,
     }
     tx.commit().await?;
@@ -632,20 +638,18 @@ async fn refresh_organization_capabilities(
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-pub struct SetCapabilityPolicyRequest {
-    pub default_on: bool,
-    /// Omitted preserves the decision; revocation resets it to false.
-    pub auto_add: Option<bool>,
+pub struct SetCapabilityAutoAdd {
+    pub auto_add: bool,
 }
 
 #[utoipa::path(
-    put, path = "/organizations/{organization_id}/capabilities/{source_id}/{capability_id}/default-on",
+    put, path = "/organizations/{organization_id}/capabilities/{source_id}/{capability_id}/auto-add",
     params(
         ("organization_id" = Uuid, Path),
         ("source_id" = String, Path),
         ("capability_id" = String, Path)
     ),
-    request_body = SetCapabilityPolicyRequest,
+    request_body = SetCapabilityAutoAdd,
     responses(
         (status = 204, description = "Organization decision stored"),
         (status = 401, body = crate::error::ErrorBody),
@@ -657,11 +661,11 @@ pub struct SetCapabilityPolicyRequest {
         (status = 503, body = crate::error::ErrorBody)
     )
 )]
-async fn set_organization_capability_default(
+async fn set_organization_capability_auto_add(
     State(s): State<AppState>,
     AdmittedUser(user): AdmittedUser,
     ApiPath((organization_id, runtime_id, capability_id)): ApiPath<(Uuid, String, String)>,
-    ApiJson(body): ApiJson<SetCapabilityPolicyRequest>,
+    ApiJson(body): ApiJson<SetCapabilityAutoAdd>,
 ) -> AppResult<StatusCode> {
     let (mut tx, _) = spaces::governance_mutation(
         &s.pool,
@@ -671,35 +675,25 @@ async fn set_organization_capability_default(
     )
     .await?;
     require_source(&s, &mut tx, &runtime_id, organization_id).await?;
-    if body.auto_add == Some(true) && !body.default_on {
+    let policy = enablement::Policy::load(&mut *tx, organization_id).await?;
+    if !policy.default_on(&runtime_id, &capability_id) {
         return Err(AppError::Unprocessable(
-            "An unauthorized offer cannot be required.".into(),
+            "Activate this tool before changing its automatic selection.".into(),
         ));
     }
-    let mut changed = enablement::set_default_on(
+    let changed = enablement::set_auto_add(
         &mut tx,
         organization_id,
         &runtime_id,
         &capability_id,
-        body.default_on,
-        &user.uid,
+        body.auto_add,
     )
     .await?;
-    if let Some(auto_add) = body.auto_add.filter(|_| body.default_on) {
-        changed |= enablement::set_auto_add(
-            &mut tx,
-            organization_id,
-            &runtime_id,
-            &capability_id,
-            auto_add,
-        )
-        .await?;
-    }
     tx.commit().await?;
     if changed {
         tracing::info!(target: "fred.security.audit", audit_event="capability.default_changed",
             actor_uid=%user.uid, organization_id=%organization_id, runtime_id=%runtime_id,
-            capability_id=%capability_id, default_on=body.default_on, auto_add=?body.auto_add,
+            capability_id=%capability_id, auto_add=body.auto_add,
             "Organization capability default changed");
     }
     Ok(StatusCode::NO_CONTENT)

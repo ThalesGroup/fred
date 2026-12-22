@@ -1,3 +1,15 @@
+vi.mock("./ResourceAvailability", () => ({
+  ResourceAvailability: (props: {
+    target: { kind: string; source_id: string; resource_id: string };
+    organizationId: string;
+    canEnable?: boolean;
+    canDisable?: boolean;
+  }) => (
+    <button data-availability={JSON.stringify(props)} disabled={props.canEnable === false}>
+      availability
+    </button>
+  ),
+}));
 // @vitest-environment happy-dom
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
@@ -133,27 +145,9 @@ it("waits for publication and changes the existing organization policy", async (
     },
   ];
   await render();
-  await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
-  expect(probe.authorize).toHaveBeenCalledWith({
+  expect(JSON.parse(container.querySelector("[data-availability]")!.getAttribute("data-availability")!)).toMatchObject({
     organizationId: "acme",
-    sourceId: "acme-webdav",
-    capabilityId: "knowledge-base:registered-id",
-    setCapabilityPolicyRequest: { default_on: true },
+    target: { kind: "capability", source_id: "acme-webdav", resource_id: "knowledge-base:registered-id" },
   });
-  probe.inventory[0] = {
-    ...probe.inventory[0],
-    capabilities: [
-      {
-        source_id: "acme-webdav",
-        capability_id: "knowledge-base:registered-id",
-        advertised: true,
-        default_on: true,
-        descriptor: { name: "WebDAV" },
-      },
-    ],
-  };
-  await render();
-  await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
-  expect(probe.confirm).toHaveBeenCalled();
-  expect(probe.authorize).toHaveBeenCalledTimes(1);
+  expect(probe.authorize).not.toHaveBeenCalled();
 });

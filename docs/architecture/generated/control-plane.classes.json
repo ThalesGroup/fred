@@ -27,14 +27,6 @@
     },
     {
       "columns": [
-        "organization_id"
-      ],
-      "comment": null,
-      "references": "space",
-      "table": "agent_template_policy"
-    },
-    {
-      "columns": [
         "api_origin",
         "organization_id"
       ],
@@ -131,16 +123,17 @@
       ],
       "comment": null,
       "references": "space",
-      "table": "organization_capability"
+      "table": "organization_capability_setting"
     },
     {
       "columns": [
+        "organization_id",
         "source_id",
         "capability_id"
       ],
       "comment": null,
-      "references": "capability_offer",
-      "table": "organization_capability"
+      "references": "organization_resource_activation",
+      "table": "organization_capability_setting"
     },
     {
       "columns": [
@@ -213,32 +206,6 @@
         "organization_id"
       ],
       "comment": null,
-      "references": "organization_model_policy",
-      "table": "organization_model_permission"
-    },
-    {
-      "columns": [
-        "organization_id",
-        "source_id"
-      ],
-      "comment": null,
-      "references": "organization_model_source",
-      "table": "organization_model_permission"
-    },
-    {
-      "columns": [
-        "source_id",
-        "upstream_model_id"
-      ],
-      "comment": null,
-      "references": "model_offer",
-      "table": "organization_model_permission"
-    },
-    {
-      "columns": [
-        "organization_id"
-      ],
-      "comment": null,
       "references": "space",
       "table": "organization_model_policy"
     },
@@ -255,108 +222,89 @@
       "columns": [
         "organization_id",
         "creation_assistant_source_id",
-        "creation_assistant_upstream_model_id"
+        "creation_assistant_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
     },
     {
       "columns": [
         "organization_id",
         "default_source_id",
-        "default_upstream_model_id"
+        "default_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
     },
     {
       "columns": [
         "organization_id",
         "embedding_source_id",
-        "embedding_upstream_model_id"
+        "embedding_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
     },
     {
       "columns": [
         "organization_id",
         "fallback_source_id",
-        "fallback_upstream_model_id"
+        "fallback_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
     },
     {
       "columns": [
         "organization_id",
         "reranker_source_id",
-        "reranker_upstream_model_id"
+        "reranker_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
     },
     {
       "columns": [
         "organization_id",
         "title_source_id",
-        "title_upstream_model_id"
+        "title_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
     },
     {
       "columns": [
         "organization_id",
         "transcription_source_id",
-        "transcription_upstream_model_id"
+        "transcription_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
     },
     {
       "columns": [
         "organization_id",
         "vision_source_id",
-        "vision_upstream_model_id"
+        "vision_upstream_model_id",
+        "activation_enabled"
       ],
       "comment": null,
-      "references": "organization_model_permission",
+      "references": "organization_resource_activation",
       "table": "organization_model_policy"
-    },
-    {
-      "columns": [
-        "organization_id",
-        "source_id"
-      ],
-      "comment": null,
-      "references": "organization_model_source",
-      "table": "organization_model_scope"
-    },
-    {
-      "columns": [
-        "source_id",
-        "upstream_model_id"
-      ],
-      "comment": null,
-      "references": "model_offer",
-      "table": "organization_model_scope"
-    },
-    {
-      "columns": [
-        "team_id",
-        "organization_id"
-      ],
-      "comment": null,
-      "references": "space",
-      "table": "organization_model_scope"
     },
     {
       "columns": [
@@ -424,6 +372,68 @@
       "comment": null,
       "references": "model_offer",
       "table": "organization_prompt_settings"
+    },
+    {
+      "columns": [
+        "capability_source_id",
+        "capability_id"
+      ],
+      "comment": null,
+      "references": "capability_offer",
+      "table": "organization_resource_activation"
+    },
+    {
+      "columns": [
+        "model_source_id",
+        "upstream_model_id"
+      ],
+      "comment": null,
+      "references": "model_offer",
+      "table": "organization_resource_activation"
+    },
+    {
+      "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_resource_activation"
+    },
+    {
+      "columns": [
+        "organization_id",
+        "model_source_id"
+      ],
+      "comment": null,
+      "references": "organization_model_source",
+      "table": "organization_resource_activation"
+    },
+    {
+      "columns": [
+        "template_runtime_id",
+        "template_source_agent_id"
+      ],
+      "comment": null,
+      "references": "agent_template_offer",
+      "table": "organization_resource_activation"
+    },
+    {
+      "columns": [
+        "activation_id",
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "organization_resource_activation",
+      "table": "organization_resource_activation_team"
+    },
+    {
+      "columns": [
+        "team_id",
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_resource_activation_team"
     },
     {
       "columns": [
@@ -628,8 +638,8 @@
       "table": "agent_memory_proposal"
     },
     {
-      "comment": "configuration",
-      "table": "agent_template_policy"
+      "comment": "platform",
+      "table": "agent_template_offer"
     },
     {
       "comment": "configuration",
@@ -801,7 +811,7 @@
     },
     {
       "comment": "configuration",
-      "table": "organization_capability"
+      "table": "organization_capability_setting"
     },
     {
       "comment": "configuration",
@@ -829,15 +839,7 @@
     },
     {
       "comment": "configuration",
-      "table": "organization_model_permission"
-    },
-    {
-      "comment": "configuration",
       "table": "organization_model_policy"
-    },
-    {
-      "comment": "configuration",
-      "table": "organization_model_scope"
     },
     {
       "comment": "configuration",
@@ -850,6 +852,14 @@
     {
       "comment": "configuration",
       "table": "organization_prompt_settings"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_resource_activation"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_resource_activation_team"
     },
     {
       "comment": "state",

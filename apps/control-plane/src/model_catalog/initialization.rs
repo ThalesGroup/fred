@@ -52,7 +52,6 @@ impl OrganizationModels {
             title: None,
             creation_assistant: None,
             expected_revision: 0,
-            permitted: self.permitted.clone(),
             default: self.default.clone(),
             fallback: self.fallback.clone(),
             embedding: self.embedding.clone(),
@@ -85,7 +84,30 @@ pub fn validate(declarations: &[OrganizationModels]) -> Result<()> {
                         .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))),
             "invalid or duplicate organization model sources"
         );
-        let permitted = declaration.policy().validate()?;
+        let policy = declaration.policy();
+        policy.validate()?;
+        let permitted: BTreeSet<_> = declaration.permitted.iter().collect();
+        ensure!(
+            permitted.len() == declaration.permitted.len() && permitted.len() <= 4096,
+            "invalid or duplicate initial model activations"
+        );
+        for key in &permitted {
+            policy::validate_key(key)?;
+        }
+        ensure!(
+            [
+                policy.default.as_ref(),
+                policy.fallback.as_ref(),
+                policy.embedding.as_ref(),
+                policy.vision.as_ref(),
+                policy.reranker.as_ref(),
+                policy.transcription.as_ref().and_then(Option::as_ref),
+            ]
+            .into_iter()
+            .flatten()
+            .all(|key| permitted.contains(key)),
+            "initial model selections require an enabled offer"
+        );
         ensure!(
             permitted.iter().all(|k| sources.contains(&k.source_id)),
             "initial model permissions require an explicitly assigned source"
@@ -115,13 +137,6 @@ pub async fn initialize(pool: &PgPool, platform: &PlatformConfig, require_all: b
             initialize_one(pool, platform, organization, declaration).await
                 .map_err(|error| failure(index, &reason(&error)))?;
         }
-        // A migration never guesses historical mappings, including undeclared organizations.
-        let missing: bool = sqlx::query_scalar(
-            "select exists(select 1 from organization_model_permission p
-             where not exists(select 1 from organization_model_source a
-                 where (a.organization_id, a.source_id) = (p.organization_id, p.source_id)))",
-        ).fetch_one(pool).await.map_err(|_| failure(0, "historical_mapping_check_failed"))?;
-        ensure!(!missing, "model_source_assignment_missing: historical permissions are retained but denied; declare every organization's exact source mapping and replay initialize-models");
         Ok(())
     }).await.map_err(|_| anyhow::anyhow!("model_initialization_timeout: replay initialize-models; completed organizations are preserved"))?
 }
@@ -211,6 +226,7 @@ async fn apply(
         &mut tx,
         organization,
         &declaration.sources,
+        &declaration.permitted,
         declaration.policy(),
     )
     .await?;

@@ -5163,6 +5163,9 @@ mod space_deletion;
 #[path = "support/agent_enablement.rs"]
 mod agent_enablement;
 
+#[path = "support/resource_activation.rs"]
+mod resource_activation;
+
 #[tokio::test]
 #[ignore = "needs Postgres: make test-integration"]
 async fn api_starts_without_temporal_and_keeps_storage_optional() {

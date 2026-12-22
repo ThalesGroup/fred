@@ -505,7 +505,7 @@ describe("Weaver prompt catalog", () => {
       expect(result.error).toMatchObject(
         failure === "http" ? { status: 503 } : { status: "CUSTOM_ERROR", error: "resource_catalog_incomplete" },
       );
-      expect(fetch.mock.calls.length).toBeLessThanOrEqual(100);
+      expect(fetch.mock.calls.length).toBeLessThanOrEqual(128);
       store.dispatch(api.util.resetApiState());
     },
   );
@@ -974,11 +974,16 @@ it.each(["organization", "space"] as const)(
     if (scope === "organization") {
       await store
         .dispatch(
-          api.endpoints.setOrganizationCapabilityDefault.initiate({
+          api.endpoints.replaceResourceActivation.initiate({
             organizationId: "org",
-            sourceId: "$applications",
-            capabilityId: "application:uuid",
-            setCapabilityPolicyRequest: { default_on: false },
+            replaceResourceActivation: {
+              target: { kind: "capability", source_id: "$applications", resource_id: "application:uuid" },
+              expected_revision: 1,
+              enabled: false,
+              team_scope: "selected",
+              team_ids: [],
+              personal_enabled: false,
+            },
           }),
         )
         .unwrap();
@@ -1027,11 +1032,16 @@ it.each(["policy", "refresh", "failed refresh"])("refreshes agent choices and re
   if (change === "policy") {
     await store
       .dispatch(
-        api.endpoints.setOrganizationCapabilityDefault.initiate({
+        api.endpoints.replaceResourceActivation.initiate({
           organizationId: "org",
-          sourceId: "pod",
-          capabilityId: "documents",
-          setCapabilityPolicyRequest: { default_on: true, auto_add: true },
+          replaceResourceActivation: {
+            target: { kind: "capability", source_id: "pod", resource_id: "documents" },
+            expected_revision: 1,
+            enabled: true,
+            team_scope: "all",
+            team_ids: [],
+            personal_enabled: false,
+          },
         }),
       )
       .unwrap();
@@ -1176,3 +1186,72 @@ it.each(["operator", "other-owner"])(
     }
   },
 );
+
+it("loads the complete activation catalog and isolates organization caches", async () => {
+  const activation = (id: string) => ({
+    target: { kind: "model", source_id: "catalog", resource_id: id },
+    revision: 1,
+    enabled: true,
+    team_scope: "selected",
+    team_ids: [],
+    personal_enabled: false,
+    personal_supported: true,
+  });
+  const { store, fetch } = setup({ items: [], next_cursor: null });
+  fetch.mockImplementation(async (request: Request) => {
+    const url = new URL(request.url);
+    const first = !url.searchParams.has("after");
+    const other = url.pathname.includes("/other/");
+    return new Response(
+      JSON.stringify({
+        items: [activation(other ? "other" : first ? "a" : "b")],
+        next_cursor: !other && first ? "a" : null,
+      }),
+      { headers: { "Content-Type": "application/json" } },
+    );
+  });
+  const result = await store
+    .dispatch(api.endpoints.listResourceActivations.initiate({ organizationId: "org" }))
+    .unwrap();
+  expect(result.items.map((item) => item.target.resource_id)).toEqual(["a", "b"]);
+  expect(new URL(fetch.mock.calls[1][0].url).searchParams.get("after")).toBe("a");
+  const other = await store
+    .dispatch(api.endpoints.listResourceActivations.initiate({ organizationId: "other" }))
+    .unwrap();
+  expect(other.items.map((item) => item.target.resource_id)).toEqual(["other"]);
+  store.dispatch(api.util.resetApiState());
+});
+
+it("loads the maximum organization activation catalog across 123 pages", async () => {
+  const decisions = ["capability", "model", "agent"].flatMap((kind) =>
+    Array.from({ length: 4096 }, (_, index) => ({
+      target: { kind, source_id: "source", resource_id: String(index) },
+      revision: 1,
+      enabled: false,
+      team_scope: "selected",
+      team_ids: [],
+      personal_enabled: false,
+      personal_supported: true,
+    })),
+  );
+  const { store, fetch } = setup({ items: [], next_cursor: null });
+  fetch.mockImplementation(async (request: Request) => {
+    const offset = Number(new URL(request.url).searchParams.get("after") ?? "0");
+    const items = decisions.slice(offset, offset + 100);
+    const next = offset + items.length;
+    return new Response(
+      JSON.stringify({ items, next_cursor: next < decisions.length ? String(next).padStart(5, "0") : null }),
+      { headers: { "Content-Type": "application/json" } },
+    );
+  });
+  try {
+    const result = await store
+      .dispatch(api.endpoints.listResourceActivations.initiate({ organizationId: "org" }))
+      .unwrap();
+    expect(result.items).toEqual(decisions);
+    expect(result.next_cursor).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(123);
+  } finally {
+    store.dispatch(api.util.resetApiState());
+  }
+});

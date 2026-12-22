@@ -29,7 +29,6 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .merge(super::local_policy::routes())
         .merge(super::sources::routes())
         .merge(super::metadata::routes())
-        .merge(super::access::routes())
         .routes(routes!(organization_models))
         .routes(routes!(refresh_model_source))
         .routes(routes!(

@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ResourceAvailability } from "../FeaturesPage/ResourceAvailability";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import Button from "@shared/atoms/Button/Button";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import Switch from "@shared/atoms/Switch/Switch";
 import { EntityIdentity } from "@shared/molecules/EntityIdentity/EntityIdentity";
 import { InlineDrawer } from "@shared/molecules/InlineDrawer/InlineDrawer";
 import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
@@ -24,7 +24,6 @@ import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import {
   useMcpConnectionsQuery,
   useOrganizationCapabilitiesQuery,
-  useSetOrganizationCapabilityDefaultMutation,
   useMcpCredentialsQuery,
   useCreateMcpConnectionMutation,
   useUpdateMcpConnectionMutation,
@@ -290,11 +289,10 @@ function Connections({ spaceId }: { spaceId: string }) {
     { skip: !access.allowed, refetchOnMountOrArgChange: true },
   );
   const source = inventory.currentData?.find((item) => item.origin === "managed_mcp");
-  const [setPermission] = useSetOrganizationCapabilityDefaultMutation();
   const [editing, setEditing] = useState<McpConnectionView | null | undefined>();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [viewStep, setViewStep] = useState<number>();
-  const [pending, setPending] = useState<{ row: McpConnectionView; action: "revoke" | "disable" } | null>(null);
+  const [pending, setPending] = useState<{ row: McpConnectionView; action: "disable" } | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -347,15 +345,6 @@ function Connections({ spaceId }: { spaceId: string }) {
       setBusy(false);
     }
   };
-  const permit = async (row: McpConnectionView, default_on: boolean) => {
-    if (!source || inventory.isError) throw new Error("MCP authorization unavailable");
-    return setPermission({
-      organizationId: spaceId,
-      sourceId: source.source_id,
-      capabilityId: row.capability_id,
-      setCapabilityPolicyRequest: { default_on },
-    }).unwrap();
-  };
   const activate = (row: McpConnectionView, enabled: boolean) =>
     update({
       spaceId,
@@ -384,31 +373,19 @@ function Connections({ spaceId }: { spaceId: string }) {
       } else if (step === 2 && offer) {
         const active = selected.enabled ? selected : await activate(selected, true);
         if (!active.available) throw new Error("MCP connection unavailable");
-        // Do not grant usage if activation failed. A permission failure leaves the
-        // server's activation intact; the refreshed step retries only authorization.
-        if (!offer.default_on) await permit(active, true);
       }
     });
   };
   const permissionControl = (row: McpConnectionView) => {
     const offer = !inventory.isError && source?.capabilities.find((item) => item.capability_id === row.capability_id);
     if (!offer) return <span>{t(`${key}.permissionUnknown`)}</span>;
-    const blocked = !offer.default_on && !offer.advertised;
-    const control = (
-      <Switch
-        size="small"
-        checked={offer.default_on}
-        disabled={!access.allowed || busy || query.isFetching || inventory.isFetching || blocked}
-        aria-label={t(`${key}.allowNamed`, { name: row.display_name })}
-        onChange={() => (offer.default_on ? setPending({ row, action: "revoke" }) : void run(() => permit(row, true)))}
+    return (
+      <ResourceAvailability
+        organizationId={spaceId}
+        name={row.display_name}
+        target={{ kind: "capability", source_id: offer.source_id, resource_id: offer.capability_id }}
+        canEnable={offer.advertised}
       />
-    );
-    return blocked ? (
-      <Tooltip text={t(`${key}.permissionRequiresReady`)}>
-        <span tabIndex={0}>{control}</span>
-      </Tooltip>
-    ) : (
-      control
     );
   };
   return (
@@ -438,7 +415,11 @@ function Connections({ spaceId }: { spaceId: string }) {
           rowKey={(row) => row.id}
           size="medium"
           columns={[
-            { label: t(`${key}.permission`), size: "1.5fr", cellRenderer: permissionControl },
+            {
+              label: t("rework.admin.capabilities.availability.title"),
+              size: "1.5fr",
+              cellRenderer: permissionControl,
+            },
             {
               label: t(`${key}.name`),
               size: "3fr",
@@ -632,23 +613,27 @@ function Connections({ spaceId }: { spaceId: string }) {
                         {t("rework.back")}
                       </Button>
                     )}
-                    <Button
-                      color="primary"
-                      variant="filled"
-                      size="medium"
-                      onClick={advance}
-                      disabled={
-                        blocked ||
-                        (step === 1 && (!changes || !selected.observed_tools.length)) ||
-                        (step === 2 && (!offer || inventory.isFetching || inventory.isError))
-                      }
-                    >
-                      {busy
-                        ? t("common.loading")
-                        : t(
-                            `${key}.${step === 0 ? "test" : step === 1 ? (validated ? "continue" : selected.published_revision === null ? "publish" : "applyChanges") : offer && offer.default_on ? "enable" : selected.enabled ? "authorize" : "activateAndAuthorize"}`,
-                          )}
-                    </Button>
+                    {step === 2 && selected.enabled ? (
+                      permissionControl(selected)
+                    ) : (
+                      <Button
+                        color="primary"
+                        variant="filled"
+                        size="medium"
+                        onClick={advance}
+                        disabled={
+                          blocked ||
+                          (step === 1 && (!changes || !selected.observed_tools.length)) ||
+                          (step === 2 && (!offer || inventory.isFetching || inventory.isError))
+                        }
+                      >
+                        {busy
+                          ? t("common.loading")
+                          : t(
+                              `${key}.${step === 0 ? "test" : step === 1 ? (validated ? "continue" : selected.published_revision === null ? "publish" : "applyChanges") : "enable"}`,
+                            )}
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -688,17 +673,7 @@ function Connections({ spaceId }: { spaceId: string }) {
                         {t(`${key}.disable`)}
                       </Button>
                     )}
-                    {offer && offer.default_on && (
-                      <Button
-                        color="on-surface"
-                        variant="outlined"
-                        size="small"
-                        disabled={blocked || inventory.isFetching}
-                        onClick={() => setPending({ row: selected, action: "revoke" })}
-                      >
-                        {t(`${key}.revoke`)}
-                      </Button>
-                    )}
+                    {permissionControl(selected)}
                   </div>
                 </div>
               </details>
@@ -719,8 +694,7 @@ function Connections({ spaceId }: { spaceId: string }) {
         confirmDisabled={blocked || inventory.isFetching}
         onCancel={() => setPending(null)}
         onConfirm={() => {
-          if (pending)
-            void run(() => (pending.action === "revoke" ? permit(pending.row, false) : activate(pending.row, false)));
+          if (pending) void run(() => activate(pending.row, false));
           setPending(null);
         }}
       />

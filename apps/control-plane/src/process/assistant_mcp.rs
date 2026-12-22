@@ -229,18 +229,19 @@ async fn agents(
         _ => vec![space.id],
     };
     let rows: Vec<(SpaceKind, String, String, Option<String>, bool)> = sqlx::query_as(
-        "select s.kind, a.logical_name, a.display_name, coalesce(a.tuning->>'role', a.description),
+        concat!("select s.kind, a.logical_name, a.display_name, coalesce(a.tuning->>'role', a.description),
                 not a.enabled
          from agent_instance a join space s on s.id = a.space_id
-         join agent_template_policy policy
-             on policy.template_id = a.template_id and policy.organization_id = $2
+         join organization_resource_activation policy
+             on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $2 and ", crate::activation_audience_sql!("$4"), "
          where a.space_id = any($1) and a.platform_role is null
            and (a.enabled or a.usage_validated_at is null)
-         order by array_position($1, a.space_id), a.logical_name limit $3",
+         order by array_position($1, a.space_id), a.logical_name limit $3"),
     )
     .bind(&spaces)
     .bind(space.organization)
     .bind(MAX_LISTED)
+    .bind(space.id)
     .fetch_all(&mut *conn)
     .await?;
     Ok(rows

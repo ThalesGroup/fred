@@ -112,7 +112,7 @@ The ordinary admission and organization-isolation conditions above still apply.
 | Configure model connections and inference destinations | Deployment credentials, outside the Fred role API | Technical prerequisite; does not authorize business use or grant content rights. |
 | Read model inventory/policy, refresh an approved source, change permitted models/default/fallback | `Manage` on the organization | Alice's Acme owner role qualifies. A team owner, editor or organization admin alone does not. |
 | List, declare or edit MCP connections; discover and validate tools; activate a connection | `Manage` on the owning organization | Same business Owner boundary; a platform or organization Admin role alone does not qualify. Current management accepts organization spaces only. |
-| Authorize use of an MCP offer | `Manage` on the organization | Existing capability governance, restricted to the connection's owning organization. Does not select the connection for every agent. |
+| Activate a resource for all/selected teams or personal spaces | `Manage` on the organization | Shared rule for models, agent templates, capabilities, MCP, applications and KB types. Owned resources stay in their organization; personal use is explicit and unsupported contexts remain forbidden. No content or OAuth account is shared. |
 | Create or edit an agent instance | `Write` on its supported space, plus template-use permission | Bob's Research editor role qualifies when the template is authorized. |
 | Manage the common PowerPoint template, including previews and downloads | `Manage` on the organization | The organization Owner governs the common template for its logical pod; this adds no content write. |
 | Configure an agent's own PowerPoint template | Existing agent authoring permissions | Editor rights remain required; normal use of the common fallback is resolved through the authorized agent. |
@@ -126,6 +126,7 @@ The ordinary admission and organization-isolation conditions above still apply.
 Sources: [`model_catalog/http.rs`](../../apps/control-plane/src/model_catalog/http.rs),
 [`mcp_connections/http.rs`](../../apps/control-plane/src/mcp_connections/http.rs),
 [`agents/enablement.rs`](../../apps/control-plane/src/agents/enablement.rs),
+[`resource_activation.rs`](../../apps/control-plane/src/resource_activation.rs),
 [`agent_instances/http.rs`](../../apps/control-plane/src/agent_instances/http.rs),
 [`documents/powerpoint.rs`](../../apps/control-plane/src/documents/powerpoint.rs),
 [`preparation.rs`](../../apps/control-plane/src/agent_instances/preparation.rs),

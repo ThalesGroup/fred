@@ -24,6 +24,8 @@ import {
   type Allowed,
   type SpaceCheck,
   type AgentActionKind,
+  type ResourceActivation,
+  type ListResourceActivationsApiArg,
 } from "./controlPlaneOpenApi";
 
 import { KeyCloakService } from "../../security/KeycloakService";
@@ -69,9 +71,9 @@ function catalogQuery<
     const items = new Map<string, Item>();
     let after = args.after;
     const deadline = Date.now() + 60_000;
-    // Bound both work and memory, including a catalog growing during traversal.
-    // Reaching the bound is an error, never a supposedly complete catalog.
-    for (let page = 0; page < 100; page++) {
+    // Allow all 3 x 4096 organization activation decisions (123 pages of 100).
+    // Keep growing catalogs bounded; reaching the limit never publishes partial data.
+    for (let page = 0; page < 128; page++) {
       if (api.signal.aborted) return { error: { status: "CUSTOM_ERROR", error: "aborted" } };
       const remaining = deadline - Date.now();
       if (remaining <= 0) return { error: { status: "TIMEOUT_ERROR", error: "resource_catalog_timeout" } };
@@ -248,6 +250,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "Documents",
     "DocumentUploads",
     "OrganizationAgents",
+    "ResourceActivations",
     "OrganizationCapabilities",
     "OrganizationModels",
     "SpaceModels",
@@ -1084,14 +1087,6 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     organizationModels: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
     },
-    modelAccessMatrix: {
-      providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
-    },
-    setModelAccess: {
-      extraOptions: { retryUnauthorized: false },
-      invalidatesTags: (_result, error, { organizationId }) =>
-        error ? [] : [{ type: "OrganizationModels", id: organizationId }, "SpaceModels", "AgentInstances"],
-    },
     spaceModels: { providesTags: ["SpaceModels"] },
     replaceSpaceModelPolicy: {
       extraOptions: { retryUnauthorized: false },
@@ -1119,7 +1114,10 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     },
     deleteModelCatalog: {
       extraOptions: { retryUnauthorized: false },
-      invalidatesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
+      invalidatesTags: (_result, _error, { organizationId }) => [
+        { type: "OrganizationModels", id: organizationId },
+        { type: "ResourceActivations", id: organizationId },
+      ],
     },
     replaceModelComplements: {
       extraOptions: { retryUnauthorized: false },
@@ -1135,12 +1133,39 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     vectorReindexStatus: {
       providesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
     },
+    listResourceActivations(endpoint) {
+      endpoint.providesTags = (_result, _error, { organizationId }) => [
+        { type: "ResourceActivations", id: organizationId },
+      ];
+      const query = endpoint.query!;
+      endpoint.query = undefined;
+      endpoint.queryFn = catalogQuery<ResourceActivation, ListResourceActivationsApiArg>(query, (item) =>
+        JSON.stringify(item.target),
+      );
+    },
+    listActivationTeams: { providesTags: ["TeamDirectory"], keepUnusedDataFor: 0 },
+    readResourceActivation: {
+      providesTags: (_result, _error, { organizationId }) => [{ type: "ResourceActivations", id: organizationId }],
+    },
+    replaceResourceActivation: {
+      extraOptions: { retryUnauthorized: false },
+      invalidatesTags: (_result, error, { organizationId }) =>
+        error
+          ? []
+          : [
+              { type: "ResourceActivations", id: organizationId },
+              { type: "OrganizationAgents", id: organizationId },
+              { type: "OrganizationCapabilities", id: organizationId },
+              { type: "OrganizationModels", id: organizationId },
+              "Applications",
+              "SpaceModels",
+              "SpaceCapabilityPolicies",
+              "AgentTemplates",
+              "AgentInstances",
+            ],
+    },
     organizationAgents: {
       providesTags: (_result, _error, arg) => [{ type: "OrganizationAgents", id: arg.organizationId }],
-    },
-    setOrganizationAgentDefault: {
-      invalidatesTags: (_result, _error, arg) => [{ type: "OrganizationAgents", id: arg.organizationId }],
-      extraOptions: { retryUnauthorized: false },
     },
     organizationCapabilities: {
       providesTags: (_result, _error, arg) => [{ type: "OrganizationCapabilities", id: arg.organizationId }],
@@ -1150,7 +1175,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       // A failed refresh also records the pod as unavailable; pods are shared by organizations.
       invalidatesTags: ["OrganizationCapabilities", "AgentTemplates", "AgentInstances"],
     },
-    setOrganizationCapabilityDefault: {
+    setOrganizationCapabilityAutoAdd: {
       invalidatesTags: (_result, _error, arg) => [
         { type: "OrganizationCapabilities", id: arg.organizationId },
         "Applications",
@@ -1201,6 +1226,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     deleteSpace: {
       extraOptions: { retryUnauthorized: false },
       invalidatesTags: [
+        "ResourceActivations",
         "OrganizationRegistry",
         "MySpaces",
         "TeamDirectory",
@@ -1423,8 +1449,6 @@ export const {
   useGetMyContextQuery,
   usePutMyContextMutation,
   useOrganizationModelsQuery,
-  useModelAccessMatrixQuery,
-  useSetModelAccessMutation,
   useOrganizationModelPolicyQuery,
   useReplaceOrganizationModelPolicyMutation,
   useRefreshModelSourceMutation,
@@ -1435,7 +1459,6 @@ export const {
   useStartVectorReindexMutation,
   useVectorReindexStatusQuery,
   useOrganizationAgentsQuery,
-  useSetOrganizationAgentDefaultMutation,
   useOrganizationCapabilitiesQuery,
   useMcpConnectionsQuery,
   useListMcpOauthConnectionsQuery,
@@ -1447,7 +1470,11 @@ export const {
   useTestMcpConnectionMutation,
   usePublishMcpConnectionMutation,
   useRefreshOrganizationCapabilitiesMutation,
-  useSetOrganizationCapabilityDefaultMutation,
+  useSetOrganizationCapabilityAutoAddMutation,
+  useListResourceActivationsQuery,
+  useReadResourceActivationQuery,
+  useReplaceResourceActivationMutation,
+  useListActivationTeamsQuery,
   useLazyOrganizationCapabilityRevokeImpactQuery,
   useStartMutation,
   useSetRetrievableMutation,

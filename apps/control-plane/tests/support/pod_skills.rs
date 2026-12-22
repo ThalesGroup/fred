@@ -55,10 +55,11 @@ async fn pod_skills_ralph_preparation_and_selection_remain_unsupported() {
     let catalog = Catalog::start().await;
     let app = app(&e, &identity, &catalog).await;
     let native = template_id(org.id, "control-plane", fred_rust_agent::AGENT_ID);
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        native,
+        "control-plane",
+        fred_rust_agent::AGENT_ID,
         true,
     )
     .await
@@ -603,10 +604,11 @@ async fn skill_scope_bounds_apply_only_to_supported_execution_families() {
     let template = enable(&e, org.id, "custom", true).await;
     let instance = create(&app, &identity, team.id, creation(template, "Pod agent")).await;
     let native = template_id(org.id, "control-plane", fred_rust_agent::AGENT_ID);
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        native,
+        "control-plane",
+        fred_rust_agent::AGENT_ID,
         true,
     )
     .await

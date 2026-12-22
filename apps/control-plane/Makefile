@@ -73,7 +73,7 @@ test-integration: export CONTROL_PLANE_TEST_BOOTSTRAP_TOKEN := integration-boots
 test-integration: export FRED_TEST_INFERENCE_CREDENTIAL := synthetic-inference-key
 test-integration: export MODEL_CATALOG_ENCRYPTION_KEY := AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
 # Added to the shared recipe's `--test integration`; a command-line value replaces this list.
-test-integration: CARGO_TEST_OPTS = --test schema_constraints --test resource_schema --test marketplace_schema --test storage_budget_schema --test conversation_files_schema --test document_replacement_schema --test trigger_contracts
+test-integration: CARGO_TEST_OPTS = --test schema_constraints --test resource_schema --test resource_activation_schema --test marketplace_schema --test storage_budget_schema --test conversation_files_schema --test document_replacement_schema --test trigger_contracts
 
 LIFECYCLE_TEMPORAL_IMAGE ?= mirror.gcr.io/temporalio/admin-tools:1.28
 .PHONY: test-lifecycle-temporal

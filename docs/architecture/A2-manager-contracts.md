@@ -129,6 +129,7 @@ malformed comment and a stale table.
 | 1. Immutability | `marketplace_proposal` | `marketplace_prompt_source` / `protect_marketplace_prompt_source` | BEFORE INSERT OR UPDATE / ROW | verified prompt source survives independent publication lifecycle |
 | 1. Immutability | `marketplace_proposal` | `marketplace_proposal_immutable` / `protect_marketplace_proposal` | BEFORE INSERT OR UPDATE / ROW | submitted package, attribution and final decision |
 | 1. Immutability | `mcp_connection` | `mcp_owner` / `protect_mcp_owner` | BEFORE UPDATE / ROW | MCP connection owner |
+| 1. Immutability | `organization_resource_activation` | `resource_activation_identity` / `preserve_resource_activation_identity` | BEFORE UPDATE / ROW | activation identity, organization and typed target |
 | 1. Immutability | `powerpoint_file` | `powerpoint_file_identity` / `protect_powerpoint_file` | BEFORE INSERT OR UPDATE / ROW | PowerPoint identity and terminal retirement; live upload owner |
 | 1. Immutability | `powerpoint_file` | `template_scope` / `protect_template_scope` | BEFORE UPDATE / ROW | a template receipt keeps its capability and bounded library slot |
 | 1. Immutability | `process_definition` | `process_definition_key_immutable` / `protect_process` | BEFORE UPDATE / ROW | a published process key never changes |
@@ -142,7 +143,6 @@ malformed comment and a stale table.
 | 1. Immutability | `space` | `space_immutable` / `forbid_space_move` | BEFORE UPDATE / ROW | space identity and hierarchy |
 | 1. Immutability | `wiki_revision` | `wiki_revision_immutable` / `protect_wiki_revision` | BEFORE INSERT OR UPDATE / ROW | wiki revision content and provenance; conversation provenance only through a draft of its owner's live conversation; file revisions copy a catalogue output or an authenticated editable-document or workspace export; only acceptance clears the proposed parent |
 | 2. Cross-row consistency | `agent_instance` | `agent_discovery` / `protect_resource_discovery` | BEFORE INSERT OR UPDATE / ROW | personal resource metadata stays private |
-| 2. Cross-row consistency | `agent_template_policy` | `agent_template_policy_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | template policy belongs to an organization |
 | 2. Cross-row consistency | `application` | `application_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | application owner is an organization |
 | 2. Cross-row consistency | `avatar` | `avatar_space_kind` / `require_team_avatar` | BEFORE INSERT OR UPDATE / ROW | collective avatars belong only to teams and projects; personal avatars belong to subjects |
 | 2. Cross-row consistency | `document` | `document_current_valid` / `protect_document_current` | BEFORE INSERT OR UPDATE / ROW | live owned content, atomic exact-content source publication or an unprocessed document's stored version |
@@ -163,8 +163,6 @@ malformed comment and a stale table.
 | 2. Cross-row consistency | `kb_service` | `kb_service_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | collector owner is an organization |
 | 2. Cross-row consistency | `kb_source_document` | `kb_source_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | source identity, placement and published version |
 | 2. Cross-row consistency | `marketplace_proposal` | `marketplace_proposal_document` / `protect_marketplace_document` | BEFORE INSERT OR UPDATE / ROW | marketplace file descriptors refer to a verified immutable copy in the catalogue organization |
-| 2. Cross-row consistency | `organization_capability` | `organization_capability_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | capability policy belongs to an organization |
-| 2. Cross-row consistency | `organization_capability` | `organization_owned_offer_scope` / `require_owned_offer_permission_scope` | BEFORE INSERT OR UPDATE / ROW | owned offer authorization stays in its organization |
 | 2. Cross-row consistency | `organization_home_agent` | `organization_home_agent_placement` / `protect_organization_home_agent` | BEFORE INSERT OR UPDATE / ROW | home agents belong to teams or projects of the same organization |
 | 2. Cross-row consistency | `organization_home_settings` | `home_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | home settings belong to an organization |
 | 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_credential` / `require_model_credential` | AFTER INSERT OR UPDATE / ROW | an active catalogue has its credential, a deleted one none |
@@ -173,12 +171,14 @@ malformed comment and a stale table.
 | 2. Cross-row consistency | `organization_model_initialization` | `model_initialization_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | model initialization belongs to an organization |
 | 2. Cross-row consistency | `organization_model_policy` | `model_policy_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | model policy belongs to an organization |
 | 2. Cross-row consistency | `organization_model_policy` | `organization_embedding_locked` / `keep_locked_embedding` | BEFORE UPDATE OR DELETE / ROW | an indexed corpus changes models only after successful reconstruction |
-| 2. Cross-row consistency | `organization_model_scope` | `organization_model_scope_team` / `require_model_scope_team` | BEFORE INSERT OR UPDATE / ROW | organization model access targets an active local team or the personal class |
 | 2. Cross-row consistency | `organization_model_source` | `model_source_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | model source belongs to an organization |
 | 2. Cross-row consistency | `organization_model_source` | `model_source_owner` / `require_owned_model_source` | BEFORE INSERT OR UPDATE / ROW | only the owning organization can assign its managed catalogue |
 | 2. Cross-row consistency | `organization_powerpoint_settings` | `powerpoint_settings_file` / `protect_powerpoint_settings` | BEFORE INSERT OR UPDATE / ROW | settings reference the effective organization file |
 | 2. Cross-row consistency | `organization_powerpoint_settings` | `powerpoint_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | PowerPoint settings belong to an organization |
 | 2. Cross-row consistency | `organization_prompt_settings` | `organization_prompt_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | execution prompt settings belong to an organization |
+| 2. Cross-row consistency | `organization_resource_activation` | `resource_activation_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | resource activation belongs to an organization |
+| 2. Cross-row consistency | `organization_resource_activation` | `resource_activation_owned_offer_scope` / `require_owned_offer_permission_scope` | BEFORE INSERT OR UPDATE / ROW | owned offer activation stays in its organization |
+| 2. Cross-row consistency | `organization_resource_activation_team` | `resource_activation_team_kind` / `require_resource_activation_team` | BEFORE INSERT OR UPDATE / ROW | activation selection names an active team, never a project or personal space |
 | 2. Cross-row consistency | `prompt` | `prompt_discovery` / `protect_resource_discovery` | BEFORE INSERT OR UPDATE / ROW | personal resource metadata stays private |
 | 2. Cross-row consistency | `prompt_usage` | `prompt_usage_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | prompt totals belong to an organization |
 | 2. Cross-row consistency | `prompt_use_receipt` | `prompt_use_receipt_scope` / `protect_prompt_use_receipt` | BEFORE INSERT OR UPDATE / ROW | immutable insertion receipt in the conversation organization |

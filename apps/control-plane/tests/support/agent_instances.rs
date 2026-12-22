@@ -181,10 +181,11 @@ async fn app(e: &Env, identity: &support::IdentityServer, catalog: &Catalog) -> 
 }
 async fn enable(e: &Env, org: Uuid, key: &str, on: bool) -> Uuid {
     let id = template_id(org, "fixture", key);
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org,
-        id,
+        "fixture",
+        key,
         on,
     )
     .await
@@ -197,8 +198,8 @@ async fn enable_capability(e: &Env, org: Uuid, capability_id: &str) {
         "insert into runtime_catalog (runtime_id, reachable) values ('fixture', true) on conflict do nothing",
         "insert into capability_offer (source_id, capability_id, version, descriptor, advertised)
          values ('fixture', $2, '1', '{}', true)",
-        "insert into organization_capability (organization_id, source_id, capability_id, enabled_by)
-         values ($1, 'fixture', $2, 'fixture')",
+        "insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by)
+         values(gen_random_uuid(),true,'all',true,$1, 'fixture', $2, 'fixture')",
     ] {
         sqlx::query(statement)
             .bind(org)
@@ -1638,8 +1639,8 @@ async fn preparation_combines_pod_controls_and_reasoning_after_capability_govern
     .execute(&e.pool)
     .await
     .unwrap();
-    sqlx::query("insert into organization_capability (organization_id, source_id, capability_id, enabled_by)
-        values ($1, 'fixture', 'tool', 'alice')")
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by)
+        values(gen_random_uuid(),true,'all',true,$1, 'fixture', 'tool', 'alice')")
         .bind(org.id).execute(&e.pool).await.unwrap();
     let instance = create(&app, &identity, team.id, creation(template, "Controls")).await;
     let envelope = json!({"schema_version": "old-version", "config": {"opaque": [42]}});
@@ -1683,8 +1684,8 @@ async fn preparation_combines_pod_controls_and_reasoning_after_capability_govern
     .await
     .unwrap();
     sqlx::query(
-        "insert into organization_model_permission (organization_id, source_id, upstream_model_id)
-        values ($1, 'models', 'reasoner')",
+        "insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,updated_by,organization_id,model_source_id,upstream_model_id)
+        values (gen_random_uuid(),true,'all',true,'fixture',$1, 'models', 'reasoner')",
     )
     .bind(org.id)
     .execute(&e.pool)
@@ -1728,7 +1729,7 @@ async fn preparation_combines_pod_controls_and_reasoning_after_capability_govern
             ]})
         );
     }
-    sqlx::query("delete from organization_capability where organization_id = $1")
+    sqlx::query("delete from organization_resource_activation where organization_id = $1")
         .bind(org.id)
         .execute(&e.pool)
         .await
@@ -2799,7 +2800,7 @@ async fn marketplace_agents_install_frozen_configuration_with_current_offers() {
         404
     );
     enable(&e, org.id, "custom", true).await;
-    sqlx::query("delete from organization_capability where organization_id=$1 and source_id='fixture' and capability_id='tool'").bind(org.id).execute(&e.pool).await.unwrap();
+    sqlx::query("delete from organization_resource_activation where organization_id=$1 and capability_source_id='fixture' and capability_id='tool'").bind(org.id).execute(&e.pool).await.unwrap();
     assert_eq!(
         support::request_with_headers(
             &app,
@@ -2814,7 +2815,7 @@ async fn marketplace_agents_install_frozen_configuration_with_current_offers() {
         .0,
         422
     );
-    sqlx::query("insert into organization_capability (organization_id,source_id,capability_id,enabled_by) values ($1,'fixture','tool','fixture')").bind(org.id).execute(&e.pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'fixture','tool','fixture')").bind(org.id).execute(&e.pool).await.unwrap();
     // Policy revocation during external preflight is rechecked in the final transaction.
     let gate = Arc::new(support::Gate::default());
     catalog.state.lock().await.gate = Some(gate.clone());
@@ -3333,7 +3334,7 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
     sqlx::query("update capability_offer set descriptor=$1 where source_id='fixture' and capability_id='tool'")
         .bind(json!({"id":"tool","name":"Tool","description":"Native tool","icon":"build","version":"1","supports_default_activation":true}))
         .execute(&e.pool).await.unwrap();
-    sqlx::query("insert into runtime_template_capability(runtime_id,source_agent_id,capability_id,default_selected) values('fixture','custom','tool',false)")
+    sqlx::query("insert into runtime_template_capability(runtime_id,source_agent_id,capability_id) values('fixture','custom','tool')")
         .execute(&e.pool).await.unwrap();
     let instance = create(
         &app,
@@ -3345,10 +3346,12 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
     let before = saved(&e, team.id, &instance).await;
     let path = item(team.id, &instance);
     let governance = format!(
-        "/organizations/{}/capabilities/fixture/tool/default-on",
+        "/organizations/{}/capabilities/fixture/tool/auto-add",
         org.id
     );
-    let policy = json!({"default_on":true,"auto_add":true});
+    let activation = format!("/organizations/{}/resource-activation", org.id);
+    let activation_body = |revision, enabled| json!({"target":{"kind":"capability","source_id":"fixture","resource_id":"tool"},"expected_revision":revision,"enabled":enabled,"team_scope":"all","personal_enabled":true,"team_ids":[]});
+    let policy = json!({"auto_add":true});
     assert_eq!(
         request(
             &app,
@@ -3517,7 +3520,7 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             Some("alice"),
             "PUT",
             &governance,
-            json!({"default_on":true,"auto_add":false})
+            json!({"auto_add":false})
         )
         .await
         .0,
@@ -3557,7 +3560,7 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             Some("alice"),
             "PUT",
             &governance,
-            json!({"default_on":true,"auto_add":true})
+            json!({"auto_add":true})
         )
         .await
         .0,
@@ -3569,12 +3572,12 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             &identity,
             Some("alice"),
             "PUT",
-            &governance,
-            json!({"default_on":true})
+            &activation,
+            activation_body(1, true)
         )
         .await
         .0,
-        204
+        200
     );
     assert!(
         control_plane::agents::enablement::Policy::load(&e.pool, org.id)
@@ -3588,12 +3591,12 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             &identity,
             Some("alice"),
             "PUT",
-            &governance,
-            json!({"default_on":false})
+            &activation,
+            activation_body(2, false)
         )
         .await
         .0,
-        204
+        200
     );
     assert_eq!(
         request(
@@ -3614,12 +3617,12 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             &identity,
             Some("alice"),
             "PUT",
-            &governance,
-            json!({"default_on":true})
+            &activation,
+            activation_body(3, true)
         )
         .await
         .0,
-        204
+        200
     );
     assert!(
         !control_plane::agents::enablement::Policy::load(&e.pool, org.id)
@@ -3654,7 +3657,7 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             Some("alice"),
             "PUT",
             &governance,
-            json!({"default_on":true,"auto_add":false})
+            json!({"auto_add":false})
         )
         .await
         .0,
@@ -3666,12 +3669,12 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             &identity,
             Some("alice"),
             "PUT",
-            &governance,
-            json!({"default_on":false})
+            &activation,
+            activation_body(4, false)
         )
         .await
         .0,
-        204
+        200
     );
     assert_eq!(
         request(
@@ -3679,8 +3682,8 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             &identity,
             Some("alice"),
             "PUT",
-            &governance,
-            json!({"default_on":true})
+            &activation,
+            activation_body(5, true)
         )
         .await
         .0,
@@ -3697,7 +3700,7 @@ async fn required_tools_follow_policy_without_rewriting_manual_configuration() {
             Some("alice"),
             "PUT",
             &governance,
-            json!({"default_on":true,"auto_add":true})
+            json!({"auto_add":true})
         )
         .await
         .0,

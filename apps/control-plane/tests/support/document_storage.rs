@@ -314,7 +314,7 @@ impl Documents {
         for statement in [
             "insert into runtime_catalog(runtime_id,reachable) values('fixture',true)",
             "insert into capability_offer(source_id,capability_id,version,descriptor,advertised) values('fixture','ppt_builder','1','{}',true)",
-            "insert into organization_capability(organization_id,source_id,capability_id,enabled_by) values($1,'fixture','ppt_builder','writer')",
+            "insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'fixture','ppt_builder','writer')",
         ] {
             let query = sqlx::query(statement);
             if statement.contains("$1") {
@@ -1705,12 +1705,15 @@ impl Documents {
                 "capability_config":{"ppt_builder":{"schema_version":"1","config":{"use_vision":false}}}}),
         )
         .await;
-        sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2) on conflict do nothing")
-            .bind(org)
-            .bind(control_plane::agents::template_id(org,"fixture","assistant"))
-            .execute(&self.e.pool)
-            .await
-            .unwrap();
+        super::agent_enablement::activate_template(
+            &mut self.e.pool.acquire().await.unwrap(),
+            org,
+            "fixture",
+            "assistant",
+            true,
+        )
+        .await
+        .unwrap();
         id
     }
     async fn ppt_sweep(&self) {
@@ -2666,16 +2669,15 @@ async fn powerpoint_organization_candidate_and_pod_isolation() {
     let other = Uuid::new_v4();
     sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) select $2,space_id,$3,'other-pod',source_agent_id,$2::text,tuning,created_by,$2::text from agent_instance where agent_instance_id=$1")
         .bind(agent).bind(other).bind(control_plane::agents::template_id(org,"other-pod","assistant")).execute(&d.e.pool).await.unwrap();
-    sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2)")
-        .bind(org)
-        .bind(control_plane::agents::template_id(
-            org,
-            "other-pod",
-            "assistant",
-        ))
-        .execute(&d.e.pool)
-        .await
-        .unwrap();
+    super::agent_enablement::activate_template(
+        &mut d.e.pool.acquire().await.unwrap(),
+        org,
+        "other-pod",
+        "assistant",
+        true,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         d.json(
             "reader",
@@ -3474,7 +3476,7 @@ async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selecti
         .organization;
     let agent_path = format!("/spaces/{space}/agent-instances/{agent}");
     let file_path = format!("/spaces/{space}/powerpoint-template?agent_instance_id={agent}");
-    let policy_path = format!("/organizations/{org}/capabilities/fixture/ppt_builder/default-on");
+    let policy_path = format!("/organizations/{org}/capabilities/fixture/ppt_builder/auto-add");
     crate::grant(&d.e, org, Role::Owner, "org-owner").await;
     assert_eq!(
         d.json("writer", "PATCH", &agent_path, json!({"capability_ids":[]}))
@@ -3484,17 +3486,12 @@ async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selecti
     );
     sqlx::query("update capability_offer set descriptor=$1 where source_id='fixture' and capability_id='ppt_builder'")
         .bind(json!({"supports_default_activation":true})).execute(&d.e.pool).await.unwrap();
-    sqlx::query("insert into runtime_template_capability(runtime_id,source_agent_id,capability_id,default_selected) values('fixture','assistant','ppt_builder',true)")
+    sqlx::query("insert into runtime_template_capability(runtime_id,source_agent_id,capability_id) values('fixture','assistant','ppt_builder')")
         .execute(&d.e.pool).await.unwrap();
     assert_eq!(
-        d.json(
-            "org-owner",
-            "PUT",
-            &policy_path,
-            json!({"default_on":true,"auto_add":true})
-        )
-        .await
-        .0,
+        d.json("org-owner", "PUT", &policy_path, json!({"auto_add":true}))
+            .await
+            .0,
         204
     );
     // The existing upload/acceptance owner receives the effective selection.
@@ -3656,14 +3653,9 @@ async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selecti
     assert_eq!(created.1["preparation_state"], "pending");
     // Removing only the policy activation restores readiness, retaining the file/result.
     assert_eq!(
-        d.json(
-            "org-owner",
-            "PUT",
-            &policy_path,
-            json!({"default_on":true,"auto_add":false})
-        )
-        .await
-        .0,
+        d.json("org-owner", "PUT", &policy_path, json!({"auto_add":false}))
+            .await
+            .0,
         204
     );
     let dormant = d.json("reader", "GET", &agent_path, json!({})).await;
@@ -3712,14 +3704,9 @@ async fn required_tools_keep_custom_powerpoint_preparation_out_of_manual_selecti
         204
     );
     assert_eq!(
-        d.json(
-            "org-owner",
-            "PUT",
-            &policy_path,
-            json!({"default_on":true,"auto_add":true})
-        )
-        .await
-        .0,
+        d.json("org-owner", "PUT", &policy_path, json!({"auto_add":true}))
+            .await
+            .0,
         204
     );
     let projected = d

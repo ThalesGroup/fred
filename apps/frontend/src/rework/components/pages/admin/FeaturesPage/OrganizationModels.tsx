@@ -7,7 +7,6 @@ import { MaterialIcon } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import ProgressBar from "@shared/atoms/ProgressBar/ProgressBar";
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
-import Switch from "@shared/atoms/Switch/Switch.tsx";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import DataTable, { type DataTableColumn } from "@shared/molecules/DataTable/LocalizedDataTable.tsx";
 import { EntityIdentity } from "@shared/molecules/EntityIdentity/EntityIdentity.tsx";
@@ -48,7 +47,7 @@ import styles from "./FeaturesPage.module.css";
 import panelStyles from "./PlatformModelBindingsPanel/PlatformModelBindingsPanel.module.css";
 import { ModelCatalogForm, generationOptions, wireLabels } from "./ModelCatalogForm";
 import { LicenseBadge, ModelMetadataDialog } from "./ModelMetadataDialog";
-import { ModelAccessDialog } from "./ModelAccessDialog";
+import { ResourceAvailability } from "./ResourceAvailability";
 import catalogStyles from "./ModelCatalog.module.css";
 
 const sameOffer = (left: ModelOfferKey | null | undefined, right: ModelOfferKey) =>
@@ -86,9 +85,6 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
   } = useOrganizationModelsQuery({ organizationId }, { refetchOnMountOrArgChange: true });
   const [replacePolicy, saving] = useReplaceOrganizationModelPolicyMutation();
   const [filter, setFilter] = useState("");
-  const [pendingPermission, setPendingPermission] = useState<{ offer: StoredModelOffer; authorize: boolean } | null>(
-    null,
-  );
   const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
   const [catalogActionsOpen, setCatalogActionsOpen] = useState(false);
   const [addingSource, setAddingSource] = useState<"catalog" | "model" | null>(null);
@@ -99,7 +95,6 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
     offer: StoredModelOffer;
     wire: ModelWire | "inherit";
   } | null>(null);
-  const [accessOffer, setAccessOffer] = useState<StoredModelOffer | null>(null);
   const [defaultsOpen, setDefaultsOpen] = useState(false);
   const [deleteCatalog, deleting] = useDeleteModelCatalogMutation();
   const [updateCatalog, updatingCatalog] = useUpdateModelCatalogMutation();
@@ -179,7 +174,6 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
         organizationId,
         replaceModelPolicy: {
           expected_revision: policy.revision,
-          permitted: policy.permitted,
           default: policy.default ?? null,
           fallback: policy.fallback ?? null,
           title: policy.title ?? null,
@@ -197,25 +191,6 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
         detail: normalizeApiError(error).detail,
       });
     }
-  };
-  const authorize = (offer: StoredModelOffer) => {
-    if (!policy || permitted(offer) || !offer.selectable) return;
-    const { source_id, upstream_model_id } = offer;
-    void save({ permitted: [...policy.permitted, { source_id, upstream_model_id }] });
-  };
-  const revoke = (offer: StoredModelOffer) => {
-    if (!policy) return;
-    void save({
-      permitted: policy.permitted.filter((key) => !sameOffer(key, offer)),
-      default: sameOffer(policy.default, offer) ? null : (policy.default ?? null),
-      fallback: sameOffer(policy.fallback, offer) ? null : (policy.fallback ?? null),
-      title: sameOffer(policy.title, offer) ? null : (policy.title ?? null),
-      creation_assistant: sameOffer(policy.creation_assistant, offer) ? null : (policy.creation_assistant ?? null),
-      embedding: sameOffer(policy.embedding, offer) ? null : (policy.embedding ?? null),
-      vision: sameOffer(policy.vision, offer) ? null : (policy.vision ?? null),
-      reranker: sameOffer(policy.reranker, offer) ? null : (policy.reranker ?? null),
-      ...(sameOffer(policy.transcription, offer) ? { transcription: null } : {}),
-    });
   };
   // The indexed corpus keeps its embedding model, so it stays permitted.
   const corpusModel = (offer: ModelOfferKey) =>
@@ -251,31 +226,6 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
   const unverified = (offer?: StoredModelOffer) =>
     offer ? (offer.uses?.unverified ?? describeUsages(offer).unverified) : false;
   const columns: DataTableColumn<StoredModelOffer>[] = [
-    {
-      label: t("rework.admin.capabilities.organizationModels.permitted"),
-      size: "7rem",
-      sortable: true,
-      sortValue: (offer) => Number(permitted(offer)),
-      cellRenderer: (offer) => (
-        <div className={styles.centered}>
-          <Switch
-            size="small"
-            checked={permitted(offer)}
-            disabled={corpusModel(offer) || (!permitted(offer) && !offer.selectable)}
-            aria-disabled={busy || corpusModel(offer) || (!permitted(offer) && !offer.selectable)}
-            aria-label={t("rework.admin.capabilities.organizationModels.permitAria", {
-              name: `${offer.source_id} / ${offer.upstream_model_id}`,
-            })}
-            onChange={() => {
-              if (busy) return;
-              if (permitted(offer)) setPendingPermission({ offer, authorize: false });
-              else if (unverified(offer)) setPendingPermission({ offer, authorize: true });
-              else authorize(offer);
-            }}
-          />
-        </div>
-      ),
-    },
     {
       label: t("rework.admin.capabilities.col.capability"),
       size: "minmax(18rem, 2fr)",
@@ -433,25 +383,16 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
       ),
     },
     {
-      label: t("rework.admin.capabilities.organizationModels.access.manage"),
-      size: "13.5rem",
+      label: t("rework.admin.capabilities.availability.title"),
+      size: "15rem",
       cellRenderer: (offer) => (
-        <Tooltip
-          text={t(
-            `rework.admin.capabilities.organizationModels.access.${offer.metadata.embedding ? "sharedEmbedding" : "hint"}`,
-          )}
-        >
-          <Button
-            color="on-surface"
-            variant="outlined"
-            size="small"
-            icon={{ category: "outlined", type: "groups" }}
-            disabled={!fits("default", offer) && !fits("transcription", offer)}
-            onClick={() => setAccessOffer(offer)}
-          >
-            {t("rework.admin.capabilities.organizationModels.access.manage")}
-          </Button>
-        </Tooltip>
+        <ResourceAvailability
+          organizationId={organizationId}
+          name={offer.metadata.display_name ?? offer.upstream_model_id}
+          target={{ kind: "model", source_id: offer.source_id, resource_id: offer.upstream_model_id }}
+          canEnable={offer.selectable}
+          canDisable={!corpusModel(offer)}
+        />
       ),
     },
   ];
@@ -734,34 +675,6 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
           </section>
         </div>
       </InlineDrawer>
-      {pendingPermission && (
-        <ConfirmationDialog
-          open
-          title={t(
-            `rework.admin.capabilities.organizationModels.${pendingPermission.authorize ? "authorizeUnverifiedTitle" : "revokeTitle"}`,
-          )}
-          message={t(
-            `rework.admin.capabilities.organizationModels.${pendingPermission.authorize ? "authorizeUnverifiedMessage" : "revokeMessage"}`,
-            {
-              name: choiceLabel(pendingPermission.offer, pendingPermission.offer),
-            },
-          )}
-          confirmLabel={t(
-            pendingPermission.authorize
-              ? "rework.admin.capabilities.organizationModels.authorizeUnverifiedConfirm"
-              : "rework.admin.capabilities.defaultOffConfirm.confirm",
-          )}
-          cancelLabel={t("rework.admin.capabilities.defaultOffConfirm.cancel")}
-          criticalAction={!pendingPermission.authorize}
-          confirmDisabled={busy}
-          onConfirm={() => {
-            if (pendingPermission.authorize) authorize(pendingPermission.offer);
-            else revoke(pendingPermission.offer);
-            setPendingPermission(null);
-          }}
-          onCancel={() => setPendingPermission(null)}
-        />
-      )}
       {(addingSource || (catalogActionsOpen && selectedSource)) && (
         <ModelCatalogForm
           key={addingSource ?? selectedSource?.observation.source_id}
@@ -829,14 +742,6 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
             disabled={updatingCatalog.isLoading}
           />
         </Dialog>
-      )}
-      {accessOffer && (
-        <ModelAccessDialog
-          key={offerId(accessOffer)}
-          organizationId={organizationId}
-          offer={accessOffer}
-          onClose={() => setAccessOffer(null)}
-        />
       )}
       <ConfirmationDialog
         open={pendingDelete !== null}

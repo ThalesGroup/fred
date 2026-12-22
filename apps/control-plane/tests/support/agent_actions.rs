@@ -89,8 +89,8 @@ async fn conversation(d: &Documents, owner: &str, space: Uuid) -> (Uuid, Uuid) {
     ] {
         sqlx::query(statement).execute(&d.e.pool).await.unwrap();
     }
-    sqlx::query("insert into organization_capability (organization_id, source_id, capability_id, enabled_by)
-         select organization_id, 'fixture', capability, 'fixture' from space,
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by)
+         select gen_random_uuid(),true,'all',true,organization_id, 'fixture', capability, 'fixture' from space,
              unnest(array['document_organization', 'writable_document']) capability where id = $1
          on conflict do nothing")
         .bind(space).execute(&d.e.pool).await.unwrap();

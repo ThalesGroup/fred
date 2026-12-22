@@ -35,13 +35,6 @@
     "when": "BEFORE DELETE / ROW"
   },
   {
-    "comment": "assertion: consistency - template policy belongs to an organization",
-    "function": "require_organization_space",
-    "table": "agent_template_policy",
-    "trigger": "agent_template_policy_organization",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
     "comment": "assertion: immutability - application UUID, logical name and owning organization",
     "function": "preserve_application_identity",
     "table": "application",
@@ -350,20 +343,6 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
-    "comment": "assertion: consistency - capability policy belongs to an organization",
-    "function": "require_organization_space",
-    "table": "organization_capability",
-    "trigger": "organization_capability_organization",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
-    "comment": "assertion: consistency - owned offer authorization stays in its organization",
-    "function": "require_owned_offer_permission_scope",
-    "table": "organization_capability",
-    "trigger": "organization_owned_offer_scope",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
     "comment": "assertion: consistency - home agents belong to teams or projects of the same organization",
     "function": "protect_organization_home_agent",
     "table": "organization_home_agent",
@@ -434,13 +413,6 @@
     "when": "BEFORE DELETE / ROW"
   },
   {
-    "comment": "assertion: consistency - organization model access targets an active local team or the personal class",
-    "function": "require_model_scope_team",
-    "table": "organization_model_scope",
-    "trigger": "organization_model_scope_team",
-    "when": "BEFORE INSERT OR UPDATE / ROW"
-  },
-  {
     "comment": "assertion: consistency - model source belongs to an organization",
     "function": "require_model_policy_organization",
     "table": "organization_model_source",
@@ -473,6 +445,34 @@
     "function": "require_organization_space",
     "table": "organization_prompt_settings",
     "trigger": "organization_prompt_settings_organization",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: immutability - activation identity, organization and typed target",
+    "function": "preserve_resource_activation_identity",
+    "table": "organization_resource_activation",
+    "trigger": "resource_activation_identity",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - resource activation belongs to an organization",
+    "function": "require_organization_space",
+    "table": "organization_resource_activation",
+    "trigger": "resource_activation_organization",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - owned offer activation stays in its organization",
+    "function": "require_owned_offer_permission_scope",
+    "table": "organization_resource_activation",
+    "trigger": "resource_activation_owned_offer_scope",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - activation selection names an active team, never a project or personal space",
+    "function": "require_resource_activation_team",
+    "table": "organization_resource_activation_team",
+    "trigger": "resource_activation_team_kind",
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {

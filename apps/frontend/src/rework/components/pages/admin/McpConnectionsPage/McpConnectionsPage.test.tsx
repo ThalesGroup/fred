@@ -23,6 +23,9 @@ const h = vi.hoisted(() => ({
   update: vi.fn(),
   t: vi.fn((key: string) => key),
 }));
+vi.mock("../FeaturesPage/ResourceAvailability", () => ({
+  ResourceAvailability: (props: unknown) => <button data-availability={JSON.stringify(props)}>availability</button>,
+}));
 vi.mock("@shared/molecules/McpOAuthConnections/McpOAuthConnections", () => ({
   McpOAuthConnections: (props: unknown) => {
     h.oauth(props);
@@ -45,6 +48,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
         source_id: "$mcp",
         origin: "managed_mcp",
         capabilities: h.rows.map((row) => ({
+          source_id: "$mcp",
           capability_id: row.capability_id,
           default_on: h.permission,
           advertised: row.available,
@@ -207,29 +211,14 @@ it("clears inspection and the form when the owning organization changes", async 
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
-it("grants organization usage independently of technical activation", async () => {
+it("connects availability to the canonical offer without changing technical configuration", () => {
   render();
-  await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
-  expect(h.setPermission).toHaveBeenCalledWith({
+  expect(JSON.parse(container.querySelector("[data-availability]")!.getAttribute("data-availability")!)).toMatchObject({
     organizationId: "org-a",
-    sourceId: "$mcp",
-    capabilityId: "managed-mcp:one",
-    setCapabilityPolicyRequest: { default_on: true },
+    target: { kind: "capability", source_id: "$mcp", resource_id: "managed-mcp:one" },
   });
   expect(h.update).not.toHaveBeenCalled();
   expect(h.publish).not.toHaveBeenCalled();
-  expect(container.textContent).not.toContain("managed-mcp:");
-});
-it("confirms revocation while keeping technical configuration unchanged", async () => {
-  h.permission = true;
-  render();
-  await act(async () => container.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
-  expect(h.setPermission).not.toHaveBeenCalled();
-  await confirm();
-  expect(h.setPermission).toHaveBeenCalledWith(
-    expect.objectContaining({ setCapabilityPolicyRequest: { default_on: false } }),
-  );
-  expect(h.update).not.toHaveBeenCalled();
 });
 it("does not invent a denied permission when governance cannot load", () => {
   h.inventoryError = true;
@@ -268,7 +257,7 @@ it("advances past already validated tools without redundant publication", () => 
   select();
   expect(container.textContent).toContain("rework.mcp.upToDate");
   expect(button("applyChanges")).toBeUndefined();
-  expect(button("authorize").disabled).toBe(false);
+  expect(container.querySelector("[data-availability]")).not.toBeNull();
   expect(container.textContent).not.toContain("rework.mcp.published");
 });
 it("never presents retained tools as a successful new check after failure", () => {
@@ -378,12 +367,12 @@ it("guides discovery, review and activation using the latest server revisions", 
     expect.objectContaining({ mcpPublication: { expected_revision: 7, expected_checked_at: observed.checked_at } }),
   );
   expect(container.querySelector('[aria-current="step"]')!.textContent).toContain("activationStep");
-  await act(async () => button("activateAndAuthorize").click());
+  await act(async () => button("enable").click());
   expect(h.update).toHaveBeenCalledWith(
     expect.objectContaining({ updateMcpConnection: expect.objectContaining({ expected_revision: 8, enabled: true }) }),
   );
-  expect(h.update.mock.invocationCallOrder[0]).toBeLessThan(h.setPermission.mock.invocationCallOrder[0]);
-  expect(container.querySelector("aside")!.textContent).toContain("rework.mcp.readyHint");
+  expect(h.setPermission).not.toHaveBeenCalled();
+  expect(container.querySelector("aside")!.textContent).toContain("availability");
 });
 
 it("does not authorize when activation fails or returns an unavailable connection", async () => {
@@ -391,15 +380,15 @@ it("does not authorize when activation fails or returns an unavailable connectio
   h.update.mockRejectedValueOnce({ status: 409 });
   render();
   select();
-  await act(async () => button("activateAndAuthorize").click());
+  await act(async () => button("enable").click());
   expect(h.setPermission).not.toHaveBeenCalled();
   expect(container.querySelector("aside")!.textContent).toContain("rework.mcp.conflict");
-  await act(async () => button("activateAndAuthorize").click());
+  await act(async () => button("enable").click());
   expect(h.setPermission).not.toHaveBeenCalled();
   expect(container.querySelector("aside")!.textContent).not.toContain("rework.mcp.readyHint");
 });
 
-it("resumes authorization after partial success without activating a second time", async () => {
+it("offers availability after technical activation without implicitly granting an audience", async () => {
   reviewedConnection();
   h.update.mockImplementation(() => {
     h.rows = [
@@ -407,18 +396,12 @@ it("resumes authorization after partial success without activating a second time
     ];
     return h.rows[0];
   });
-  h.setPermission.mockRejectedValueOnce({ status: 503 }).mockImplementationOnce(() => {
-    h.permission = true;
-  });
   render();
   select();
-  await act(async () => button("activateAndAuthorize").click());
-  expect(container.querySelector("aside")!.textContent).toContain("rework.mcp.authorizationPending");
-  expect(container.querySelector("aside")!.textContent).not.toContain("rework.mcp.readyHint");
-  await act(async () => button("authorize").click());
+  await act(async () => button("enable").click());
+  expect(container.querySelector("aside")!.textContent).toContain("availability");
   expect(h.update).toHaveBeenCalledTimes(1);
-  expect(h.setPermission).toHaveBeenCalledTimes(2);
-  expect(container.querySelector("aside")!.textContent).toContain("rework.mcp.readyHint");
+  expect(h.setPermission).not.toHaveBeenCalled();
 });
 
 it("blocks duplicate submissions while activation is pending", async () => {
@@ -432,7 +415,7 @@ it("blocks duplicate submissions while activation is pending", async () => {
   );
   render();
   select();
-  const activate = button("activateAndAuthorize");
+  const activate = button("enable");
   act(() => {
     activate.click();
     activate.click();
@@ -440,7 +423,7 @@ it("blocks duplicate submissions while activation is pending", async () => {
   expect(h.update).toHaveBeenCalledTimes(1);
   expect(h.setPermission).not.toHaveBeenCalled();
   await act(async () => finish({ ...h.rows[0], enabled: true, available: true }));
-  expect(h.setPermission).toHaveBeenCalledTimes(1);
+  expect(h.setPermission).not.toHaveBeenCalled();
 });
 
 it("keeps the form and drawer mounted while access is rechecked but blocks saves", async () => {
@@ -468,7 +451,7 @@ it("blocks commissioning while organization authorization is unknown", () => {
   h.inventoryError = true;
   render();
   select();
-  expect(button("activateAndAuthorize").disabled).toBe(true);
+  expect(button("enable").disabled).toBe(true);
   expect(container.querySelector("aside")!.textContent).toContain("rework.mcp.permissionUnknown");
 });
 

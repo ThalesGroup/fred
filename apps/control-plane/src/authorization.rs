@@ -367,33 +367,6 @@ pub async fn grants_on<'e>(
         .collect())
 }
 
-pub async fn agent_default_on<'e>(
-    ex: impl sqlx::PgExecutor<'e>,
-    organization: Uuid,
-    template: Uuid,
-) -> sqlx::Result<bool> {
-    sqlx::query_scalar("select exists(select 1 from agent_template_policy where organization_id=$1 and template_id=$2)").bind(organization).bind(template).fetch_one(ex).await
-}
-pub async fn set_agent_default_on(
-    conn: &mut PgConnection,
-    organization: Uuid,
-    template: Uuid,
-    on: bool,
-) -> sqlx::Result<bool> {
-    let query = if on {
-        "insert into agent_template_policy(organization_id,template_id) values($1,$2) on conflict do nothing"
-    } else {
-        "delete from agent_template_policy where organization_id=$1 and template_id=$2"
-    };
-    Ok(sqlx::query(query)
-        .bind(organization)
-        .bind(template)
-        .execute(conn)
-        .await?
-        .rows_affected()
-        > 0)
-}
-
 /// A person acting with their own token: the extractor of every route that writes space
 /// content or takes a process decision. A workload acting for them may read and propose
 /// an agent action, never carry it out (arc42 §3.7).
@@ -572,7 +545,12 @@ pub async fn can_use_agent<'e>(
     ) {
         return Ok(false);
     }
-    agent_default_on(ex, space.organization, template).await
+    let rows: Vec<(String,String)> = sqlx::query_as(concat!("select policy.template_runtime_id,policy.template_source_agent_id
+        from organization_resource_activation policy where policy.organization_id=$1 and policy.template_runtime_id is not null and ",crate::activation_audience_sql!("$2")))
+        .bind(space.organization).bind(space.id).fetch_all(ex).await?;
+    Ok(rows.iter().any(|(runtime, agent)| {
+        crate::agents::template_id(space.organization, runtime, agent) == template
+    }))
 }
 
 /// A working organization requires a live non-personal grant, including governance.

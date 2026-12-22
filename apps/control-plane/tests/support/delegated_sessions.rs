@@ -40,8 +40,15 @@ impl Fixture {
             runtime,
             fred_rust_agent::AGENT_ID,
         );
-        sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2) on conflict do nothing")
-            .bind(team.organization).bind(template).execute(&e.pool).await.unwrap();
+        super::agent_enablement::activate_template(
+            &mut e.pool.acquire().await.unwrap(),
+            team.organization,
+            runtime,
+            fred_rust_agent::AGENT_ID,
+            true,
+        )
+        .await
+        .unwrap();
         let (caller, callee) = (Uuid::new_v4(), Uuid::new_v4());
         for (agent, name) in [(caller, "writer"), (callee, "legal")] {
             sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,$4,$5,$6,'{}','alice',$6)")

@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import TextInput from "@shared/atoms/TextInput/TextInput";
-import Switch from "@shared/atoms/Switch/Switch";
 import Select from "@shared/molecules/Select/Select";
 import SettingsModal from "@shared/organisms/SettingsModal/SettingsModal";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
@@ -28,6 +27,7 @@ import type {
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import formStyles from "./ApplicationForm.module.css";
 import featureStyles from "./FeaturesPage.module.css";
+import { ResourceAvailability } from "./ResourceAvailability";
 
 const prefix = "rework.applications";
 // These are the existing space permissions accepted by application registration.
@@ -41,7 +41,7 @@ const permissions: SpacePermission[] = [
   "read_usage",
 ];
 
-// The form and the authorization switch write the same registration contract.
+// Technical registration remains separate from organization availability.
 function applicationSettings(application?: Application) {
   return {
     display_name: application?.display_name ?? "",
@@ -60,29 +60,6 @@ export default function OrganizationApplications({ organizationId }: { organizat
   const { t } = useTranslation();
   const registry = useOrganizationApplicationsQuery({ organizationId }, { refetchOnMountOrArgChange: true });
   const [form, setForm] = useState<Application | "create" | null>(null);
-  const [update, updating] = useUpdateApplicationMutation();
-  const changingPermission = useRef(false);
-  const [error, setError] = useState<string>();
-  const authorize = async (app: Application) => {
-    if (changingPermission.current) return;
-    changingPermission.current = true;
-    setError(undefined);
-    try {
-      await update({
-        organizationId,
-        applicationId: app.id,
-        updateApplication: {
-          ...applicationSettings(app),
-          expected_revision: app.revision,
-          enabled: !app.enabled,
-        },
-      }).unwrap();
-    } catch (failure) {
-      setError(normalizeApiError(failure).status === 409 ? "authorizationConflict" : "saveFailed");
-    } finally {
-      changingPermission.current = false;
-    }
-  };
   return (
     <>
       <div className={featureStyles.modelListToolbar}>
@@ -103,11 +80,6 @@ export default function OrganizationApplications({ organizationId }: { organizat
           aria-label={t(`${prefix}.help`)}
         />
       </div>
-      {error && (
-        <p className={featureStyles.statusError} role="alert">
-          {t(`${prefix}.${error}`)}
-        </p>
-      )}
       {registry.isError ? (
         <p className={featureStyles.statusError} role="alert">
           {t("teamAppsPage.loadError")}
@@ -125,22 +97,14 @@ export default function OrganizationApplications({ organizationId }: { organizat
           size="medium"
           columns={[
             {
-              label: t("rework.admin.capabilities.organizationModels.permitted"),
-              size: "7rem",
-              sortable: true,
-              sortValue: (app) => Number(app.enabled),
+              label: t("rework.admin.capabilities.availability.title"),
+              size: "15rem",
               cellRenderer: (app) => (
-                <div className={featureStyles.centered}>
-                  <Tooltip content={t(`${prefix}.${app.enabled ? "active" : "inactive"}`)}>
-                    <Switch
-                      size="small"
-                      checked={app.enabled}
-                      disabled={updating.isLoading || registry.isFetching}
-                      aria-label={t(`${prefix}.authorizeNamed`, { name: app.display_name })}
-                      onChange={() => void authorize(app)}
-                    />
-                  </Tooltip>
-                </div>
+                <ResourceAvailability
+                  organizationId={organizationId}
+                  name={app.display_name}
+                  target={{ kind: "capability", source_id: app.source_id, resource_id: app.capability_id }}
+                />
               ),
             },
             {
@@ -155,7 +119,6 @@ export default function OrganizationApplications({ organizationId }: { organizat
                   sourceId={app.logical_name}
                   version={app.version}
                   hint={app.description ? `${app.display_name}\n${app.description}` : undefined}
-                  dimmed={!app.enabled}
                 />
               ),
             },
@@ -180,7 +143,7 @@ export default function OrganizationApplications({ organizationId }: { organizat
                   size="small"
                   icon={{ category: "outlined", type: "tune" }}
                   aria-label={t(`${prefix}.editNamed`, { name: app.display_name })}
-                  disabled={updating.isLoading || registry.isFetching}
+                  disabled={registry.isFetching}
                   onClick={() => setForm(app)}
                 >
                   {t("rework.admin.capabilities.organizationModels.metadata.details")}
@@ -244,7 +207,6 @@ function ApplicationForm({
             ...fields,
             entry_permission: fields.entry_permission ?? "read",
             expected_revision: application.revision,
-            enabled: application.enabled,
           },
         }).unwrap();
       else await create({ organizationId, createApplication: { ...fields, logical_name } }).unwrap();

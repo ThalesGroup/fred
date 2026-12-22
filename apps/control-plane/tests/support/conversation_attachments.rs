@@ -2032,7 +2032,7 @@ async fn enable_wiki(d: &Documents, space: Uuid) {
     for statement in [
         "insert into runtime_catalog (runtime_id, reachable) values ('fixture', true) on conflict do nothing",
         "insert into capability_offer (source_id, capability_id, version, descriptor, advertised) values ('fixture', 'team_wiki', '1', '{}', true)",
-        "insert into organization_capability (organization_id, source_id, capability_id, enabled_by) select organization_id, 'fixture', 'team_wiki', 'fixture' from space where id=$1",
+        "insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) select gen_random_uuid(),true,'all',true,organization_id, 'fixture', 'team_wiki', 'fixture' from space where id=$1",
     ] {
         sqlx::query(statement)
             .bind(space)

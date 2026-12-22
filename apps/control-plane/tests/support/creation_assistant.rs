@@ -31,10 +31,11 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
     sqlx::query("insert into space(id,kind,name,organization_id,parent_id) values($1,'organization','Draft A',$1,null),($2,'organization','Draft B',$2,null),($3,'team','Draft team',$1,$1)").bind(org).bind(other).bind(team).execute(&pool).await.unwrap();
     sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'owner','owner'),($1,'owner','member'),($2,'editor','editor'),($2,'editor','member'),($2,'reader','member')").bind(org).bind(team).execute(&pool).await.unwrap();
     let template = template_id(org, "fixture", "template");
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut pool.acquire().await.unwrap(),
         org,
-        template,
+        "fixture",
+        "template",
         true,
     )
     .await
@@ -44,7 +45,7 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
         .await
         .unwrap();
     sqlx::query("insert into capability_offer(source_id,capability_id,version,descriptor,advertised) values('fixture','allowed','1','{}',true),('fixture','forbidden','1','{}',true)").execute(&pool).await.unwrap();
-    sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) values($1,'fixture','allowed','owner')").bind(org).execute(&pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'fixture','allowed','owner')").bind(org).execute(&pool).await.unwrap();
     let source: model_catalog::config::ModelSource = serde_json::from_value(json!({"source_id":"model-source","revision":1,"enabled":true,"visibility_scope":"fixture-account", "inventory":{"kind":"declared","models":[{"id":"chat","reasoning":true},{"id":"dedicated","reasoning":true}]},"inference":{"credential_binding":"fixture","api_root":"https://inference.invalid/v1","wire":"openai_chat","route":"standard","dialect":"openai","auth":{"kind":"api_key"}}})).unwrap();
     model_catalog::configure_sources(&pool, std::slice::from_ref(&source))
         .await
@@ -52,7 +53,7 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
     model_catalog::refresh(&pool, &source).await.unwrap(); // declared inventory: no provider call
     sqlx::query("insert into organization_model_source(organization_id,source_id) values($1,'model-source')").bind(org).execute(&pool).await.unwrap();
     sqlx::query("insert into organization_model_policy(organization_id,revision,created_by,updated_by) values($1,1,'owner','owner')").bind(org).execute(&pool).await.unwrap();
-    sqlx::query("insert into organization_model_permission(organization_id,source_id,upstream_model_id,reasoning_enabled) values($1,'model-source','chat',true),($1,'model-source','dedicated',true)").bind(org).execute(&pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,updated_by,organization_id,model_source_id,upstream_model_id) values(gen_random_uuid(),true,'all',true,'fixture',$1,'model-source','chat'),(gen_random_uuid(),true,'all',true,'fixture',$1,'model-source','dedicated')").bind(org).execute(&pool).await.unwrap();
     sqlx::query("update organization_model_policy set default_source_id='model-source',default_upstream_model_id='chat' where organization_id=$1").bind(org).execute(&pool).await.unwrap();
     let patch: PatchAssistantSettings=serde_json::from_value(json!({"text":"Organization A meta prompt in {language}","model":{"source_id":"model-source","upstream_model_id":"dedicated"},"reasoning":true})).unwrap();
     organization_prompt_settings::save_assistant(
@@ -353,10 +354,11 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
         409
     );
     let native = template_id(org, "control-plane", fred_rust_agent::AGENT_ID);
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut pool.acquire().await.unwrap(),
         org,
-        native,
+        "control-plane",
+        fred_rust_agent::AGENT_ID,
         true,
     )
     .await

@@ -239,9 +239,14 @@ async fn agent_template_policies_only_reference_organizations() {
     .await
     .unwrap();
     let template = Uuid::new_v4();
+    sqlx::query("insert into runtime_catalog(runtime_id,reachable) values('schema',true)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("insert into agent_template_offer(runtime_id,source_agent_id,advertised) values('schema','template',true)").execute(&pool).await.unwrap();
     check_violation(
         sqlx::query(
-            "insert into agent_template_policy(organization_id,template_id) values ($1,$2)",
+            "insert into organization_resource_activation(organization_id,id,template_runtime_id,template_source_agent_id,updated_by) values ($1,$2,'schema','template','fixture')",
         )
         .bind(team)
         .bind(template)
@@ -249,14 +254,14 @@ async fn agent_template_policies_only_reference_organizations() {
         .await
         .unwrap_err(),
     );
-    sqlx::query("insert into agent_template_policy(organization_id,template_id) values ($1,$2)")
+    sqlx::query("insert into organization_resource_activation(organization_id,id,template_runtime_id,template_source_agent_id,updated_by) values ($1,$2,'schema','template','fixture')")
         .bind(organization)
         .bind(template)
         .execute(&pool)
         .await
         .unwrap();
     check_violation(
-        sqlx::query("update agent_template_policy set organization_id=$1 where organization_id=$2")
+        sqlx::query("update organization_resource_activation set organization_id=$1 where organization_id=$2")
             .bind(team)
             .bind(organization)
             .execute(&pool)

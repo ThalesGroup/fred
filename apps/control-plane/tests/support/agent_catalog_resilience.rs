@@ -7,7 +7,7 @@ use control_plane::{
     agents::{PlatformConfig, RuntimeCatalogSource, template_id},
     api::{AppState, routes},
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
@@ -57,10 +57,11 @@ async fn default_off_is_authorized_idempotent_and_independent_of_catalogs() {
         lifecycle: Default::default(),
     });
     let template = template_id(org.id, "offline", "custom");
-    authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        template,
+        "offline",
+        "custom",
         true,
     )
     .await
@@ -70,40 +71,28 @@ async fn default_off_is_authorized_idempotent_and_independent_of_catalogs() {
             .await
             .unwrap()
     );
-    let path = format!("/organizations/{}/agents/{template}/default-on", org.id);
-    let (status, _) = request(
-        &app,
-        &identity,
-        Some("bob"),
-        "PUT",
-        &path,
-        json!({"default_on": false}),
-    )
-    .await;
+    let path = format!("/organizations/{}/resource-activation", org.id);
+    let target = json!({"kind":"agent","source_id":"offline","resource_id":"custom"});
+    let body = |revision, enabled| json!({"target":target,"expected_revision":revision,"enabled":enabled,"team_scope":"all","personal_enabled":true,"team_ids":[]});
+    let (status, _) = request(&app, &identity, Some("bob"), "PUT", &path, body(1, false)).await;
     assert_eq!(status, 403);
     assert!(
-        authorization::agent_default_on(&e.pool, org.id, template)
+        authorization::can_use_agent(&e.pool, template, &team)
             .await
             .unwrap()
     );
-    for id in [template, template, Uuid::new_v4()] {
-        let path = format!("/organizations/{}/agents/{id}/default-on", org.id);
-        let (status, body) = request(
+    for revision in [1, 2] {
+        let (status, response) = request(
             &app,
             &identity,
             Some("alice"),
             "PUT",
             &path,
-            json!({"default_on": false}),
+            body(revision, false),
         )
         .await;
-        assert_eq!(status, 200, "{body}");
-        assert_eq!(body["default_on"], false);
-        assert!(
-            !authorization::agent_default_on(&e.pool, org.id, id)
-                .await
-                .unwrap()
-        );
+        assert_eq!(status, 200, "{response}");
+        assert_eq!(response["enabled"], false);
     }
     assert!(
         !authorization::can_use_agent(&e.pool, template, &team)
@@ -111,22 +100,36 @@ async fn default_off_is_authorized_idempotent_and_independent_of_catalogs() {
             .unwrap()
     );
     assert_eq!(hits.load(Ordering::SeqCst), 0);
-    // Enabling an unverified UUID remains forbidden by catalog availability.
-    let (status, body) = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "PUT",
-        &path,
-        json!({"default_on": true}),
-    )
-    .await;
-    assert_eq!(status, 503, "{body}");
+    // A withdrawn retained identity cannot be newly enabled, with no network request.
+    sqlx::query("update agent_template_offer set advertised=false where runtime_id='offline'")
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    let (status, body) = request(&app, &identity, Some("alice"), "PUT", &path, body(3, true)).await;
+    assert_eq!(status, 409, "{body}");
     assert!(
-        !authorization::agent_default_on(&e.pool, org.id, template)
+        !authorization::can_use_agent(&e.pool, template, &team)
             .await
             .unwrap()
     );
-    assert_eq!(hits.load(Ordering::SeqCst), 1);
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
+    let (status, catalog) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &format!("/organizations/{}/agents", org.id),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{catalog}");
+    let retained = catalog
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["runtime_id"] == "offline" && row["source_id"] == "custom")
+        .unwrap();
+    assert_eq!(retained["id"], json!(template));
+    assert_eq!(retained["default_on"], false);
     pod.abort();
 }

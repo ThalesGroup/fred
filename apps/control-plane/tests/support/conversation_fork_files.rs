@@ -382,7 +382,7 @@ impl Files {
         for statement in [
             "insert into organization_model_source(organization_id,source_id) select id,'fixture' from space where kind='organization'",
             "insert into organization_model_policy(organization_id,revision,embedding_source_id,embedding_upstream_model_id,created_by,updated_by) select id,1,'fixture','fixture-embed','fixture','fixture' from space where kind='organization'",
-            "insert into organization_model_permission(organization_id,source_id,upstream_model_id) select id,'fixture','fixture-embed' from space where kind='organization'",
+            "insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,updated_by,organization_id,model_source_id,upstream_model_id) select gen_random_uuid(),true,'all',true,'fixture',id,'fixture','fixture-embed' from space where kind='organization'",
         ] {
             sqlx::query(statement).execute(&mut *tx).await.unwrap();
         }

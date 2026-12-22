@@ -17,9 +17,10 @@ use crate::{
 /// One organization's authorization of offers, read in one query.
 #[derive(Clone)]
 pub struct Policy {
-    /// Capability ids enabled for every space, by source_id.
+    /// Globally enabled capabilities; audience and local restrictions narrow usage.
     enabled: HashMap<String, HashSet<String>>,
     local: HashMap<Uuid, HashMap<String, HashSet<String>>>,
+    audience: HashMap<(String, String), crate::resource_activation::Audience>,
     auto_add: HashSet<(String, String)>,
     required: HashMap<(String, String), BTreeSet<String>>,
 }
@@ -59,16 +60,21 @@ impl Policy {
             space_id: Option<Uuid>,
             auto_add: bool,
             templates: Vec<String>,
+            enabled: bool,
+            team_scope: String,
+            personal_enabled: bool,
+            team_ids: Vec<Uuid>,
         }
         let rows: Vec<Row> = sqlx::query_as(
-            "select p.source_id, p.capability_id, null::uuid as space_id, p.auto_add,
+            "select p.capability_source_id as source_id, p.capability_id, null::uuid as space_id, coalesce(settings.auto_add,false) as auto_add,
                 array(select t.source_agent_id from runtime_template_capability t
                     join capability_offer o on o.source_id=t.runtime_id and o.capability_id=t.capability_id
-                    where p.auto_add and t.runtime_id=p.source_id and t.capability_id=p.capability_id
-                        and o.advertised and o.descriptor->'supports_default_activation'='true'::jsonb) as templates
-             from organization_capability p where p.organization_id = $1
+                    where settings.auto_add and t.runtime_id=p.capability_source_id and t.capability_id=p.capability_id
+                        and o.advertised and o.descriptor->'supports_default_activation'='true'::jsonb) as templates, p.enabled, p.team_scope, p.personal_enabled, array(select team_id from organization_resource_activation_team where activation_id=p.id and ($2::uuid[] is null or team_id=any($2))) as team_ids
+             from organization_resource_activation p left join organization_capability_setting settings on settings.organization_id=p.organization_id and settings.source_id=p.capability_source_id and settings.capability_id=p.capability_id
+             where p.organization_id = $1 and p.capability_id is not null
              union all
-             select p.source_id, a.capability_id, p.space_id, false, array[]::text[]
+             select p.source_id, a.capability_id, p.space_id, false, array[]::text[], true, 'all',false,array[]::uuid[]
              from space_capability_policy p join space s on s.id=p.space_id
              left join space_capability_permission a using (space_id, source_id)
              where s.organization_id=$1 and p.restricted and ($2::uuid[] is null or p.space_id=any($2))",
@@ -79,6 +85,7 @@ impl Policy {
         .await?;
         let mut enabled: HashMap<String, HashSet<String>> = HashMap::new();
         let mut local: HashMap<Uuid, HashMap<String, HashSet<String>>> = HashMap::new();
+        let mut audience = HashMap::new();
         let mut auto_add = HashSet::new();
         let mut required: HashMap<(String, String), BTreeSet<String>> = HashMap::new();
         for Row {
@@ -87,8 +94,28 @@ impl Policy {
             space_id: space,
             auto_add: automatic,
             templates,
+            enabled: active,
+            team_scope,
+            personal_enabled,
+            team_ids,
         } in rows
         {
+            if space.is_none()
+                && let Some(id) = &capability
+            {
+                audience.insert(
+                    (runtime.clone(), id.clone()),
+                    crate::resource_activation::Audience {
+                        enabled: active,
+                        team_scope,
+                        personal_enabled,
+                        team_ids,
+                    },
+                );
+            }
+            if !active {
+                continue;
+            }
             if automatic && let Some(id) = &capability {
                 auto_add.insert((runtime.clone(), id.clone()));
                 for template in templates {
@@ -108,13 +135,14 @@ impl Policy {
         }
         Ok(Self {
             enabled,
+            audience,
             local,
             auto_add,
             required,
         })
     }
 
-    /// The organization's "enabled for all" decision, as stored.
+    /// The organization's global activation switch, before audience restrictions.
     pub fn default_on(&self, source_id: &str, capability_id: &str) -> bool {
         self.enabled
             .get(source_id)
@@ -196,6 +224,10 @@ fn default_compatible(template: &super::AgentTemplateSummary, id: &str) -> bool 
 /// and the personal-space class belong here and in `Policy`, nowhere else.
 pub fn usable(policy: &Policy, space: &Space, source_id: &str, capability_id: &str) -> bool {
     policy.default_on(source_id, capability_id)
+        && policy
+            .audience
+            .get(&(source_id.to_owned(), capability_id.to_owned()))
+            .is_some_and(|audience| audience.allows(space))
         && space.path.iter().all(|id| {
             policy
                 .local
@@ -250,58 +282,6 @@ pub async fn usable_capability_ids<'e>(
         .collect())
 }
 
-/// Returns whether the stored decision changed. Caller holds the organization lock.
-pub(crate) async fn set_default_on(
-    conn: &mut PgConnection,
-    organization_id: Uuid,
-    source_id: &str,
-    capability_id: &str,
-    default_on: bool,
-    actor: &str,
-) -> AppResult<bool> {
-    // Shared row lock: a concurrent refresh cannot withdraw the offer before we write.
-    let grantable: bool = sqlx::query_scalar(
-        "select advertised or exists(select 1 from organization_capability p
-            where p.organization_id=$3 and p.source_id=capability_offer.source_id
-                and p.capability_id=capability_offer.capability_id) from capability_offer
-         where source_id = $1 and capability_id = $2 and not exists(select 1 from kb_service k where k.runtime_id=capability_offer.source_id and k.organization_id<>$3) and (application_id is null or exists (select 1 from application a where a.id=capability_offer.application_id and a.organization_id=$3)) and (connection_id is null or exists (select 1 from mcp_connection c where c.id=capability_offer.connection_id and c.space_id=$3)) for share",
-    )
-    .bind(source_id)
-    .bind(capability_id)
-    .bind(organization_id)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or(AppError::NotFound)?;
-    let result = if default_on {
-        if !grantable {
-            return Err(AppError::Conflict(
-                "This offer is unavailable; it cannot be enabled.".into(),
-            ));
-        }
-        sqlx::query(
-            "insert into organization_capability (organization_id, source_id, capability_id, enabled_by)
-             values ($1, $2, $3, $4) on conflict do nothing",
-        )
-        .bind(organization_id)
-        .bind(source_id)
-        .bind(capability_id)
-        .bind(actor)
-        .execute(&mut *conn)
-        .await?
-    } else {
-        sqlx::query(
-            "delete from organization_capability
-             where organization_id = $1 and source_id = $2 and capability_id = $3",
-        )
-        .bind(organization_id)
-        .bind(source_id)
-        .bind(capability_id)
-        .execute(&mut *conn)
-        .await?
-    };
-    Ok(result.rows_affected() == 1)
-}
-
 /// Selection provenance is independent of the executing pod. Native IDs retain their pod.
 pub fn selection_source<'a>(runtime: &'a str, id: &str) -> &'a str {
     if id.starts_with("managed-mcp:") {
@@ -311,7 +291,7 @@ pub fn selection_source<'a>(runtime: &'a str, id: &str) -> &'a str {
     }
 }
 
-/// Updates the existing authorization row; revocation deletes this decision too.
+/// Automatic selection is a typed setting, independent of activation.
 pub(crate) async fn set_auto_add(
     conn: &mut PgConnection,
     organization: Uuid,
@@ -332,8 +312,9 @@ pub(crate) async fn set_auto_add(
         }
     }
     Ok(sqlx::query(
-        "update organization_capability set auto_add=$4
-        where organization_id=$1 and source_id=$2 and capability_id=$3 and auto_add<>$4",
+        "insert into organization_capability_setting(organization_id,source_id,capability_id,auto_add)
+        select $1,$2,$3,$4 where exists(select 1 from organization_resource_activation a where a.organization_id=$1 and a.capability_source_id=$2 and a.capability_id=$3 and a.enabled)
+        on conflict(organization_id,source_id,capability_id) do update set auto_add=excluded.auto_add where organization_capability_setting.auto_add<>excluded.auto_add",
     )
     .bind(organization)
     .bind(source)

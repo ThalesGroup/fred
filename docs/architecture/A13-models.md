@@ -57,12 +57,12 @@ governed capability offer, not one permission per discovered tool. Admission use
 the reviewed inventory and checks the selected connection in the trusted context.
 
 The organization drawer derives its guided steps from these server facts:
-check, review tools, then activate and authorize. The final action activates first
-and grants usage only after success. These are separate requests, not an atomic
-operation: if authorization fails, the connection remains active and the drawer
-offers authorization again. Suspension and permission withdrawal remain separate
-management actions. This UI composition does not change admission or publication
-checks; deployed reception remains separate from component verification.
+check, review tools, then activate the connection. The shared **Availability**
+editor separately authorizes its audience, using the same team and personal-space
+choices as other resources. Technical activation grants no usage permission.
+Suspension and permission withdrawal remain separate management actions. This UI
+composition does not change admission or publication checks; deployed reception
+remains separate from component verification.
 
 The [connection contract](../../apps/control-plane/README.md#managed-mcp-connections-reception-pending)
 owns credential provisioning and runtime checks. A successful Control Plane
@@ -94,7 +94,7 @@ provider deployment evidence; the current demo uses internal Knowledge Flow MCP.
 | Approved destinations and inventory | [`ModelSource`](../../apps/control-plane/src/model_catalog/config.rs), platform configuration or organization-owned `organization_model_catalog` | [`discovery.rs`](../../apps/control-plane/src/model_catalog/discovery.rs), retained SQL observations; discovery grants no permission |
 | Organization source assignment | [`model_catalog::initialization`](../../apps/control-plane/src/model_catalog/initialization.rs), `organization_model_source` | Startup/provisioning and the [operator CLI](../../apps/control-plane/README.md#assign-a-source-after-initialization) add sources under the organization lock; existing policies and receipts are preserved |
 | Organization policy | [`policy.rs`](../../apps/control-plane/src/model_catalog/policy.rs), organization model tables | Organization Owner through [`http.rs`](../../apps/control-plane/src/model_catalog/http.rs); technical Admin alone cannot administer the policy |
-| Organization team/personal model positions | [`access.rs`](../../apps/control-plane/src/model_catalog/access.rs), `organization_model_scope` | Organization Owner through the generated client and per-model access matrix; the shared projection applies restrictions without granting content access |
+| Organization resource audiences | [`resource_activation.rs`](../../apps/control-plane/src/resource_activation.rs), `organization_resource_activation` and its team selections | One organization Owner decision for model offers, agent templates, capabilities, MCP, applications and KB types; local restrictions can only narrow it |
 | Team/project policy | [`local_policy.rs`](../../apps/control-plane/src/model_catalog/local_policy.rs), `space_model_policy` and `space_model_setting` | Local Owner writes a revision-checked policy under the organization governance lock; the shared projection narrows parent permissions for configuration, preparation and admission |
 | UI choices | [`preparation.rs`](../../apps/control-plane/src/agent_instances/preparation.rs), public `InferenceSelection` | [`OrganizationModels`](../../apps/frontend/src/rework/components/pages/admin/FeaturesPage/OrganizationModels.tsx), generated frontend client; preparation is not admission |
 | Agent draft model | [`creation_assistant.rs`](../../apps/control-plane/src/agents/creation_assistant.rs), `organization_model_policy.creation_assistant_source_id` | Pod drafting uses the prompt-settings model override, then the catalogue creation model, then the author's space default. An explicit choice must be usable in that space. Drafting creates no conversation or agent |
@@ -238,14 +238,50 @@ omitted model default inherits the parent's. Retained recommendations are not
 erased when forbidden: admission refuses them. These source-level contracts do
 not establish functional reception of the team settings journey.
 
-The organization Owner's access matrix stores a sparse position for each model
-and team, or for the whole personal-space class. Absence inherits organization
-permission. Explicit enable never overrides an organization prohibition or a
-team's own restriction. Team positions cover their projects; a personal-class
-position covers both existing and future personal spaces. Writes use the shared
-organization governance lock and policy revision. The matrix lists only team names
-and access facts; it does not grant their roles or expose personal contents.
-These positions affect chat admission, not the organization's sole embedding model.
+## Common activation and audiences
+
+The organization Owner controls one activation decision for each resource. Absence
+or disabled activation denies use. An enabled resource has a team audience and a
+separate personal-space choice; membership in a team never contributes rights to
+a person's personal space. Technical Admin alone cannot administer this decision.
+
+```mermaid
+flowchart TB
+    owner["Organization Owner"] --> activation["Activate a resource"]
+    activation --> teams["All or selected teams"]
+    teams --> projects["Their projects"]
+    activation --> personal["Personal spaces<br/>Explicit opt-in"]
+    classDef neutral fill:#F1F5F9,stroke:#64748B,color:#0F172A
+    class owner,activation,teams,projects,personal neutral
+```
+
+| Execution context | Organization decision |
+| --- | --- |
+| Organization | Enabled, with the operation's existing rights and supported context |
+| Team or its project | Enabled for all teams, including future teams, or explicitly selected |
+| Personal space | Enabled with the separate personal option, false by default; applies to all eligible current and future personal spaces of that organization |
+
+Local team/project restrictions remain additional ceilings. The decision neither
+grants membership nor shares documents, conversations or OAuth accounts. Applications
+remain unsupported in personal spaces. Model choices for the organization's shared
+document corpus retain their dedicated constraints; changing a team audience does
+not replace its embedding model.
+
+A fixed agent template's required tools must cover its activation audience.
+Configurable assistants retain their editable tool selections. Later withdrawal or
+restriction can make a selected tool unavailable; preparation and admission refuse
+unauthorized use without widening rights or silently replacing the tool.
+
+Control Plane owns the shared API and admission rule. Writes use the organization
+governance lock and an expected activation revision; model-policy revisions also
+change when a model's activation changes. Stale editors must reload instead of
+overwriting another decision. SQL constrains typed offer identities, same-organization
+team selections and resource ownership. An admitted turn retains its existing
+authority boundary; subsequent admissions use the new decision.
+
+The [schema checks](../../apps/control-plane/tests/resource_activation_schema.rs)
+and [API checks](../../apps/control-plane/tests/support/resource_activation.rs)
+cover these implementation contracts. They do not establish deployment reception.
 
 ## SQL view
 
@@ -259,24 +295,21 @@ in `agent_instance.tuning`. These external relationships remain in the
 The ER format shows columns and foreign keys, not every check, index or transaction:
 consult the [migrations](../../apps/control-plane/migrations) for exact constraints.
 
-<!-- generated: mermaid docs/architecture/generated/control-plane.er.mmd control_plane.model_source control_plane.model_source_observation control_plane.model_offer control_plane.organization_model_source control_plane.organization_model_policy control_plane.organization_model_permission control_plane.organization_model_scope control_plane.organization_model_initialization control_plane.space_model_policy control_plane.space_model_setting control_plane.organization_model_catalog control_plane.organization_model_credential control_plane.organization_model_metadata control_plane.organization_vector_reindex control_plane.vector_corpus_retirement -->
+<!-- generated: mermaid docs/architecture/generated/control-plane.er.mmd control_plane.model_source control_plane.model_source_observation control_plane.model_offer control_plane.organization_model_source control_plane.organization_model_policy control_plane.organization_resource_activation control_plane.organization_resource_activation_team control_plane.organization_model_initialization control_plane.space_model_policy control_plane.space_model_setting control_plane.organization_model_catalog control_plane.organization_model_credential control_plane.organization_model_metadata control_plane.organization_vector_reindex control_plane.vector_corpus_retirement -->
 ```mermaid
 erDiagram
 
 "control_plane.model_source_observation" |o--|| "control_plane.model_source" : "source_id"
 "control_plane.model_offer" }o--|| "control_plane.model_source" : "source_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, creation_assistant_source_id, creation_assistant_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, default_source_id, default_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, embedding_source_id, embedding_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, fallback_source_id, fallback_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, reranker_source_id, reranker_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, title_source_id, title_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, transcription_source_id, transcription_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, vision_source_id, vision_upstream_model_id"
 "control_plane.organization_model_policy" }o--|| "control_plane.organization_vector_reindex" : "organization_id, corpus_generation"
-"control_plane.organization_model_permission" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
-"control_plane.organization_model_permission" }o--|| "control_plane.organization_model_policy" : "organization_id"
-"control_plane.organization_model_permission" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, creation_assistant_source_id, creation_assistant_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, default_source_id, default_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, embedding_source_id, embedding_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, fallback_source_id, fallback_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, reranker_source_id, reranker_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, title_source_id, title_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, transcription_source_id, transcription_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, vision_source_id, vision_upstream_model_id, activation_enabled"
 "control_plane.organization_model_source" }o--|| "control_plane.model_source" : "source_id"
 "control_plane.space_model_policy" }o--o| "control_plane.model_offer" : "default_source_id, default_upstream_model_id"
 "control_plane.space_model_setting" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
@@ -285,8 +318,9 @@ erDiagram
 "control_plane.organization_model_credential" |o--|| "control_plane.organization_model_catalog" : "source_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
-"control_plane.organization_model_scope" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
-"control_plane.organization_model_scope" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
+"control_plane.organization_resource_activation" }o--o| "control_plane.model_offer" : "model_source_id, upstream_model_id"
+"control_plane.organization_resource_activation" }o--|| "control_plane.organization_model_source" : "organization_id, model_source_id"
+"control_plane.organization_resource_activation_team" }o--|| "control_plane.organization_resource_activation" : "activation_id, organization_id"
 
 "control_plane.model_source" {
   text source_id
@@ -345,23 +379,30 @@ erDiagram
   text transcription_upstream_model_id FK
   text reranker_source_id FK
   text reranker_upstream_model_id FK
+  boolean activation_enabled FK
 }
 
-"control_plane.organization_model_permission" {
+"control_plane.organization_resource_activation" {
+  uuid id
   uuid organization_id FK
-  text source_id FK
-  text upstream_model_id FK
-  boolean reasoning_enabled
-}
-
-"control_plane.organization_model_scope" {
-  uuid organization_id FK
-  text source_id FK
-  text upstream_model_id FK
-  uuid team_id FK
   boolean enabled
+  text team_scope
+  boolean personal_enabled
+  bigint revision
   text updated_by
   timestamp_with_time_zone updated_at
+  text capability_source_id FK
+  text capability_id FK
+  text model_source_id FK
+  text upstream_model_id FK
+  text template_runtime_id FK
+  text template_source_agent_id FK
+}
+
+"control_plane.organization_resource_activation_team" {
+  uuid activation_id FK
+  uuid organization_id FK
+  uuid team_id FK
 }
 
 "control_plane.organization_model_initialization" {
@@ -436,7 +477,7 @@ erDiagram
 }
 
 classDef fred fill:#DBEAFE,stroke:#2563EB,color:#172554
-class control_plane.model_source,control_plane.model_source_observation,control_plane.model_offer,control_plane.organization_model_source,control_plane.organization_model_policy,control_plane.organization_model_permission,control_plane.organization_model_scope,control_plane.organization_model_initialization,control_plane.space_model_policy,control_plane.space_model_setting,control_plane.organization_model_catalog,control_plane.organization_model_credential,control_plane.organization_model_metadata,control_plane.organization_vector_reindex,control_plane.vector_corpus_retirement fred
+class control_plane.model_source,control_plane.model_source_observation,control_plane.model_offer,control_plane.organization_model_source,control_plane.organization_model_policy,control_plane.organization_resource_activation,control_plane.organization_resource_activation_team,control_plane.organization_model_initialization,control_plane.space_model_policy,control_plane.space_model_setting,control_plane.organization_model_catalog,control_plane.organization_model_credential,control_plane.organization_model_metadata,control_plane.organization_vector_reindex,control_plane.vector_corpus_retirement fred
 ```
 <!-- end generated -->
 

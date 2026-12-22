@@ -299,7 +299,7 @@ pub async fn resources(
     // A direct project role exposes its own origin only, never a hidden ancestor.
     macro_rules! catalog {
         () => {
-            "with catalog as (
+            concat!("with catalog as (
                 select r.resource_id,r.kind,r.display_name,r.description,
                     s.id as space_id,s.name as space_name,s.kind as space_kind,
                     r.content_available and exists(select 1 from space_role_grant g
@@ -313,8 +313,7 @@ pub async fn resources(
                         from skill where space_id=s.id and discoverable
                     union all
                     select agent_instance_id,'agent',display_name,description,
-                        exists(select 1 from agent_template_policy p
-                            where p.organization_id=$1 and p.template_id=a.template_id)
+                        exists(select 1 from organization_resource_activation policy where policy.organization_id=$1 and policy.template_runtime_id=a.source_runtime_id and policy.template_source_agent_id=a.source_agent_id and ", crate::activation_audience_sql!("s.id"), ")
                         from agent_instance a where space_id=s.id and discoverable
                 ) r
                 where s.organization_id=$1 and s.kind<>'personal' and s.deletion_id is null
@@ -328,7 +327,7 @@ pub async fn resources(
                         strpos(lower(r.display_name),token)=0
                         and strpos(lower(coalesce(r.description,'')),token)=0
                         and strpos(lower(s.name),token)=0 and strpos(r.kind,token)=0)
-            ) "
+            ) ")
         };
     }
     let read_roles = authorization::roles_granting(SpacePermission::Read);

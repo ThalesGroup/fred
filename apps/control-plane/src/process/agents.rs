@@ -67,24 +67,23 @@ pub(super) async fn resolve(
         .filter_map(|(_, r)| r.split_once('/').map(|(_, n)| n))
         .chain(def.agents.iter().filter_map(|a| a.team_agent.as_deref()))
         .collect();
-    // A template is enabled in an organization exactly when its policy row
-    // exists (authorization::agent_default_on): the inner join already drops
-    // agents of a disabled template, which then resolve as missing.
+    // Filter activation and its audience before resolving agent references.
     let rows: Vec<AgentRow> = sqlx::query_as(
-        "select a.agent_instance_id, a.space_id, a.logical_name, a.display_name, a.description,
+        concat!("select a.agent_instance_id, a.space_id, a.logical_name, a.display_name, a.description,
                 a.tuning->>'role' as role, a.enabled,
                 (not a.enabled and a.usage_validated_at is null) as awaiting_validation,
                 ($4::uuid is null or a.space_id = $4 or exists(
                     select 1 from project_team_agent l
                     where l.project_space_id = $4 and l.agent_instance_id = a.agent_instance_id)) as linked
-         from agent_instance a join agent_template_policy policy
-             on policy.template_id = a.template_id and policy.organization_id = $3
-         where a.space_id = any($1) and a.logical_name = any($2) and a.platform_role is null",
+         from agent_instance a join organization_resource_activation policy
+             on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $3 and ", crate::activation_audience_sql!("$5"), "
+         where a.space_id = any($1) and a.logical_name = any($2) and a.platform_role is null"),
     )
     .bind(&readable)
     .bind(&names)
     .bind(space.organization)
     .bind(project)
+    .bind(space.id)
     .fetch_all(pool)
     .await?;
     let mut seen = BTreeSet::new();

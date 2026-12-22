@@ -15,6 +15,12 @@ use std::sync::Arc;
 use support::request;
 use tower::ServiceExt;
 
+fn activation_input(capability: &str, enabled: bool, revision: i64) -> Value {
+    json!({"target":{"kind":"capability","source_id":"$applications","resource_id":capability},
+        "expected_revision":revision,"enabled":enabled,"team_scope":"all",
+        "personal_enabled":false,"team_ids":[]})
+}
+
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
 async fn hosted_applications_registration_governance_and_proxy() {
@@ -179,7 +185,6 @@ async fn hosted_applications_registration_governance_and_proxy() {
     let mut update = create.clone();
     update.as_object_mut().unwrap().remove("logical_name");
     update["expected_revision"] = json!(1);
-    update["enabled"] = json!(true);
     assert_eq!(
         request(
             &app,
@@ -218,6 +223,19 @@ async fn hosted_applications_registration_governance_and_proxy() {
         .await
         .0,
         409
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &format!("/organizations/{}/resource-activation", org.id),
+            activation_input(capability, true, 0)
+        )
+        .await
+        .0,
+        200
     );
     for space in [org.id, team.id, project.id] {
         let (status, list) = request(
@@ -511,11 +529,8 @@ async fn hosted_applications_registration_governance_and_proxy() {
             &identity,
             Some("bob"),
             "PUT",
-            &format!(
-                "/organizations/{}/capabilities/$applications/{capability}/default-on",
-                other.id
-            ),
-            json!({"default_on":true})
+            &format!("/organizations/{}/resource-activation", other.id),
+            activation_input(capability, true, 0)
         )
         .await
         .0,
@@ -554,7 +569,7 @@ async fn hosted_applications_registration_governance_and_proxy() {
         other_offers["capabilities"][0]["capability_id"],
         other_capability
     );
-    let error = sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) values($1,'$applications',$2,'bob')").bind(other.id).bind(capability).execute(&e.pool).await.unwrap_err();
+    let error = sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'$applications',$2,'bob')").bind(other.id).bind(capability).execute(&e.pool).await.unwrap_err();
     assert_eq!(
         error.as_database_error().unwrap().code().as_deref(),
         Some("23514")
@@ -562,7 +577,6 @@ async fn hosted_applications_registration_governance_and_proxy() {
     let mut other_update = other_create;
     other_update.as_object_mut().unwrap().remove("logical_name");
     other_update["expected_revision"] = json!(1);
-    other_update["enabled"] = json!(true);
     assert_eq!(
         request(
             &app,
@@ -571,6 +585,19 @@ async fn hosted_applications_registration_governance_and_proxy() {
             "PUT",
             &format!("{other_registry}/{other_id}"),
             other_update
+        )
+        .await
+        .0,
+        200
+    );
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("bob"),
+            "PUT",
+            &format!("/organizations/{}/resource-activation", other.id),
+            activation_input(other_capability, true, 0)
         )
         .await
         .0,
@@ -736,12 +763,17 @@ async fn hosted_applications_registration_governance_and_proxy() {
         .0,
         404
     );
-    update["expected_revision"] = json!(3);
-    update["enabled"] = json!(false);
     assert_eq!(
-        request(&app, &identity, Some("alice"), "PUT", &registry, update)
-            .await
-            .0,
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &format!("/organizations/{}/resource-activation", org.id),
+            activation_input(capability, false, 1)
+        )
+        .await
+        .0,
         200
     );
     assert_eq!(
@@ -772,7 +804,7 @@ async fn hosted_applications_registration_governance_and_proxy() {
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>(
-            "select count(*) from organization_capability where source_id='$applications' and organization_id=$1"
+            "select count(*) from organization_resource_activation where capability_source_id='$applications' and organization_id=$1 and enabled"
         )
         .bind(org.id)
         .fetch_one(&e.pool)

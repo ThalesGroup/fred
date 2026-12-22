@@ -1019,7 +1019,7 @@ async fn process_team_publication_project_instance_and_decisions() {
 async fn process_assistant_conversations_edit_their_draft() {
     use axum::{Router as PodRouter, routing::get as pod_get};
     use control_plane::{
-        agents::{PlatformConfig, RuntimeCatalogSource, template_id},
+        agents::{PlatformConfig, RuntimeCatalogSource},
         model_catalog, organization_prompt_settings as settings,
     };
 
@@ -1032,11 +1032,11 @@ async fn process_assistant_conversations_edit_their_draft() {
         .bind(org).bind(team).execute(&pool).await.unwrap();
     sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'owner','owner'),($1,'owner','member'),($2,'editor','editor'),($2,'editor','member'),($2,'reader','member')")
         .bind(org).bind(team).execute(&pool).await.unwrap();
-    let template = template_id(org, "fixture", "fred.github.assistant");
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut pool.acquire().await.unwrap(),
         org,
-        template,
+        "fixture",
+        "fred.github.assistant",
         true,
     )
     .await
@@ -1052,7 +1052,7 @@ async fn process_assistant_conversations_edit_their_draft() {
     model_catalog::refresh(&pool, &source).await.unwrap();
     sqlx::query("insert into organization_model_source(organization_id,source_id) values($1,'assistant-source')").bind(org).execute(&pool).await.unwrap();
     sqlx::query("insert into organization_model_policy(organization_id,revision,created_by,updated_by) values($1,1,'owner','owner')").bind(org).execute(&pool).await.unwrap();
-    sqlx::query("insert into organization_model_permission(organization_id,source_id,upstream_model_id,reasoning_enabled) values($1,'assistant-source','chat',true),($1,'assistant-source','dedicated',true)").bind(org).execute(&pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,updated_by,organization_id,model_source_id,upstream_model_id) values(gen_random_uuid(),true,'all',true,'fixture',$1,'assistant-source','chat'),(gen_random_uuid(),true,'all',true,'fixture',$1,'assistant-source','dedicated')").bind(org).execute(&pool).await.unwrap();
     sqlx::query("update organization_model_policy set default_source_id='assistant-source',default_upstream_model_id='chat' where organization_id=$1").bind(org).execute(&pool).await.unwrap();
     let patch: settings::PatchAssistantSettings = serde_json::from_value(json!({"text":"Organization process rules","model":{"source_id":"assistant-source","upstream_model_id":"dedicated"}})).unwrap();
     settings::save_assistant(
@@ -1424,10 +1424,11 @@ async fn process_agents_wait_disabled_for_an_engagement_review() {
         sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'editor','member'),($1,'editor','editor')")
             .bind(id).execute(&pool).await.unwrap();
     }
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut pool.acquire().await.unwrap(),
         org,
-        template_id(org, "fixture", "fred.github.assistant"),
+        "fixture",
+        "fred.github.assistant",
         true,
     )
     .await
@@ -2052,12 +2053,15 @@ async fn process_decisions_belong_to_their_deciders_and_hold() {
         .await
         .unwrap();
     let template = Uuid::new_v4();
-    sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2)")
-        .bind(org)
-        .bind(template)
-        .execute(&pool)
-        .await
-        .unwrap();
+    super::agent_enablement::activate_template(
+        &mut pool.acquire().await.unwrap(),
+        org,
+        "native",
+        "helper",
+        true,
+    )
+    .await
+    .unwrap();
     sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,updated_by,logical_name) values($1,$2,$3,'native','helper','Helper','{}','boss','boss','team-helper')")
         .bind(Uuid::new_v4()).bind(team).bind(template).execute(&pool).await.unwrap();
     let identity = IdentityServer::start().await;
@@ -2577,12 +2581,17 @@ async fn process_permissions_follow_the_person_before_they_act() {
         }
     }
     let template = Uuid::new_v4();
-    sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2)")
-        .bind(org)
-        .bind(template)
-        .execute(&pool)
+    for key in ["team-helper", "team-off"] {
+        super::agent_enablement::activate_template(
+            &mut pool.acquire().await.unwrap(),
+            org,
+            "native",
+            key,
+            true,
+        )
         .await
         .unwrap();
+    }
     // One enabled team agent, one switched off after its Engagement review.
     for (name, enabled) in [("team-helper", true), ("team-off", false)] {
         sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,updated_by,logical_name,enabled,usage_validated_at,usage_validated_by) values($1,$2,$3,'native',$4,$4,'{}','lead','lead',$4,$5,now(),'lead')")
