@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Pure UI types for the conversation domain.
-// No imports from API slices — runtime types are transformed into these
-// at the boundary (conversationUtils.ts).
+// Presentation types for the conversation domain. Sources retain their verified
+// reference or search hit for details, without fabricating retrieval metadata.
+import type { LinkPart, VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
 
 export type SearchPolicy = "hybrid" | "strict" | "semantic";
 
@@ -32,6 +32,8 @@ export interface Source {
   url?: string;
   restricted: boolean;
   score?: number;
+  hit?: VectorSearchHit;
+  reference?: LinkPart;
 }
 
 export interface TraceMessage {

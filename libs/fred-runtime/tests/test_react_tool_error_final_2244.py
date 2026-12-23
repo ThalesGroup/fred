@@ -970,3 +970,102 @@ async def test_typed_error_with_empty_blocks_shows_generic_message_not_empty() -
     assert errored[0].content == _GENERIC_TOOL_FAILURE_MESSAGE
     assert final.content != ""
     assert errored[0].content != real_message
+
+
+@pytest.mark.asyncio
+async def test_document_references_survive_stream_final_and_history_without_markdown() -> (
+    None
+):
+    from unittest.mock import AsyncMock
+
+    from fred_core.history.history_schema import ChatMessage
+    from fred_runtime.app.agent_app import _write_turn_history
+    from fred_sdk.contracts.context import LinkKind
+
+    references = tuple(
+        LinkPart(
+            kind=LinkKind.citation,
+            document_uid=uid,
+            href=f"/documents/{uid}",
+            title=f"{uid}.md",
+            file_name=f"{uid}.md",
+        )
+        for uid in ("handbook", "checklist")
+    )
+    passages = tuple(
+        VectorSearchHit(
+            uid="handbook",
+            title="handbook.md",
+            content="Repeated wording",
+            page=page,
+            score=0.8,
+        )
+        for page in (1, 2)
+    )
+    artifacts = [
+        ToolInvocationResult(tool_ref="search_documents", sources=passages),
+        ToolInvocationResult(tool_ref="read_document", ui_parts=references),
+        ToolInvocationResult(tool_ref="read_document", ui_parts=references[:1]),
+        ToolInvocationResult(tool_ref="read_document", failure=_FAILED),
+    ]
+    inputs: list[object] = [
+        (
+            "updates",
+            {
+                "tools": {
+                    "messages": [
+                        ToolMessage(
+                            content="Partial text"
+                            if not artifact.failure
+                            else "Unavailable",
+                            tool_call_id=str(i),
+                            name=artifact.tool_ref,
+                            artifact=artifact,
+                            status="error" if artifact.failure else "success",
+                        )
+                    ]
+                }
+            },
+        )
+        for i, artifact in enumerate(artifacts)
+    ]
+    inputs.append(
+        (
+            "updates",
+            {
+                "agent": {
+                    "messages": [
+                        AIMessage(content="Answer without Markdown references")
+                    ]
+                }
+            },
+        )
+    )
+    events = await _run_stream(inputs)
+    tool_results = [
+        event for event in events if isinstance(event, ToolResultRuntimeEvent)
+    ]
+    assert tool_results[1].ui_parts == references
+    assert tool_results[-1].ui_parts == ()
+    final = next(event for event in events if isinstance(event, FinalRuntimeEvent))
+    assert final.ui_parts == references
+    assert final.sources == passages
+    history = AsyncMock()
+    history.next_rank.return_value = 0
+    await _write_turn_history(
+        session_id="citations",
+        user_id="alice",
+        request_message=None,
+        payloads=[
+            event.model_dump(mode="json")
+            for event in events
+            if isinstance(event, (ToolResultRuntimeEvent, FinalRuntimeEvent))
+        ],
+        history_store=history,
+    )
+    saved = history.save.call_args.kwargs["messages"][-1]
+    reloaded = ChatMessage.model_validate_json(saved.model_dump_json())
+    assert reloaded.metadata.ui_parts == [
+        reference.model_dump(mode="json") for reference in references
+    ]
+    assert [source.page for source in reloaded.metadata.sources] == [1, 2]

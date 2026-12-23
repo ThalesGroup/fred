@@ -16,10 +16,13 @@
 // No business logic here — only shape mapping. Keeps UI components free of
 // knowledge about the wire format.
 
-import type { ChatMessage, VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
+import type { ChatMessage, LinkPart, VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
 import type { Conversation, Message, MessageContent, Source, TraceMessage } from "../types/conversation.ts";
+import type { RawUiPart } from "../types/parts";
+import { conversationArtifactForHref } from "../../utils/downloadUtils";
+import { isSafeRootPath, resolveSourceHref } from "./frontendPath";
 import { sourceRepositoryLabel } from "./documentViewerUtils";
-import { isFinalChannel, isTraceChannel, textOf } from "./traceUtils.ts";
+import { isFinalChannel, isTraceChannel, textOf, uiPartsOf } from "./traceUtils.ts";
 
 // ── Source mapping ────────────────────────────────────────────────────────────
 
@@ -56,7 +59,66 @@ export function hitToSource(hit: VectorSearchHit, index: number): Source {
     url: hit.citation_url ?? hit.repo_url ?? undefined,
     restricted: hit.confidential ?? false,
     score: hit.score,
+    hit,
   };
+}
+
+/** Only structured documentary references join Sources; downloads and web links keep their renderers. */
+export function documentSource(part: RawUiPart): Source | undefined {
+  if (part.type !== "link" || !hasSourceText(part.document_uid) || typeof part.href !== "string") return;
+  const attachment =
+    part.kind === "download" && part.href.includes("/attachments/")
+      ? conversationArtifactForHref(part.href, [part])
+      : undefined;
+  const document =
+    part.kind === "citation" &&
+    isSafeRootPath(part.href) &&
+    part.href.split(/[?#]/)[0] === `/documents/${encodeURIComponent(part.document_uid)}`;
+  if (!document && !attachment) return;
+  const url = resolveSourceHref(part.href);
+  const reference: LinkPart = {
+    type: "link",
+    kind: attachment ? "download" : "citation",
+    href: part.href,
+    document_uid: part.document_uid,
+    title: hasSourceText(part.title) ? part.title : undefined,
+    file_name: hasSourceText(part.file_name) ? part.file_name : undefined,
+    mime: hasSourceText(part.mime) ? part.mime : undefined,
+  };
+  return {
+    id: `document-${part.document_uid}`,
+    title: reference.file_name || reference.title || "",
+    isFileName: !!reference.file_name,
+    isAttachment: !!attachment,
+    url,
+    restricted: false,
+    reference,
+  };
+}
+
+/** Preserve RAG order/indices and every passage; only generic document references are collapsed. */
+export function turnSources(hits: readonly VectorSearchHit[], parts: readonly RawUiPart[]): Source[] {
+  const sources = hits.map(hitToSource);
+  const documents = new Set(hits.map((hit) => hit.uid));
+  for (const part of parts) {
+    const source = documentSource(part);
+    const uid = source?.reference?.document_uid;
+    if (!source || !uid) continue;
+    if (documents.has(uid)) {
+      if (source.isAttachment) {
+        for (const existing of sources) {
+          if (existing.hit?.uid === uid && existing.isAttachment && !existing.hit.unavailable) {
+            existing.reference = source.reference;
+            existing.url = source.url;
+          }
+        }
+      }
+      continue;
+    }
+    documents.add(uid);
+    sources.push(source);
+  }
+  return sources;
 }
 
 // ── Message mapping ───────────────────────────────────────────────────────────
@@ -100,9 +162,7 @@ export function chatMessagesToMessage(exchangeMessages: ChatMessage[], parentId:
   const id = userMsg?.exchange_id ?? finalMsg?.exchange_id ?? crypto.randomUUID();
   const timestamp = userMsg?.timestamp ?? finalMsg?.timestamp ?? new Date().toISOString();
 
-  // Sources live on the final frame when the runtime attaches vector hits.
-  const rawSources = (finalMsg as (ChatMessage & { sources?: VectorSearchHit[] }) | undefined)?.sources ?? [];
-  const sources: Source[] = rawSources.map((h, i) => hitToSource(h, i));
+  const sources = turnSources(finalMsg?.metadata?.sources ?? [], finalMsg ? uiPartsOf(finalMsg) : []);
 
   const role = userMsg ? "user" : "assistant";
   const primaryMsg = userMsg ?? finalMsg!;

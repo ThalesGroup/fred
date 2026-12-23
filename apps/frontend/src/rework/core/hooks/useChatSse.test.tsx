@@ -553,6 +553,27 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     fetchSpy.mockRestore();
   });
 
+  it("retains structured search and read references before the final frame", async () => {
+    const source = { uid: "doc", title: "Guide", content: "Evidence", score: 0.8 };
+    const reference = { type: "link", kind: "citation", document_uid: "doc", href: "/documents/doc", title: "Guide" };
+    const events = [
+      { kind: "tool_result", call_id: "search", content: "Evidence", sources: [source] },
+      { kind: "tool_result", call_id: "read", content: "Partial text", ui_parts: [reference] },
+      { kind: "final", content: "No Markdown references", sources: [source], ui_parts: [reference] },
+    ];
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join("")));
+    mount();
+    await act(async () => {
+      await latest.send("Read", "session-1");
+    });
+    const toolResults = latest.messages.filter((message) => message.channel === "tool_result");
+    expect(toolResults[0].metadata?.sources).toEqual([source]);
+    expect(toolResults[1].parts).toContainEqual(reference);
+    fetchSpy.mockRestore();
+  });
+
   describe("support reference of a live tool failure", () => {
     const failedSearch = [
       { kind: "tool_call", call_id: "search", tool_name: "search_documents", arguments: { query: "q" } },

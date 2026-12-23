@@ -115,7 +115,13 @@ async def test_wrong_name_can_be_corrected_without_token_renewal(
     def receive(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         if request.url.path.endswith("/" + UID + "/markdown"):
-            return httpx.Response(200, json={"content": "Authorized document text"})
+            return httpx.Response(
+                200,
+                json={
+                    "content": "Authorized document text",
+                    "file_name": "handbook.md",
+                },
+            )
         return httpx.Response(
             403,
             headers={"X-Fred-Denial-Cause": cause} if cause else {},
@@ -132,6 +138,9 @@ async def test_wrong_name_can_be_corrected_without_token_renewal(
         result = await reader.fetch_markdown(UID)
 
     assert result.text == "Authorized document text"
+    assert result.source is not None
+    assert result.source.file_name == "handbook.md"
+    assert result.source.href == f"/documents/{UID}"
     assert len(seen) == 3  # Each explicit call made exactly one request.
     assert iam.issued == ["workload-token-1"]
     for request in seen:

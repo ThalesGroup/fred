@@ -78,6 +78,13 @@ def test_native_columns_survive_hidden_header_and_column(tmp_path, header_rows):
     assert summary.tables[0].df.to_dict("list") == {"Record": ["R-01", "R-02"]}
 
 
+def test_native_table_rejects_unbounded_ranges(make_extractor):
+    extractor = make_extractor([{"name": "Records", "cells": {"A1": "Record", "A2": "R-01"}}])
+    extractor.wb_formulas["Records"].add_table(Table(displayName="RecordsTable", ref="A:C"))
+    with pytest.raises(ValueError, match="must have a bounded cell range"):
+        extractor.extract()
+
+
 def test_rejected_heuristic_table_does_not_count_as_extracted(make_extractor):
     extractor = make_extractor(
         [

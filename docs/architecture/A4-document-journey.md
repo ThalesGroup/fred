@@ -176,6 +176,15 @@ Read [publication](../../apps/control-plane/src/processing/publication.rs) and
 [preview](../../apps/control-plane/src/processing/preview.rs), the embedded agent's
 [search call](../../apps/control-plane/src/embedded_agent/kf_search.rs) and Knowledge Flow's
 [candidate filtering](../../apps/knowledge-flow-backend/knowledge_flow_backend/features/vector_search/vector_search_service.py).
+Document reads return the current filename alongside authorized Markdown, from
+that same publication query. The runtime keeps lightweight `LinkPart` references
+separate from scored search hits through final events and history. The frontend's
+[`turnSources`](../../apps/frontend/src/rework/utils/conversationUtils.ts) presents
+both in `SourcesPanel`: repeated document references yield to retrieved passages,
+whose locations remain distinct. Attachment links retain their conversation-bound
+download path; a reference grants no access. Functional acceptance of this
+presentation remains separate from static contract checks.
+
 The exact bucket/key comparison with `swift` is in
 [physical object layout](A9-documents.md#physical-object-layout).
 

@@ -1717,10 +1717,11 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         (empty_project, "project", Some(team)),
     ] {
         sqlx::query(
-            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$2,$3,$4)",
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$3,$4,$5)",
         )
         .bind(id)
         .bind(kind)
+        .bind(format!("{kind} {id}"))
         .bind(org)
         .bind(parent)
         .execute(&pool)
@@ -1799,8 +1800,22 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         json!({"selected_capability_ids": ["project_process"]}),
     )
     .await;
+    let organization_agent = crate::reviewed_agent(
+        &pool,
+        org,
+        Some(template),
+        "native",
+        "editor",
+        json!({"selected_capability_ids": ["project_process"]}),
+    )
+    .await;
     let conversation = |owner: &'static str, space: Uuid| {
         let pool = pool.clone();
+        let agent = if space == org || space == personal.id {
+            organization_agent
+        } else {
+            agent
+        };
         async move {
             let session = Uuid::new_v4();
             sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")

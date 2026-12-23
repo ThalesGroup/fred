@@ -111,8 +111,12 @@ def _stale_read_rounds(messages: list[Any]) -> int:
     )
     for message in messages[start:]:
         if isinstance(message, AIMessage) and message.tool_calls:
-            pending = {call["id"]: call["name"] for call in message.tool_calls}
-            reads_only = all(name in _DOCUMENT_READS for name in pending.values())
+            pending = {
+                call["id"]: call["name"] for call in message.tool_calls if call["id"]
+            }
+            reads_only = all(
+                call["name"] in _DOCUMENT_READS for call in message.tool_calls
+            )
             batch = set()
         elif isinstance(message, ToolMessage) and message.tool_call_id in pending:
             name = pending.pop(message.tool_call_id)

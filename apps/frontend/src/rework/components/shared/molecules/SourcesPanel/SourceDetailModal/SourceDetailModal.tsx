@@ -16,17 +16,18 @@ import { useTranslation } from "react-i18next";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
-import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
+import type { Source } from "@rework/types/conversation";
+import { ArtifactLinkChip } from "../../ArtifactLinks/ArtifactLinkChip";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
 import { buildDocumentViewerPath } from "../../../../../utils/documentViewerUtils";
-import { getSourceProvenance, hasSourceText, sourceName } from "@rework/utils/conversationUtils";
+import { getSourceProvenance, hasSourceText } from "@rework/utils/conversationUtils";
 import { embeddedTitle } from "../../DocumentNameCell/documentNaming";
 import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
 import styles from "./SourceDetailModal.module.css";
 
 interface SourceDetailModalProps {
-  source: VectorSearchHit;
+  source: Source;
   index: number;
   onClose: () => void;
 }
@@ -43,9 +44,17 @@ function MetaRow({ label, value }: { label: string; value: string | number | nul
 
 export function SourceDetailModal({ source, index, onClose }: SourceDetailModalProps) {
   const { t } = useTranslation();
-  const name = sourceName(source);
-  const title = name.title || t("chatbot.sourceDetails.title");
-  const { folderPaths, repository, isAttachment } = getSourceProvenance(source);
+  const { hit, reference } = source;
+  const fileName = hit?.file_name ?? reference?.file_name;
+  const title = source.title || t("chatbot.sourceDetails.title");
+  const { folderPaths, repository } = hit ? getSourceProvenance(hit) : { folderPaths: [], repository: undefined };
+  const href = hit?.unavailable
+    ? undefined
+    : reference
+      ? source.url
+      : hit && hit.uid !== "Unknown"
+        ? buildDocumentViewerPath(hit)
+        : undefined;
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
   const originRef = useRef<HTMLSpanElement>(null);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
@@ -79,7 +88,7 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
               <div className={styles.titleRow}>
                 <span className={styles.index}>[{index}]</span>
                 <h2 className={styles.title} title={title}>
-                  {name.isFileName ? <FilenameLabel name={title} /> : title}
+                  {source.isFileName ? <FilenameLabel name={title} /> : title}
                 </h2>
                 {score !== null && <span className={styles.score}>{score}%</span>}
               </div>
@@ -94,42 +103,45 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
 
             <div className={styles.body}>
               <div className={styles.meta}>
-                <MetaRow label={t("chatbot.sourceDetails.file")} value={source.file_name} />
-                {name.isFileName && (
+                <MetaRow label={t("chatbot.sourceDetails.file")} value={fileName} />
+                {source.isFileName && (
                   <MetaRow
                     label={t("chatbot.sourceDetails.documentTitle")}
-                    value={embeddedTitle(source.title, source.file_name)}
+                    value={embeddedTitle(hit?.title ?? reference?.title, fileName)}
                   />
                 )}
-                {isAttachment && (
+                {source.isAttachment && (
                   <MetaRow label={t("chatbot.sourceDetails.origin")} value={t("chatbot.sourceDetails.attachment")} />
                 )}
                 {folderPaths.map((path, i) => (
                   <MetaRow key={`${path}-${i}`} label={t("chatbot.sourceDetails.folder")} value={path} />
                 ))}
-                <MetaRow label={t("chatbot.sourceDetails.page")} value={source.page} />
-                <MetaRow label={t("chatbot.sourceDetails.section")} value={source.section} />
-                <MetaRow label={t("chatbot.sourceDetails.type")} value={source.mime_type} />
-                <MetaRow label={t("chatbot.sourceDetails.language")} value={source.language} />
-                <MetaRow label={t("chatbot.sourceDetails.author")} value={source.author} />
+                <MetaRow label={t("chatbot.sourceDetails.page")} value={hit?.page} />
+                <MetaRow label={t("chatbot.sourceDetails.section")} value={hit?.section} />
+                <MetaRow label={t("chatbot.sourceDetails.type")} value={hit?.mime_type ?? reference?.mime} />
+                <MetaRow label={t("chatbot.sourceDetails.language")} value={hit?.language} />
+                <MetaRow label={t("chatbot.sourceDetails.author")} value={hit?.author} />
                 <MetaRow label={t("chatbot.sourceDetails.repository")} value={repository} />
               </div>
 
-              {hasSourceText(source.content) && (
+              {hasSourceText(hit?.content) && (
                 <div className={styles.contentSection}>
                   <p className={styles.contentLabel}>{t("chatbot.sourceDetails.extract")}</p>
                   <div className={styles.content}>
-                    <MarkdownRenderer text={source.content} />
+                    <MarkdownRenderer text={hit?.content} />
                   </div>
                 </div>
               )}
 
-              {source.unavailable && <p>{t("chatbot.sourceDetails.unavailable")}</p>}
-              {!source.unavailable && source.uid && source.uid !== "Unknown" && (
-                <a className={styles.openDocLink} href={buildDocumentViewerPath(source)} target="_blank" rel="opener">
-                  {t("chatbot.sourceDetails.openDocument")} ↗
-                </a>
-              )}
+              {hit?.unavailable && <p>{t("chatbot.sourceDetails.unavailable")}</p>}
+              {href &&
+                (reference?.kind === "download" ? (
+                  <ArtifactLinkChip link={reference} />
+                ) : (
+                  <a className={styles.openDocLink} href={href} target="_blank" rel="opener">
+                    {t("chatbot.sourceDetails.openDocument")} ↗
+                  </a>
+                ))}
             </div>
           </div>
         </Portal>

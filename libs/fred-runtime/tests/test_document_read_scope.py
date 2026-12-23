@@ -65,9 +65,14 @@ class _RecordingKfClient:
     def __init__(self, agent: object) -> None:
         self._agent = agent
 
-    async def fetch_markdown(self, **kwargs: Any) -> str:
+    async def fetch_markdown(self, **kwargs: Any):
         type(self).calls.append(("fetch_markdown", kwargs))
-        return "the whole document"
+        return adapters_module.MarkdownDocumentResult(
+            content="the whole document",
+            file_name="notes.pdf"
+            if kwargs["document_uid"] == str(UUID(int=401))
+            else "handbook.md",
+        )
 
     async def summarize(self, **kwargs: Any):
         type(self).calls.append(("summarize", kwargs))
@@ -444,7 +449,7 @@ async def test_direct_document_read_supplies_canonical_source_without_search(ope
     assert result.source.kind == "citation"
     assert result.source.href == f"/documents/{IN_SCOPE}"
     assert result.source.document_uid == IN_SCOPE
-    assert result.source.title == "Document"
+    assert result.source.title == ("handbook.md" if operation == "read" else "Document")
     assert (
         type(result).model_validate_json(result.model_dump_json()).source
         == result.source

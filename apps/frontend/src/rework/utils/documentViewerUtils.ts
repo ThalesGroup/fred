@@ -17,7 +17,7 @@ import { buildFrontendPath } from "./frontendPath";
 import type { VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
 
 type DocumentViewerSource = Pick<VectorSearchHit, "uid"> &
-  Partial<Pick<VectorSearchHit, "title" | "file_name" | "author" | "repository">>;
+  Partial<Pick<VectorSearchHit, "title" | "file_name" | "author" | "repository" | "citation_url">>;
 
 /**
  * Decode a markdown preview payload that may be plain text or base64-encoded UTF-8.
@@ -197,7 +197,8 @@ export function buildDocumentViewerPath(
 
   const query = params.toString();
   const path = buildFrontendPath(`/documents/${encodeURIComponent(source.uid)}`, basename);
-  return query ? `${path}?${query}` : path;
+  const fragment = source.citation_url?.match(/#.*$/)?.[0] ?? "";
+  return `${path}${query ? `?${query}` : ""}${fragment}`;
 }
 
 /** Managed source references are routing metadata, not repository display names. */

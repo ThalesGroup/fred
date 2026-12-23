@@ -639,17 +639,32 @@ export function toThreadMessages(
         if (typeof meta?.context_tokens === "number") {
           contextTokens = meta.context_tokens;
         }
-        for (const source of meta?.sources ?? []) {
-          const key = JSON.stringify([source.uid, source.rank, source.content, source.title]);
-          if (sourceKeys.has(key)) continue;
-          sourceKeys.add(key);
-          sources.push(source);
-        }
         for (const part of uiPartsOf(message)) {
           const key = canonicalPart(part);
           if (partKeys.has(key)) continue;
           partKeys.add(key);
           uiParts.push(part);
+        }
+      }
+      // A pause is only a snapshot: resumed tool results can add sources before the final frame.
+      const sourceMessages = finalMessages.some((message) => message.metadata?.sources?.length)
+        ? metadataMessages
+        : [...metadataMessages, ...traceMessages];
+      for (const message of sourceMessages) {
+        for (const source of message.metadata?.sources ?? []) {
+          const key = JSON.stringify([
+            source.uid,
+            source.rank,
+            source.content,
+            source.title,
+            source.page,
+            source.section,
+            source.chunk_index,
+            source.citation_url,
+          ]);
+          if (sourceKeys.has(key)) continue;
+          sourceKeys.add(key);
+          sources.push(source);
         }
       }
       const marginal = marginalTokenUsage(contextTokens, tokenUsage, previousContextTokens);
