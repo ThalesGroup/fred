@@ -20,6 +20,9 @@ La liste de gauche garde vos conversations. Un interrupteur **Grouper par
 agent** bascule l'affichage (désactivé par défaut). Vous pouvez en **reprendre**
 une, en **démarrer** une nouvelle, ou en **supprimer** une.
 
+Quand vous démarrez une nouvelle conversation, le panneau de droite se ferme.
+Pour revoir un fichier, rouvrez la conversation précédente et sélectionnez sa carte.
+
 Cliquez sur la loupe dans **Conversations** pour retrouver un passage de vos
 messages, des messages d'avancement de l'agent ou des réponses finales dans l'espace personnel ou d'équipe ouvert.
 Chaque résultat affiche l'agent, le titre de la conversation et la date du

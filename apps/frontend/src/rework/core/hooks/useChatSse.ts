@@ -711,7 +711,9 @@ export function useChatSse(
             dispatch(deliverDiagrams({ sessionId, refs: diagrams }));
             dispatch(technicalDiagramCapabilityApi.util.invalidateTags([{ type: "DiagramList", id: sessionId }]));
             if (!wasKnown && turn.host) {
-              dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+              dispatch(
+                requestSidePanelOpen({ sessionId, capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }),
+              );
             }
           }
           // `final` is the only reliable end-of-turn signal on this stream (see

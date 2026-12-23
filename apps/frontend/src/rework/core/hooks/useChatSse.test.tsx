@@ -948,7 +948,13 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     });
     const openRequests = () => dispatchMock.mock.calls.filter(([action]) => requestSidePanelOpen.match(action));
     expect(openRequests()).toEqual([
-      [requestSidePanelOpen({ capabilityId: "technical_diagram", widget: "technical_diagram" })],
+      [
+        requestSidePanelOpen({
+          sessionId: "session-1",
+          capabilityId: "technical_diagram",
+          widget: "technical_diagram",
+        }),
+      ],
     ]);
 
     await act(async () => {

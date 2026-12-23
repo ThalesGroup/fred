@@ -49,7 +49,7 @@ export function WritableDocumentCardRenderer({ part }: UiPartRendererProps) {
   const openPane = () => {
     if (sessionId && snapshot) dispatch(upsertFromPart({ sessionId, doc: snapshot }));
     dispatch(selectWritableDocument(doc.document_id));
-    dispatch(requestSidePanelOpen({ capabilityId: CAPABILITY_ID, widget: "writable_document_pane" }));
+    dispatch(requestSidePanelOpen({ sessionId, capabilityId: CAPABILITY_ID, widget: "writable_document_pane" }));
   };
 
   useEffect(() => {

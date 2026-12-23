@@ -73,12 +73,12 @@ afterEach(() => {
 describe("PptPreviewCardRenderer", () => {
   it("opens the pane of the capability that produced the deck", () => {
     expect(clickOpen({ ...deck, capability_id: "ppt_builder" })).toEqual([
-      { capabilityId: "ppt_builder", widget: "ppt_preview_pane" },
+      { sessionId: "s1", capabilityId: "ppt_builder", widget: "ppt_preview_pane" },
     ]);
   });
 
   it("opens the ppt_filler pane for a part that predates the field", () => {
-    expect(clickOpen(deck)).toEqual([{ capabilityId: "ppt_filler", widget: "ppt_preview_pane" }]);
+    expect(clickOpen(deck)).toEqual([{ sessionId: "s1", capabilityId: "ppt_filler", widget: "ppt_preview_pane" }]);
   });
 
   it('offers "What was built" only for a deck that carries a summary', () => {

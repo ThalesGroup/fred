@@ -92,7 +92,7 @@ function PanelRestorer({ entry }: { entry: SidePanelEntry }) {
     // Read at the moment of deciding, not before: the user may have opened and
     // closed the panel by hand while the content was still on its way.
     if (!wasPanelOpen(sessionId, entryKey(entry))) return;
-    dispatch(requestSidePanelOpen({ capabilityId: entry.capabilityId, widget: entry.widget }));
+    dispatch(requestSidePanelOpen({ sessionId, capabilityId: entry.capabilityId, widget: entry.widget }));
   }, [sessionId, hasContent, entry, dispatch]);
 
   return null;

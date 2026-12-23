@@ -5864,10 +5864,12 @@ Earlier behaviour (#2459):
   `InlineDrawer`'s new `hideHeader` (the drawer keeps `title` as its accessible
   name) plus `flushBody`, and the pane renders its own close button. A panel with
   no header of its own keeps the drawer's.
-- **Switching conversations closes any open push drawer** (2026-08-28). Opening one
-  is a statement about one conversation and every panel reads the open session, so
-  a drawer carried across sat there empty. A capability whose new conversation
-  warrants its panel asks for it again through the open-request counter.
+- **Switching conversations closes any open push drawer**. New conversation
+  closes the panel immediately and preserves the previous conversation's
+  choice for the next visit. Panel requests carry their originating session
+  so a late preview cannot reopen in another chat. The capability host resets
+  its pending slide and mounted content on navigation. A draft can keep a
+  panel open when the first send assigns the conversation its ID.
 - **Both panes' header bands were trimmed** (2026-08-28) - `PptPreviewPane` and
   `WritableDocumentPane` share the same title + actions row, padded down from
   `8px/16px` to `4px/12px`; the editor toolbar under it lost the same 4px. Two

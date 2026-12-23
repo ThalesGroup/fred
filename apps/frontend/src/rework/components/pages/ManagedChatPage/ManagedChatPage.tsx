@@ -336,7 +336,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
         .find((ref) => !!ref);
       if (inherited) {
         dispatch(selectDiagram({ sessionId, ref: inherited }));
-        dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+        dispatch(requestSidePanelOpen({ sessionId, capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
       }
     }
   }, [chat.sessionId, chat.isHistorySettled, chat.threadMessages, dispatch, forkPending, forkStatus, selectedDiagram]);
@@ -353,20 +353,16 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     if (!agentDeleted) void refetchEffectiveChatModel();
   }, [chat.sessionId, agentDeleted, refetchEffectiveChatModel]);
 
-  // Opening a push drawer is a statement about ONE conversation, so switching
-  // conversations closes it: the panels (capability, attachments, document
-  // scope) all read the open session, and a drawer carried across would sit
-  // there empty. A capability whose new conversation warrants its panel asks
-  // for it again through the request counter above.
-  const lastDrawerSessionId = useRef(chat.sessionId);
-  useEffect(() => {
-    if (lastDrawerSessionId.current === chat.sessionId) return;
-    // Binding the FIRST conversation of a page load is not a switch - a panel a
-    // probe just asked for must not be closed under it.
-    const wasBound = Boolean(lastDrawerSessionId.current);
-    lastDrawerSessionId.current = chat.sessionId;
-    if (wasBound) setActivePushDrawer(null);
-  }, [chat.sessionId]);
+  // Retire outgoing drawers before their children read the next conversation.
+  // Binding the first message of a draft keeps any panel opened on that draft.
+  const [drawerSessionId, setDrawerSessionId] = useState(chat.sessionId);
+  if (drawerSessionId !== chat.sessionId) {
+    setDrawerSessionId(chat.sessionId);
+    if (drawerSessionId) {
+      setActivePushDrawer(null);
+      setSelectedTrace(null);
+    }
+  }
 
   // Has this conversation answered yet? `isLoadingHistory` cannot say: it is
   // false BEFORE a load starts and stays false on a cache hit, so an empty
@@ -388,11 +384,13 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   useEffect(() => {
     if (sidePanelOpenRequest.requestId !== lastSidePanelRequestId.current) {
       lastSidePanelRequestId.current = sidePanelOpenRequest.requestId;
-      heldPanelRequest.current = {
-        key: sidePanelOpenRequest.key,
-        sessionId: chat.sessionId,
-        drawer: activePushDrawer,
-      };
+      if (sidePanelOpenRequest.sessionId === chat.sessionId) {
+        heldPanelRequest.current = {
+          key: sidePanelOpenRequest.key,
+          sessionId: sidePanelOpenRequest.sessionId,
+          drawer: activePushDrawer,
+        };
+      }
     }
     const held = heldPanelRequest.current;
     if (!held) return;
@@ -423,10 +421,6 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
     if (previousSessionId !== chat.sessionId) {
       panelMemorySessionRef.current = chat.sessionId;
       recordedPanelKeyRef.current = null;
-      // A switch still carries the outgoing conversation's drawer state, and
-      // the page's own close lands a render later: neither speaks for either
-      // side. A FIRST bind keeps its drawer (`wasBound` above) — fall through.
-      if (previousSessionId) return;
     }
     if (recordedPanelKeyRef.current === activeCapabilityKey) return;
     if (chat.sessionId) {
@@ -800,9 +794,17 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
   });
   const [clearTarget, setClearTarget] = useState<string | null>(null);
   useEffect(() => setClearTarget(null), [teamId, agentInstanceId, chat.sessionId]);
+  const startNewConversation = () => {
+    // Close immediately, but keep the departing conversation's saved panel.
+    heldPanelRequest.current = null;
+    recordedPanelKeyRef.current = null;
+    setActivePushDrawer(null);
+    setSelectedTrace(null);
+    chat.startNewConversation();
+  };
   const startFresh = () => {
     chat.setInput("");
-    chat.startNewConversation();
+    startNewConversation();
   };
   const commands = useComposerCommands({
     onChatAction: (action) => {
@@ -1156,7 +1158,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                             icon={{ category: "outlined", type: "add_comment" }}
                             aria-label={t("chatbot.newConversation")}
                             className={styles.newConversationButton}
-                            onClick={chat.startNewConversation}
+                            onClick={startNewConversation}
                             data-tour={TOUR_ANCHORS.chatNewConversation}
                           />
                         </Tooltip>
@@ -1200,7 +1202,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                           message={t("chatbot.sessionNotFound")}
                           action={
                             chat.canStartNewConversation
-                              ? { label: t("chatbot.startNewConversation"), onClick: chat.startNewConversation }
+                              ? { label: t("chatbot.startNewConversation"), onClick: startNewConversation }
                               : undefined
                           }
                         />
@@ -1321,6 +1323,7 @@ export default function ManagedChatPage({ teamId, agentInstanceId }: { teamId: s
                 value={chat.sessionData ? (chat.sessionData.messages_url ?? null) : undefined}
               >
                 <CapabilitySidePanelHost
+                  key={chat.sessionId}
                   capabilityIds={panelCapabilityIds}
                   activeKey={activeCapabilityKey}
                   onActiveKeyChange={handleCapabilityPanelChange}

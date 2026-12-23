@@ -61,7 +61,7 @@ export function HtmlArtifactCardRenderer({ part }: UiPartRendererProps) {
   const openPane = () => {
     if (sessionId) dispatch(upsertFromPart({ sessionId, art }));
     dispatch(selectHtmlArtifact(art.artifact_id));
-    dispatch(requestSidePanelOpen({ capabilityId: CAPABILITY_ID, widget: "html_artifact_pane" }));
+    dispatch(requestSidePanelOpen({ sessionId, capabilityId: CAPABILITY_ID, widget: "html_artifact_pane" }));
   };
 
   useEffect(() => {

@@ -20,6 +20,9 @@ The list on the left keeps your conversations. A **Group by agent** switch
 changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
+Starting a new conversation closes the right-hand panel.
+To view a file again, reopen the previous conversation and select its file card.
+
 Select the magnifying glass in **Conversations** to search your messages, the agent's progress messages and
 final replies in the current personal or team space. Each result shows the
 agent, conversation title, and message date. The matching words or phrase appear
