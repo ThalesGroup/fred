@@ -13,13 +13,13 @@
 // limitations under the License.
 
 import { useEffect, useState } from "react";
-import type { VectorSearchHit } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { Source } from "@rework/types/conversation";
 import { SourceCard } from "./SourceCard/SourceCard";
 import { SourceDetailModal } from "./SourceDetailModal/SourceDetailModal";
 import styles from "./SourcesPanel.module.css";
 
 interface SourcesPanelProps {
-  sources: VectorSearchHit[];
+  sources: Source[];
   readOnly?: boolean;
   /** 1-based index of the source highlighted via a citation badge click */
   activeIndex?: number | null;
@@ -27,12 +27,16 @@ interface SourcesPanelProps {
 
 export function SourcesPanel({ sources, activeIndex, readOnly = false }: SourcesPanelProps) {
   const [expanded, setExpanded] = useState(true);
-  const [selected, setSelected] = useState<{ source: VectorSearchHit; index: number } | null>(null);
+  const [selected, setSelected] = useState<{ source: Source; index: number } | null>(null);
 
   // Auto-expand when a citation badge is clicked
   useEffect(() => {
-    if (activeIndex != null) setExpanded(true);
-  }, [activeIndex]);
+    if (activeIndex != null) {
+      setExpanded(true);
+      const source = sources[activeIndex - 1];
+      if (!readOnly && source) setSelected({ source, index: activeIndex });
+    }
+  }, [activeIndex, sources, readOnly]);
 
   if (sources.length === 0) return null;
 
@@ -48,7 +52,7 @@ export function SourcesPanel({ sources, activeIndex, readOnly = false }: Sources
         <div className={styles.list}>
           {sources.map((src, i) => (
             <SourceCard
-              key={`${src.uid}-${i}`}
+              key={src.id}
               source={src}
               index={i + 1}
               active={activeIndex === i + 1}

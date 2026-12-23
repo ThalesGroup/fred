@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessage, VectorSearchHit } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RawUiPart } from "@rework/types/parts";
@@ -22,12 +22,10 @@ import { useCopyConfirmation } from "@hooks/useCopyConfirmation";
 import { ThoughtTrace } from "@shared/molecules/ThoughtTrace/ThoughtTrace";
 import { AssistantMessage } from "@shared/molecules/AssistantMessage/AssistantMessage";
 import { UiParts } from "@shared/molecules/UiParts/UiParts";
-import { HorizontalScrollRow } from "@shared/molecules/HorizontalScrollRow/HorizontalScrollRow";
-import { SourceCard } from "@shared/molecules/SourceCard/SourceCard";
-import { SourceDetailModal } from "@shared/molecules/SourcesPanel/SourceDetailModal/SourceDetailModal";
+import { SourcesPanel } from "@shared/molecules/SourcesPanel/SourcesPanel";
 import { ActionBar } from "@shared/molecules/ActionBar/ActionBar";
 import { TokenUsageBadge } from "@shared/molecules/TokenUsageBadge/TokenUsageBadge";
-import { hitToSource } from "../../../../utils/conversationUtils";
+import { documentSource, turnSources } from "../../../../utils/conversationUtils";
 import { uiPartsOf } from "../../../../utils/traceUtils";
 import type { Action } from "@shared/molecules/ActionBar/ActionBar";
 import type { TokenUsage } from "@rework/types/conversation";
@@ -82,17 +80,9 @@ export const AssistantTurn = memo(function AssistantTurn({
 }: AssistantTurnProps) {
   const { t } = useTranslation();
   const [activeSourceIndex, setActiveSourceIndex] = useState<number | null>(null);
-  const [selected, setSelected] = useState<{ source: VectorSearchHit; index: number } | null>(null);
   const { copied, confirmCopied } = useCopyConfirmation();
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // All hooks before any conditional returns.
-  const uiSources = useMemo(() => sources.map((h, i) => hitToSource(h, i)), [sources]);
-  // A search hit already presents this document with richer metadata.
-  const visibleParts = uiParts.filter(
-    (part) =>
-      !(part.type === "link" && part.kind === "citation" && sources.some((hit) => hit.uid === part.document_uid)),
-  );
   // Tool results carry references before the final frame copies them to uiParts.
   // History restores that final copy; both paths stay scoped to this turn.
   const artifactParts = useMemo(
@@ -100,13 +90,8 @@ export const AssistantTurn = memo(function AssistantTurn({
     [uiParts, traceMessages],
   );
 
-  useEffect(() => {
-    if (activeSourceIndex == null) return;
-    const i = activeSourceIndex - 1;
-    const source = sources[i];
-    if (!source) return;
-    setSelected({ source, index: activeSourceIndex });
-  }, [activeSourceIndex, sources]);
+  const uiSources = useMemo(() => turnSources(sources, artifactParts), [sources, artifactParts]);
+  const visibleParts = uiParts.filter((part) => !documentSource(part));
 
   const copyAction = useCallback(() => {
     // Copy from the rendered markdown, not the raw `text` prop, so the
@@ -142,7 +127,7 @@ export const AssistantTurn = memo(function AssistantTurn({
     [copied, copyAction, t, onFork, forkExchangeId, forkBusy],
   );
 
-  const hasContent = traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || isStreaming;
+  const hasContent = traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || uiSources.length > 0 || isStreaming;
   if (!hasContent) return null;
 
   return (
@@ -178,25 +163,9 @@ export const AssistantTurn = memo(function AssistantTurn({
         onSourceClick={!localLinksAsText && uiSources.length > 0 ? setActiveSourceIndex : undefined}
       />
 
-      {!isStreaming && uiSources.length > 0 && (
+      {uiSources.length > 0 && (
         <div data-tour={TOUR_ANCHORS.chatSources}>
-          <HorizontalScrollRow className={styles.sources}>
-            {uiSources.map((src, i) => (
-              <SourceCard
-                key={src.id}
-                source={src}
-                index={i + 1}
-                onClick={
-                  localLinksAsText
-                    ? undefined
-                    : () => {
-                        setActiveSourceIndex(i + 1);
-                        setSelected({ source: sources[i], index: i + 1 });
-                      }
-                }
-              />
-            ))}
-          </HorizontalScrollRow>
+          <SourcesPanel sources={uiSources} activeIndex={activeSourceIndex} readOnly={localLinksAsText} />
         </div>
       )}
 
@@ -215,16 +184,6 @@ export const AssistantTurn = memo(function AssistantTurn({
         </div>
       )}
 
-      {selected && (
-        <SourceDetailModal
-          source={selected.source}
-          index={selected.index}
-          onClose={() => {
-            setSelected(null);
-            setActiveSourceIndex(null);
-          }}
-        />
-      )}
     </div>
   );
 });

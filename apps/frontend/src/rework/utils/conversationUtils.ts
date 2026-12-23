@@ -16,8 +16,12 @@
 // No business logic here — only shape mapping. Keeps UI components free of
 // knowledge about the wire format.
 
-import type { ChatMessage, VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
+import type { ChatMessage, LinkPart, VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
 import type { Conversation, Message, MessageContent, Source, TraceMessage } from "../types/conversation.ts";
+import type { RawUiPart } from "../types/parts";
+import { conversationArtifactForHref } from "../../utils/downloadUtils";
+import { isSafeRootPath, resolveSourceHref } from "./frontendPath";
+import { safeHttpUrl } from "./externalUrl";
 import { sourceRepositoryLabel } from "./documentViewerUtils";
 import { isFinalChannel, isTraceChannel, textOf } from "./traceUtils.ts";
 
@@ -56,7 +60,46 @@ export function hitToSource(hit: VectorSearchHit, index: number): Source {
     url: hit.citation_url ?? hit.repo_url ?? undefined,
     restricted: hit.confidential ?? false,
     score: hit.score,
+    hit,
   };
+}
+
+/** Only structured documentary references join Sources; downloads and web links keep their renderers. */
+export function documentSource(part: RawUiPart): Source | undefined {
+  if (part.type !== "link" || !hasSourceText(part.document_uid) || typeof part.href !== "string") return;
+  const attachment = part.kind === "download" && part.href.includes("/attachments/")
+    ? conversationArtifactForHref(part.href, [part])
+    : undefined;
+  if (part.kind !== "citation" && !attachment) return;
+  const url = isSafeRootPath(part.href) ? resolveSourceHref(part.href) : safeHttpUrl(part.href);
+  if (!url) return;
+  const reference: LinkPart = {
+    type: "link", kind: attachment ? "download" : "citation", href: part.href,
+    document_uid: part.document_uid,
+    title: hasSourceText(part.title) ? part.title : undefined,
+    file_name: hasSourceText(part.file_name) ? part.file_name : undefined,
+    mime: hasSourceText(part.mime) ? part.mime : undefined,
+  };
+  return {
+    id: `document-${part.document_uid}`,
+    title: reference.file_name || reference.title || "",
+    isFileName: !!reference.file_name,
+    isAttachment: !!attachment,
+    url, restricted: false, reference,
+  };
+}
+
+/** Preserve RAG order/indices and every passage; only generic document references are collapsed. */
+export function turnSources(hits: readonly VectorSearchHit[], parts: readonly RawUiPart[]): Source[] {
+  const sources = hits.map(hitToSource);
+  const documents = new Set(hits.map((hit) => hit.uid));
+  for (const part of parts) {
+    const source = documentSource(part);
+    if (!source || documents.has(source.reference!.document_uid!)) continue;
+    documents.add(source.reference!.document_uid!);
+    sources.push(source);
+  }
+  return sources;
 }
 
 // ── Message mapping ───────────────────────────────────────────────────────────
