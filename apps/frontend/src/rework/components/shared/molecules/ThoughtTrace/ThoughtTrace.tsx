@@ -61,6 +61,7 @@ interface ThoughtTraceProps {
   /** The managed chat presents tools in a flat list, with reasoning in its side panel. */
   activityMode?: boolean;
   turnOpen?: boolean;
+  exchangeOpen?: boolean;
   keepReasoningPreview?: boolean;
   replyTextVisible?: boolean;
   preparingContent?: ContentPreparation;
@@ -96,6 +97,7 @@ export function ThoughtTrace({
   partialHistory = false,
   activityMode = false,
   turnOpen,
+  exchangeOpen,
   keepReasoningPreview = false,
   replyTextVisible = false,
   preparingContent,
@@ -176,10 +178,8 @@ export function ThoughtTrace({
   const expanded = alwaysExpanded || userExpanded;
   const reasoningOnly = firstReasoning && activityEntries.length === 0;
   // Late parallel results can animate an earlier activity. Only the current one owns the preview.
-  const showReasoningPreview =
-    activityMode &&
-    (!done || awaitingConfirmation || (keepReasoningPreview && reasoningOnly)) &&
-    !(reasoningScope && entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
+  const panelOpen = reasoningScope && entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey);
+  const showReasoningPreview = activityMode && (!done || awaitingConfirmation || keepReasoningPreview) && !panelOpen;
   const latestReasoning = useMemo(
     () => (showReasoningPreview ? latestReasoningPreview(entries, initialSkillCount) : undefined),
     [entries, initialSkillCount, showReasoningPreview],
@@ -198,7 +198,7 @@ export function ThoughtTrace({
   const standalonePreparation = preparing && !canExpand;
   const rememberFocus = useTraceRowFocusReturn(disclosureId, reasoningId);
   const trackPreviewFocus = useCallback(
-    (row: HTMLButtonElement | null) => {
+    (row: HTMLElement | null) => {
       if (row) return () => rememberFocus(row);
     },
     [rememberFocus],
@@ -286,7 +286,7 @@ export function ThoughtTrace({
     </>
   );
   const reasoningLabel = t("rework.chatTrace.openActivityReasoning");
-  const reasoningAction = firstReasoning && (
+  const reasoningAction = !(exchangeOpen ?? activeTurn) && firstReasoning && (
     <button
       ref={trackPreviewFocus}
       id={reasoningOnly ? disclosureId : reasoningId}
@@ -301,6 +301,8 @@ export function ThoughtTrace({
       {reasoningLabel}
     </button>
   );
+
+  const detailStyle = canExpand && activityMode ? (liveRun || preparing ? styles.iconDetails : styles.details) : "";
 
   return (
     <div
@@ -347,9 +349,21 @@ export function ThoughtTrace({
           {label}
         </span>
       )}
+      {/* The drawer needs the preview's focus target even when reply text has replaced the status. */}
+      {reasoningOnly && panelOpen && !reasoningAction && (
+        <span
+          ref={trackPreviewFocus}
+          id={disclosureId}
+          data-focus-return-id={disclosureId}
+          tabIndex={-1}
+          className={styles.visuallyHidden}
+        >
+          {t("chatbot.fullReasoning.activityTitle")}
+        </span>
+      )}
       {reasoningOnly && !latestReasoning && reasoningAction}
       {activityEntries.length > 0 && (
-        <div id={detailsId} className={styles.body} hidden={!expanded}>
+        <div id={detailsId} className={`${styles.body} ${detailStyle}`} hidden={!expanded}>
           {expanded && reasoningAction}
           {activityMode
             ? expanded && activityEntries.map((entry) => renderEntry(entry))
@@ -375,9 +389,9 @@ export function ThoughtTrace({
           entry={latestReasoning.entry}
           text={latestReasoning.reasoningText ?? ""}
           restated={false}
-          focusReturnId={reasoningOnly || !expanded ? disclosureId : reasoningId}
+          focusReturnId={disclosureId}
           selected={traceEntryKey(latestReasoning.entry) === selectedEntryKey}
-          preview
+          preview={!done && !pendingToolCallIds?.length && !replyTextVisible ? "live" : "static"}
         />
       )}
     </div>

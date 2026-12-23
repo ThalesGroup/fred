@@ -50,6 +50,7 @@ import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activityS
 
 export interface AssistantWorkDisclosure {
   hasWork: boolean;
+  exchangeOpen: boolean;
   keepReasoningPreview?: boolean;
   foldable: boolean;
   collapsed: boolean;
@@ -406,6 +407,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                       done={!running}
                       activityMode
                       turnOpen={turnOpen}
+                      exchangeOpen={workDisclosure?.exchangeOpen}
                       keepReasoningPreview={lastSection && workDisclosure?.keepReasoningPreview}
                       replyTextVisible={running && text.trim().length > 0}
                       preparingContent={running && !waitingAfterText ? preparingContent : undefined}

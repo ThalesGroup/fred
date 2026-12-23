@@ -31,7 +31,7 @@ interface WorkStepsGroupProps {
 }
 
 export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMessage }: WorkStepsGroupProps) {
-  const { completionRank, segments, previewReply } = useMemo(() => {
+  const { completionRank, segments, previewReply, exchangeOpen } = useMemo(() => {
     // Completion belongs to the exchange, but each user message starts its own disclosure.
     const segments: ThreadMessage[][] = [];
     for (const row of rows) {
@@ -42,16 +42,24 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
     const assistants = rows.filter((row) => row.role === "assistant");
     const rank = assistants.find((row) => row.completedReplyRank != null)?.completedReplyRank ?? null;
     const reply = rank == null ? undefined : assistants.find((row) => row.historyRanks?.includes(rank));
+    // A pending prompt belongs to the whole exchange, even when it has no tool ID.
+    const streaming = assistants.some((row) => row.isStreaming);
+    const exchangeOpen = pendingToolCallIds != null || streaming;
     const terminal =
       reply &&
-      !assistants.some(
-        (row) =>
-          isTraceTurnOpen(row.traceMessages, row.isStreaming, pendingToolCallIds) ||
-          row.traceMessages.some((message) => message.channel === "error"),
-      );
+      !exchangeOpen &&
+      !assistants.some((row) => row.traceMessages.some((message) => message.channel === "error"));
     // A tool may belong to an earlier activity or precede a queued clarification.
-    const previewReply = terminal && !assistants.some((row) => row.traceMessages.some(isToolCall)) ? reply : undefined;
-    return { completionRank: terminal ? rank : null, segments, previewReply };
+    let previewReply = terminal && !assistants.some((row) => row.traceMessages.some(isToolCall)) ? reply : undefined;
+    // A prompt without a matching tool has no call row to carry its paused preview.
+    if (
+      pendingToolCallIds != null &&
+      !streaming &&
+      !assistants.some((row) => isTraceTurnOpen(row.traceMessages, false, pendingToolCallIds))
+    ) {
+      previewReply = assistants[assistants.length - 1];
+    }
+    return { completionRank: terminal ? rank : null, segments, previewReply, exchangeOpen };
   }, [rows, pendingToolCallIds]);
 
   return segments.map((segment) => (
@@ -59,6 +67,7 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
       key={segment[0].id}
       rows={segment}
       completionRank={completionRank}
+      exchangeOpen={exchangeOpen}
       previewReply={previewReply}
       searchMatch={searchMatch}
       renderMessage={renderMessage}
@@ -69,10 +78,15 @@ export function WorkStepsGroup({ rows, pendingToolCallIds, searchMatch, renderMe
 function WorkSegment({
   rows,
   completionRank,
+  exchangeOpen,
   previewReply,
   searchMatch,
   renderMessage,
-}: Omit<WorkStepsGroupProps, "pendingToolCallIds"> & { completionRank: number | null; previewReply?: ThreadMessage }) {
+}: Omit<WorkStepsGroupProps, "pendingToolCallIds"> & {
+  completionRank: number | null;
+  exchangeOpen: boolean;
+  previewReply?: ThreadMessage;
+}) {
   const { t } = useTranslation();
   const id = useId();
   const toggleId = `${id}-toggle`;
@@ -154,6 +168,7 @@ function WorkSegment({
             row.role === "assistant"
               ? {
                   hasWork: workIds.has(row.id),
+                  exchangeOpen,
                   keepReasoningPreview: row === previewReply,
                   foldable: foldable && workIds.has(row.id),
                   collapsed: foldable && workIds.has(row.id) && !expanded,

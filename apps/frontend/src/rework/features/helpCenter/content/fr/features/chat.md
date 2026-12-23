@@ -107,9 +107,9 @@ Deux messages envoyés sans activité entre eux restent côte à côte.
 
 Pendant le travail, vous pouvez lire jusqu'à trois lignes du début du dernier
 raisonnement disponible sous l'activité en cours, même après un message
-d'avancement ou quand les outils sont dépliés. Sélectionnez cet aperçu pour
-ouvrir le panneau de droite. L'aperçu disparaît pendant la consultation de ce
-raisonnement.
+d'avancement ou quand les outils sont dépliés. Une vague parcourt ces lignes
+tant que le raisonnement se poursuit. Sélectionnez l'aperçu pour ouvrir le
+panneau de droite. L'aperçu disparaît pendant la consultation de ce raisonnement.
 
 Si la réflexion est la seule activité, l'aperçu reste au-dessus de la réponse,
 y compris dans l'historique, sans volet **Étapes de travail**. Si un outil a
@@ -125,8 +125,8 @@ Une vague discrète parcourt le libellé Réflexion en cours, puis l'icône
 et le nom de chaque outil actif, y compris dans le détail déplié. Elle continue
 entre deux appels et tant qu'un appel parallèle est encore en cours. Le libellé
 devient statique lorsque la réponse commence à s'afficher après le dernier résultat.
-Si vous avez activé la réduction des animations, les libellés restent fixes
-et le volet s'ouvre et se ferme immédiatement.
+Si vous avez activé la réduction des animations, les libellés et les aperçus
+restent fixes et le volet s'ouvre et se ferme immédiatement.
 
 Dépliez une activité pour voir les appels dans l'ordre et l'état de chacun
 (succès, échec, en cours ou en attente de confirmation). Un globe signale une
@@ -136,8 +136,9 @@ repérer les extractions ciblées et les analyses d'images. Le crayon signale la
 création ou la modification d'un fichier. Sélectionnez un appel pour consulter
 sa requête, son résultat et sa durée d'exécution si elle est disponible.
 
-Si un raisonnement a été enregistré, dépliez l'activité et sélectionnez
-**Voir le raisonnement** au-dessus des appels. Le panneau présente les blocs
+Après la réponse, ouvrez **Étapes de travail** et dépliez une activité.
+Si un raisonnement a été enregistré, sélectionnez **Voir le raisonnement**
+au-dessus des appels. Le panneau présente les blocs
 dans l'ordre, avec les outils associés et leur état. **Masquer les reformulations**
 raccourcit les débuts de blocs qui répètent des phrases déjà affichées.
 La copie reprend le texte affiché. L'historique reste intact.

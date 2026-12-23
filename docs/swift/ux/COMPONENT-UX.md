@@ -770,14 +770,18 @@ the turn are visible within the work steps. A search result can open its matchin
 
 During a running or paused turn, the current activity shows the beginning of
 its latest readable reasoning below the calls, even when expanded or following
-a progress message. The preview keeps up to three lines stable as text streams.
+a progress message. The preview keeps up to three lines stable. A single gradient
+sweeps across the text while that block streams, using the tool palette and period.
+It remains static for confirmations, saved replies, reduced motion and forced colors.
 It retains the prior block until a new one has content. Selecting it opens the
 activity's reasoning panel and hides the matching preview. Closing the panel
 restores the preview for a live activity or a completed reasoning-only reply.
 
-When reasoning is available, **View reasoning** is the first row above the
-calls in the expanded activity. Focus can return to this action or the activity toggle
-when the preview disappears. The completed title uses the existing call names
+The preview alone opens reasoning during an exchange, even when a progress
+message or a clarification has closed an earlier activity. Once the exchange
+ends, **View reasoning** appears above the calls in expanded activities with
+recorded reasoning. The first icon of each row aligns with the title text,
+after the chevron and any active tool icon. The completed title uses the existing call names
 and action classification, with compact combinations for retrieval and file creation.
 
 The document reading row shows the file name next to the localized action. The

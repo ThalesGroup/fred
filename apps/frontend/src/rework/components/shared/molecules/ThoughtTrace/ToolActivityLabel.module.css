@@ -14,10 +14,19 @@
  * limitations under the License.
  */
 
-.activity {
+.activity,
+.previewWave {
   --wave-strength: 0.35;
   --wave-opacity: 0.85;
   --ink-reflection: color-mix(in srgb, var(--gradient-spectrum-peach), white 38%);
+  --wave-reflection: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(100% * var(--wave-strength)));
+  --wave-cyan: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-cyan) calc(100% * var(--wave-strength)));
+  --wave-iris: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-iris) calc(100% * var(--wave-strength)));
+  --wave-peach: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-peach) calc(100% * var(--wave-strength)));
+  --wave-rose: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-rose) calc(100% * var(--wave-strength)));
+}
+
+.activity {
   color: var(--on-surface);
 }
 
@@ -26,19 +35,42 @@
 }
 
 /* Hover and keyboard focus use a tinted row background. */
-:where(button, [role="button"]):is(:hover, :focus-visible) .activity {
+:where(button, [role="button"]):is(:hover, :focus-visible) :is(.activity, .previewWave) {
   --wave-strength: 0.16;
   --wave-opacity: 0.95;
 }
 
 @media (prefers-contrast: more) {
-  .activity {
+  .activity,
+  .previewWave {
     --wave-strength: 0.16;
     --wave-opacity: 0.95;
   }
 }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  /* Sweep the clamped text as a single layer so incoming tokens never restart the wave. */
+  @supports (background-clip: text) or (-webkit-background-clip: text) {
+    .previewWave {
+      animation: previewSweep var(--wave-period) linear infinite;
+      background-image: linear-gradient(
+        105deg,
+        var(--on-surface-retreat) 38%,
+        var(--wave-rose) 42%,
+        var(--wave-peach) 46%,
+        var(--wave-iris) 50%,
+        var(--wave-cyan) 54%,
+        var(--wave-reflection) 58%,
+        var(--on-surface-retreat) 62%
+      );
+      background-size: 300% 100%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      background-color: var(--on-surface-retreat);
+      -webkit-text-fill-color: transparent;
+    }
+  }
+
   .activityIcon {
     animation: inkWave var(--wave-period) ease-in-out infinite;
   }
@@ -47,6 +79,15 @@
     animation:
       revealLetter var(--reveal-duration) ease-out backwards,
       inkWave var(--wave-period) ease-in-out infinite;
+  }
+}
+
+@keyframes previewSweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
   }
 }
 
@@ -67,18 +108,18 @@
     opacity: var(--wave-opacity);
   }
   7.5% {
-    color: color-mix(in srgb, var(--on-surface), var(--ink-reflection) calc(100% * var(--wave-strength)));
+    color: var(--wave-reflection);
   }
   10% {
-    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-cyan) calc(100% * var(--wave-strength)));
+    color: var(--wave-cyan);
   }
   12.5% {
-    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-iris) calc(100% * var(--wave-strength)));
+    color: var(--wave-iris);
   }
   15% {
-    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-peach) calc(100% * var(--wave-strength)));
+    color: var(--wave-peach);
   }
   17.5% {
-    color: color-mix(in srgb, var(--on-surface), var(--gradient-spectrum-rose) calc(100% * var(--wave-strength)));
+    color: var(--wave-rose);
   }
 }

@@ -165,7 +165,9 @@ Hint text: `"Les agents Fred peuvent faire des erreurs · Shift+Entrée pour sau
 
 Progressive-disclosure component that renders the agent's internal reasoning
 and tool usage. Each activity in an `AssistantTurn` has a compact disclosure
-for calls. Its first row opens the activity's recorded reasoning when available.
+for calls. After completion, its first row opens the activity's recorded
+reasoning when available. The icons of expanded calls line up with the start
+of the activity title, accounting for the optional action icon.
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
 clarifications during ongoing work. Each confirmed message appears above the
@@ -258,8 +260,12 @@ activity label as a single update even when the visible text is truncated.
 The active or paused section shows up to three lines from the start of its
 latest readable reasoning, including before the first tool and after progress.
 The preview stays below the activity whether its calls are open or closed.
-Selecting the preview opens the right-hand panel for that activity. The preview
-disappears while its reasoning is open. If any tool ran in the exchange,
+A single wave crosses the three lines together while that block streams.
+It stops on completion or confirmation and respects reduced motion and forced colors.
+Selecting the preview opens the right-hand panel for that activity. This is
+the only reasoning control during the exchange, including across progress
+messages and queued clarifications. The preview disappears while its reasoning
+is open. If any tool ran in the exchange,
 including before a clarification, the preview disappears on completion.
 The panel interleaves reasoning blocks with compact call rows in message
 order. The activity's completed title is computed from its recorded calls in

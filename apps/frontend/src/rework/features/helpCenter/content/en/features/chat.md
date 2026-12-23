@@ -99,8 +99,9 @@ Two messages with no activity between them stay together.
 
 While work is in progress, up to three lines from the start of the latest
 available reasoning appear below the current activity, even after a progress
-message or when tools are expanded. Select the preview to open the right-hand
-panel. The preview disappears while that reasoning is open.
+message or when tools are expanded. A wave moves across the preview while
+the reasoning continues. Select the preview to open the right-hand panel.
+The preview disappears while that reasoning is open.
 
 If reasoning was the only activity, the preview stays above the answer, even
 in history, without a **Work steps** section. If a tool ran, the preview
@@ -114,7 +115,7 @@ inside it. A subtle wave moves across Thinking, then across the icon and
 name of each running tool, including calls in the expanded activity. It stays active
 between calls and while any overlapping call is still running. The label
 becomes static when the reply starts arriving after the last result.
-With reduced motion enabled, labels stay still and the steps open and close immediately.
+With reduced motion enabled, labels and previews stay still and the steps open and close immediately.
 
 Expand an activity to see its calls in order and the status of each call
 (success, failure, running or awaiting confirmation). A globe marks a web search.
@@ -123,8 +124,9 @@ read. Look for a text snippet for targeted extraction, a picture for image
 analysis and a pencil for file creation or editing. Select a call to see its
 request, result and execution time when available.
 
-If the activity has recorded reasoning, expand it and select **View reasoning**
-above the calls. The panel shows the reasoning in order alongside the tools
+After the reply, open **Work steps** and expand an activity. If it has
+recorded reasoning, select **View reasoning** above the calls.
+The panel shows the reasoning in order alongside the tools
 and their outcomes. **Hide restatements** shortens leading passages that
 repeat earlier sentences. Copying follows the displayed text. The original
 history stays intact.

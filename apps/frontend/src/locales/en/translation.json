@@ -6920,7 +6920,7 @@
         },
         "trace": {
           "title": "How the agent worked",
-          "body": "Expand Work steps to revisit activities and progress updates. Open an activity to see the calls, their outcomes and the View reasoning link. If reasoning was the only activity, select its preview above the answer to read the details in the right-hand panel."
+          "body": "While work is in progress, select the reasoning preview to open the right-hand panel. After the reply, expand Work steps and open an activity to see the calls, their outcomes and View reasoning when available. If reasoning was the only activity, the preview stays above the answer."
         },
         "title": {
           "title": "Rename the conversation",

@@ -5,7 +5,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
-import { toThreadMessages } from "@rework/components/pages/ManagedChatPage/toThreadMessages";
+import {
+  pendingToolsByExchange,
+  reconstructPendingHitls,
+  toThreadMessages,
+} from "@rework/components/pages/ManagedChatPage/toThreadMessages";
 import type { ContentPreparation } from "@rework/types/thread";
 import {
   groupWorkSteps,
@@ -96,6 +100,7 @@ async function render(
   preparingContent?: ContentPreparation,
 ) {
   const rows = toThreadMessages(messages, streaming, undefined, [], undefined, preparingContent);
+  const pending = pendingToolsByExchange(null, reconstructPendingHitls(messages));
   await act(async () =>
     root.render(
       <TraceDrawerProvider value={{ openTrace }}>
@@ -103,6 +108,7 @@ async function render(
           <WorkStepsGroup
             key={group.id}
             rows={group.rows}
+            pendingToolCallIds={pending.get(group.id)}
             searchMatch={
               searchMatchProgressRank === undefined
                 ? undefined
@@ -120,6 +126,7 @@ async function render(
                   isStreaming={turn.isStreaming}
                   streamPhase={turn.streamPhase}
                   workDisclosure={workDisclosure}
+                  pendingToolCallIds={pending.get(group.id)}
                   isIntermediateReply={turn.isIntermediateReply}
                   searchMatch={
                     searchMatchProgressRank !== undefined && turn.historyRanks?.includes(searchMatchProgressRank)
@@ -151,6 +158,8 @@ async function render(
 }
 
 const headers = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-tour="chat-trace"]')];
+const reasoningActions = () =>
+  host.querySelectorAll<HTMLButtonElement>('button[aria-label="rework.chatTrace.openActivityReasoning"]');
 const workToggles = () => [...host.querySelectorAll<HTMLButtonElement>('button[data-tour="chat-work-steps"]')];
 const visibleProse = () =>
   progressRows()
@@ -392,11 +401,8 @@ describe("assistant progress messages", () => {
     await act(async () => runningHeader.click());
     expect(host.querySelector('[data-trace-entry-key="thought:detail"]')).toBe(preview);
     expect(toolRow("second")!.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const links = host.querySelectorAll<HTMLButtonElement>(
-      'button[aria-label="rework.chatTrace.openActivityReasoning"]',
-    );
-    expect(links).toHaveLength(2);
-    await act(async () => links[1].click());
+    expect(reasoningActions()).toHaveLength(0);
+    await act(async () => preview.click());
     expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: nextThought });
     expect(toolRow("first")).not.toBeNull();
     expect(host.querySelector('[data-trace-entry-key="tool:second"]')).not.toBeNull();
@@ -417,6 +423,7 @@ describe("assistant progress messages", () => {
     expect(headers()).toHaveLength(3);
     expect(host.querySelector('[class*="activityLetter"]')).toBeNull();
     expect(workToggles()).toHaveLength(0);
+    expect(reasoningActions()).toHaveLength(0);
     runningHeader.focus();
     await render(messages, false);
     const [work] = workToggles();
@@ -429,6 +436,10 @@ describe("assistant progress messages", () => {
     expect(progressRows()[1].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstHeader.getAttribute("aria-expanded")).toBe("true");
     expect(runningHeader.getAttribute("aria-expanded")).toBe("true");
+    const links = reasoningActions();
+    expect(links).toHaveLength(2);
+    await act(async () => links[1].click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: nextThought });
     await act(async () => work.click());
     await render(messages, false, progress2.rank);
     expect(work.getAttribute("aria-expanded")).toBe("true");
@@ -437,6 +448,31 @@ describe("assistant progress messages", () => {
     expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText, "Final reply."]);
     expect(host.querySelector("[data-chat-search-match]")?.textContent).toBe(secondText);
     expect(host.querySelector('[class*="activityLetter"]')).toBeNull();
+  });
+
+  it("waits for the whole exchange before offering reasoning above calls made before a clarification", async () => {
+    const earlier = thought(1, "original", "Check the notes.");
+    const messages = [
+      user,
+      earlier,
+      call(2, "read"),
+      result(3, "read"),
+      message(4, {
+        role: "user",
+        parts: [{ type: "text", text: "Focus on October" }],
+        metadata: { extras: { steered_message_id: "steer-1", steering_state: "delivered" } },
+      }),
+      thought(5, "clarified", "Check October."),
+    ];
+    await render(messages, true);
+    await act(async () => headers()[0].click());
+    expect(toolRow("read")).not.toBeNull();
+    expect(reasoningActions()).toHaveLength(0);
+    expect(host.querySelector('[data-trace-entry-key="thought:clarified"]')).not.toBeNull();
+    await render([...messages, message(6, { parts: [{ type: "text", text: "October notes." }] })], false);
+    await act(async () => workToggles()[0].click());
+    await act(async () => reasoningActions()[0].click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: earlier });
   });
 
   it("folds each user-delimited segment independently once the exchange completes", async () => {
@@ -623,6 +659,32 @@ describe("assistant progress messages", () => {
     );
     expect(workToggles()).toHaveLength(0);
     expect(visibleProse()).toEqual(["Final reply."]);
+  });
+
+  it("keeps one static, clickable preview during a review without an associated tool call", async () => {
+    const detail = thought(3, "review", "Verify the uploaded notes.");
+    const review = message(4, {
+      role: "system",
+      channel: "hitl_request",
+      parts: [
+        {
+          type: "hitl_request",
+          stage: "assist_review",
+          title: "Review",
+          question: "Keep these notes?",
+          choices: [{ id: "proceed", label: "Proceed" }],
+          interrupt_id: "review",
+        },
+      ],
+    });
+    await render([user, call(1, "read"), result(2, "read"), detail, review], false);
+    await act(async () => headers()[0].click());
+    expect(reasoningActions()).toHaveLength(0);
+    const previews = host.querySelectorAll<HTMLButtonElement>('[data-trace-entry-key^="thought:"]');
+    expect(previews).toHaveLength(1);
+    expect(previews[0].querySelector('[class*="previewWave"]')).toBeNull();
+    await act(async () => previews[0].click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: detail });
   });
 
   function savedApproval() {

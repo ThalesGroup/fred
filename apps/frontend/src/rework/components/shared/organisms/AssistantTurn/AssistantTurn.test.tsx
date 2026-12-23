@@ -110,7 +110,14 @@ it("omits a work region when its raw trace was replaced by a separate policy not
       sources={[]}
       uiParts={[]}
       isStreaming={false}
-      workDisclosure={{ hasWork: true, foldable: false, collapsed: false, toggleId: "work", contentId: "content" }}
+      workDisclosure={{
+        hasWork: true,
+        exchangeOpen: false,
+        foldable: false,
+        collapsed: false,
+        toggleId: "work",
+        contentId: "content",
+      }}
     />,
   );
   expect(html).toBe("");

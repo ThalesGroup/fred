@@ -23,6 +23,7 @@ const MAX_REVEAL_STAGGER_MS = 432;
 const MAX_WAVE_STAGGER_MS = 720;
 const REVEAL_DURATION_MS = 60;
 const WAVE_PASS_MS = 2200;
+export const activityWaveStyle = { "--wave-period": `${WAVE_PASS_MS}ms` } as CSSProperties;
 const FIRST_WAVE_DELAY_MS = 500;
 const REVEAL_LEVEL_DELAY_MS = 55;
 const WAVE_LEVEL_DELAY_MS = 155;
@@ -73,7 +74,7 @@ export function ToolActivityIcon({ children, ...activity }: ActivityProps & { ch
       aria-hidden="true"
       style={
         {
-          "--wave-period": `${WAVE_PASS_MS}ms`,
+          ...activityWaveStyle,
           animationDelay: `${waveAt - mountedAt - ICON_LEAD_MS}ms`,
         } as CSSProperties
       }
@@ -96,7 +97,7 @@ export const ToolActivityLabel = memo(function ToolActivityLabel({
       style={
         {
           "--reveal-duration": `${REVEAL_DURATION_MS}ms`,
-          "--wave-period": `${WAVE_PASS_MS}ms`,
+          ...activityWaveStyle,
         } as CSSProperties
       }
     >
