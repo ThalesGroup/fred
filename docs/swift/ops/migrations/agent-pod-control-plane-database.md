@@ -34,12 +34,19 @@ Deploy Fred normally. To activate for an agent pod:
 
 1. Create or keep the pod's database on the Control Plane PostgreSQL server.
    A database on another server must first be moved there (dump and restore).
-2. In the Control Plane database, grant the pod's role: `CONNECT` and schema
-   `USAGE`; `SELECT` on `alembic_version_control_plane`, `users`,
-   `teammetadata`, `platform_access_settings`, `platform_access_users`,
-   `platform_access_links`, `platform_access_link_joiners` and
-   `platform_access_pending_emails`; `INSERT, UPDATE` on `users`; `INSERT` on
-   `platform_access_users`; `DELETE` on `platform_access_pending_emails`.
+2. Grant the pod's role `CONNECT` on the Control Plane database and `USAGE`
+   on the schema. Grant the following table and column privileges there.
+   Limit reads on the link tables to the listed columns to keep reusable
+   link tokens private.
+
+   - `SELECT` on `alembic_version_control_plane`, `users`, `teammetadata`,
+     `platform_access_settings`, `platform_access_users` and
+     `platform_access_pending_emails`.
+   - `SELECT (id, team_id, kind)` on `platform_access_links` and
+     `SELECT (link_id, user_id, deleted_at)` on `platform_access_link_joiners`.
+   - `INSERT, UPDATE` on `users`, `INSERT` on `platform_access_users` and
+     `DELETE` on `platform_access_pending_emails`.
+
 3. Run `python -m fred_runtime migrate` against the pod's own database.
 4. Set `storage.control_plane_database` and restart the pod.
 
@@ -49,9 +56,9 @@ Each replica opens a second pool sized like `storage.postgres`; check
 ## Validation
 
 The pod starts without `[SCHEMA] platform-access` errors. An admitted user can
-chat with its agents, and a user removed from the platform receives
-`403 platform_access_denied`. Conversation history is written to the pod's own
-database.
+chat with its agents and conversation history is written to the pod's own
+database. If platform access filtering is enabled, verify that an authenticated
+user with no admission source receives `403 platform_access_denied`.
 
 ## Rollback
 

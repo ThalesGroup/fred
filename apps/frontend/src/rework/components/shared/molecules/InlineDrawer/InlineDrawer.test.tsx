@@ -4,7 +4,9 @@
 
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
+import { Tooltip } from "../../atoms/Tooltip/Tooltip";
+import Select from "../Select/Select";
 import { InlineDrawer } from "./InlineDrawer";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -115,6 +117,42 @@ it("omits an opted-in collapsed launcher and lets the host reclaim focus", () =>
   expect(document.activeElement).toBe(opener);
   act(() => root.unmount());
   parent.remove();
+});
+
+it.each(["listbox", "tooltip"])("dismisses the %s before the drawer on Escape", (role) => {
+  const parent = document.createElement("div");
+  document.body.appendChild(parent);
+  const root = createRoot(parent);
+  onTestFinished(() => {
+    act(() => root.unmount());
+    parent.remove();
+  });
+  const onClose = vi.fn();
+  act(() =>
+    root.render(
+      <InlineDrawer open title="Edit" onClose={onClose}>
+        <Select size="medium" label="Choice" options={[{ key: "a", value: "a", label: "A" }]} onChange={() => {}} />
+        <Tooltip text="More information">
+          <button aria-label="Details">?</button>
+        </Tooltip>
+      </InlineDrawer>,
+    ),
+  );
+  const select = parent.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]')!;
+  const escape = () =>
+    act(() => select.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+  act(() => {
+    select.focus();
+    if (role === "listbox") select.click();
+    else parent.querySelector('[aria-label="Details"]')!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+  });
+  expect(document.querySelector(`[role="${role}"]`)).not.toBeNull();
+  escape();
+  expect(onClose).not.toHaveBeenCalled();
+  expect(document.querySelector(`[role="${role}"]`)).toBeNull();
+  expect(document.activeElement).toBe(select);
+  escape();
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 it("closes the overlay before the push panel that opened it", () => {

@@ -1,3 +1,23 @@
+**v3.24.0** - 2026-12-23
+
+- **Summary**
+
+  Follow your agent's work in order, even when several tools run at once. Start a new chat with the previous conversation's preview closed.
+
+- **Improvements**
+
+  - See when your agent is still thinking and spot file preparation in the expanded activity list (#4014)
+
+- **Bug Fixes**
+
+  - See each tool above the progress update that followed it, even when its result arrives later (#4014)
+  - Keep file and reasoning previews in the conversation where you opened them (#4014)
+  - Press Escape to dismiss a list or tooltip without closing the side panel or interrupting a guided tour (#4018)
+
+- **Deployment note**
+
+  A normal Helm upgrade may restart pods. Check your metrics targets afterwards. The operator guide covers the optional setup for agents that store their history in a separate database.
+
 **v3.23.0** - 2026-12-22
 
 - **Summary**

@@ -201,8 +201,9 @@ export const Tooltip = ({
       setIsHovering(false);
       setIsKeyboardFocused(false);
     };
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
+    // Hover need not move focus. Listen on body so Escape stops before a drawer on document.
+    document.body.addEventListener("keydown", dismiss);
+    return () => document.body.removeEventListener("keydown", dismiss);
   }, [visible]);
 
   // Leaving the window does not produce a mouseleave: alt-tab away while

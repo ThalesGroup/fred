@@ -122,7 +122,9 @@ To brand the frontend without rebuilding it, see
 
 The Fred API and ingestion-worker exporters bind to `0.0.0.0` in the chart.
 A collector with network access can scrape the pod IP and exporter port
-directly. Enable a metrics Service only if your collector needs one.
+directly. Configure pod discovery in your collector or provide a separate
+scrape configuration. Setting `metricsService.enabled` alone does not create
+a metrics Service or ServiceMonitor for these exporters.
 
 ## Configuration rollouts
 

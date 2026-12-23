@@ -117,8 +117,9 @@ describe("TaskIndicator", () => {
       act(focusIn);
       expect(panel()).not.toBeNull();
       expect(document.activeElement).toBe(button);
-      act(() => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+      act(() => button.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
       expect(panel()).toBeNull();
+      expect(document.activeElement).toBe(button);
 
       act(focusIn);
       expect(panel()).not.toBeNull();

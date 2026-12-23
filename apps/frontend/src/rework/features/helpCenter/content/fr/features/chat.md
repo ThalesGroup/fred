@@ -144,6 +144,10 @@ dans l'ordre, avec les outils associés et leur état. **Masquer les reformulati
 raccourcit les débuts de blocs qui répètent des phrases déjà affichées.
 La copie reprend le texte affiché. L'historique reste intact.
 
+À l'étape du parcours guidé qui présente l'activité de l'agent, vous pouvez
+consulter le panneau de raisonnement et le fermer avec **Échap** sans quitter
+l'étape. Si une infobulle est visible, **Échap** ferme d'abord l'infobulle.
+
 Quand la réponse cite des pages web, dépliez **Sources** juste sous la réponse
 pour accéder aux liens. Les sources documentaires apparaissent ensuite, puis
 les éventuels fichiers générés.
