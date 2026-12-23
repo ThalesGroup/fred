@@ -149,10 +149,20 @@ every PR description. In a stack, describe each PR's own decisions and link
 its prerequisites. Update the notes when review changes a decision.
 
 - Explain each architectural choice and the constraint or trade-off behind it.
-- Identify the behavior and contracts Weaver must preserve, including relevant
-  failure cases. Distinguish these from Swift-specific implementation details.
-- Point to relevant code and tests or steps to verify parity.
-  Flag open questions and assumptions about Weaver that remain unverified.
+- Aim for the closest possible feature parity with Swift. Describe what users
+  see and can do, including ordering, state transitions and failure cases.
+  Identify contracts Weaver must preserve and distinguish these requirements
+  from Swift-specific implementation choices.
+- For UI changes, record the visual details that matter for parity, such as
+  hierarchy, indentation, alignment, spacing, theme tokens, icons, animation
+  timing and the behavior of expanded, collapsed and loading states.
+- Give the next contributor or coding agent a map from each behavior to the
+  relevant Swift files and symbols, including styles and tests. Link to the
+  reviewed revision where useful. Identify Weaver equivalents when verified,
+  flag gaps and explain any intentional differences.
+- Include concrete scenarios and expected results for checking parity. If the
+  detailed guide lives in a PR comment, link it from this section and keep
+  both current through the final review.
 
 If the PR has no architectural or porting impact, one sentence explaining why
 is enough. Link to existing design docs for durable rationale. Once both
