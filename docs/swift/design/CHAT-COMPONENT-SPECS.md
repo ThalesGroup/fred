@@ -386,8 +386,8 @@ Container organism that groups all output for one assistant exchange.
 ### 4.2 Vertical stack
 
 The assistant turn fills the centered conversation lane. Confirmed progress
-prose precedes the activity it closes, followed by any subsequent activities
-before the final answer and source cards. The conversation lane
+prose follows the activity it closes. Later activities appear below that
+message, before the final answer and source cards. The conversation lane
 owns its maximum width and reflows when a push panel opens.
 
 ### 4.3 Activity partition

@@ -141,7 +141,7 @@ export function ThoughtTrace({
   const running = replaySummary?.running ?? (!done || hasRunningCalls);
   const showLiveActivity = activityMode && activeTurn && running && !awaitingConfirmation;
   const preparing = showLiveActivity && !hasRunningCalls && !pendingToolCallIds?.length ? preparingContent : undefined;
-  const liveRun = showLiveActivity && !preparing ? toolRuns?.header : undefined;
+  const liveRun = showLiveActivity && (!preparing || replyTextVisible) ? toolRuns?.header : undefined;
   const animateActivity =
     showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
@@ -243,20 +243,16 @@ export function ThoughtTrace({
     );
   };
 
-  const liveRunId = liveRun ? toolCallId(liveRun.firstCall) : undefined;
-  const liveIcon = liveRun ? (
-    <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} />
-  ) : (
-    <ToolActionIcon type="edit" />
-  );
   const completedTools =
     activityMode &&
     !running &&
     !awaitingConfirmation &&
     activityEntries.some((entry) => entry.kind === "combo" || skillLoadOf(entry.message));
-  const renderLiveTool = (text: string, depth: 0 | 1) => {
-    const motion = { label: text, runStartedAt: liveRun?.firstCall.timestamp ?? preparing?.startedAt, depth };
-    const animate = animateActivity || depth === 1;
+  const renderLiveTool = (text: string, depth: 0 | 1, run?: typeof liveRun) => {
+    const liveRunId = run ? toolCallId(run.firstCall) : undefined;
+    const liveIcon = run ? <ToolTraceIcon entry={{ kind: "combo", call: run.call }} /> : <ToolActionIcon type="edit" />;
+    const motion = { label: text, runStartedAt: run?.firstCall.timestamp ?? preparing?.startedAt, depth };
+    const animate = !run || animateActivity;
     return (
       <span key={liveRunId ?? text} className={styles.liveTool} data-tool-run-id={liveRunId}>
         <span className={standalonePreparation ? styles.leadingIcon : styles.toolIcon}>
@@ -274,7 +270,7 @@ export function ThoughtTrace({
   };
   const summaryText =
     liveRun || headerPreparation ? (
-      renderLiveTool(label, 0)
+      renderLiveTool(label, 0, liveRun)
     ) : animateActivity ? (
       <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
     ) : (

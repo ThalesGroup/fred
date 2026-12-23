@@ -183,6 +183,8 @@ describe("assistant progress messages", () => {
     const messages = [...previous, provisional(text)];
     await render(messages, true);
     const activity = headers()[0];
+    const readLabel = activity.querySelector('[data-tool-run-id="read"]');
+    expect(readLabel).not.toBeNull();
     await act(async () => activity.click());
     const details = document.getElementById(activity.getAttribute("aria-controls")!)!;
     await act(async () => vi.advanceTimersByTime(1499));
@@ -195,6 +197,9 @@ describe("assistant progress messages", () => {
     expect(progressRows()[0].nextElementSibling).toBe(waiting);
     expect(statusLabels().filter((label) => label === "rework.chatTrace.preparingFormat")).toHaveLength(1);
     expect(details.lastElementChild?.textContent).toBe("rework.chatTrace.preparingFormat");
+    expect(details.lastElementChild?.querySelector("[data-tool-run-id]")).toBeNull();
+    expect(activity.querySelector('[data-tool-run-id="read"]')).toBe(readLabel);
+    expect(activity.querySelector('[class*="activityLetter"]')).toBeNull();
     expect(activity.textContent).not.toContain("rework.chatTrace.preparingFormat");
     expect(waiting.querySelector("svg")).not.toBeNull();
     expect(headers()).toHaveLength(1);
