@@ -54,9 +54,10 @@ make docker-build IMAGE_FULL=monitor:dev
 ```
 
 The image builds from the repository root, runs as a non-root user and is published
-with the other Fred images: `v5-dev` for Weaver pushes, versioned tags for releases. `make run` requires exported variables;
-it does not load a `.env` file. No running Fred deployment is modified by these
-commands except when you explicitly run the resulting application yourself.
+with the other Fred images under `v5-dev` for manual Weaver builds and versioned
+tags for releases. `make run` requires exported variables and does not load a
+`.env` file. No running Fred deployment is modified by these commands except when
+you explicitly run the resulting application yourself.
 
 ## Kubernetes snapshot
 

@@ -13,11 +13,11 @@ The existing Docker workflows publish every image marked `publish: true` in
 | Git event | Image tag |
 | --- | --- |
 | Push to `swift` | `swift-dev` |
-| Push to `weaver` (major version 5) | `v5-dev` |
+| Manual **Build and Push Docker Images** on `weaver` | `v5-dev` |
 | Push `code/vX.Y.Z` | `vX.Y.Z` and `latest` |
 | Push `code/vX.Y.Z-alpha.N` (or another prerelease) | `vX.Y.Z-alpha.N` only |
 
-For example, a `weaver` branch push publishes
+For example, running **Build and Push Docker Images** on `weaver` publishes
 `ghcr.io/thalesgroup/fred-agent/control-plane-backend:v5-dev`.
 The v5 set includes `monitor`, alongside the core application images and the optional
 PyMuPDF ingestion worker. Image repositories keep the component name; the development tag identifies the
@@ -35,10 +35,40 @@ share `latest`. Preproduction and production pin an exact release version;
 development platforms can follow the v5 development charts. The environment selects a version,
 and is not part of the image tag. Prereleases do not update `latest`.
 
+## Manual Weaver CI
+
+PRs targeting `weaver`, pushes and merges into `weaver` do not start these workflows.
+Open **Actions**, select a workflow, click **Run workflow** and choose the branch.
+Each run is independent. GitHub reads the forms from the default branch (`swift`)
+and executes the workflow from the selected branch, which must contain these changes.
+
+For a PR, select its **source branch** in the repository. Checks run on the selected
+commit. Change detection compares it with the common ancestor of `weaver` and the
+source branch. Update the branch first to include the latest changes from Weaver.
+
+| Workflow | Manual selection |
+| --- | --- |
+| Check Config JSON Schemas | All schemas, applications, Control Plane, chart or architecture |
+| Check Alembic Migrations | All migration checks, heads, SQLite or PostgreSQL |
+| Check migration notes | Validate the PR changes and migration notes |
+| Check pending request | All affected tests and quality checks or one affected check and its prerequisites |
+| Check docker images | Build affected images without pushing. Uncheck Trivy to skip the scan. Selecting `weaver` builds all images. |
+
+For a development publication, select **weaver** for both runs.
+
+1. Run **Build and Push Docker Images**. It publishes the images and retains their digests for seven days.
+2. When you want to publish the charts, run **Package and push Helm Charts**.
+   It uses the latest successful manual Docker publication for that same Weaver
+   commit. If the branch has advanced or the artifacts have expired, build the
+   images again before publishing the charts.
+
+Required checks in branch protection can still block a merge until run.
+Git release tags keep their automatic publication workflows.
+
 ## Development charts
 
-After all images from a `weaver` push succeed, the same workflow publishes `fred`,
-`agent-pod` and `knowledge-base` to `ghcr.io/thalesgroup/fred-helm`, with version
+The manual Helm workflow publishes `fred`, `agent-pod` and `knowledge-base` to
+`ghcr.io/thalesgroup/fred-helm` using version
 `5.0.0-dev.<GitHub-run-id>.<attempt>`. The Fred chart pins every built-in workload,
 worker, init container and migration hook to that build's image digest, including
 monitor. It also includes `files/image-digests.json` for all published variants and
@@ -47,11 +77,11 @@ A failed image build publishes no dev chart; a failed chart job can be retried w
 a new attempt number. Dev charts are not tagged GitHub releases and have no attached
 operator release report; the paired `code/v*` / `chart/v*` release workflow is unchanged.
 
-The deployment factory follows the latest numbered dev chart with the existing
-`make k3d-app FRED=weaver APP=fred` command. It uses the Helm version range
+The deployment factory selects the highest dev chart version with
+`make k3d-app FRED=weaver APP=fred`. It uses the Helm version range
 `>=5.0.0-dev.0 <5.0.0-dev.zzz`; alpha, RC and stable releases are excluded.
-Use `RELEASE=<exact-chart-version>` to repeat a build. Publication does not redeploy
-a platform: run the deployment command again to consume the new chart and images.
+Use `RELEASE=<exact-chart-version>` to deploy a specific chart version.
+Publishing a chart does not trigger a deployment.
 Weaver supports fresh installations only; a chart update does not provide a data
 upgrade path from an incompatible development schema.
 
