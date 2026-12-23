@@ -583,10 +583,13 @@ the observation becomes `not_observed` at the new revision.
 The single adapter requires HTTP 200 and `{ "data": [{ "id": "exact-id" }] }`.
 IDs are unique, nonblank, without outer whitespace/control characters, at most
 256 UTF-8 bytes, and are never normalized. Requests take at most five seconds,
-read at most one MiB and never follow redirects. The only supported envelope keys
-besides `data` are `object: "list"`, `complete: true`, and
-`has_more`/`partial`/`truncated: false`. Unknown envelope fields, pagination links,
-ranges, truncation and unsupported pagination markers cannot replace a snapshot.
+read at most one MiB and never follow redirects. The adapter ignores additional
+envelope metadata and validates the fields that signal completeness. It accepts
+`object: "list"`, `complete: true`, and `has_more`/`partial`/`truncated: false`.
+OpenAI's `first_id` and `last_id` require `has_more: false`. OpenRouter's
+`links: { "next": null }` requires a `total_count` equal to the number of returned
+models. A continuation, unverified pagination, range or truncation prevents
+publication and preserves the previous snapshot.
 Non-identity content encodings are refused. A 200 response alone does not prove
 completeness: `complete_inventory_guaranteed: false` always yields `incomplete`.
 Silent provider truncation remains undetectable; platform approval must establish
