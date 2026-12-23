@@ -1,5 +1,10 @@
 # UI changelog
 
+## 0.1.1-alpha.1
+
+Review: approved
+Changes: Refresh the shared components, including InlineDrawer keyboard handling so Escape closes the topmost overlay first. The package now declares Node.js `>=24.21.0 <25`.
+
 ## 0.1.1-alpha.0
 
 Review: approved
