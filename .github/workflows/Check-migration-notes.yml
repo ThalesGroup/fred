@@ -1,9 +1,12 @@
 name: Check migration notes
 
 on:
+  workflow_dispatch:
   pull_request:
+    branches-ignore: [weaver]
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
+    branches-ignore: [weaver]
     types: [checks_requested]
 
 permissions:
@@ -38,5 +41,5 @@ jobs:
         run: make libs-version-tests publish-libs-tests
       - name: Validate PR declaration
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || 'refs/remotes/origin/weaver' }}
         run: uv run --project libs/fred-pod --locked --no-dev python scripts/migration_guides.py check-pr --base "$BASE_SHA"

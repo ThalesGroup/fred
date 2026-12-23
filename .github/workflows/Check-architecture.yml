@@ -1,33 +1,30 @@
 name: Check Weaver model architecture
 
 on:
-  push:
-    branches: [weaver]
-  pull_request:
-    branches: [weaver]
-    paths:
-      - 'docs/architecture/**'
-      - 'apps/control-plane/**'
-      - 'apps/fred-agents/config/schema/**'
-      - 'apps/frontend/src/**'
-      - 'libs/fred-rust-sdk/**'
-      - 'libs/fred-rust-agent/**'
-      - 'libs/fred-wiki/**'
-      - 'libs/fred-sdk/**'
-      - 'libs/fred-runtime/**'
-      - 'deploy/postgres/**'
-      - 'deploy/charts/**'
-      - 'Cargo.toml'
-      - 'Cargo.lock'
-      - 'scripts/makefiles/rust-*.mk'
-      - '.github/workflows/Check-architecture.yml'
+  workflow_call:
+  # push:
+  #   branches: [weaver]
+  # pull_request:
+  #   branches: [weaver]
+  #   paths:
+  #     - 'docs/architecture/**'
+  #     - 'apps/control-plane/**'
+  #     - 'apps/fred-agents/config/schema/**'
+  #     - 'apps/frontend/src/**'
+  #     - 'libs/fred-rust-sdk/**'
+  #     - 'libs/fred-rust-agent/**'
+  #     - 'libs/fred-wiki/**'
+  #     - 'libs/fred-sdk/**'
+  #     - 'libs/fred-runtime/**'
+  #     - 'deploy/postgres/**'
+  #     - 'deploy/charts/**'
+  #     - 'Cargo.toml'
+  #     - 'Cargo.lock'
+  #     - 'scripts/makefiles/rust-*.mk'
+  #     - '.github/workflows/Check-architecture.yml'
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   model-reference:

@@ -12,6 +12,10 @@ on:
         description: "Push to the registry. Build-only (no login, no credentials) when false."
         type: boolean
         default: false
+      trivy:
+        description: Scan the images built for a check.
+        type: boolean
+        default: false
 
 env:
   REGISTRY: ghcr.io
@@ -27,7 +31,7 @@ jobs:
       frontend_scan: ${{ steps.matrix.outputs.frontend_scan }}
 
     steps:
-      # Full history only for a pull-request check: selection diffs against the
+      # Checks need full history to compare the selected branch with its
       # merge base. fetch-depth 0 is falsy, hence the order of the expression.
       - name: Check out the repo
         uses: actions/checkout@v5
@@ -82,8 +86,12 @@ jobs:
         id: matrix
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: python3 scripts/select_docker_images.py --publish ${{ inputs.publish }} --base "$BASE_SHA" --head "$HEAD_SHA"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/weaver ]]; then
+            BASE_SHA=$(git merge-base refs/remotes/origin/weaver "$GITHUB_SHA")
+          fi
+          python3 scripts/select_docker_images.py --publish ${{ inputs.publish }} --base "$BASE_SHA" --head "$HEAD_SHA"
 
   build:
     name: ${{ inputs.publish && 'Push' || 'Build' }} ${{ matrix.name }}
@@ -149,7 +157,7 @@ jobs:
             ${{ matrix.name == 'frontend' && format('NODE_VERSION={0}', steps.node.outputs.version) || '' }}
           secret-files: ${{ contains(matrix.build_args, 'UBUNTU_APT_AZURE_HTTPS=1') && 'ubuntu-apt-ca=/etc/ssl/certs/ca-certificates.crt' || '' }}
           push: ${{ inputs.publish }}
-          outputs: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'type=oci,tar=false,dest=/tmp/tag-image' || (github.event_name == 'pull_request' && !inputs.publish && matrix.scan && 'type=docker,dest=/tmp/pr-image.tar' || '') }}
+          outputs: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'type=oci,tar=false,dest=/tmp/tag-image' || (!inputs.publish && ((inputs.trivy && matrix.scan) || startsWith(matrix.name, 'knowledge-flow-worker')) && 'type=docker,dest=/tmp/pr-image.tar' || '') }}
           # OCI supports the image index carrying provenance attestations.
           provenance: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'mode=max' || '' }}
           tags: ${{ inputs.publish && steps.meta.outputs.tags || format('fred-pr/{0}:scan', matrix.name) }}
@@ -218,14 +226,14 @@ jobs:
           retention-days: 90
 
       - name: Set up uv for PDF corpus generation
-        if: ${{ github.event_name == 'pull_request' && !inputs.publish && startsWith(matrix.name, 'knowledge-flow-worker') }}
+        if: ${{ !inputs.publish && startsWith(matrix.name, 'knowledge-flow-worker') }}
         uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.5"
 
       - name: Verify PDF image inventory and real processors
         timeout-minutes: 15
-        if: ${{ github.event_name == 'pull_request' && !inputs.publish && startsWith(matrix.name, 'knowledge-flow-worker') }}
+        if: ${{ !inputs.publish && startsWith(matrix.name, 'knowledge-flow-worker') }}
         env:
           IMAGE_NAME: ${{ matrix.name }}
         run: |
@@ -242,7 +250,7 @@ jobs:
           docker run --rm --entrypoint python -v "$PWD/developer_tools/benchmarks:/checks:ro" -v /tmp/pdf-corpus:/corpus:ro -v "$PWD/apps/knowledge-flow-worker/config:/config:ro" "$image" /checks/pdf_image_smoke.py /corpus "${option[@]}" > /tmp/pdf-evidence/processors.json 2> /tmp/pdf-evidence/processors.log
 
       - name: Retain PDF image evidence
-        if: ${{ always() && github.event_name == 'pull_request' && !inputs.publish && startsWith(matrix.name, 'knowledge-flow-worker') }}
+        if: ${{ always() && !inputs.publish && startsWith(matrix.name, 'knowledge-flow-worker') }}
         uses: actions/upload-artifact@v4
         with:
           name: pdf-evidence-${{ matrix.name }}
@@ -250,7 +258,7 @@ jobs:
           retention-days: 14
 
       - name: Upload built image for scanning
-        if: ${{ github.event_name == 'pull_request' && !inputs.publish && matrix.scan }}
+        if: ${{ !inputs.publish && inputs.trivy && matrix.scan }}
         uses: actions/upload-artifact@v4
         with:
           name: scan-image-${{ matrix.name }}
@@ -261,7 +269,7 @@ jobs:
 
   trivy:
     name: Scan Trivy / ${{ matrix.name }}
-    if: ${{ github.event_name == 'pull_request' && !inputs.publish && needs.resolve.outputs.scan_matrix != '[]' }}
+    if: ${{ !inputs.publish && inputs.trivy && needs.resolve.outputs.scan_matrix != '[]' }}
     needs: [resolve, build]
     runs-on: ubuntu-latest
 
@@ -361,7 +369,7 @@ jobs:
 
   trivy-frontend-dependencies:
     name: Scan Trivy / frontend dependencies
-    if: ${{ github.event_name == 'pull_request' && !inputs.publish && needs.resolve.outputs.frontend_scan == 'true' }}
+    if: ${{ !inputs.publish && inputs.trivy && needs.resolve.outputs.frontend_scan == 'true' }}
     needs: [resolve, build]
     runs-on: ubuntu-latest
 
