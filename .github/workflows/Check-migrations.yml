@@ -1,17 +1,28 @@
 name: Check Alembic Migrations
 
 on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Weaver migration check
+        type: choice
+        default: all
+        options:
+          - all
+          - heads
+          - sqlite
+          - postgres
   push:
     branches:
       - main
       - swift
-      - weaver
+      # - weaver
       - develop
   pull_request:
     branches:
       - main
       - swift
-      - weaver
+      # - weaver
       - develop
     # Pull requests only: a base-branch push still checks every Alembic tree.
     paths:
@@ -30,7 +41,7 @@ on:
 # run it interrupts. A base-branch commit groups by sha instead: it keeps its own
 # run and its own verdict, and never waits behind the commit before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ inputs.check }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least-privilege GITHUB_TOKEN: these jobs only check out the repo and run
@@ -43,6 +54,7 @@ env:
 
 jobs:
   check-migrations-heads:
+    if: github.event_name != 'workflow_dispatch' || inputs.check == 'all' || inputs.check == 'heads'
     runs-on: ubuntu-latest
 
     steps:
@@ -88,6 +100,7 @@ jobs:
         run: make db-check-combined-heads
 
   check-migrations-sqlite:
+    if: github.event_name != 'workflow_dispatch' || inputs.check == 'all' || inputs.check == 'sqlite'
     runs-on: ubuntu-latest
 
     steps:
@@ -133,6 +146,7 @@ jobs:
         run: make db-check-combined-sqlite
 
   check-migrations-postgres:
+    if: github.event_name != 'workflow_dispatch' || inputs.check == 'all' || inputs.check == 'postgres'
     runs-on: ubuntu-latest
 
     steps:

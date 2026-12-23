@@ -1,16 +1,28 @@
 name: Check Config JSON Schemas
 
 on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Weaver check to run on the selected branch
+        type: choice
+        default: schemas
+        options:
+          - schemas
+          - applications
+          - control-plane
+          - chart
+          - architecture
   push:
     branches:
       - main
       - swift
-      - weaver
+      # - weaver
   pull_request:
     branches:
       - main
       - swift
-      - weaver
+      # - weaver
     # Pull requests only: a base-branch push still checks every schema.
     paths:
       - 'apps/knowledge-flow-backend/**'
@@ -30,14 +42,20 @@ on:
 # run it interrupts. A base-branch commit groups by sha instead: it keeps its own
 # run and its own verdict, and never waits behind the commit before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ inputs.check }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
+  # Only Weaver has Check-architecture.yml. Use this existing form on the default branch.
+  architecture:
+    if: inputs.check == 'architecture'
+    uses: ./.github/workflows/Check-architecture.yml
+
   check-config:
+    if: github.event_name != 'workflow_dispatch' || inputs.check == 'schemas' || inputs.check == 'applications'
     name: "${{ matrix.app }}"
     runs-on: ubuntu-latest
     env:
@@ -74,6 +92,7 @@ jobs:
         working-directory: ${{ matrix.dir }}
 
   check-control-plane-config:
+    if: github.event_name != 'workflow_dispatch' || inputs.check == 'schemas' || inputs.check == 'control-plane'
     name: "control-plane configuration schema"
     runs-on: ubuntu-latest
     container: rust:1.99.0-slim-trixie
@@ -89,6 +108,9 @@ jobs:
     name: "Helm chart values schema"
     runs-on: ubuntu-latest
     needs: [check-config, check-control-plane-config]
+    if: >-
+      !cancelled() && (inputs.check == 'chart' ||
+      (needs.check-config.result == 'success' && needs.check-control-plane-config.result == 'success'))
     steps:
       - uses: actions/checkout@v4
 

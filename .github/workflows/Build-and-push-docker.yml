@@ -1,8 +1,11 @@
 name: Build and Push Docker Images
 
 on:
+  workflow_dispatch:
   push:
-    branches: ["swift", "weaver"]
+    branches:
+      - swift
+      # - weaver
     tags: ["code/v*"]
 
 # Serialize publications of a branch's mutable dev tag without interrupting
@@ -17,7 +20,7 @@ env:
 
 jobs:
   migration-guide:
-    if: startsWith(github.ref, 'refs/tags/code/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/code/v')
     permissions:
       contents: read
     uses: ./.github/workflows/Validate-release-migration.yml
@@ -27,7 +30,11 @@ jobs:
   # runs with publish: false.
   build-and-push:
     needs: migration-guide
-    if: ${{ !cancelled() && (needs.migration-guide.result == 'success' || github.ref_type != 'tag') }}
+    if: >-
+      !cancelled() && (
+        (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/weaver') ||
+        (github.event_name == 'push' && (needs.migration-guide.result == 'success' || github.ref_type != 'tag'))
+      )
     permissions:
       contents: read
       packages: write
@@ -35,45 +42,10 @@ jobs:
     with:
       publish: true
 
-  publish-dev-charts:
-    needs: build-and-push
-    if: ${{ !cancelled() && github.ref == 'refs/heads/weaver' && needs.build-and-push.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: azure/setup-helm@v5
-        with:
-          version: v3.21.2
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: "0.13.5"
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: weaver-image-*
-          path: image-digests
-          merge-multiple: true
-      - name: Package charts with this build's image digests
-        run: |
-          uv run scripts/package_dev_charts.py --digests image-digests --revision "$GITHUB_SHA" \
-            --version "5.0.0-dev.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" --output packaged-charts
-      - name: Publish development charts
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          # Publish the platform chart last, after its companion charts exist.
-          for chart in agent-pod knowledge-base fred; do
-            helm push packaged-charts/"${chart}"-*.tgz oci://ghcr.io/thalesgroup/fred-helm
-          done
-          echo "Published charts: 5.0.0-dev.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT} (source ${GITHUB_SHA})" >> "$GITHUB_STEP_SUMMARY"
-
   create-release:
     needs: build-and-push
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/code/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/code/v')
     permissions:
       contents: write
     steps:

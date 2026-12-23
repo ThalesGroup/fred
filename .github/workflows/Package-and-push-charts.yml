@@ -1,6 +1,7 @@
 name: Package and push Helm Charts
 
 on:
+  workflow_dispatch:
   push:
     tags: [ 'chart/v*' ]
 
@@ -8,7 +9,58 @@ env:
   REGISTRY: ghcr.io
 
 jobs:
+  publish-dev-charts:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/weaver'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v5
+        with:
+          version: v3.21.2
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.5"
+      - name: Find the successful Weaver image build for this commit
+        id: images
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_id=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/Build-and-push-docker.yml/runs" \
+            -f branch=weaver -f head_sha="$GITHUB_SHA" -f event=workflow_dispatch -f status=success \
+            -f per_page=1 --jq '.workflow_runs[0].id // empty')
+          if [[ -z "$run_id" ]]; then
+            echo "::error::Run Build and Push Docker Images on weaver for $GITHUB_SHA first."
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.images.outputs.run_id }}
+          pattern: weaver-image-*
+          path: image-digests
+          merge-multiple: true
+      - name: Package charts with this build's image digests
+        run: |
+          uv run scripts/package_dev_charts.py --digests image-digests --revision "$GITHUB_SHA" \
+            --version "5.0.0-dev.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT}" --output packaged-charts
+      - name: Publish development charts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | helm registry login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Publish the platform chart last, after its companion charts exist.
+          for chart in agent-pod knowledge-base fred; do
+            helm push packaged-charts/"${chart}"-*.tgz oci://ghcr.io/thalesgroup/fred-helm
+          done
+          echo "Published charts: 5.0.0-dev.${GITHUB_RUN_ID}.${GITHUB_RUN_ATTEMPT} (source ${GITHUB_SHA})" >> "$GITHUB_STEP_SUMMARY"
+
   migration-guide:
+    if: github.event_name == 'push'
     permissions:
       contents: read
     uses: ./.github/workflows/Validate-release-migration.yml
