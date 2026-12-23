@@ -701,7 +701,19 @@ describe("Agents inherited from readable ancestor spaces", () => {
     await mount(PROJECT);
     expect(host.textContent).toContain("Saved Agent");
     expect(host.textContent).not.toContain("rework.teams.agents.noAgent");
+    expect(host.textContent).toContain("rework.teams.agents.originKind.team");
     expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(1);
+  });
+
+  it("labels the sole organization agent inherited by an empty team", async () => {
+    spaces = spaces.map((space) => ({
+      ...space,
+      kind: space.id === SPACE_A ? "organization" : space.id === PROJECT ? "team" : space.kind,
+    }));
+    rows = [structuredClone(INSTANCE)];
+    await mount(PROJECT);
+    expect(host.textContent).toContain("rework.teams.agents.originKind.organization");
+    expect(button("rework.teams.agents.originFilter.all")).toBeUndefined();
   });
 
   it("removes a team agent from the project without deleting it", async () => {

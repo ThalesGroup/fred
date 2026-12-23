@@ -154,6 +154,8 @@ async function acceptTerms(page) {
 
 // Uses the real shared screens and preferences, preserving governance state.
 async function assertAccountPages({ page, context, bearer }, owner) {
+  // Back to the app resumes the member's last visited space; platform owners return to administration.
+  const resumed = owner ? origin + "/admin/organizations" : page.url();
   const consentBefore = await get(context, bearer, "/me/onboarding");
   const spacesBefore = await get(context, bearer, "/me/spaces");
   let consentWrites = 0;
@@ -227,7 +229,7 @@ async function assertAccountPages({ page, context, bearer }, owner) {
       fullPage: true,
     });
     await page.getByRole("button", { name: path === "/release-notes" ? "Back" : "Back to app", exact: true }).click();
-    await expect(page).toHaveURL(origin + (owner ? "/admin/organizations" : "/home"));
+    await expect(page).toHaveURL(resumed);
   }
   const missingNotes = /\/release\.md$/;
   await page.route(missingNotes, (route) => route.fulfill({ status: 404, body: "" }));
@@ -236,7 +238,7 @@ async function assertAccountPages({ page, context, bearer }, owner) {
   await expect(page.getByRole("button", { name: "Copy", exact: true })).toHaveCount(0);
   await page.unroute(missingNotes);
   await page.getByRole("button", { name: "Back", exact: true }).click();
-  await expect(page).toHaveURL(origin + (owner ? "/admin/organizations" : "/home"));
+  await expect(page).toHaveURL(resumed);
   assert.deepEqual(await get(context, bearer, "/me/onboarding"), consentBefore);
   assert.deepEqual(await get(context, bearer, "/me/spaces"), spacesBefore);
   assert.equal(consentWrites, 0, "Consultation must not accept terms again");
@@ -421,7 +423,8 @@ try {
     await expect(root.page).toHaveURL(origin + "/home");
     await expect(root.page.getByRole("heading", { level: 1 })).toBeVisible();
     await spaceSwitcher(root.page).click();
-    await expect(root.page.getByRole("option", { name: "Test Organization", exact: true })).toHaveCount(0);
+    // Organization membership offers the organization like any other space.
+    await expect(root.page.getByRole("option", { name: "Test Organization", exact: true })).toBeVisible();
     await root.page.getByRole("option", { name: "Test Team", exact: true }).click();
     await expect(root.page).toHaveURL(/\/team\/[^/]+\/projects$/);
     const projectLink = root.page
@@ -535,7 +538,7 @@ try {
     assert.equal(personalCalls, 1);
     await expect(teamOwner.page).toHaveURL(origin + `/team/${personal.id}/agents`);
     await expect(switcher).toHaveAccessibleDescription("");
-    await expect(teamOwner.page.getByText("Personal space", { exact: true })).toBeVisible();
+    await expect(spaceSwitcher(teamOwner.page)).toContainText("My personal space");
     const personalMembership = (await get(teamOwner.context, teamOwner.bearer, "/me/spaces")).find(
       (s) => s.id === personal.id,
     );
@@ -555,7 +558,7 @@ try {
     await teamOwner.page.getByRole("option", { name: "My personal space", exact: true }).click();
     await expect(teamOwner.page).toHaveURL(origin + `/team/${personal.id}/agents`);
     await teamOwner.page.reload();
-    await expect(teamOwner.page.getByText("Personal space", { exact: true })).toBeVisible();
+    await expect(spaceSwitcher(teamOwner.page)).toContainText("My personal space");
     await teamOwner.page.screenshot({ path: "target/personal-space.png", fullPage: true });
     await teamOwner.page.setViewportSize({ width: 390, height: 844 });
     await expect
@@ -578,13 +581,6 @@ try {
   }
 } catch (error) {
   console.error({ pageErrors, assetFailures, unavailableServices });
-  // TEMP-DEBUG
-  let i = 0;
-  for (const ctx of browser?.contexts() ?? [])
-    for (const p of ctx.pages()) {
-      console.error("TEMP-DEBUG page", i, p.url());
-      await p.screenshot({ path: `target/debug-fail-${i++}.png`, fullPage: true }).catch(() => {});
-    }
   throw error;
 } finally {
   await browser?.close();

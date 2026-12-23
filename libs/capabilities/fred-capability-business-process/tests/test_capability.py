@@ -11,6 +11,7 @@ from fred_sdk.contracts.runtime import RuntimeServices
 from langchain.agents.middleware.types import ModelRequest, ModelResponse
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.tools import StructuredTool
 
 
 @pytest.mark.asyncio
@@ -50,7 +51,9 @@ async def test_process_authoring_contract_stays_in_tools():
 
 
 @pytest.mark.asyncio
-async def test_project_process_contract_names_activities_by_number():
+@pytest.mark.parametrize("available", [False, True])
+@pytest.mark.parametrize("as_schema", [False, True])
+async def test_project_process_contract_follows_the_offered_tools(available, as_schema):
     from fred_capability_business_process.project_process import (
         ProjectProcessCapability,
     )
@@ -66,10 +69,20 @@ async def test_project_process_contract_names_activities_by_number():
         services=RuntimeServices(),
     )
     (middleware,) = capability.middleware(context)
+
+    def read_process_state() -> str:
+        """Read the project's process."""
+        return "ok"
+
+    tool = (
+        {"name": "read_process_state"}
+        if as_schema
+        else StructuredTool.from_function(read_process_state)
+    )
     request = ModelRequest(
         model=FakeMessagesListChatModel(responses=[]),
         messages=[HumanMessage(content="File my report")],
-        tools=[],
+        tools=[tool] if available else [],
         system_message=SystemMessage(content="<tools>\nNative MCP tools\n</tools>"),
     )
     received = []
@@ -79,6 +92,11 @@ async def test_project_process_contract_names_activities_by_number():
         return ModelResponse(result=[AIMessage(content="Done")])
 
     await middleware.awrap_model_call(request, handler)
+    if not available:
+        assert received == [request]
+        assert received[0].system_prompt == request.system_prompt
+        assert "PROJECT PROCESS TOOLS" not in received[0].system_prompt
+        return
     tools = received[0].system_prompt.split("<tools>", 1)[1]
     assert '"1.2" is the second' in tools
     # Guidance lives in the element tool, read before working on an activity.

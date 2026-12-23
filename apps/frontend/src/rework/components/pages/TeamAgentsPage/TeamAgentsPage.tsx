@@ -371,9 +371,9 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
     ),
     sort,
   );
-  // The origin chip only helps when the list mixes spaces; it names the owning space's kind.
+  // Inherited agents need an origin even when no local agent exists yet.
   const originKind = (instance: ManagedAgentInstanceSummary) => {
-    if (originOptions.length < 2) return undefined;
+    if (originOptions.length < 2 && instance.space_id === space.id) return undefined;
     const owner = [space, ...parents].find((item) => item.id === instance.space_id);
     return owner
       ? {

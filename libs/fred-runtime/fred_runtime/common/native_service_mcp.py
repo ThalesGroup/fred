@@ -185,8 +185,9 @@ async def load_native_service_tools(
     tools: list[BaseTool] = []
     async with client:
         inventory = await client.list_tools_mcp(cache_mode="bypass")
+        # A bound service may have no applicable tools in this conversation.
         # This native surface is deliberately bounded and never paginated.
-        if inventory.next_cursor or not 1 <= len(inventory.tools) <= 16:
+        if inventory.next_cursor or len(inventory.tools) > 16:
             raise ManagedMcpError("mcp_inventory_limit")
         if len(inventory.model_dump_json().encode()) > 1024 * 1024:
             raise ManagedMcpError("mcp_inventory_limit")

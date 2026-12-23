@@ -33,7 +33,7 @@ Mapping to the specification
   Principles     -> permissive extraction then typing; capture before pandas destroys
   A1 inventory   -> inventory + enriched summary (tables + residuals per sheet)
   A2 load        -> data_only read, capture merges / outline / errors
-  A3 detect      -> connected components (blocks separated by empty rows/columns)
+  A3 detect      -> declared Excel tables, then connected components of remaining cells
   A4 split       -> split stacked tables
                     (full-width merged row = title + context)
   A5 strip_cols  -> remove merged label columns at the start of a table
@@ -59,7 +59,7 @@ from typing import Any, Optional, cast
 
 import numpy as np
 import pandas as pd
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, range_boundaries
 
 # Dedicated pipeline logger. It stays independent of the host application's
 # logging: no `logging.basicConfig()` (that belongs to the app, not to a library
@@ -109,6 +109,8 @@ class DetectedTable:
     status: str = "ok"
     etat: str = "non-empty"  # "empty" / "non-empty" (set in B3)
     provenance: dict = field(default_factory=dict)
+    declared_columns: Optional[list[str]] = None  # native Excel table schema
+    header_rows: int = 1
 
     @property
     def plage(self) -> str:
@@ -144,6 +146,8 @@ class CandidateBlock:
     c1: int  # last original column
     grid: np.ndarray
     local_merges: list = field(default_factory=list)
+    declared_columns: Optional[list[str]] = None
+    header_rows: int = 1
 
 
 @dataclass
@@ -401,8 +405,8 @@ class ExcelExtractor:
         # B3: removal of fully empty rows / columns.
         self.drop_empty_rows = drop_empty_rows
         self.drop_empty_cols = drop_empty_cols
-        # B3 (option): if after cleanup a table is reduced to a single column,
-        # keep it (True) or drop it (False).
+        # B3 (option): keep/drop heuristic single-column tables. Native Excel
+        # declarations are authoritative, including a one-column table.
         self.keep_single_column_tables = keep_single_column_tables
         # None -> process ALL sheets of the workbook.
         self.sheets_filter = sheets_filter
@@ -438,7 +442,6 @@ class ExcelExtractor:
             self.a5_strip_leading_label_columns(tables)
             residuals += split_residuals
             summary.tables, summary.residuals = tables, residuals
-            summary.coverage = self._coverage(grid, tables + [], residuals)
 
             log.info("  PHASE B — %d table(s) to process", len(tables))
             kept_tables: list[DetectedTable] = []
@@ -453,8 +456,9 @@ class ExcelExtractor:
                         summary.residuals.append(Residual(summary.name, table.bbox, "headerless_table", status="dropped", content="table without column names"))
                         continue
                     self.b3_check_empty(table)
-                    # B3 (option): drop a table reduced to a single column.
-                    if not self.keep_single_column_tables and table.df is not None and table.df.shape[1] <= 1:
+                    # B3: reject empty projections and heuristic single-column
+                    # blocks; an explicit Excel column is already a table.
+                    if not self.keep_single_column_tables and table.df is not None and table.df.shape[1] <= 1 and (table.declared_columns is None or table.df.shape[1] == 0):
                         table.status = "dropped_single_column"
                         _step("B3", f"{table.id} — reduced to a single column, dropped")
                         summary.residuals.append(Residual(summary.name, table.bbox, "single_column_table", status="dropped", content="table reduced to a single column"))
@@ -468,6 +472,7 @@ class ExcelExtractor:
                     kept_tables.append(table)  # kept in the summary (status "failed")
                     summary.residuals.append(Residual(summary.name, table.bbox, "failed_table", status="failed", content=str(exc)))
             summary.tables = kept_tables
+            summary.coverage = self._coverage(grid, [t for t in kept_tables if t.status != "failed"], residuals)
         return self.summaries
 
     # ================================================================== #
@@ -581,22 +586,49 @@ class ExcelExtractor:
         return grid, structure
 
     def a3_detect_tables(self, sheet_name: str, grid: np.ndarray, structure: dict):
-        """A3 — connected components: blocks separated by empty rows/columns.
+        """A3 — explicit table ranges, then connected components of remaining cells.
 
         Returns (candidates, residuals). A block big enough to be a table area
         becomes a candidate (with hidden rows/columns filtered out) that A4 then
         re-splits into tables; anything smaller is classified as a residual.
         """
-        mask = _nonempty_mask(grid)
+        # A note touching a table must not become its header. Native declarations
+        # own their ranges; heuristics only see the cells outside those ranges.
+        remaining = grid.copy()
+        candidates, residuals = [], []
+        for declared in self.wb_formulas[sheet_name].tables.values():
+            min_col, min_row, max_col, max_row = range_boundaries(declared.ref)
+            r0, c0 = min_row - 1, min_col - 1
+            full_r1, c1 = min(max_row, grid.shape[0]) - 1, min(max_col, grid.shape[1]) - 1
+            r1 = min(full_r1, max_row - 1 - (declared.totalsRowCount or 0))
+            if r0 > r1 or c0 > c1:
+                continue
+            bbox = (r0, c0, r1, c1)
+            block = grid[r0 : r1 + 1, c0 : c1 + 1]
+            candidate, dropped = self._build_candidate_block(sheet_name, grid, structure, bbox, block)
+            residuals.extend(dropped)
+            remaining[r0 : full_r1 + 1, c0 : c1 + 1] = None
+            # Keep declared totals as residuals, never as inferred records.
+            if r1 < full_r1:
+                totals = grid[r1 + 1 : full_r1 + 1, c0 : c1 + 1]
+                residual = self._classify_residual(sheet_name, structure, (r1 + 1, c0, full_r1, c1), totals, _count_nonempty(totals))
+                if residual is not None:
+                    residuals.append(residual)
+            if not candidate.grid.size:
+                continue
+            candidate.declared_columns = [declared.tableColumns[c - c0].name for c in candidate.col_abs]
+            candidate.header_rows = int(declared.headerRowCount != 0 and candidate.row_abs[0] == r0)
+            candidates.append(candidate)
+
+        mask = _nonempty_mask(remaining)
         comps = self._drop_contained_components(self._connected_components(mask))
 
-        candidates, residuals = [], []
         for bbox in comps:
             r0, c0, r1, c1 = bbox
-            block = grid[r0 : r1 + 1, c0 : c1 + 1]
+            block = remaining[r0 : r1 + 1, c0 : c1 + 1]
             n_cells = int(mask[r0 : r1 + 1, c0 : c1 + 1].sum())
             if _is_table_area(r1 - r0 + 1, c1 - c0 + 1, n_cells):
-                candidate, dropped = self._build_candidate_block(sheet_name, grid, structure, bbox, block)
+                candidate, dropped = self._build_candidate_block(sheet_name, remaining, structure, bbox, block)
                 candidates.append(candidate)
                 residuals.extend(dropped)
             else:
@@ -733,7 +765,22 @@ class ExcelExtractor:
         tables, residuals = [], []
         t_idx = 0
         for cb in candidates:
-            sub_tables, sub_residuals = self._split_block(cb.sheet, cb.row_abs, cb.col_abs, cb.c0, cb.c1, cb.grid, cb.local_merges)
+            if cb.declared_columns is not None:
+                bbox = (cb.row_abs[0], cb.col_abs[0], cb.row_abs[-1], cb.col_abs[-1])
+                sub_tables = [
+                    DetectedTable(
+                        id="",
+                        sheet=cb.sheet,
+                        bbox=bbox,
+                        grid=cb.grid,
+                        data_bbox=bbox,
+                        declared_columns=cb.declared_columns,
+                        header_rows=cb.header_rows,
+                    )
+                ]
+                sub_residuals = []
+            else:
+                sub_tables, sub_residuals = self._split_block(cb.sheet, cb.row_abs, cb.col_abs, cb.c0, cb.c1, cb.grid, cb.local_merges)
             for st in sub_tables:
                 t_idx += 1
                 st.id = f"{cb.sheet}.t{t_idx}"
@@ -758,6 +805,8 @@ class ExcelExtractor:
         data column. Modifies in place.
         """
         for t in tables:
+            if t.declared_columns is not None:
+                continue
             h, w = t.grid.shape
             if h == 0 or w == 0:
                 _step("A5", f"{t.id} : empty table, skipped")
@@ -956,6 +1005,8 @@ class ExcelExtractor:
     # ================================================================== #
     def b1_detect_orientation(self, table: DetectedTable) -> None:
         """B1 — numeric headers + textual first column => transposed or cross-tab."""
+        if table.declared_columns is not None:
+            return
         g = table.grid
         if g.shape[0] < 2 or g.shape[1] < 2:
             return
@@ -986,7 +1037,7 @@ class ExcelExtractor:
            empty/duplicate column names are cleaned and made unique.
         """
         g = table.grid
-        if g.shape[0] < 2:
+        if g.shape[0] < 2 and table.declared_columns is None:
             raise ValueError("table without a data row")
 
         # 1) auto-fill the merged cells from their anchor value
@@ -1006,7 +1057,7 @@ class ExcelExtractor:
         seen: dict[str, int] = {}
         any_named = False
         unnamed: list[str] = []  # header names of the title-less columns
-        for i, v in enumerate(g[0]):
+        for i, v in enumerate(table.declared_columns if table.declared_columns is not None else g[0]):
             if _nonempty(v):
                 # Single-line header: flatten any line break / multiple spaces into
                 # a single space, for all tables.
@@ -1025,7 +1076,7 @@ class ExcelExtractor:
         # No cell of the first row supplied a label -> auto-generated header.
         table.has_column_names = any_named
 
-        df = pd.DataFrame(g[1:], columns=pd.Index(header))
+        df = pd.DataFrame(g[table.header_rows :], columns=pd.Index(header))
         # B2 (option): drop the columns whose first row supplied no title.
         if not self.keep_headerless_columns and unnamed:
             df = df.drop(columns=unnamed)

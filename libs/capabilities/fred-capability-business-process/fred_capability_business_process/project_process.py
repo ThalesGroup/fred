@@ -108,6 +108,12 @@ class _ProjectProcessContract(AgentMiddleware):
         request: ModelRequest,
         handler: Callable[[ModelRequest], Awaitable[ModelResponse]],
     ) -> ModelResponse:
+        if not any(
+            (tool.get("name") if isinstance(tool, dict) else tool.name)
+            == "read_process_state"
+            for tool in request.tools
+        ):
+            return await handler(request)
         return await handler(
             add_prompt_fragment(
                 request, block="tools", title="Project process", text=_CONTRACT

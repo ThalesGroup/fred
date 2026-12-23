@@ -242,7 +242,10 @@ class ExcelProcessor(BaseMarkdownProcessor):
             load_path = path
         try:
             wb_values = load_workbook(load_path, data_only=True, keep_links=False)
-            wb_formulas = load_workbook(load_path, data_only=False, keep_links=False)
+            # Recalculation can discard Excel table declarations. Keep the source
+            # structure and use LibreOffice only for cached values (.xls needs conversion).
+            structure_path = load_path if Path(path).suffix.lower() == ".xls" else path
+            wb_formulas = load_workbook(structure_path, data_only=False, keep_links=False)
         finally:
             if recalc_dir:
                 shutil.rmtree(recalc_dir, ignore_errors=True)

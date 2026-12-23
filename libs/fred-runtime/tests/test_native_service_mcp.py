@@ -113,6 +113,39 @@ async def test_process_assistant_tools_come_from_their_own_service(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "failure", [None, PermissionError("denied"), OSError("offline")]
+)
+async def test_native_discovery_accepts_absence_but_propagates_errors(
+    monkeypatch, failure
+):
+    client = AsyncMock()
+    client.__aenter__.return_value = client
+    client.list_tools_mcp.return_value = SimpleNamespace(
+        next_cursor=None, tools=[], model_dump_json=lambda: "{}"
+    )
+    client.list_tools_mcp.side_effect = failure
+    monkeypatch.setattr(
+        native_service_mcp, "_NativeServiceClient", lambda *a, **k: client
+    )
+    discover = native_service_mcp.load_native_service_tools(
+        control_plane_url="https://control-plane.invalid",
+        space_id="team",
+        session_id="conversation",
+        credentials=static_person_provider("person-token"),
+        service="project-process",
+        server_id="project_process",
+    )
+    if failure is None:
+        assert await discover == ()
+    else:
+        with pytest.raises(type(failure)) as caught:
+            await discover
+        assert caught.value is failure
+    client.list_tools_mcp.assert_awaited_once_with(cache_mode="bypass")
+
+
+@pytest.mark.asyncio
 async def test_native_calls_name_the_executing_tool_call(monkeypatch):
     from fred_runtime.runtime_support.tool_capture import active_tool_call_id
 

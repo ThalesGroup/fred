@@ -1298,6 +1298,26 @@ async fn process_assistant_conversations_edit_their_draft() {
         ("accept", "application/json, text/event-stream".into()),
         ("mcp-protocol-version", "2025-03-26".into()),
     ];
+    let inventory = request_with_headers(
+        &app,
+        &identity,
+        Some("editor"),
+        "POST",
+        &mcp,
+        json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+        &transport,
+    )
+    .await;
+    let names: Vec<_> = inventory.1["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|tool| tool["name"].as_str())
+        .collect();
+    assert!(
+        names.contains(&"read_process") && names.contains(&"edit_process"),
+        "{inventory:?}"
+    );
     let tool = |actor: &'static str, name: &'static str, arguments: Value| {
         let app = app.clone();
         let identity = &identity;
@@ -1684,11 +1704,17 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     control_plane::bootstrap::grant_root(&pool, "root")
         .await
         .unwrap();
-    let (org, team, project) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let (org, team, project, empty_project) = (
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+        Uuid::new_v4(),
+    );
     for (id, kind, parent) in [
         (org, "organization", None),
         (team, "team", Some(org)),
         (project, "project", Some(team)),
+        (empty_project, "project", Some(team)),
     ] {
         sqlx::query(
             "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$2,$3,$4)",
@@ -1703,6 +1729,9 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'editor','member'),($1,'editor','editor'),($1,'reader','member')")
             .bind(id).execute(&pool).await.unwrap();
     }
+    let (personal, _) = control_plane::spaces::create_personal_space(&pool, "editor", org)
+        .await
+        .unwrap();
     let identity = IdentityServer::start().await;
     let mut config: Configuration =
         serde_yaml_ng::from_str(include_str!("../../config/configuration.yaml")).unwrap();
@@ -1759,14 +1788,21 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     .execute(&pool)
     .await
     .unwrap();
-    // One conversation per person and space, as a chat opens it.
+    // The same configured team agent is inherited into both projects.
+    let template = Uuid::new_v4();
+    let agent = crate::reviewed_agent(
+        &pool,
+        team,
+        Some(template),
+        "native",
+        "editor",
+        json!({"selected_capability_ids": ["project_process"]}),
+    )
+    .await;
     let conversation = |owner: &'static str, space: Uuid| {
         let pool = pool.clone();
         async move {
-            let (session, template) = (Uuid::new_v4(), Uuid::new_v4());
-            let agent =
-                crate::reviewed_agent(&pool, space, Some(template), "native", owner, json!({}))
-                    .await;
+            let session = Uuid::new_v4();
             sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")
                 .bind(session).bind(owner).bind(space).bind(agent).bind(template).execute(&pool).await.unwrap();
             session
@@ -1798,6 +1834,54 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
                 response.1["result"].clone()
             }
         };
+    let inventory = |actor: &'static str, space: Uuid, session: Uuid| {
+        let app = app.clone();
+        let identity = &identity;
+        let transport = transport.clone();
+        async move {
+            let response = request_with_headers(
+                &app,
+                identity,
+                Some(actor),
+                "POST",
+                &format!("/spaces/{space}/project-process/mcp?session_id={session}"),
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+                &transport,
+            )
+            .await;
+            assert_eq!(response.0, 200, "{response:?}");
+            response.1
+        }
+    };
+    for space in [org, team, personal.id, empty_project] {
+        let session = conversation("editor", space).await;
+        let listed = inventory("editor", space, session).await;
+        assert_eq!(listed["result"]["tools"], json!([]), "{listed}");
+        let direct = tool("editor", space, session, "read_process_state", json!({})).await;
+        assert_eq!(direct["isError"], true, "{direct}");
+        assert!(direct.to_string().contains("no business process here"));
+    }
+    // A later turn in the very same conversation sees a newly associated process.
+    let waiting = conversation("editor", empty_project).await;
+    assert_eq!(
+        inventory("editor", empty_project, waiting).await["result"]["tools"],
+        json!([])
+    );
+    let associated_later = call(
+        "editor",
+        "POST",
+        format!("/spaces/{empty_project}/process"),
+        json!({"source": {"yaml": EXAMPLE}}),
+    )
+    .await;
+    assert_eq!(associated_later.0, 201, "{associated_later:?}");
+    assert_eq!(
+        inventory("editor", empty_project, waiting).await["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
     let editing = conversation("editor", project).await;
     let reading = conversation("reader", project).await;
 
@@ -1949,6 +2033,29 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     // Another person's conversation is not reachable.
     let foreign = tool("reader", project, editing, "read_process_state", json!({})).await;
     assert_eq!(foreign["isError"], true, "{foreign:?}");
+
+    let foreign_inventory = inventory("reader", project, editing).await;
+    assert!(
+        foreign_inventory["error"].is_object(),
+        "{foreign_inventory}"
+    );
+    let mismatched = inventory("editor", team, editing).await;
+    assert!(mismatched["error"].is_object(), "{mismatched}");
+    // Read access is still required, even for an empty inventory.
+    for space in [team, empty_project] {
+        let denied = conversation("outsider", space).await;
+        let denied_inventory = inventory("outsider", space, denied).await;
+        assert!(denied_inventory["error"].is_object(), "{denied_inventory}");
+        let denied_call = tool("outsider", space, denied, "read_process_state", json!({})).await;
+        assert_eq!(denied_call["isError"], true, "{denied_call}");
+    }
+    assert_eq!(
+        inventory("reader", project, reading).await["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
 
     // Linked by the person, the deliverable reads as linked.
     let unchanged = call(

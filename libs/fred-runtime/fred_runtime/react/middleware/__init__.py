@@ -69,8 +69,10 @@ The frame, in `create_agent` middleware list order:
        `interrupt()` per turn covering every gated call at once (#2177
        batching) with the `HumanInputRequest` payload; cancel jumps back to
        the model without executing any tool of the batch.
-    10. ToolCallLimitMiddleware      — LangChain prebuilt, appended only when
-       `max_tool_calls_per_turn` is set. Listed AFTER FredHitl on purpose:
+    10. ToolProgressLimitMiddleware — extends LangChain's tool-call counter with
+       a tool-free final answer after four retrieval rounds without new evidence
+       or exhaustion of `max_tool_calls_per_turn`. Further calls terminate the
+       turn. Appended only when the tool budget is set. Listed AFTER FredHitl:
        `after_model` hooks run in REVERSE list order, so the limit blocks
        over-limit calls BEFORE a human is asked to approve them.
 Hook-order cheat sheet (`create_agent` semantics):

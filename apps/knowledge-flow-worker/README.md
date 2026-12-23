@@ -4,6 +4,11 @@ Install this application independently with `make dev`. Run all four Temporal ro
 
 The worker owns extraction, processing profiles, generation writes and Temporal workflows. The API reads published artifacts and search projections from its own application and image.
 
+Excel extraction uses declared XLSX table ranges and columns before inferring
+tables from remaining cells. Adjacent notes and totals stay outside table records;
+hidden-cell filtering still applies. Source declarations survive LibreOffice
+recalculation. Existing published artifacts require a new extraction to benefit.
+
 Indexing restores only its policy, selected text and consumed sidecars; CSV alone
 restores its original. Unconsumed previews, media and workbook Parquet objects
 are copied within S3 into the new generation, which remains readable after its
