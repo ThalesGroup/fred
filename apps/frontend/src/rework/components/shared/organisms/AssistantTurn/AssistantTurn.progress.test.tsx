@@ -358,7 +358,7 @@ describe("assistant progress messages", () => {
     expect(visibleProse()).toEqual(["I checked the notes.", "Done."]);
   });
 
-  it("places confirmed progress before its independently collapsible activity", async () => {
+  it("keeps each activity before its progress message through confirmation, late results and replay", async () => {
     const first = call(2, "first");
     const initial = [user, thought(1, "intro", "Plan the first read."), first];
     await render(initial, true);
@@ -389,6 +389,7 @@ describe("assistant progress messages", () => {
     expect(toolRow("first")?.textContent).toContain("rework.chatTrace.toolStatus.running");
     expect(toolRow("first")?.textContent).not.toContain("rework.chatTrace.toolStatus.interrupted");
     expect(firstHeader.querySelector('[class*="activityLetter"]')).not.toBeNull();
+    expect(firstHeader.compareDocumentPosition(progressRows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     messages = [...messages, result(6, "first")];
     await render(messages, true);
     const [closedHeader, runningHeader] = headers();
@@ -398,7 +399,7 @@ describe("assistant progress messages", () => {
     expect(toolRow("first")?.textContent).toContain("rework.chatTrace.toolStatus.success");
     expect(toolRow("second")).toBeNull();
     expect(progressRows().map((row) => row.textContent)).toEqual([text]);
-    expect(progressRows()[0].compareDocumentPosition(firstHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(firstHeader.compareDocumentPosition(progressRows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(progressRows()[0].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const preview = host.querySelector<HTMLButtonElement>('[data-trace-entry-key="thought:detail"]')!;
     expect(preview.textContent).toBe("Check the data before the next step.");
@@ -420,8 +421,9 @@ describe("assistant progress messages", () => {
     messages = [...messages, result(8, "second"), progress2, third, result(11, "third")];
     await render(messages, true);
     expect(progressRows().map((row) => row.textContent)).toEqual([text, secondText]);
-    expect(firstHeader.compareDocumentPosition(progressRows()[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(progressRows()[1].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progressRows()[0].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(progressRows()[1].compareDocumentPosition(headers()[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(runningHeader.compareDocumentPosition(progressRows()[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(headers()[2].querySelector('[class*="activityLetter"]')).not.toBeNull();
     messages = [...messages, message(12, { parts: [{ type: "text", text: "Final reply." }] })];
     await render(messages, true);
@@ -438,8 +440,8 @@ describe("assistant progress messages", () => {
     expect(document.activeElement).toBe(work);
     await act(async () => work.click());
     expect(visibleProse()).toEqual([text, secondText, "Final reply."]);
-    expect(progressRows()[0].compareDocumentPosition(firstHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(progressRows()[1].compareDocumentPosition(runningHeader) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(firstHeader.compareDocumentPosition(progressRows()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(runningHeader.compareDocumentPosition(progressRows()[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(firstHeader.getAttribute("aria-expanded")).toBe("true");
     expect(runningHeader.getAttribute("aria-expanded")).toBe("true");
     const links = reasoningActions();

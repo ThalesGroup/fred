@@ -733,7 +733,7 @@ The chat shows compact activity lines between assistant progress messages and
 before the final answer. The current line starts with Thinking, shows the
 most recently started tool that is still running, and switches to Awaiting confirmation for an approval pause. A
 progress message or the end of the turn closes the activity. A confirmed progress
-message appears above the activity it closes. Once its calls
+message stays below the activity it closes, even if some results arrive later. Once its calls
 settle, it displays a concise tool summary in the same colour as the
 **Work steps** title (`--on-secondary-container`).
 Thinking and each newly started tool's name appear letter by letter,
@@ -2223,7 +2223,8 @@ _(none)_
 **Status:** `Functional`
 
 One assistant turn interleaves independently collapsible activities with
-confirmed user-facing progress prose, displayed above the activity it closes.
+confirmed user-facing progress prose. The order follows call starts and
+progress messages during streaming and in saved conversations.
 The progress messages persist with the
 original trace and history ranks. The exchange closes as a whole. Each user
 message followed by work then gets an independent **Work steps** disclosure.

@@ -90,8 +90,9 @@ the row and you can select it to see the details. Some models announce the
 tool only once its content is ready.
 
 During longer tasks, the agent can briefly explain its findings, decisions and
-how it takes a clarification into account while continuing to work. Each
-confirmed progress message appears above the activity it closes. Once its calls finish, a short
+how it takes a clarification into account while continuing to work. Tools
+already started stay above the progress message, even if their results arrive
+later. Once those calls finish, a short
 title describes the main actions, such as **Searching and reading** or
 **Creating deliverables**. The next tool starts a new activity line, even when
 it uses the same tool. Once the final reply is ready, each message followed

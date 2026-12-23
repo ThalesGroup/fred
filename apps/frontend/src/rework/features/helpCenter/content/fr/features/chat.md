@@ -96,9 +96,8 @@ Certains modèles annoncent l'outil seulement quand son contenu est prêt.
 
 Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,
 ses décisions et la prise en compte d'une précision, tout en poursuivant le
-travail. Chaque message d'avancement confirmé s'affiche au-dessus de l'activité
-qu'il vient de clôturer. Lorsque ses
-appels se terminent, un libellé court présente ses actions principales, par
+travail. Les outils déjà lancés restent au-dessus du message d'avancement,
+même si leurs résultats arrivent plus tard. Une fois les appels terminés, un libellé court présente ses actions principales, par
 exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
 réponse finale est prête, chaque message suivi d'un travail a son propre

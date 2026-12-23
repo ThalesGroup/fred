@@ -391,16 +391,6 @@ export const AssistantTurn = memo(function AssistantTurn({
                   {activityCards
                     ?.slice(firstCardIndex, nextCardIndex)
                     .map((card) => <Fragment key={card.id}>{card.content}</Fragment>)}
-                  {section.progressAfter && (
-                    <AssistantMessage
-                      text={textOf(section.progressAfter)}
-                      isStreaming={false}
-                      searchMatch={section.progressAfter.rank === searchMatchProgressRank}
-                      onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
-                      hiddenCitations={inheritedResources?.hiddenCitations}
-                      omitResource={inheritedResources?.omitResource}
-                    />
-                  )}
                   {(section.messages.length > 0 || running) && (
                     <ThoughtTrace
                       messages={section.messages}
@@ -422,6 +412,16 @@ export const AssistantTurn = memo(function AssistantTurn({
                           ? searchMatchCall
                           : undefined
                       }
+                    />
+                  )}
+                  {section.progressAfter && (
+                    <AssistantMessage
+                      text={textOf(section.progressAfter)}
+                      isStreaming={false}
+                      searchMatch={section.progressAfter.rank === searchMatchProgressRank}
+                      onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
+                      hiddenCitations={inheritedResources?.hiddenCitations}
+                      omitResource={inheritedResources?.omitResource}
                     />
                   )}
                 </Fragment>

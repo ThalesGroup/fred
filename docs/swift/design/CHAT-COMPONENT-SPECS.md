@@ -170,8 +170,8 @@ reasoning when available. Expanded calls share the active header's icon and
 label columns. They stay in place when the header switches to a summary.
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
-clarifications during ongoing work. Each confirmed message appears above the
-activity it closes. Each section starts collapsed, retains its own disclosure choice and shows its
+clarifications during ongoing work. Each confirmed message follows the
+activity it closes and precedes any new calls. Each section starts collapsed, retains its own disclosure choice and shows its
 short action summary once the section closes and its calls settle. When the
 exchange has a confirmed final reply and is no longer running, each user
 message followed by work gets an independent **Work steps** disclosure.
@@ -395,8 +395,8 @@ owns its maximum width and reflows when a push panel opens.
 `AssistantTurn` partitions its raw trace messages at completed progress
 blocks. Each `ThoughtTrace` receives the ordered activity for its section, with
 late results attached to their original calls and document-reading context
-shared across the turn. Confirmed progress text uses `AssistantMessage` above
-the corresponding activity. Saved confirmation cards retain their order
+shared across the turn. Confirmed progress text uses `AssistantMessage` after
+the activity it closes, in the same position as its provisional text. Saved confirmation cards retain their order
 relative to the progress messages. The final `AssistantMessage` receives the answer text and streaming
 state, and owns the existing answer actions. Search selects progress by its
 original history rank.
