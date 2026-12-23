@@ -1,6 +1,8 @@
 name: Build and Push Docker Images
 
 on:
+  # GitHub reads this form on the default branch. Select weaver to publish.
+  workflow_dispatch:
   push:
     branches: ["swift"]
     tags: ["code/v*"]
@@ -11,7 +13,7 @@ env:
 
 jobs:
   migration-guide:
-    if: startsWith(github.ref, 'refs/tags/code/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/code/v')
     permissions:
       contents: read
     uses: ./.github/workflows/Validate-release-migration.yml
@@ -21,7 +23,9 @@ jobs:
   # runs with publish: false.
   build-and-push:
     needs: migration-guide
-    if: ${{ !cancelled() && (needs.migration-guide.result == 'success' || github.ref_type != 'tag') }}
+    if: >-
+      !cancelled() && github.event_name == 'push' &&
+      (needs.migration-guide.result == 'success' || github.ref_type != 'tag')
     permissions:
       contents: read
       packages: write
@@ -32,7 +36,7 @@ jobs:
   create-release:
     needs: build-and-push
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/code/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/code/v')
     permissions:
       contents: write
     steps:

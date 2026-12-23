@@ -1,6 +1,8 @@
 name: Package and push Helm Charts
 
 on:
+  # GitHub reads this form on the default branch. Select weaver to publish.
+  workflow_dispatch:
   push:
     tags: [ 'chart/v*' ]
 
@@ -9,6 +11,7 @@ env:
 
 jobs:
   migration-guide:
+    if: github.event_name == 'push'
     permissions:
       contents: read
     uses: ./.github/workflows/Validate-release-migration.yml

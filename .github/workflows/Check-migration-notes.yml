@@ -1,6 +1,7 @@
 name: Check migration notes
 
 on:
+  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
@@ -18,7 +19,7 @@ jobs:
     name: Migration notes
     if: >-
       github.event_name == 'merge_group' ||
-      (!github.event.pull_request.draft && github.event.pull_request.user.login != 'dependabot[bot]')
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
