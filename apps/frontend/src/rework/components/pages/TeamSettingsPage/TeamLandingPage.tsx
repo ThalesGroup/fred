@@ -12,9 +12,6 @@ export default function TeamLandingPage() {
   const spaces = useMySpacesQuery();
   const space = spaces.currentData?.find((item) => item.id === teamId);
   const kind = space?.kind;
-  // The organization's panel is Home: its old landing keeps bookmarks working.
-  if (!spaces.isError && spaces.currentData?.some((item) => item.id === teamId && item.kind === "organization"))
-    return <Navigate to="/home" replace />;
   if (content.error || (content.allowed && spaces.isError))
     return <span role="alert">{t("rework.manager.unavailable")}</span>;
   if (!content.settled || (!spaces.currentData && !spaces.isError))

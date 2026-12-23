@@ -30,7 +30,7 @@ function DefaultErrorAction() {
   const navigate = useNavigate();
   const { t } = useTranslation();
   return (
-    <Button color="primary" variant="outlined" size="medium" onClick={() => navigate("/")}>
+    <Button color="primary" variant="outlined" size="medium" onClick={() => navigate("/home")}>
       {t("pageError.message")}
     </Button>
   );

@@ -36,6 +36,7 @@ import TeamActivity from "./TeamActivity";
 import { SpaceOffers } from "./SpaceOffers";
 import { SpaceModels } from "./SpaceModels";
 import { ProjectProcessSettings } from "./ProjectProcessSettings";
+import TeamKnowledgeBasesPage from "../TeamKnowledgeBasesPage/TeamKnowledgeBasesPage";
 
 const userLabel = ({ user }: SpaceMember) => memberLabel(user);
 // Named by platform and organization governance, never by the organization's owners.
@@ -47,6 +48,7 @@ export default function TeamSettingsPage() {
   if (!teamId) return null;
   if (section === "parameters") return <TeamSettingsParameters key={teamId} spaceId={teamId} />;
   if (section === "context") return <SpaceContextSettings key={teamId} spaceId={teamId} />;
+  if (section === "knowledge-bases") return <TeamKnowledgeBasesPage key={teamId} />;
   if (section === "models") return <SpaceModelSettings key={teamId} spaceId={teamId} />;
 
   if (section === "activity") return <TeamActivity key={teamId} spaceId={teamId} />;

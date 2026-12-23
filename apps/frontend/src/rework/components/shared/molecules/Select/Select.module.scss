@@ -176,3 +176,53 @@
 .menu-search {
   padding: var(--spacing-xs) var(--spacing-xs) 0;
 }
+
+/* Navigation pickers follow sidebar rows, with a ring only for keyboard focus. */
+.select-container[data-variant="text"] {
+  --border-color: transparent;
+  --bg-color: transparent;
+  --select-outline: transparent;
+
+  &:hover:not([data-disabled="true"]),
+  &[data-state="open"]:not([data-disabled="true"]) {
+    --bg-color: var(--state-on-surface-hover);
+  }
+
+  .state-layer {
+    gap: var(--spacing-s);
+    padding: 0 var(--spacing-xs);
+  }
+
+  .value {
+    font: var(--font-label-large);
+  }
+
+  .trigger:focus-visible .state-layer {
+    outline-color: var(--primary);
+  }
+
+  &[data-error="true"] {
+    --select-outline: var(--error);
+  }
+}
+
+.menu-popover[data-variant="text"] > [role="listbox"] {
+  --menu-item-padding: var(--spacing-2xs) var(--spacing-xs);
+  --menu-item-height: 2rem;
+  --menu-item-radius: var(--radius-xs);
+  --menu-item-label-font: var(--font-label-large);
+  border-color: var(--outline-muted);
+  padding: var(--spacing-3xs);
+  width: 100%;
+  min-width: 0;
+}
+
+@media (pointer: coarse) {
+  .select-container[data-variant="text"] {
+    --select-height: 3rem;
+  }
+
+  .menu-popover[data-variant="text"] > [role="listbox"] {
+    --menu-item-height: 3rem;
+  }
+}

@@ -234,17 +234,17 @@ it("waits for the organization kind and never falls through to agents after a fa
   expect(container.textContent).toBe("rework.manager.unavailable");
 });
 
-it("sends every organization landing to Home, its panel, whatever the access", async () => {
+it("opens organization agents only after Read is confirmed", async () => {
   h.kind = "organization";
   await render(true);
-  expect(container.textContent).toBe("navigate:/home");
+  expect(container.textContent).toBe("navigate:/team/pilote/agents");
   h.manage = false;
   h.read = true;
   await render(true);
-  expect(container.textContent).toBe("navigate:/home");
+  expect(container.textContent).toBe("navigate:/team/pilote/agents");
   h.read = false;
   await render(true);
-  expect(container.textContent).toBe("navigate:/home");
+  expect(container.textContent).toBe("rework.spaceMembers.forbidden");
   expect(h.grant).not.toHaveBeenCalled();
 });
 

@@ -12,6 +12,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useSpaceKnowledgeBasesQuery: () => ({ currentData: [], isError: false }),
   useWikiAvailabilityQuery: (args: unknown, options: { skip: boolean }) => {
     state.query(args, options);
     return { currentData: options.skip ? undefined : { enabled: state.enabled }, isError: state.error };
@@ -35,11 +36,12 @@ function Menu({
     teamId: "selected-space",
     space: { id: "selected-space", kind, has_process: hasProcess } as MySpace,
     canReadContent: canRead,
+    canManageContent: false,
     isPersonalTeam: kind === "personal",
   });
   return (
     <>
-      {items.map((item) => (
+      {[...items.primary, ...items.context, ...items.secondary].map((item) => (
         <span key={item.label}>{item.label}</span>
       ))}
     </>

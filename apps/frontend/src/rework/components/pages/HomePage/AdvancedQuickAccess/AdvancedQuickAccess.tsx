@@ -93,7 +93,7 @@ export default function AdvancedQuickAccess({
           alt={siteDisplayName}
         />
         <div className={styles.greetingText}>
-          <h1 className={styles.title}>{greeting}</h1>
+          <h2 className={styles.title}>{greeting}</h2>
         </div>
       </div>
       {askAgent && <HomeAskBox agent={askAgent} maxChars={askMaxChars ?? undefined} />}

@@ -80,8 +80,8 @@
 .name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   padding-right: var(--spacing-l);
+  -webkit-line-clamp: 2;
   overflow: hidden;
   color: var(--on-surface);
   font: var(--font-body-large-emphasized);

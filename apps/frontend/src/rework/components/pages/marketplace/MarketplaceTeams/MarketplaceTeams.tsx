@@ -3,6 +3,8 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
+import SpaceCreationDialog from "../../TeamSettingsPage/SpaceCreationDialog";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import TeamCard from "@shared/organisms/TeamCard/TeamCard";
@@ -31,6 +33,8 @@ export default function MarketplaceTeams() {
 function Directory({ organizationId }: { organizationId: string }) {
   const { t } = useTranslation();
   const { memberships } = useWorkingOrganization();
+  const manage = useSpaceAccess(organizationId, "manage");
+  const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(0);
   const query = useOrganizationTeamsQuery(sessionQueryArgs({ organizationId, search, page }), {
@@ -62,6 +66,18 @@ function Directory({ organizationId }: { organizationId: string }) {
             size="small"
           />
         </div>
+        {manage.offered && (
+          <Button
+            size="small"
+            color="primary"
+            variant="filled"
+            icon={{ category: "outlined", type: "add" }}
+            disabled={!manage.allowed}
+            onClick={() => setCreating(true)}
+          >
+            {t("rework.teamCreation.open")}
+          </Button>
+        )}
         <Button
           size="small"
           color="primary"
@@ -121,6 +137,9 @@ function Directory({ organizationId }: { organizationId: string }) {
             last: t("dataTable.pagination.last"),
           }}
         />
+      )}
+      {creating && manage.offered && (
+        <SpaceCreationDialog kind="team" parentId={organizationId} onClose={() => setCreating(false)} />
       )}
     </div>
   );

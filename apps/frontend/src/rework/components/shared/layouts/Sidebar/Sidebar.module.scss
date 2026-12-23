@@ -37,6 +37,17 @@
   min-height: 0;
 }
 
+.section-navigation {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Shared by every panel: these links never move with the local navigation. */
+.global-navigation {
+  flex-shrink: 0;
+  padding-top: var(--spacing-m);
+}
+
 /* Bottom of the card even when the panel is absent (loading, onboarding). */
 .user-profile-container {
   margin-top: auto;
@@ -87,7 +98,8 @@
   }
 
   /* Container-qualified so it beats each panel's own width whatever the load order. */
-  .sidebar-container .nav-panel-body > * {
+  .sidebar-container .nav-panel-body > *,
+  .sidebar-container .section-navigation > * {
     width: 100%;
   }
 }

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { MemoryRouter } from "react-router-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -66,24 +67,6 @@ vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
 }));
 import HomePage from "./HomePage";
 
-describe("HomePage greeting", () => {
-  beforeEach(() => {
-    givenName = null;
-    homeQuery.current = { currentData: { layout: "classic", featured: [] }, isLoading: false };
-  });
-
-  it("greets with the token given name, like the chat welcome does", () => {
-    givenName = "Ada";
-    expect(renderToStaticMarkup(<HomePage />)).toContain("rework.home.greetingNamed:Ada");
-  });
-
-  it("falls back to the unnamed greeting rather than showing an identifier", () => {
-    const html = renderToStaticMarkup(<HomePage />);
-    expect(html).toContain("rework.home.greeting<");
-    expect(html).not.toContain("greetingNamed");
-  });
-});
-
 describe("HomePage mode", () => {
   beforeEach(() => {
     givenName = null;
@@ -94,19 +77,33 @@ describe("HomePage mode", () => {
       currentData: { layout: "advanced", featured: [{}, {}], ask_agent: { display_name: "Juriste" } },
       isLoading: false,
     };
-    const html = renderToStaticMarkup(<HomePage />);
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/home"]}>
+        <HomePage />
+      </MemoryRouter>,
+    );
     expect(html).toContain("advanced:2:Juriste");
     expect(html).not.toContain("rework.home.subtitle");
   });
 
-  it("keeps the classic home when the mode cannot be read", () => {
+  it("does not invent a layout before the configuration is available", () => {
     homeQuery.current = { currentData: undefined, isLoading: false };
-    expect(renderToStaticMarkup(<HomePage />)).toContain("rework.home.subtitle");
+    expect(
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={["/home"]}>
+          <HomePage />
+        </MemoryRouter>,
+      ),
+    ).not.toContain("project-progress");
   });
 
   it("renders neither home while the mode loads", () => {
     homeQuery.current = { currentData: undefined, isLoading: true };
-    const html = renderToStaticMarkup(<HomePage />);
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/home"]}>
+        <HomePage />
+      </MemoryRouter>,
+    );
     expect(html).not.toContain("rework.home.subtitle");
     expect(html).not.toContain("advanced:");
   });
@@ -117,11 +114,15 @@ describe("HomePage classic layout", () => {
     givenName = null;
   });
 
-  it("titles the page with the greeting, its subtitle and the search launcher", () => {
+  it("titles the dashboard Home and keeps search and the existing summary blocks", () => {
     homeQuery.current = { currentData: { layout: "classic", featured: [], recent_agents: [{}, {}] }, isLoading: false };
-    const html = renderToStaticMarkup(<HomePage />);
-    expect(html).toMatch(/<h1[^>]*>rework.home.greeting<\/h1>/);
-    expect(html).toContain("rework.home.subtitle");
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/home"]}>
+        <HomePage />
+      </MemoryRouter>,
+    );
+    expect(html).toMatch(/<h1[^>]*>rework.home.title<\/h1>/);
+    expect(html).not.toContain("rework.home.subtitle");
     expect(html).toContain("search-launcher");
     // Main column: recent agents, then project progress; side column: news, activity, footprint.
     expect(html.indexOf("recent-agents:2")).toBeLessThan(html.indexOf("project-progress"));
@@ -139,9 +140,17 @@ it("hides the eco card from saved settings and shows it when the setting is omit
     currentData: { layout: "classic", featured: [], show_trends: false, show_responsible_ai: false },
     isLoading: false,
   };
-  let html = renderToStaticMarkup(<HomePage />);
+  let html = renderToStaticMarkup(
+    <MemoryRouter initialEntries={["/home"]}>
+      <HomePage />
+    </MemoryRouter>,
+  );
   expect(html).not.toContain("eco-card");
   homeQuery.current = { currentData: { layout: "classic", featured: [] }, isLoading: false };
-  html = renderToStaticMarkup(<HomePage />);
+  html = renderToStaticMarkup(
+    <MemoryRouter initialEntries={["/home"]}>
+      <HomePage />
+    </MemoryRouter>,
+  );
   expect(html).toContain("eco-card");
 });

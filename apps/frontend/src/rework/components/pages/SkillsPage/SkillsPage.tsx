@@ -38,20 +38,10 @@ export default function SkillsPage() {
   if (spaces.isError) return <ServiceNotice icon="info" title={t("rework.manager.unavailable")} />;
   if (!spaces.currentData) return <p role="status">{t("common.loading")}</p>;
   if (!space) return <ServiceNotice icon="lock" title={t("rework.weaverAgents.scopeUnavailable")} />;
-  return (
-    <SpaceSkills key={space.id} spaceId={space.id} spaceName={space.name} collectiveSpace={space.kind !== "personal"} />
-  );
+  return <SpaceSkills key={space.id} spaceId={space.id} collectiveSpace={space.kind !== "personal"} />;
 }
 
-function SpaceSkills({
-  spaceId,
-  spaceName,
-  collectiveSpace,
-}: {
-  spaceId: string;
-  spaceName: string;
-  collectiveSpace: boolean;
-}) {
+function SpaceSkills({ spaceId, collectiveSpace }: { spaceId: string; collectiveSpace: boolean }) {
   const { t } = useTranslation();
   const read = useSpaceAccess(spaceId, "read");
   const write = useSpaceAccess(spaceId, "write");
@@ -105,7 +95,6 @@ function SpaceSkills({
     <div className={layout.pageContainer}>
       <PageHeader
         title={t("rework.spaceSkills.title")}
-        subtitle={spaceName}
         actions={
           <>
             {read.allowed && write.allowed && (

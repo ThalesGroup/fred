@@ -191,12 +191,17 @@ export function SpaceModels({ spaceId, organization = false }: { spaceId: string
                                 disabled={
                                   busy ||
                                   same(defaultKey, offer.key) ||
-                                  (!includes(data.parent_permitted, offer.key) && !includes(data.policy.disabled, offer.key))
+                                  (!includes(data.parent_permitted, offer.key) &&
+                                    !includes(data.policy.disabled, offer.key))
                                 }
-                                aria-label={t("rework.spaceModels.enabledLabel", { model: offer.key.upstream_model_id })}
+                                aria-label={t("rework.spaceModels.enabledLabel", {
+                                  model: offer.key.upstream_model_id,
+                                })}
                                 onChange={(event) =>
                                   event.target.checked
-                                    ? void save({ disabled: data.policy.disabled.filter((key) => !same(key, offer.key)) })
+                                    ? void save({
+                                        disabled: data.policy.disabled.filter((key) => !same(key, offer.key)),
+                                      })
                                     : (setCursors([undefined]), setPending(offer.key))
                                 }
                               />
@@ -223,7 +228,9 @@ export function SpaceModels({ spaceId, organization = false }: { spaceId: string
                                 size="small"
                                 checked={includes(data.models.reasoning_default_on, offer.key)}
                                 disabled={busy || !offer.candidate || offer.metadata?.reasoning !== true}
-                                aria-label={t("rework.spaceModels.reasoningLabel", { model: offer.key.upstream_model_id })}
+                                aria-label={t("rework.spaceModels.reasoningLabel", {
+                                  model: offer.key.upstream_model_id,
+                                })}
                                 onChange={(event) =>
                                   void save({
                                     reasoning_default_on: event.target.checked

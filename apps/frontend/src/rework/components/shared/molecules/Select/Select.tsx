@@ -55,6 +55,8 @@ export interface SelectProps<T> {
   value?: T;
   onChange: (value: T) => void;
   size: ComponentSize;
+  /** Text presentation for compact navigation pickers; forms keep their outline. */
+  variant?: "outlined" | "text";
   placeholder?: string;
   label?: string;
   help?: string;
@@ -99,6 +101,7 @@ export default function Select<T>({
   onChange,
   compact = false,
   size,
+  variant = "outlined",
   emptyMessage,
   search,
   valueTooltip = false,
@@ -317,6 +320,7 @@ export default function Select<T>({
       data-state={isOpen ? "open" : "closed"}
       data-compact={compact}
       data-size={size}
+      data-variant={variant}
     >
       {label && (
         <div className={styles["label-row"]}>
@@ -354,7 +358,11 @@ export default function Select<T>({
           data-error={error !== undefined}
         >
           <div className={styles["state-layer"]}>
-            {selectedOption?.icon && <Icon {...selectedOption.icon} />}
+            {selectedOption?.icon && (
+              <span className={styles["icon"]} aria-hidden="true">
+                <Icon {...selectedOption.icon} />
+              </span>
+            )}
             {/* One line; with `valueTooltip`, a tooltip exposes the full label on hover or focus. */}
             <span className={styles["value"]}>{selectedOption ? selectedOption.label : placeholder}</span>
             <span className={styles["icon"]} aria-hidden="true">
@@ -373,6 +381,7 @@ export default function Select<T>({
             role="presentation"
             style={popoverStyle}
             data-searchable={search ? "true" : undefined}
+            data-variant={variant}
           >
             {search && (
               <div className={styles["menu-search"]}>

@@ -22,8 +22,8 @@
 
 .filters {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--spacing-m);
 }
 

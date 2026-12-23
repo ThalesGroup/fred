@@ -145,12 +145,35 @@ control-plane roles. The page uses the shared `PageHeader`, `FileDropzone` and
 `App`, the existing router, `MainLayout` and `Sidebar` compose this journey.
 `OnboardingGuard` reads manager onboarding and gates bootstrap, then CGU, then admitted routes;
 the same layout keeps the account menu available before admission without protected
-queries. For ordinary users, the existing Home widgets, routes, sidebar modes and
-styles remain mounted.
-Home navigation consumes manager `/me/spaces` for team names/roles and personal
-opening, preserving the existing search/sort presentation. Organization data appears
-only in the profile. Selection opens `/team/<UUID>`, which chooses content or membership management
-from the current Weaver permissions.
+queries. `SpaceSwitcher` reuses the shared `Select` and `/me/spaces` query;
+its first entry opens `/home`, followed by accessible spaces with explicit first
+personal-space opening. `/home` and `/home/activity` select Home in the header.
+`MarketplaceTeams` reuses `SpaceCreationDialog` for authorized team creation.
+`SpaceLanding` handles only `/`, the default login return; it refreshes
+memberships and checks Read before resuming the most recently visited eligible
+space in the working organization. Denied candidates are skipped; a service
+error offers retry. With no eligible history, it opens `/home`. Explicit `/home`
+navigation renders `HomePage` and its existing classic or advanced summary blocks,
+without resumption. `Sidebar` owns the shared bottom Home/Marketplace links,
+so local panels cannot change their position.
+Both Home layouts keep the shared header search and Ctrl/Cmd+K shortcut. Classic
+Home retains recent agents, process-project progress, patch notes and activity/eco
+summaries; advanced Home retains the configured question agent, featured agents,
+detailed recent agents and responsible-AI section. Empty recent-agent and patch-note
+collections hide their classic blocks; layout selection still comes from administration.
+Per-identity browser history grants no access. Without a tab's explicit organization
+selection, a current membership's latest visit selects the initial organization.
+The profile keeps explicit organization selection. Every `/team/<UUID>` space,
+including an organization, uses `TeamContentNavbar` and `useSpaceContentItems`:
+five primary resource entries, optional knowledge-base/application links and
+contextual project navigation. The optional links use the existing space queries
+and current results, refreshed across sessions; the knowledge-base endpoint
+requires Manage. Settings reuse `TeamKnowledgeBasesPage` for the first creation,
+so an empty list never removes the management entry. Personal activity opens from
+the profile at `/home/activity`; configured discovery and trends open from the
+marketplace navigation. Direct destinations bypass resumption. The selector stays
+at the top of navigation, including global views; only Home selects a global
+destination there, while other global views show no active space.
 There is no synthetic Python team or permission mapping. Non-migrated service
 consumers keep their original calls, including task polling and announcements;
 service failure does not remove routes. Theme presentation uses startup configuration.
@@ -158,7 +181,8 @@ service failure does not remove routes. Theme presentation uses startup configur
 ## Frontend team membership management
 
 Every role holder is a member, so `TeamLandingPage` resolves Read only: a team
-opens on its projects, a project on its agents. `TeamSettingsPage` serves the
+opens on its projects, a project with a process on its progress, and other spaces
+on their agents. `TeamSettingsPage` serves the
 roster at `/team/:teamId/settings/members`, also for an organization's owners and
 admins. `TeamContentNavbar` uses the same Weaver decisions for the settings entry and
 content navigation. The page reuses `PageHeader`, `DataTable`, `RoleChips` and

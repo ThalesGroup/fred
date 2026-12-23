@@ -125,10 +125,7 @@ import {
   useMoveDocumentMutation,
   useMoveFolderMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type {
-  Document as ManagerDocument,
-  Folder,
-} from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { Document as ManagerDocument, Folder } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import {
   presentManagerDocument,
   managerProcessingErrors,
@@ -2383,7 +2380,10 @@ function DocumentWorkspace({
   const atRoot = currentFull === baseFull;
   const canUpload = canCreateFolder && Boolean(managerSpaceId ? currentFull && directory : currentTag);
   const emptyRoot =
-    atRoot && !search.trim() && !failedInitialLoad && isEmpty &&
+    atRoot &&
+    !search.trim() &&
+    !failedInitialLoad &&
+    isEmpty &&
     (managerSpaceId ? directory?.total === 0 : !tagsLoading);
   const pageDroppable = canCreateFolder && (!!managerSpaceId || !!currentTag || atRoot);
   const pageDropProps = pageDroppable

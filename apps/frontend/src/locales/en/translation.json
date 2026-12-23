@@ -4575,7 +4575,7 @@
       "yourTeams": "Your teams",
       "sort": {
         "aria": "Sort teams",
-        "recent": "Recently viewed",
+        "recent": "Recently visited",
         "alpha": "Alphabetical"
       },
       "pageTitle": "Home",
@@ -4751,6 +4751,12 @@
         "deleteAllMessage": "They will be permanently deleted, with their messages. To keep some of them, use “See all”.",
         "deleteAllConfirm": "Delete",
         "deleteAllCancel": "Cancel"
+      },
+      "spaces": {
+        "choose": "Choose a space",
+        "switch": "Switch workspace: {{name}}",
+        "empty": "No accessible spaces in this organization.",
+        "discover": "Discover"
       }
     },
     "mainNav": {
@@ -6012,7 +6018,6 @@
           },
           "capabilitiesHeading": "Recommended capabilities",
           "noCapabilities": "No capability recommended: the agent will answer from its instructions alone.",
-          "selectHint": "Select the assistant's proposals you want to apply.",
           "applyHint": "Apply fills in only the ticked items; ticked capabilities replace the current selection. Nothing is saved until you save the agent.",
           "overwrite": {
             "title": "Replace what is already filled in?",
@@ -6268,19 +6273,19 @@
       "unknownAuthor": "an administrator",
       "home": {
         "title": "Home page",
-        "layoutLabel": "Home page offered to users",
+        "layoutLabel": "Additional Home content",
         "layouts": {
-          "classic": "Simple home",
-          "advanced": "Advanced home"
+          "classic": "Without Discover",
+          "advanced": "With Discover"
         },
         "layoutHints": {
-          "classic": "Welcome message, search and suggested agents.",
-          "advanced": "Adds the \"Featured\" banner and a question field sent to the agent of your choice."
+          "classic": "Home shows accessible spaces.",
+          "advanced": "Adds the Discover entry with featured agents and the question field."
         },
         "featuredLabel": "Featured agents",
         "featuredHint": "Agents you can access in this organization’s teams and projects, in display order. {{max}} at most. Each user only sees agents they can use.",
         "askLabel": "Question field agent",
-        "askHint": "Receives the questions asked from the advanced home. With no agent, the field is hidden.",
+        "askHint": "Receives questions asked in Discover. Without an agent, the field is hidden.",
         "askNone": "None (field hidden)",
         "empty": "No featured agent.",
         "unavailable": "Hidden",
@@ -6306,7 +6311,7 @@
         "saved": "Home page saved",
         "saveFailed": "The home page was not saved",
         "loadFailed": "Could not load the home page settings. Reload the page.",
-        "subtitle": "Choose this organization’s home page and featured agents. Existing agent access rights remain unchanged.",
+        "subtitle": "Home stays focused on spaces. Configure the additional content offered in this organization; agent access rights remain unchanged.",
         "unavailableHint": "Unavailable: agent disabled, withdrawn, being prepared or no longer accessible.",
         "unsaved": "Unsaved changes",
         "showTrends": "Show trends",
@@ -7987,12 +7992,12 @@
           "body": "{{site}} is your AI assistant platform. Each agent is specialized: it draws on your team's documents, uses tools (search, file reading, document generation...) and shows how it reached its answer. In one minute, let's see where to find your teams, your agents and help."
         },
         "panel": {
-          "title": "Your teams and their content",
-          "body": "Everything is organized by team. On the home page, this panel lists your teams and your personal space. Open a team to reach its agents, shared prompts, knowledge bases and wiki, plus its members and settings if you administer it."
+          "title": "Work in a space",
+          "body": "The open space is identified at the top of the navigation panel. Click its name to switch spaces. The five entries open its agents, skills, prompts, documents and wiki. Knowledge bases and applications appear when at least one item is accessible. Authorized space managers can create the first knowledge base from settings."
         },
         "home": {
-          "title": "Home",
-          "body": "Your starting point: the agents you used recently and a search to quickly find an agent or a team."
+          "title": "Switch spaces",
+          "body": "This picker lists the accessible spaces in the selected organization. Search for a space by name, then select it. On entry, Fred resumes the last accessible space; without visit history, it offers a choice of spaces."
         },
         "marketplace": {
           "title": "Marketplace",
@@ -8004,7 +8009,7 @@
         },
         "profile": {
           "title": "Your profile",
-          "body": "Open your profile for settings (language, theme, picture), news and the platform guide. Next, open an agent from the home page or a team to explore conversations."
+          "body": "Open your profile for your activity, settings (language, theme, picture), news and the platform guide. Next, open an agent in a space to explore conversations."
         },
         "label": "Discover the platform",
         "summary": "Teams, home, marketplace and help: find your way in one minute."
@@ -8141,12 +8146,12 @@
           "body": "See who is in the team and each person's role. Admins invite members and set the team policy there."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openTeam": {
           "title": "Open a team",
-          "body": "Click one of your teams to enter it."
+          "body": "Use the selector at the top left and choose a team."
         },
         "conversationSearch": {
           "title": "Search conversations",
@@ -8177,12 +8182,12 @@
           "body": "Your token usage per agent and per model, with its footprint and estimated cost, plus the skills you use."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space to enter it."
+          "body": "Use the selector at the top left and choose My personal space."
         }
       },
       "create-agent": {
@@ -8223,12 +8228,12 @@
           "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Space documents to search its documents... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: a space just for you, ideal to try things. You will land on your agents."
+          "body": "In the selector at the top left, choose My personal space: a space just for you, ideal to try things. You will land on your agents."
         },
         "openPage": {
           "title": "Your agents",
@@ -8275,12 +8280,12 @@
           "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / or $ in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: your personal prompts follow you in all your conversations."
+          "body": "In the selector at the top left, choose My personal space: your personal prompts follow you in all your conversations."
         },
         "openPage": {
           "title": "Your prompts",
@@ -8388,12 +8393,12 @@
           }
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: your wiki is there."
+          "body": "In the selector at the top left, choose My personal space: your wiki is there."
         },
         "openPage": {
           "title": "Open the wiki",
@@ -8416,12 +8421,12 @@
           "body": "The discovery log of an imaginary research station (a vaccine, a comet, a new mineral...). Everything in it is invented: the agent can only answer by searching the document. Download it: you will upload it in a moment."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: your documents stay private there."
+          "body": "In the selector at the top left, choose My personal space: your documents stay private there."
         },
         "openPage": {
           "title": "Your documents",

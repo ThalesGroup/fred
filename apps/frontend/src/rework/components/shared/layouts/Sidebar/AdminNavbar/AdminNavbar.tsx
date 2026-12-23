@@ -15,13 +15,13 @@ import { getConfig } from "../../../../../../common/config";
 
 import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu.tsx";
 import SpaceHeader, { type SpaceHeaderProps } from "@shared/molecules/SpaceHeader/SpaceHeader.tsx";
+import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
 import type { NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenuItem/NavigationMenuItem.tsx";
 import { useTranslation } from "react-i18next";
 import { useSelector } from "react-redux";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import { isOrganizationAdminRoute } from "@core/utils/adminRoutes";
-import SpaceUpLink from "../SpaceUpLink/SpaceUpLink.tsx";
 import { useOrganizationSupervisionAccess } from "@core/hooks/useOrganizationSupervisionAccess";
 import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
 import { useOrganizationOwner } from "@core/hooks/useOrganizationOwner";
@@ -65,22 +65,14 @@ function BusinessAdminNavbar() {
 
 /** One header for both spaces, so the switcher keeps focus across a space change. */
 export default function AdminNavbar({ platformArea = false }: { platformArea?: boolean }) {
+  const { organizationId } = useWorkingOrganization();
   return (
     <div className={styles.adminNavbarContainer}>
-      <BackToOrganization />
+      {organizationId && <SpaceSwitcher />}
       <AdminSpaceHeader current={platformArea ? "platform" : "organization"} />
       {platformArea ? <PlatformAdminNavbar /> : <BusinessAdminNavbar />}
     </div>
   );
-}
-
-/** Without a rail, the console leaves through the working organization's panel. */
-function BackToOrganization() {
-  const navigate = useNavigate();
-  const { organization } = useWorkingOrganization();
-  return organization ? (
-    <SpaceUpLink name={organization.name} kind="organization" onClick={() => navigate("/home")} />
-  ) : null;
 }
 
 /** One available context stays read-only; several also enable switching. */

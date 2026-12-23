@@ -19,7 +19,10 @@ import {
   useSpaceCapabilityPoliciesQuery,
   useReplaceSpaceCapabilityPolicyMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import type { PodCapabilityDescriptor, SpaceCapabilityPolicy } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  PodCapabilityDescriptor,
+  SpaceCapabilityPolicy,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./TeamSettingsPage.module.scss";
 
 type OfferRow = {
@@ -156,7 +159,9 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
           />
         }
         actions={
-          local && access.allowed && restricted.length > 0 && (
+          local &&
+          access.allowed &&
+          restricted.length > 0 && (
             <Button color="primary" variant="text" size="small" disabled={busy} onClick={() => void inherit()}>
               {t("rework.toolGovernance.followParent")}
             </Button>

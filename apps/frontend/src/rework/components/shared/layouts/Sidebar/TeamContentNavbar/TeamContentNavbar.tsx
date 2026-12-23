@@ -18,11 +18,10 @@ import { canReadSpaceUsage } from "@core/utils/spaceUsage";
 import { sessionQueryArgs } from "../../../../../../slices/controlPlane/controlPlaneApi";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
+import { isOrganizationRoute } from "@core/utils/organizationRoute";
 import { useEffect, useRef } from "react";
 import {
   useMySpacesQuery,
-  useGetMyAvatarQuery,
-  useGetTeamAvatarQuery,
   useMarketplaceProposalSpacesQuery,
 } from "../../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import styles from "./TeamContentNavbar.module.scss";
@@ -33,35 +32,15 @@ import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu.tsx"
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice.tsx";
 import type { NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenuItem/NavigationMenuItem.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
-import Icon from "@shared/atoms/Icon/Icon.tsx";
-import { spaceRolesCaption } from "@shared/utils/teamRoleLabel";
-import SpaceUpLink from "../SpaceUpLink/SpaceUpLink.tsx";
 import { useSpaceContentItems } from "../useSpaceContentItems.tsx";
 import Button from "@shared/atoms/Button/Button.tsx";
-import SpaceHeader from "@shared/molecules/SpaceHeader/SpaceHeader.tsx";
+import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
 import Separator from "@shared/atoms/Separator/Separator.tsx";
-import TeamInitials from "@shared/atoms/TeamInitials/TeamInitials.tsx";
-import { teamColor } from "@shared/atoms/TeamInitials/teamColor.ts";
-import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar.tsx";
-import { KeyCloakService } from "../../../../../../security/KeycloakService.ts";
 import ChatList from "@shared/organisms/ChatList/ChatList.tsx";
-import { useFrontendProperties } from "../../../../../../hooks/useFrontendProperties.ts";
 import { useSelectedTeam } from "../../../../../../hooks/useSelectedTeam.ts";
 
-/**
- * Team-scoped sidebar section — the second vertical bar.
- *
- * The coloured team banner (team identity) lives here and stays mounted across
- * both normal browsing and team settings. In settings mode the lower menu swaps
- * from the team navigation (agents/resources/prompts + chats) to the settings
- * sections; the banner never disappears, so the user always sees which team
- * they are configuring. Weaver identity and roles come from `/me/spaces`;
- * legacy summaries remain a fallback for content areas not yet ported.
- *
- * Mount inside the main sidebar layout for routes under `/team/:teamId/...`
- */
+/** The space selector stays in place while resources and settings change below it. */
 export default function TeamContentNavbar() {
-  const { defaultTeamAvatarFile } = useFrontendProperties();
   const { t } = useTranslation();
   const location = useLocation();
   const { pathname } = location;
@@ -71,7 +50,11 @@ export default function TeamContentNavbar() {
   const agentManagement = isWeaverContentRoute(pathname);
   const navigate = useNavigate();
 
-  const { teamId, isPersonalTeam: legacyPersonalTeam, selectedTeam } = useSelectedTeam(agentManagement);
+  const {
+    teamId,
+    isPersonalTeam: legacyPersonalTeam,
+    selectedTeam,
+  } = useSelectedTeam(agentManagement || isOrganizationRoute(pathname, organizationId));
   const memberships = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const space = !memberships.isError
     ? memberships.currentData?.find((item) =>
@@ -80,15 +63,6 @@ export default function TeamContentNavbar() {
           : item.id === teamId,
       )
     : undefined;
-  const organization = space && memberships.currentData?.find((item) => item.id === space.organization_id);
-  const parentTeam =
-    space?.kind === "project"
-      ? memberships.currentData?.find(
-          (item) =>
-            item.id === space.parent_id && item.kind === "team" && item.organization_id === space.organization_id,
-        )
-      : undefined;
-  const ancestors = [organization, parentTeam].filter((item) => item !== undefined && item.id !== space?.id);
   const publicationTeams = useMarketplaceProposalSpacesQuery(sessionQueryArgs({}), {
     skip: !/^\/team\/[^/]+\/prompts\/?$/.test(pathname),
     refetchOnMountOrArgChange: true,
@@ -111,30 +85,14 @@ export default function TeamContentNavbar() {
   // Organizations have no agent workspace, hence no conversations.
   const hasAgentWorkspace = space?.kind !== "organization";
 
-  const { currentData: pictureUrl } = useGetMyAvatarQuery(undefined, {
-    skip: !isPersonalTeam,
-    refetchOnMountOrArgChange: 60,
-  });
-
-  const teamPicture = useGetTeamAvatarQuery(
-    { id: space?.id ?? "" },
-    {
-      skip: !teamOrProject || !content.allowed,
-      refetchOnMountOrArgChange: 60,
-    },
-  );
-  const teamPictureUrl = !teamPicture.isError ? teamPicture.currentData : undefined;
-
-  // Record every entry into a team so the organization nav panel can offer a
-  // "recently viewed" sort. Client-only (localStorage), best-effort.
+  // Record only admitted space visits for Home, never a denied or unresolved route.
   useEffect(() => {
-    if (teamId) recordTeamVisit(teamId);
-  }, [teamId]);
+    if (space?.id && content.allowed) recordTeamVisit(space.id);
+  }, [space?.id, content.allowed]);
 
-  // Members return through their space landing; an organization's panel lives at /home.
+  // Closing settings returns to the same space.
   const handleBack = () => {
-    if (space?.kind === "organization") navigate("/home", { state: { focusSettings: true } });
-    else navigate(canReadContent ? `/team/${teamId}` : "/home");
+    navigate(canReadContent ? `/team/${teamId}` : "/home");
   };
 
   const settingsBase = `/team/${teamId}/settings`;
@@ -150,55 +108,16 @@ export default function TeamContentNavbar() {
     if (focusPanel && (inSettings || inUsage)) backContainer.current?.querySelector<HTMLElement>("button")?.focus();
   }, [focusPanel, inSettings, inUsage]);
 
-  const rolesCaption = isPersonalTeam ? undefined : spaceRolesCaption(space?.roles ?? [], t);
-
-  // Team avatar (28×28, 4px): the team's own image, else the deployment default,
-  // else colour-tinted square initials — the same chain as the organization team list
-  // and the team cards, so one team looks the same on every surface. The
-  // personal space keeps that list's round user avatar (UserAvatar) — the "this
-  // is you" signal — sized down to fit this compact header.
   const teamDisplayName = isPersonalTeam
     ? t("rework.sidebar.team.userTeam")
     : (space?.name ?? publicationTeam?.name ?? selectedTeam?.name ?? "");
-  const teamAvatar = isPersonalTeam ? (
-    <UserAvatar name={KeyCloakService.GetUserFullName()} size="x-small" imageUrl={pictureUrl || undefined} />
-  ) : (space ? teamPictureUrl : selectedTeam?.avatar_image_url) ? (
-    <img
-      className={styles.teamPanelAvatar}
-      src={(space ? teamPictureUrl : selectedTeam?.avatar_image_url) ?? undefined}
-      alt=""
-      aria-hidden="true"
-      width={28}
-      height={28}
-      decoding="async"
-    />
-  ) : defaultTeamAvatarFile ? (
-    <img
-      className={styles.teamPanelAvatar}
-      src={`/images/${defaultTeamAvatarFile}`}
-      alt=""
-      aria-hidden="true"
-      width={28}
-      height={28}
-      decoding="async"
-    />
-  ) : (
-    <TeamInitials
-      className={styles.teamPanelAvatar}
-      name={teamDisplayName}
-      size="small"
-      shape="square"
-      color={teamColor(teamDisplayName)}
-    />
-  );
-
-  const navigationItems = useSpaceContentItems({
+  const navigation = useSpaceContentItems({
     teamId,
     space,
     canReadContent,
     isPersonalTeam,
-    selectedTeam,
-    skipApplications: inSettings || inUsage,
+    canManageContent: manage.offered,
+    skipExtensions: inSettings || inUsage,
     showProjects: space?.kind === "team" && canReadContent,
   });
 
@@ -225,6 +144,18 @@ export default function TeamContentNavbar() {
       ]
     : [];
 
+  // The settings entry remains reachable before the first base is created.
+  const knowledgeBaseSettingsItems: NavigationMenuItemProps[] = manage.offered
+    ? [
+        {
+          type: "link",
+          label: t("rework.sidebar.team.menu.knowledgeBases"),
+          icon: { category: "outlined", type: "database" },
+          linkProps: { to: `${settingsBase}/knowledge-bases` },
+        },
+      ]
+    : [];
+
   // The person's own space: its usage, then the context they give its agents.
   const personalUsageItems: NavigationMenuItemProps[] = [
     {
@@ -239,6 +170,7 @@ export default function TeamContentNavbar() {
       icon: { category: "outlined", type: "description" },
       linkProps: { to: `${settingsBase}/context` },
     },
+    ...knowledgeBaseSettingsItems,
   ];
 
   // Every member sees the member list; parameters need Manage.
@@ -298,51 +230,27 @@ export default function TeamContentNavbar() {
           },
         ] satisfies NavigationMenuItemProps[])
       : []),
+    ...knowledgeBaseSettingsItems,
   ];
   const settingsMenu = [...(canOpenTeamSettings ? settingsItems : []), ...activityItems, ...usageItems];
   // The gear opens the menu's first entry, so landing and menu order cannot diverge.
   const settingsLanding = settingsMenu.find((item) => item.type === "link")?.linkProps.to;
 
-  // The quiet link up to the parent space always tops the panel; leaving settings sits under the header.
-  const parent = ancestors[ancestors.length - 1];
-  const up =
-    space && parent
-      ? {
-          name: parent.name,
-          kind: parent.kind,
-          onClick: () => navigate(parent.kind === "organization" ? "/home" : `/team/${parent.id}`),
-        }
-      : undefined;
   const leaveSettings = inSettings || inUsage;
 
   return (
     <div className={styles.mainNavPanel}>
-      {up && (
-        <SpaceUpLink
-          name={up.name}
-          kind={up.kind === "organization" ? "organization" : "team"}
-          onClick={up.onClick}
-          onHome={() => navigate("/home")}
-        />
-      )}
-      {/* Every space shares one header, settings included; an organization is only reached here for its settings. */}
-      {space?.kind === "organization" ? (
-        <SpaceHeader
-          leading={<Icon category="outlined" type="domain" />}
-          title={space.name}
-        />
-      ) : (
-        <SpaceHeader
-          tourAnchor={isPersonalTeam ? TOUR_ANCHORS.personalHeader : TOUR_ANCHORS.teamHeader}
-          leading={teamAvatar}
-          eyebrow={
-            isPersonalTeam
+      <SpaceSwitcher
+        spaceId={space?.id}
+        identity={{
+          tourAnchor:
+            space?.kind === "organization"
               ? undefined
-              : t(space ? `rework.userSettings.spaceKinds.${space.kind}` : "rework.sidebar.team.spaceLabel")
-          }
-          title={teamDisplayName}
-          caption={rolesCaption}
-          action={
+              : isPersonalTeam
+                ? TOUR_ANCHORS.personalHeader
+                : TOUR_ANCHORS.teamHeader,
+          title: teamDisplayName,
+          action:
             !isPersonalTeam &&
             (canOpenTeamSettings || canReadConsumption || activityItems.length > 0) &&
             !inSettings &&
@@ -364,10 +272,9 @@ export default function TeamContentNavbar() {
                 data-tour={TOUR_ANCHORS.personalUsage}
                 title={t("rework.teamUsage.title")}
               />
-            ) : undefined
-          }
-        />
-      )}
+            ) : undefined,
+        }}
+      />
       {leaveSettings && (
         <span ref={backContainer} className={`${styles["settings-back-container"]} ${styles.closeSettings}`}>
           <Button
@@ -408,7 +315,9 @@ export default function TeamContentNavbar() {
           <NavigationMenu items={personalUsageItems} />
         ) : (
           <>
-            <NavigationMenu items={navigationItems} />
+            <NavigationMenu items={navigation.primary} />
+            {navigation.secondary.length > 0 && <NavigationMenu items={navigation.secondary} />}
+            {navigation.context.length > 0 && <NavigationMenu items={navigation.context} />}
             <Separator margin={"var(--spacing-m)"} />
             {canReadContent && hasAgentWorkspace && <ChatList teamId={teamId} spaceId={space?.id} />}
           </>
