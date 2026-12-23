@@ -1,6 +1,17 @@
 name: Check Alembic Migrations
 
 on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Weaver migration check
+        type: choice
+        default: all
+        options:
+          - all
+          - heads
+          - sqlite
+          - postgres
   push:
     branches:
       - main
@@ -26,7 +37,7 @@ on:
 # run it interrupts. A base-branch commit groups by sha instead: it keeps its own
 # run and its own verdict, and never waits behind the commit before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least-privilege GITHUB_TOKEN: these jobs only check out the repo and run
@@ -36,7 +47,7 @@ permissions:
 
 jobs:
   check-migrations-heads:
-    if: ${{ github.event_name == 'push' || !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -86,7 +97,7 @@ jobs:
         run: make db-check-combined-heads
 
   check-migrations-sqlite:
-    if: ${{ github.event_name == 'push' || !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
 
     steps:
@@ -136,7 +147,7 @@ jobs:
         run: make db-check-combined-sqlite
 
   check-migrations-postgres:
-    if: ${{ github.event_name == 'push' || !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
 
     steps:

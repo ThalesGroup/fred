@@ -1,6 +1,25 @@
 name: Check pending request
 
 on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Weaver PR check to run on affected files
+        type: choice
+        default: all-affected
+        options:
+          - all-affected
+          - control-plane-tests
+          - code-quality
+          - backend-tests
+          - frontend-package-checks
+          - frontend-package-release-readiness
+          - frontend-code-quality
+          - frontend-checks
+          - deploy-charts-checks
+          - fred-agents-checks
+          - knowledge-flow-backend-checks
+          - openapi-drift-check
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
 
@@ -18,7 +37,7 @@ jobs:
   # Job to detect changes
   detect-changes:
     # Every downstream check depends on this gate.
-    if: ${{ !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04
     # Those outputs are variables that will be shared to the check
     outputs:

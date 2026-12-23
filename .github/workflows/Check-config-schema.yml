@@ -1,6 +1,18 @@
 name: Check Config JSON Schemas
 
 on:
+  workflow_dispatch:
+    inputs:
+      check:
+        description: Weaver check to run on the selected branch
+        type: choice
+        default: schemas
+        options:
+          - schemas
+          - applications
+          - control-plane
+          - chart
+          - architecture
   push:
     branches:
       - main
@@ -26,7 +38,7 @@ on:
 # run it interrupts. A base-branch commit groups by sha instead: it keeps its own
 # run and its own verdict, and never waits behind the commit before it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' && github.run_id) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -35,7 +47,7 @@ permissions:
 jobs:
   check-config:
     name: "${{ matrix.app }}"
-    if: ${{ github.event_name == 'push' || !github.event.pull_request.draft }}
+    if: ${{ github.event_name == 'push' || (github.event_name == 'pull_request' && !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     strategy:
       matrix:
