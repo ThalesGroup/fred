@@ -124,6 +124,7 @@ function SpaceSwitcherContent({ identity, spaceId }: Props) {
             key={key}
             size="small"
             variant="text"
+            menuTourAnchor={TOUR_ANCHORS.spaceMenu}
             compact
             options={options}
             value={onHome ? HOME : spaceId}

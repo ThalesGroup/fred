@@ -453,6 +453,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /spaces/{space_id}/wiki/availability",
         "get /spaces/{space_id}/wiki/search",
         "post /spaces/{space_id}/wiki/format",
+        "post /spaces/{space_id}/wiki/import",
         "get /spaces/{space_id}/wiki/pages",
         "post /spaces/{space_id}/wiki/pages",
         "get /spaces/{space_id}/wiki/pages/{page_id}",

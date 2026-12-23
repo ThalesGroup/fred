@@ -193,8 +193,8 @@ const application = {
   ui_prefix: "/apps/example",
 };
 
-it("keeps navigation and the mounted chat list through an access recheck, then respects a refusal", () => {
-  h.memberships = [{ id: "team-1", kind: "team", name: "Research", roles: ["editor"] }];
+it.each(["team", "organization"])("keeps %s chat history until access is refused", (kind) => {
+  h.memberships = [{ id: "team-1", kind, name: "Research", roles: ["editor"] }];
   h.canManage = true;
   h.knowledgeBases.currentData = [{ definition_id: "source", name: "Source", description: "" }];
   h.wikiEnabled = true;
@@ -460,10 +460,8 @@ it.each(["organization", "team", "project"])("offers the same prompts entry for 
   h.canRead = true;
   const html = renderToStaticMarkup(<TeamContentNavbar />);
   expect(html).toContain('href="/team/team-1/prompts"');
-  if (kind === "organization") {
-    expect(html).toContain('href="/team/team-1/agents"');
-    expect(html).not.toContain("data-chat-list");
-  }
+  expect(html).toContain('href="/team/team-1/agents"');
+  expect(html).toContain("data-chat-list");
   h.canRead = false;
   expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/prompts"');
 });

@@ -27,10 +27,12 @@ function ImportTree({ pages, parent = null }: { pages: WikiImportPage[]; parent?
 
 export function WikiImport({
   spaceId,
+  canImport,
   onClose,
   onImported,
 }: {
   spaceId: string;
+  canImport: boolean;
   onClose: () => void;
   onImported: (slug: string) => void;
 }) {
@@ -49,7 +51,7 @@ export function WikiImport({
   }, []);
 
   const submit = async (file: File, preview: boolean) => {
-    if (busy.current) return;
+    if (busy.current || (!preview && !canImport)) return;
     busy.current = true;
     setError("");
     if (preview) setSelection(null);
@@ -73,7 +75,7 @@ export function WikiImport({
       open
       title={t("rework.wiki.import.title")}
       confirmLabel={t("rework.wiki.import.confirm")}
-      confirmDisabled={!selection}
+      confirmDisabled={!selection || !canImport}
       busy={isLoading}
       onCancel={onClose}
       onConfirm={() => {

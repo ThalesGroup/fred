@@ -128,7 +128,7 @@ export default function HomePage() {
             )
           }
         />
-        {tab === "overview" &&
+        {(tab === "overview" || tab === "discovery") &&
           (home.isError ? (
             <ServiceNotice
               title={t("rework.manager.unavailable")}
@@ -141,6 +141,7 @@ export default function HomePage() {
           ) : !showcase ? (
             <Spinner size={20} />
           ) : (
+            tab === "overview" &&
             !advanced && (
               <div className={styles.overview}>
                 <div className={styles.main}>
@@ -159,13 +160,13 @@ export default function HomePage() {
               </div>
             )
           ))}
-        {(tab === "discovery" || (tab === "overview" && advanced)) && (
+        {showcase && (tab === "discovery" || (tab === "overview" && advanced)) && (
           <AdvancedQuickAccess
             key={context.organizationId}
             greeting={greeting}
-            featured={showcase?.featured ?? []}
-            agents={showcase?.recent_agents}
-            askAgent={showcase?.ask_agent}
+            featured={showcase.featured}
+            agents={showcase.recent_agents}
+            askAgent={showcase.ask_agent}
             period={period}
             showResponsibleAi={showResponsibleAi}
             onShowActivity={() => navigate("/home/activity")}

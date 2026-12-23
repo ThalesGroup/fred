@@ -7,6 +7,9 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { MySpace } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import SpaceSwitcher from "./SpaceSwitcher";
+import { startTour, stopTour } from "@rework/features/onboarding/runTour";
+import { PERSONAL_SPACE_TOUR, TEAM_TOUR } from "@rework/features/onboarding/tours";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 
 const h = vi.hoisted(() => ({
   user: "alice",
@@ -37,7 +40,17 @@ function View() {
   const id = location.pathname.startsWith("/team/") ? location.pathname.split("/")[2] : undefined;
   return (
     <>
-      <SpaceSwitcher spaceId={id} />
+      <SpaceSwitcher
+        spaceId={id}
+        identity={
+          id
+            ? {
+                title: id,
+                tourAnchor: id === "private" ? TOUR_ANCHORS.personalHeader : TOUR_ANCHORS.teamHeader,
+              }
+            : undefined
+        }
+      />
       <output>{location.pathname}</output>
     </>
   );
@@ -80,6 +93,39 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+});
+
+it.each([
+  { tour: PERSONAL_SPACE_TOUR, from: "team", to: "private", label: "rework.home.personalSpace" },
+  { tour: TEAM_TOUR, from: "private", to: "team", label: "team" },
+])("allows switching spaces through the portaled menu during $tour.id", async ({ tour, from, to, label }) => {
+  h.spaces.push(space("private", "personal"));
+  const rectangles = vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(function () {
+    return (this.isConnected ? [new DOMRect(0, 0, 100, 30)] : []) as unknown as DOMRectList;
+  });
+  try {
+    await render(`/team/${from}`);
+    await act(async () => {
+      expect(startTour(tour, { t: (key) => key, onFinish: vi.fn() })).toBe(true);
+    });
+    await vi.waitFor(() => expect(document.querySelector(".driver-popover-title")?.textContent).toContain("open"));
+    await act(async () => trigger().click());
+    const option = options().find((item) => labelOf(item) === label)!;
+    expect(host.contains(option)).toBe(false);
+    // Programmatic clicks bypass CSS pointer-events; require the driver's live
+    // interaction exemption before selecting the portaled option.
+    await vi.waitFor(() => expect(option.closest(".driver-allowed-element")).not.toBeNull());
+    await act(async () => option.click());
+    expect(path()).toBe(`/team/${to}`);
+    await vi.waitFor(() =>
+      expect(document.querySelector(".driver-popover-title")?.textContent).toBe(
+        `rework.onboarding.${tour.id}.header.title`,
+      ),
+    );
+  } finally {
+    await act(async () => stopTour(tour.id));
+    rectangles.mockRestore();
+  }
 });
 
 it.each(["/home", "/home/activity"])(

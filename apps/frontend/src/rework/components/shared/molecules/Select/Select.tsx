@@ -79,6 +79,8 @@ export interface SelectProps<T> {
   /** Repeats the selected label in a tooltip. Off by default: tooltips belong
    *  on icon buttons, not on values; opt in only where a label may be cut. */
   valueTooltip?: boolean;
+  /** Guided-tour anchor on the portaled menu, outside the trigger's wrapper. */
+  menuTourAnchor?: string;
 }
 
 /** Case- and accent-insensitive, so "eleve" finds "Élève". */
@@ -105,6 +107,7 @@ export default function Select<T>({
   emptyMessage,
   search,
   valueTooltip = false,
+  menuTourAnchor,
 }: SelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -382,6 +385,7 @@ export default function Select<T>({
             style={popoverStyle}
             data-searchable={search ? "true" : undefined}
             data-variant={variant}
+            data-tour={menuTourAnchor}
           >
             {search && (
               <div className={styles["menu-search"]}>

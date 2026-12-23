@@ -43,10 +43,12 @@ vi.mock("@rework/core/hooks/usePaneResize", () => ({
   usePaneResize: () => ({ width: 260, handleProps: {} }),
 }));
 vi.mock("@hooks/useSpaceAccess", () => ({
-  useSpaceAccess: () => ({ allowed: true }),
+  useSpaceAccess: () => h.access,
 }));
 
 const h = vi.hoisted(() => ({
+  access: { offered: true, allowed: true },
+  importWiki: vi.fn(),
   slug: "s",
   patchPage: vi.fn(),
   writePage: vi.fn(),
@@ -85,6 +87,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   usePrepareWikiDocumentMutation: () => [vi.fn()],
   usePatchWikiPageMutation: () => [h.patchPage],
   useDeleteWikiPageMutation: () => [vi.fn()],
+  useImportWikiMutation: () => [h.importWiki, { isLoading: false }],
 }));
 
 vi.mock("./WikiProposals", () => ({
@@ -135,6 +138,8 @@ describe("TeamWikiPage — interactions", () => {
   };
 
   beforeEach(() => {
+    h.access = { offered: true, allowed: true };
+    h.importWiki.mockReset();
     h.slug = "s";
     h.detail.page = { page_id: "page-1", slug: "s", title: "S", kind: "page" };
     h.detail.content_md = "hello";
@@ -177,6 +182,57 @@ describe("TeamWikiPage — interactions", () => {
     });
     await settle();
   };
+
+  it.each([true, false])(
+    "retains the import preview during access refresh, then handles allowed=%s",
+    async (allowed) => {
+      let resolvePreview!: (value: unknown) => void;
+      const preview = new Promise((resolve) => {
+        resolvePreview = resolve;
+      });
+      h.importWiki.mockReturnValueOnce({ unwrap: () => preview });
+      h.importWiki.mockReturnValueOnce({ unwrap: () => Promise.resolve({ root_slug: "imported" }) });
+      mount();
+      await settle();
+      const importButton = [...container.querySelectorAll("button")].find(
+        (button) => button.textContent === "rework.wiki.import.title",
+      );
+      await act(async () => importButton!.click());
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+      const file = new File(["synthetic bundle"], "handbook.zip", { type: "application/zip" });
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+      expect(h.importWiki).toHaveBeenCalledWith({ spaceId: "team-1", preview: true, fileUpload: { file } });
+
+      // Returning from the OS file picker refreshes memberships while the preview is in flight.
+      h.access = { offered: true, allowed: false };
+      mount();
+      expect(document.querySelector('input[type="file"]')).toBe(input);
+      await act(async () =>
+        resolvePreview({ pages: [{ path: "welcome.md", title: "Welcome", parent_path: null }], root_slug: null }),
+      );
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog.textContent).toContain("Welcome");
+      const confirm = [...dialog.querySelectorAll("button")].find(
+        (button) => button.textContent === "rework.wiki.import.confirm",
+      )!;
+      expect(confirm.disabled).toBe(true);
+      await act(async () => confirm.click());
+      expect(h.importWiki).toHaveBeenCalledTimes(1);
+
+      h.access = { offered: allowed, allowed };
+      mount();
+      if (allowed) {
+        expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+        expect(confirm.disabled).toBe(false);
+        await act(async () => confirm.click());
+        expect(h.importWiki).toHaveBeenLastCalledWith({ spaceId: "team-1", preview: false, fileUpload: { file } });
+      } else {
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(h.importWiki).toHaveBeenCalledTimes(1);
+      }
+    },
+  );
 
   it("opens and closes proposals without unmounting the page editor or changing its draft", async () => {
     await openEditor();

@@ -17,6 +17,7 @@
 export const TOUR_ANCHORS = {
   navPanel: "nav-panel",
   navHome: "nav-home",
+  spaceMenu: "space-menu",
   navMarketplace: "nav-marketplace",
   navHelp: "nav-help",
   profileMenu: "profile-menu",

@@ -99,7 +99,7 @@ export default function TeamWikiPage() {
   const memberships = useMySpacesQuery();
   const space = resolveAgentSpace(memberships.currentData, routeTeamId);
   const spaceId = space?.id ?? "";
-  const { allowed: canEdit } = useSpaceAccess(spaceId || undefined, "write");
+  const { offered: editOffered, allowed: canEdit } = useSpaceAccess(spaceId || undefined, "write");
 
   const [editingTarget, setEditingTarget] = useState<EditingTarget | null>(null);
   const editing = editingTarget !== null;
@@ -372,10 +372,12 @@ export default function TeamWikiPage() {
 
   return (
     <div className={styles.frame} data-shell-scroll="contained">
-      {importing && canEdit && !editing && (
+      {/* Keep the selected file through the access refresh triggered by the OS file picker. */}
+      {importing && editOffered && !editing && (
         <WikiImport
           key={spaceId}
           spaceId={spaceId}
+          canImport={canEdit}
           onClose={() => setImporting(false)}
           onImported={(rootSlug) => {
             setImporting(false);

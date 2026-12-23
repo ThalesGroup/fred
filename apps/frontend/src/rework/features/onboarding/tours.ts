@@ -196,6 +196,7 @@ function toPersonalSpace(target?: { page: TourAnchor; nav: TourAnchor }): TourSt
     {
       key: "openPersonal",
       anchor: TOUR_ANCHORS.navHome,
+      allowedAnchors: [TOUR_ANCHORS.spaceMenu],
       side: "right",
       waitFor: true,
       continueWhenShown: TOUR_ANCHORS.personalHeader,
@@ -228,6 +229,7 @@ export const TEAM_TOUR: TourDefinition = {
     {
       key: "openTeam",
       anchor: TOUR_ANCHORS.navHome,
+      allowedAnchors: [TOUR_ANCHORS.spaceMenu],
       side: "right",
       waitFor: true,
       continueWhenShown: TOUR_ANCHORS.teamHeader,

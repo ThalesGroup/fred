@@ -82,8 +82,6 @@ export default function TeamContentNavbar() {
   const canOpenTeamSettings = teamOrProject ? content.offered : manage.offered;
   const canReadConsumption = canReadSpaceUsage(space, organizationId);
   const canReadContent = content.offered;
-  // Organizations have no agent workspace, hence no conversations.
-  const hasAgentWorkspace = space?.kind !== "organization";
 
   // Record only admitted space visits for Home, never a denied or unresolved route.
   useEffect(() => {
@@ -319,7 +317,7 @@ export default function TeamContentNavbar() {
             {navigation.secondary.length > 0 && <NavigationMenu items={navigation.secondary} />}
             {navigation.context.length > 0 && <NavigationMenu items={navigation.context} />}
             <Separator margin={"var(--spacing-m)"} />
-            {canReadContent && hasAgentWorkspace && <ChatList teamId={teamId} spaceId={space?.id} />}
+            {canReadContent && <ChatList teamId={teamId} spaceId={space?.id} />}
           </>
         )}
       </div>

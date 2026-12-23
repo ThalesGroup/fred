@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,6 +13,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,7 +36,9 @@ vi.mock("@shared/atoms/ButtonGroup/ButtonGroup.tsx", () => ({
   default: ({ items }: { items: { label: string }[] }) => items.map((item) => item.label).join(" "),
 }));
 vi.mock("@shared/atoms/Button/Button", () => ({
-  default: ({ children }: { children: string }) => `button:${children}`,
+  default: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
+    <button onClick={onClick}>{children}</button>
+  ),
 }));
 vi.mock("@rework/features/globalSearch/SearchLauncher", () => ({ default: () => "search-launcher" }));
 vi.mock("./RecentAgents/RecentAgents.tsx", () => ({
@@ -52,9 +57,16 @@ vi.mock("./AdvancedQuickAccess/AdvancedQuickAccess.tsx", () => ({
   default: ({ featured, askAgent }: { featured: unknown[]; askAgent?: { display_name: string } | null }) =>
     `advanced:${featured.length}:${askAgent?.display_name ?? "none"}`,
 }));
-const homeQuery = vi.hoisted(() => ({ current: { currentData: undefined as unknown, isLoading: false } }));
+const homeQuery = vi.hoisted(() => ({
+  current: { currentData: undefined, isLoading: false } as {
+    currentData: unknown;
+    isLoading: boolean;
+    isError?: boolean;
+  },
+  refetch: vi.fn(),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useOrganizationHomeQuery: () => homeQuery.current,
+  useOrganizationHomeQuery: () => ({ ...homeQuery.current, refetch: homeQuery.refetch }),
   useOrganizationHomeProjectsQuery: () => ({ currentData: [], isLoading: false, isError: false }),
 }));
 
@@ -72,13 +84,13 @@ describe("HomePage mode", () => {
     givenName = null;
   });
 
-  it("shows the advanced quick access with the featured and question agents", () => {
+  it.each(["/home", "/marketplace/discovery"])("shows the featured and question agents on %s", (path) => {
     homeQuery.current = {
       currentData: { layout: "advanced", featured: [{}, {}], ask_agent: { display_name: "Juriste" } },
       isLoading: false,
     };
     const html = renderToStaticMarkup(
-      <MemoryRouter initialEntries={["/home"]}>
+      <MemoryRouter initialEntries={[path]}>
         <HomePage />
       </MemoryRouter>,
     );
@@ -153,4 +165,42 @@ it("hides the eco card from saved settings and shows it when the setting is omit
     </MemoryRouter>,
   );
   expect(html).toContain("eco-card");
+});
+
+it.each(["/home", "/marketplace/discovery"])("handles loading, errors and retry on %s", async (path) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = () =>
+    act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={[path]}>
+          <HomePage />
+        </MemoryRouter>,
+      ),
+    );
+  homeQuery.refetch.mockClear();
+  try {
+    homeQuery.current = { currentData: undefined, isLoading: true };
+    await render();
+    expect(host.querySelector('[role="status"]')).not.toBeNull();
+    expect(host.textContent).not.toContain("advanced:");
+    homeQuery.current = {
+      currentData: { layout: "advanced", featured: [{}, {}] },
+      isLoading: false,
+      isError: true,
+    };
+    await render();
+    expect(host.textContent).toContain("rework.manager.unavailable");
+    expect(host.textContent).not.toContain("advanced:");
+    expect(host.querySelector("button")?.textContent).toBe("common.retry");
+    await act(async () => host.querySelector("button")!.click());
+    expect(homeQuery.refetch).toHaveBeenCalledOnce();
+    homeQuery.current.isError = false;
+    await render();
+    expect(host.textContent).toContain("advanced:2:none");
+    expect(host.textContent).not.toContain("rework.manager.unavailable");
+  } finally {
+    act(() => root.unmount());
+  }
 });

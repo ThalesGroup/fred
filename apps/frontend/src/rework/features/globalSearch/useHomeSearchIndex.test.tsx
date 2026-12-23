@@ -215,7 +215,7 @@ it("surfaces an unavailable catalog without a render or request loop", async () 
   expect(fetch).toHaveBeenCalledTimes(calls);
 });
 
-it("indexes complete catalogs including project agents", async () => {
+it("indexes complete catalogs in every kind of space", async () => {
   h.context.currentData = ALL_SPACES;
   fetch.mockImplementation(async (request) => {
     const url = new URL(request.url);
@@ -236,16 +236,17 @@ it("indexes complete catalogs including project agents", async () => {
   });
   await render();
   for (const space of ALL_SPACES) expect(host.textContent).toContain(`${space.id} last`);
-  expect(host.querySelector("p")!.textContent).toBe("team,project,personal");
+  expect(host.querySelector("p")!.textContent).toBe("organization,team,project,personal");
   const agentPaths = fetch.mock.calls
     .map(([request]) => new URL(request.url).pathname)
     .filter((path) => !path.endsWith("/prompts"));
   expect(agentPaths).toEqual([
+    "/control-plane/v1/spaces/organization/agent-instances",
     "/control-plane/v1/spaces/team/agent-instances",
     "/control-plane/v1/spaces/project/agent-instances",
     "/control-plane/v1/spaces/personal/agent-instances",
   ]);
-  expect(fetch).toHaveBeenCalledTimes(11);
+  expect(fetch).toHaveBeenCalledTimes(12);
 });
 
 it.each([403, 404])("discards cached prompt and agent results after a catalog refusal (%s)", async (status) => {
@@ -271,26 +272,28 @@ it.each([403, 404])("discards cached prompt and agent results after a catalog re
 it("does not expose a partial organization catalog after a later page is denied", async () => {
   h.context.currentData = [ALL_SPACES[0]];
   fetch.mockImplementation(async (request) =>
-    new URL(request.url).searchParams.has("after")
-      ? response([], 403)
-      : response([promptSummaryFixture({ space_id: "organization" })], 200, "cursor"),
+    new URL(request.url).pathname.endsWith("/agent-instances")
+      ? response()
+      : new URL(request.url).searchParams.has("after")
+        ? response([], 403)
+        : response([promptSummaryFixture({ space_id: "organization" })], 200, "cursor"),
   );
   await render(<SearchPanel />);
   await search("Real");
   expect(host.querySelector('[role="option"]')).toBeNull();
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
-it("does not infer content access from an organization's technical admin role", async () => {
+it("respects a catalog refusal for an organization admin", async () => {
   h.context.currentData = [{ ...ALL_SPACES[0], roles: ["organization_admin"] }];
   fetch.mockImplementation(async () => response([], 403));
   await render(<SearchPanel />);
-  await search("organization");
+  await search("Saved Agent");
   expect(host.querySelector('[role="option"]')).toBeNull();
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-it.each(SPACES)("preserves agent and space navigation for $kind", async (space) => {
+it.each(ALL_SPACES)("preserves agent and space navigation for $kind", async (space) => {
   h.context.currentData = [space];
   fetch.mockImplementation(async (request) =>
     response(new URL(request.url).pathname.endsWith("/agent-instances") ? [INSTANCE] : []),
@@ -338,6 +341,7 @@ it("removes a prompt preview when its detail is refused after access is revoked"
   h.context.currentData = [ALL_SPACES[0]];
   let revoked = false;
   fetch.mockImplementation(async (request) => {
+    if (new URL(request.url).pathname.endsWith("/agent-instances")) return response();
     if (!new URL(request.url).pathname.endsWith("/prompts")) {
       revoked = true;
       return response([], 403);
@@ -356,7 +360,7 @@ it("removes a prompt preview when its detail is refused after access is revoked"
   await search("Real");
   expect(host.querySelector('[role="option"]')).toBeNull();
   expect(document.body.textContent).not.toContain("Real prompt text");
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(fetch).toHaveBeenCalledTimes(5);
 });
 
 it("includes authorized publications and discards an incomplete global index", async () => {

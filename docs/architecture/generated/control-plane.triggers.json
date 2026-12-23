@@ -364,7 +364,7 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
-    "comment": "assertion: consistency - home agents belong to teams or projects of the same organization",
+    "comment": "assertion: consistency - home agents are ordinary agents in shared spaces of the same organization",
     "function": "protect_organization_home_agent",
     "table": "organization_home_agent",
     "trigger": "organization_home_agent_placement",
