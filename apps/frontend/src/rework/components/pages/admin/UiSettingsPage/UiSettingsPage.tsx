@@ -15,6 +15,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button.tsx";
+import DefaultLabel from "@shared/atoms/DefaultLabel/DefaultLabel";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import Switch from "@shared/atoms/Switch/Switch.tsx";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
@@ -164,10 +165,7 @@ export default function UiSettingsPage() {
                 ))}
               </span>
               {isDefault ? (
-                <span className={styles.defaultLabel}>
-                  <Icon category="outlined" type="check" />
-                  {t("rework.uiSettings.isDefault")}
-                </span>
+                <DefaultLabel label={t("rework.uiSettings.isDefault")} />
               ) : (
                 <Button
                   color="primary"

@@ -117,6 +117,7 @@ pub(super) async fn source(
     let mut record =
         agent_instances::get_for_space(&mut **tx, space.id, request.source_resource_id)
             .await?
+            .filter(|record| record.platform_role.is_none())
             .ok_or(AppError::NotFound)?;
     if request.expected_revision.parse::<i64>().ok() != Some(record.configuration_revision) {
         return Err(conflict(
@@ -577,7 +578,6 @@ pub(super) async fn prepare_install(
         Permission::Write,
     )
     .await?;
-    agent_instances::require_instance_space(space.kind)?;
     let template_id = agents::template_id(
         space.organization,
         &package.runtime_id,

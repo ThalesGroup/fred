@@ -22,32 +22,6 @@
   color: var(--on-surface);
 }
 
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: var(--spacing-s);
-}
-
-.title {
-  margin: 0;
-  color: var(--on-surface);
-  font: var(--font-title-medium);
-}
-
-.subtitle {
-  margin: 0;
-  color: var(--on-surface-retreat);
-  font: var(--font-body-medium);
-}
-
-.headerEnd {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-s);
-}
-
 .quota {
   display: flex;
   flex-direction: column;

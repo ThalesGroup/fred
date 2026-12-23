@@ -190,6 +190,10 @@ an ordinary team on Home if their roles allow it.
 Documents displays the selected space's current directory. The breadcrumb identifies
 the destination; opening a folder changes that destination. The existing creation
 controls open the folder-name dialog, at the root or inside the current folder.
+Agents, Documents and Prompts share `PageHeader`, `SearchInput` and
+`PageEmptyState` across organization, team, project and personal spaces. Creation
+actions follow existing write permissions; an empty directory and an unsuccessful
+search remain distinct from a loading or authorization failure.
 
 | Rule | Observable behavior |
 | --- | --- |

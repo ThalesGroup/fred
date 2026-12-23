@@ -78,12 +78,15 @@
 }
 
 .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   padding-right: var(--spacing-l);
   overflow: hidden;
   color: var(--on-surface);
   font: var(--font-body-large-emphasized);
   text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* ── Body ───────────────────────────────────────────────────────────────────── */

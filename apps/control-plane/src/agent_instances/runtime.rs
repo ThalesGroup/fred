@@ -350,7 +350,6 @@ async fn agent_profiles(
         )));
     }
     let space = authorization::authorize(&state.pool, &subject, space_id, Permission::Read).await?;
-    super::require_instance_space(space.kind)?;
     let mut conn = state.pool.acquire().await?;
     // No ids: every agent callable from this space, as the delegation default.
     let ids = (!body.agent_instance_ids.is_empty()).then_some(body.agent_instance_ids.as_slice());
@@ -375,7 +374,6 @@ async fn list_callable_agents(
 ) -> AppResult<impl IntoResponse> {
     let space =
         authorization::authorize(&state.pool, &user.uid, space_id, Permission::Read).await?;
-    super::require_instance_space(space.kind)?;
     let mut conn = state.pool.acquire().await?;
     let profiles = callable_profiles(&mut conn, &user.uid, &space, None, true).await?;
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(profiles)))
@@ -578,7 +576,6 @@ async fn resolve_runtime_binding(
     // `space` is where the agent runs and the conversation lives; the agent belongs to
     // it or to a readable ancestor (a project's team), checked by `callable_instance`.
     let space = authorization::authorize(&state.pool, subject, space_id, Permission::Read).await?;
-    super::require_instance_space(space.kind)?;
     let (_, initial) = {
         let mut conn = state.pool.acquire().await?;
         super::usable_instance(&mut conn, subject, &space, instance_id).await?

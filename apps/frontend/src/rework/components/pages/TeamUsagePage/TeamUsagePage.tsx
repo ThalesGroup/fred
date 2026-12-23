@@ -23,6 +23,7 @@ import { refreshTimeRange, resolvePreset, type TimeRange } from "@shared/molecul
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import InfoButton from "@shared/molecules/InfoButton/InfoButton";
 import Button from "@shared/atoms/Button/Button";
 import { teamAnalyticsWorkbook } from "./exportTeamAnalytics";
 import { downloadFile } from "../../../../utils/downloadUtils";
@@ -50,7 +51,7 @@ import styles from "./TeamUsagePage.module.css";
 export default function TeamUsagePage() {
   const working = useWorkingOrganization();
   const organizationId = working.loading || working.error ? undefined : working.organizationId;
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [timeRange, setTimeRange] = useState<TimeRange>(() => resolvePreset("last30d"));
   const [tab, setTab] = useState(0);
   const [calendar, setCalendar] = useState({ exclude_weekends: false, exclude_holidays: false });
@@ -190,6 +191,12 @@ export default function TeamUsagePage() {
     }
   };
   const tabs = ["consumption", "usage", "agents"];
+  const formatDate = (date: string) =>
+    new Date(date).toLocaleString(i18n.language, {
+      dateStyle: "long",
+      timeStyle: "short",
+      timeZone: "UTC",
+    });
   return (
     <div className={styles.page}>
       <PageHeader
@@ -201,6 +208,15 @@ export default function TeamUsagePage() {
             : "rework.teamUsage.title",
         )}
         sticky
+        titleAction={
+          canReadConsumption && (
+            <InfoButton title={t("rework.teamAnalytics.help.scope")}>
+              <p>{t(space.kind === "team" ? "rework.teamAnalytics.teamScope" : "rework.teamAnalytics.projectScope")}</p>
+              <p>{t("rework.teamAnalytics.observed")}</p>
+              <p>{t("rework.teamAnalytics.retainedScope")}</p>
+            </InfoButton>
+          )
+        }
         actions={
           <>
             <TimeRangeSelector
@@ -259,11 +275,9 @@ export default function TeamUsagePage() {
       {exportError && <p role="alert">{t(exportError)}</p>}
       {canReadConsumption ? (
         <>
-          <p>{t(space.kind === "team" ? "rework.teamAnalytics.teamScope" : "rework.teamAnalytics.projectScope")}</p>
-          <p>{t("rework.teamAnalytics.period", { since: timeRange.since, until: timeRange.until })}</p>
-          <div className={styles.kpiRow}>
+          <div className={styles.filters}>
             {(["exclude_weekends", "exclude_holidays"] as const).map((key) => (
-              <span key={key}>
+              <span key={key} className={styles.filter}>
                 <Checkbox
                   id={`analytics-${key}`}
                   checked={calendar[key]}
@@ -272,8 +286,16 @@ export default function TeamUsagePage() {
                 <label htmlFor={`analytics-${key}`}>{t(`rework.teamAnalytics.${key}`)}</label>
               </span>
             ))}
+            <InfoButton title={t("rework.teamAnalytics.help.period")}>
+              <p>
+                {t("rework.teamAnalytics.period", {
+                  since: formatDate(timeRange.since),
+                  until: formatDate(timeRange.until),
+                })}
+              </p>
+              <p>{t("rework.teamAnalytics.calendarHint")}</p>
+            </InfoButton>
           </div>
-          <p>{t("rework.teamAnalytics.calendarHint")}</p>
           {collectiveUsage.isError && <p role="alert">{t(analyticsErrorKey(collectiveUsage.error))}</p>}
           <div role="tabpanel" aria-label={t(`rework.teamAnalytics.${tabs[tab]}`)}>
             {tab === 0 ? (

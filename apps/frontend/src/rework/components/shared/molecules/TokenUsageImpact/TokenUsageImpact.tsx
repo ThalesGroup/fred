@@ -16,6 +16,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { AnalyticsEstimate, AnalyticsRow } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import Disclosure from "@shared/atoms/Disclosure/Disclosure.tsx";
+import InfoButton from "@shared/molecules/InfoButton/InfoButton";
 import styles from "./TokenUsageImpact.module.css";
 
 interface ImpactRow {
@@ -71,9 +72,17 @@ export default function TokenUsageImpact({ rows, estimates, isLoading, isError =
           <span className={styles.estimate}>
             {t("rework.tokenUsageImpact.estimates")}: {display(co2e, "g CO2e")} · {display(energy, "kWh")}
           </span>
-          <Disclosure title={t("rework.tokenUsageImpact.costTitle")}>
+          <Disclosure
+            title={t("rework.tokenUsageImpact.costTitle")}
+            titleAction={
+              estimates && (
+                <InfoButton title={t("rework.tokenUsageImpact.costTitle")}>
+                  <p>{t("rework.tokenUsageImpact.staticFactors")}</p>
+                </InfoButton>
+              )
+            }
+          >
             <span className={styles.cost}>{display(cost, estimates ? "EUR" : "USD")}</span>
-            {estimates && <p>{t("rework.tokenUsageImpact.staticFactors")}</p>}
           </Disclosure>
         </>
       )}

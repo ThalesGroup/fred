@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useRef, type MouseEvent, type ReactNode } from "react";
+import { type MouseEvent, type ReactNode } from "react";
 import { Breadcrumb, type BreadcrumbSegment } from "@shared/molecules/Breadcrumb/Breadcrumb.tsx";
 import DataTable, {
   type DataTableColumn,
@@ -20,7 +20,7 @@ import DataTable, {
   type SortState,
 } from "@shared/molecules/DataTable/LocalizedDataTable.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
-import TextInput from "@shared/atoms/TextInput/TextInput.tsx";
+import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import { Spinner } from "@shared/atoms/Spinner/Spinner.tsx";
 import styles from "./ResourceExplorer.module.css";
@@ -122,8 +122,6 @@ export default function ResourceExplorer<T>({
   rowHeight = "2.5rem",
   firstColumnInset = true,
 }: ResourceExplorerProps<T>) {
-  const searchInputRef = useRef<HTMLInputElement>(null);
-
   return (
     <div className={styles.card}>
       <div className={styles.toolbar}>
@@ -146,35 +144,14 @@ export default function ResourceExplorer<T>({
           {toolbarActions && <span className={styles.toolbarActions}>{toolbarActions}</span>}
           {search && (
             <span className={styles.search}>
-              <TextInput
-                ref={searchInputRef}
-                compact
+              <SearchInput
                 size="xs"
-                icon={{ category: "outlined", type: "search" }}
                 value={search.value}
-                onChange={(e) => search.onChange(e.target.value)}
+                onChange={search.onChange}
                 placeholder={search.placeholder}
-                aria-label={search.ariaLabel}
-                style={
-                  search.value ? { paddingRight: "calc(var(--spacing-2xs) + 1.5rem + var(--spacing-xs))" } : undefined
-                }
+                ariaLabel={search.ariaLabel}
+                clearAriaLabel={search.clearAriaLabel}
               />
-              {search.value && (
-                <span className={styles.searchClear}>
-                  <IconButton
-                    type="button"
-                    size="2xs"
-                    color="on-surface-retreat"
-                    variant="icon"
-                    icon={{ category: "outlined", type: "close" }}
-                    aria-label={search.clearAriaLabel}
-                    onClick={() => {
-                      search.onChange("");
-                      searchInputRef.current?.focus();
-                    }}
-                  />
-                </span>
-              )}
             </span>
           )}
         </span>

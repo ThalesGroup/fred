@@ -47,8 +47,6 @@ export function useSpaceContentItems({
   const { t } = useTranslation();
   const { agentIconName, agentsNicknamePlural } = useFrontendProperties();
   const capabilities = useTeamCapabilities(selectedTeam);
-  // Organization prompts use this same navigation; agent workspaces remain team/project/personal.
-  const hasAgentWorkspace = space?.kind !== "organization";
 
   const { data: teamApplications, isError: applicationsError } = useTeamApplications(
     teamId,
@@ -61,7 +59,7 @@ export function useSpaceContentItems({
   const { currentData: wikiAvailability, isError: wikiUnavailable } = useWikiAvailabilityQuery(
     { spaceId: space?.id ?? "" },
     {
-      skip: !canReadContent || !space || !["team", "project", "personal"].includes(space.kind),
+      skip: !canReadContent || !space,
       refetchOnMountOrArgChange: true,
     },
   );
@@ -89,15 +87,13 @@ export function useSpaceContentItems({
         linkProps: { to: `/team/${teamId}/projects` },
       });
     }
-    if (hasAgentWorkspace) {
-      items.push({
-        type: "link",
-        label: (agentsNicknamePlural ?? "").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase()),
-        icon: { category: "outlined", type: agentIconName as IconType, filled: true },
-        linkProps: { to: `/team/${teamId}/agents` },
-        tourAnchor: TOUR_ANCHORS.navAgents,
-      });
-    }
+    items.push({
+      type: "link",
+      label: (agentsNicknamePlural ?? "").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase()),
+      icon: { category: "outlined", type: agentIconName as IconType, filled: true },
+      linkProps: { to: `/team/${teamId}/agents` },
+      tourAnchor: TOUR_ANCHORS.navAgents,
+    });
     // Business processes: a team owns its processes, a project shows its own in its overview.
     if (space?.kind === "team") {
       items.push({

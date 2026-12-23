@@ -42,6 +42,7 @@ have no separate ACL, sharing grant or role inheritance tree.
 | --- | --- | --- | --- | --- | --- |
 | Browse mixed directory - `GET /spaces/{id}/entries` | Yes, local | Yes | Yes | Yes | Same-space parent; bounded page, total, ancestors and current write decision |
 | Read storage summary - `GET /spaces/{id}/storage` | Yes, local | Yes | Yes | Yes | Space statistics and shared quota usage; no other space's filenames |
+| Preview/import native Wiki pages - `POST /spaces/{space_id}/wiki/import` | No | Yes | No | No | Person only; enabled Wiki; `preview` defaults to true. Confirmation atomically creates a new branch, without overwriting existing pages |
 | Preflight original names/quota - `POST /folders/{id}/documents/preflight` | No | Yes | No | No | Advisory result, no reservation |
 | Create original - `POST /folders/{id}/documents` | No | Yes | No | No | One file, request key, quota and unique name; current admission/write rechecked before publication |
 | Read/acknowledge upload receipts - `GET /spaces/{id}/document-uploads`, `GET /document-uploads/{id}`, `PUT /document-uploads/{id}/acknowledgment` | Yes, local | Yes | Yes | Yes | Initiating actor only; acknowledgment requires terminal state |
@@ -113,7 +114,7 @@ The ordinary admission and organization-isolation conditions above still apply.
 | Read model inventory/policy, refresh an approved source, change permitted models/default/fallback | `Manage` on the organization | Alice's Acme owner role qualifies. A team owner, editor or organization admin alone does not. |
 | List, declare or edit MCP connections; discover and validate tools; activate a connection | `Manage` on the owning organization | Same business Owner boundary; a platform or organization Admin role alone does not qualify. Current management accepts organization spaces only. |
 | Authorize use of an MCP offer | `Manage` on the organization | Existing capability governance, restricted to the connection's owning organization. Does not select the connection for every agent. |
-| Create or edit an agent instance | `Write` on its supported space, plus template-use permission | Elena's Bid editor role qualifies when the template is authorized. |
+| Create or edit an agent instance | `Write` on its organization, team, project or personal space, plus template-use permission | The same Agents page and authoring flow serve every space kind. Owner or Admin alone does not grant Write. System agents remain outside ordinary agent management. |
 | Manage the common PowerPoint template, including previews and downloads | `Manage` on the organization | The organization Owner governs the common template for its logical pod; this adds no content write. |
 | Configure an agent's own PowerPoint template | Existing agent authoring permissions | Editor rights remain required; normal use of the common fallback is resolved through the authorized agent. |
 | Prepare a chat and see its model offers | `Read` on its supported space, plus template-use permission | The instance must be executable; a supplied session must belong to the person and instance. Browser offers contain no inference credentials. |

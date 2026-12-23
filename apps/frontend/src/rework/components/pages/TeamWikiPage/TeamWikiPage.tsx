@@ -12,9 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The team wiki: a tree of Markdown pages read by every member and maintained
+// The space Wiki: a tree of Markdown pages read by every member and maintained
 // by editors, with agents reading and (behind human approval) proposing edits.
-// Design: rfc/TEAM-WIKI-RFC.md.
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -56,6 +55,7 @@ const WikiEditor = lazy(async () => ({ default: (await import("./WikiEditor")).W
 import { WikiProposals } from "./WikiProposals";
 import { WikiRevisions } from "./WikiRevisions";
 import { WikiTree } from "./WikiTree";
+import { WikiImport } from "./WikiImport";
 import styles from "./TeamWikiPage.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { WIKI_TOUR } from "@rework/features/onboarding/tours";
@@ -97,7 +97,8 @@ export default function TeamWikiPage() {
   const navigate = useNavigate();
   const { teamId: routeTeamId, slug } = useParams<{ teamId: string; slug?: string }>();
   const memberships = useMySpacesQuery();
-  const spaceId = resolveAgentSpace(memberships.currentData, routeTeamId)?.id ?? "";
+  const space = resolveAgentSpace(memberships.currentData, routeTeamId);
+  const spaceId = space?.id ?? "";
   const { allowed: canEdit } = useSpaceAccess(spaceId || undefined, "write");
 
   const [editingTarget, setEditingTarget] = useState<EditingTarget | null>(null);
@@ -107,6 +108,7 @@ export default function TeamWikiPage() {
   const [showHistory, setShowHistory] = useState(false);
   const [proposalsSpace, setProposalsSpace] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   // The page the new one goes under, set by the rail's "+". Null creates a root.
   const [newParent, setNewParent] = useState<WikiPageSummary | null>(null);
@@ -214,6 +216,7 @@ export default function TeamWikiPage() {
     setConflict(null);
     setShowHistory(false);
     setProposalsSpace(null);
+    setImporting(false);
     setDeleteTarget(null);
   }, [spaceId, slug]);
 
@@ -369,6 +372,17 @@ export default function TeamWikiPage() {
 
   return (
     <div className={styles.frame} data-shell-scroll="contained">
+      {importing && canEdit && !editing && (
+        <WikiImport
+          key={spaceId}
+          spaceId={spaceId}
+          onClose={() => setImporting(false)}
+          onImported={(rootSlug) => {
+            setImporting(false);
+            navigate(`/team/${routeTeamId}/wiki/${rootSlug}`);
+          }}
+        />
+      )}
       {proposalsSpace === spaceId && (
         <WikiProposals
           key={spaceId}
@@ -407,6 +421,11 @@ export default function TeamWikiPage() {
           <Button color="primary" variant="text" size="small" onClick={() => setProposalsSpace(spaceId)}>
             {t("rework.wiki.proposals.title")}
           </Button>
+          {canEdit && !editing && (
+            <Button color="primary" variant="text" size="small" onClick={() => setImporting(true)}>
+              {t("rework.wiki.import.title")}
+            </Button>
+          )}
           <WikiTree
             pages={pages}
             rulesPage={

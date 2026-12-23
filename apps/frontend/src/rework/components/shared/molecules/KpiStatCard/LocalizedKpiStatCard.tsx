@@ -14,6 +14,7 @@
 
 import { useTranslation } from "react-i18next";
 import KpiStatCard, { type KpiStatCardProps } from "./KpiStatCard.tsx";
+import InfoButton from "@shared/molecules/InfoButton/InfoButton";
 
 export default function LocalizedKpiStatCard(props: KpiStatCardProps) {
   const { t } = useTranslation();
@@ -22,6 +23,13 @@ export default function LocalizedKpiStatCard(props: KpiStatCardProps) {
       loadingLabel={t("common.loading")}
       errorLabel={t("common.loadingError")}
       noDataLabel={t("common.noData")}
+      labelAction={
+        props.hint && (
+          <InfoButton title={props.label}>
+            <p>{props.hint}</p>
+          </InfoButton>
+        )
+      }
       {...props}
     />
   );

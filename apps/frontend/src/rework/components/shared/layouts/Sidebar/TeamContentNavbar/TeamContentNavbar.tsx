@@ -329,9 +329,7 @@ export default function TeamContentNavbar() {
       {space?.kind === "organization" ? (
         <SpaceHeader
           leading={<Icon category="outlined" type="domain" />}
-          eyebrow={t("rework.manager.kinds.organization")}
           title={space.name}
-          caption={rolesCaption}
         />
       ) : (
         <SpaceHeader

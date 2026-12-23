@@ -12,24 +12,33 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { PropsWithChildren, useState } from "react";
+import { PropsWithChildren, type ReactNode, useState } from "react";
 import { MaterialIcon as Icon } from "../Icon/Icon.tsx";
 import styles from "./Disclosure.module.css";
 
 export interface DisclosureProps {
   title: string;
+  titleAction?: ReactNode;
   defaultOpen?: boolean;
 }
 
 /** A lightweight collapsible section (replaces MUI Accordion). Design-tokens only. */
-export default function Disclosure({ title, defaultOpen = false, children }: PropsWithChildren<DisclosureProps>) {
+export default function Disclosure({
+  title,
+  titleAction,
+  defaultOpen = false,
+  children,
+}: PropsWithChildren<DisclosureProps>) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <div className={styles.disclosure}>
-      <button type="button" className={styles.summary} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <span className={styles.title}>{title}</span>
-        <Icon type={open ? "expand_less" : "expand_more"} />
-      </button>
+      <div className={styles.header}>
+        <button type="button" className={styles.summary} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+          <span className={styles.title}>{title}</span>
+          <Icon type={open ? "expand_less" : "expand_more"} />
+        </button>
+        {titleAction}
+      </div>
       {open && <div className={styles.content}>{children}</div>}
     </div>
   );

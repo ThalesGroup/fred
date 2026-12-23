@@ -1517,8 +1517,13 @@ version = "5.0.0"
 dependencies = [
  "chrono",
  "oneyaml",
+ "percent-encoding",
+ "pulldown-cmark",
+ "pulldown-cmark-to-cmark",
  "serde",
  "thiserror",
+ "unicode-normalization",
+ "zip",
 ]
 
 [[package]]

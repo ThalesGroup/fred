@@ -55,14 +55,12 @@ export default function PersonalUsage({
           {incomplete && <p role="status">{t(`rework.teamAnalytics.availability.${incomplete}`)}</p>}
           {!incomplete && (
             <SkillUsageTable
+              help={<p>{t("rework.teamAnalytics.availability.retained_conversations")}</p>}
               agentLabel={t("rework.personalAnalytics.agent")}
               data={skillRows ? { rows: skillRows, truncated: skillResult?.truncated } : undefined}
               isLoading={skills.isLoading || (skills.isFetching && !skillResult)}
               isError={skills.isError}
             />
-          )}
-          {!skills.isError && !incomplete && skillResult && (
-            <p>{t("rework.teamAnalytics.availability.retained_conversations")}</p>
           )}
         </Disclosure>
       )}

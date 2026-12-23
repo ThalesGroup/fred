@@ -105,12 +105,12 @@ async fn marketplace_proposal_spaces(
         .into_iter()
         .map(|row| {
             let space: Space = row.into();
-            let mut resource_kinds = vec![MarketplaceKind::Prompt, MarketplaceKind::Skill];
-            if crate::agent_instances::require_instance_space(space.kind).is_ok() {
-                resource_kinds.push(MarketplaceKind::Agent);
-            }
             ProposalSpace {
-                resource_kinds,
+                resource_kinds: vec![
+                    MarketplaceKind::Prompt,
+                    MarketplaceKind::Skill,
+                    MarketplaceKind::Agent,
+                ],
                 marketplace_space_ids: super::publication_destinations(&space),
                 space,
             }

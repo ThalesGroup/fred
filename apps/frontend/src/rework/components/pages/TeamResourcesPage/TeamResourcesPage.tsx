@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice.tsx";
+import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip.tsx";
 import { Spinner } from "@shared/atoms/Spinner/Spinner.tsx";
@@ -80,40 +81,39 @@ export default function TeamResourcesPage() {
 
   return (
     <div className={styles.page} data-shell-scroll="contained" data-tour={TOUR_ANCHORS.resourcesPage}>
-      <header className={styles.header}>
-        <div>
-          <h1 className={styles.title}>{t("rework.resources.pageTitle", { context: spaceKind })}</h1>
-          <p className={styles.subtitle}>{t("rework.resources.pageSubtitle", { context: spaceKind })}</p>
-        </div>
-        <div className={styles.headerEnd}>
-          <Tooltip text={t("rework.resources.stats.toggle")}>
-            <IconButton
-              color={statsOpen ? "secondary" : "on-surface-retreat"}
-              variant={statsOpen ? "tonal" : "icon"}
-              size="medium"
-              icon={{ category: "outlined", type: "bar_chart", filled: statsOpen }}
-              aria-expanded={statsOpen}
-              aria-label={t("rework.resources.stats.toggle")}
-              onClick={() => setStatsOpen((value) => !value)}
-            />
-          </Tooltip>
-          {hasQuota && (
-            <div className={styles.quota}>
-              <div className={styles.quotaLabelRow}>
-                <span className={styles.quotaLabel}>{t("rework.resources.storageQuota")}</span>
-                <span className={styles.quotaValue}>
-                  {formatBytes(summary!.used_bytes + summary!.reserved_bytes)} / {formatBytes(summary!.quota_bytes)}
-                </span>
-              </div>
-              <ProgressBar
-                theme="primary"
-                current={summary!.used_bytes + summary!.reserved_bytes}
-                max={summary!.quota_bytes}
+      <PageHeader
+        title={t("rework.resources.pageTitle")}
+        actions={
+          <>
+            <Tooltip text={t("rework.resources.stats.toggle")}>
+              <IconButton
+                color={statsOpen ? "secondary" : "on-surface-retreat"}
+                variant={statsOpen ? "tonal" : "icon"}
+                size="medium"
+                icon={{ category: "outlined", type: "bar_chart", filled: statsOpen }}
+                aria-expanded={statsOpen}
+                aria-label={t("rework.resources.stats.toggle")}
+                onClick={() => setStatsOpen((value) => !value)}
               />
-            </div>
-          )}
-        </div>
-      </header>
+            </Tooltip>
+            {hasQuota && (
+              <div className={styles.quota}>
+                <div className={styles.quotaLabelRow}>
+                  <span className={styles.quotaLabel}>{t("rework.resources.storageQuota")}</span>
+                  <span className={styles.quotaValue}>
+                    {formatBytes(summary!.used_bytes + summary!.reserved_bytes)} / {formatBytes(summary!.quota_bytes)}
+                  </span>
+                </div>
+                <ProgressBar
+                  theme="primary"
+                  current={summary!.used_bytes + summary!.reserved_bytes}
+                  max={summary!.quota_bytes}
+                />
+              </div>
+            )}
+          </>
+        }
+      />
 
       {statsOpen && (
         <ResourceStatsCards
@@ -131,7 +131,6 @@ export default function TeamResourcesPage() {
             teamId={teamId}
             importScopeId={fsTeamId}
             isPersonalTeam={isPersonalTeam}
-            spaceKind={spaceKind}
             onDocumentsChanged={() => {
               if (!corpusStats.isUninitialized) void corpusStats.refetch();
             }}

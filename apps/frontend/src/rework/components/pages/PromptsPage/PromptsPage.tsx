@@ -431,8 +431,7 @@ function SpacePrompts({
   return (
     <div className={styles.pageContainer} data-shell-scroll="none" data-tour={TOUR_ANCHORS.promptsPage}>
       <PageHeader
-        title={t(space.kind === "personal" ? "rework.teams.prompts.titlePersonal" : "rework.teams.prompts.title")}
-        subtitle={space.name}
+        title={t("rework.teams.prompts.title")}
         actions={
           <>
             {offersManage && (
@@ -452,6 +451,7 @@ function SpacePrompts({
                 value={search}
                 onChange={setSearch}
                 placeholder={t("rework.teams.prompts.searchPlaceholder")}
+                ariaLabel={t("rework.teams.prompts.searchPlaceholder")}
                 clearAriaLabel={t("rework.teams.prompts.clearSearch")}
                 size="xs"
               />
@@ -542,7 +542,7 @@ function SpacePrompts({
           action={
             offersManage
               ? {
-                  label: t("rework.teams.prompts.firstCreate"),
+                  label: t("rework.teams.prompts.create"),
                   onClick: () => open(),
                   tourAnchor: TOUR_ANCHORS.promptCreate,
                 }
@@ -550,7 +550,7 @@ function SpacePrompts({
           }
         />
       ) : filtered.length === 0 ? (
-        <div className={styles.emptyState}>{t("rework.teams.prompts.emptySearch")}</div>
+        <PageEmptyState icon="search" message={t("rework.teams.prompts.emptySearch")} />
       ) : (
         <div className={styles.promptList}>
           {filtered.map((prompt) => (

@@ -17,9 +17,10 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, settled: true }) }));
-vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useSpaceModelsQuery: () => ({ currentData: h.data, refetch: h.refetch }),
   useListAgentInstancesQuery: () => ({ currentData: { items: [] } }),
+  useReplaceOrganizationModelPolicyMutation: () => [vi.fn(), { isLoading: false }],
   useReplaceSpaceModelPolicyMutation: () => [
     (args: ReplaceSpaceModelPolicyApiArg) => ({
       unwrap: async () => {

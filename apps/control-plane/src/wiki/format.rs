@@ -11,6 +11,76 @@ use fred_wiki::{Freshness, Page};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
+pub(super) const MAX_IMPORT_BYTES: usize = fred_wiki::bundle::MAX_BYTES;
+
+#[derive(Serialize, ToSchema)]
+pub struct WikiImportPage {
+    pub path: String,
+    pub title: String,
+    pub parent_path: Option<String>,
+}
+
+#[derive(Serialize, ToSchema)]
+pub struct WikiImportReport {
+    pub pages: Vec<WikiImportPage>,
+    /// Absent for a preview; navigate here only after a committed import.
+    pub root_slug: Option<String>,
+}
+
+pub(super) struct PreparedImport {
+    pub report: WikiImportReport,
+    pub pages: Vec<(uuid::Uuid, super::CreateWikiPageRequest)>,
+}
+
+pub(super) fn prepare_import(bytes: &[u8], space: uuid::Uuid) -> Result<PreparedImport> {
+    let bundle =
+        fred_wiki::bundle::Bundle::parse(bytes).map_err(|error| invalid(&error.to_string()))?;
+    let ids: Vec<_> = bundle
+        .entries()
+        .iter()
+        .map(|_| uuid::Uuid::new_v4())
+        .collect();
+    let destinations = ids
+        .iter()
+        .map(|id| format!("/team/{space}/wiki/{}", id.simple()))
+        .collect::<Vec<_>>();
+    let contents = bundle
+        .render(&destinations)
+        .map_err(|error| invalid(&error.to_string()))?;
+    let report = WikiImportReport {
+        pages: bundle
+            .entries()
+            .iter()
+            .map(|page| WikiImportPage {
+                path: page.path.clone(),
+                title: page.title.clone(),
+                parent_path: page
+                    .parent
+                    .map(|parent| bundle.entries()[parent].path.clone()),
+            })
+            .collect(),
+        root_slug: None,
+    };
+    let pages = bundle
+        .entries()
+        .iter()
+        .zip(contents)
+        .enumerate()
+        .map(|(i, (page, content_md))| {
+            (
+                ids[i],
+                super::CreateWikiPageRequest {
+                    title: page.title.clone(),
+                    content_md,
+                    parent_page_id: page.parent.map(|parent| ids[parent]),
+                    position: i as i32,
+                },
+            )
+        })
+        .collect();
+    Ok(PreparedImport { report, pages })
+}
+
 #[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PrepareWikiDocumentRequest {

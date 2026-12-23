@@ -19,7 +19,6 @@ import styles from "./OrganizationNavPanel.module.scss";
 import SpaceHeader from "@shared/molecules/SpaceHeader/SpaceHeader.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
-import { spaceRolesCaption } from "@shared/utils/teamRoleLabel";
 import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu.tsx";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput.tsx";
@@ -160,10 +159,8 @@ function WorkingOrganizationNavPanel() {
       {/* Without an organization, the panel keeps the Home title. */}
       <SpaceHeader
         tourAnchor={TOUR_ANCHORS.navHome}
-        eyebrow={organization ? t("rework.manager.kinds.organization") : undefined}
         leading={organization && <Icon category="outlined" type="domain" />}
         title={organization?.name ?? t("rework.home.title")}
-        caption={org && spaceRolesCaption(org.roles, t)}
         action={
           showGear && (
             <span ref={gear} className={styles.settingsButton}>

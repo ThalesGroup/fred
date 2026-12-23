@@ -493,6 +493,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | GET | `/spaces/{space_id}/users/{user_id}/avatar` | `get_user_avatar` | Required |
 | GET | `/spaces/{space_id}/wiki/availability` | `wiki_availability` | Required |
 | POST | `/spaces/{space_id}/wiki/format` | `prepare_wiki_document` | Required |
+| POST | `/spaces/{space_id}/wiki/import` | `import_wiki` | Required |
 | GET | `/spaces/{space_id}/wiki/pages` | `wiki_pages` | Required |
 | POST | `/spaces/{space_id}/wiki/pages` | `create_wiki_page` | Required |
 | GET | `/spaces/{space_id}/wiki/pages/{page_id}` | `wiki_page` | Required |
@@ -728,6 +729,10 @@ shares precision, graphs and Rust estimates with
 Totals retain `BigInt`; an unsafe chart counter becomes an exact table. Rankings
 show truncation and estimates retain coverage/fallback markers. No browser estimate
 is recomputed from total tokens.
+
+Scope, calendar rules and metric definitions are available through contextual
+information buttons using the shared central help dialog. Loading errors,
+unavailable results and truncated rankings remain visible alongside the data.
 
 The collective team page uses the common POST for consumption and observations;
 it no longer uses the legacy resource-count hooks. The

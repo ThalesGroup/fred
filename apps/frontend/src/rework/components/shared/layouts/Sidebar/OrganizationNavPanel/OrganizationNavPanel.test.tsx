@@ -227,16 +227,13 @@ it("links straight to an existing personal space without opening it on the serve
   expect(node.querySelector('a[href="/team/personal/agents"]')?.textContent).toContain("rework.home.personalSpace");
   expect(state.open).not.toHaveBeenCalled();
 });
-it("captions organization roles beyond membership under the header, as team panels do", async () => {
-  state.roles = ["member", "owner"];
+it("keeps the organization header free of kind and role captions", async () => {
+  state.roles = ["member", "owner", "editor", "analyst", "organization_admin"];
   await render();
-  expect(node.textContent).toContain("rework.teamRoles.team_owner");
-  state.roles = ["member"];
-  await render();
+  expect(node.textContent).not.toContain("rework.manager.kinds.organization");
   expect(node.textContent).not.toContain("rework.teamRoles.team_owner");
-  // An admin's membership and admin role read as no caption, and never "Member".
-  state.roles = ["member", "organization_admin"];
-  await render();
+  expect(node.textContent).not.toContain("rework.teamRoles.team_editor");
+  expect(node.textContent).not.toContain("rework.teamRoles.team_analyst");
   expect(node.textContent).not.toContain("rework.teamRoles.team_member");
 });
 it.each(["organization", "team", "project"])("offers a personal space to an owner at %s level", async (kind) => {
