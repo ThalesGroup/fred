@@ -31,15 +31,6 @@
   margin-block: var(--spacing-m);
 }
 
-.offerSource {
-  margin-block: var(--spacing-m);
-  min-width: 0;
-
-  h2 {
-    overflow-wrap: anywhere;
-  }
-}
-
 .offerName {
   overflow-wrap: anywhere;
 }
@@ -86,19 +77,29 @@
 .modelsToolbar {
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--spacing-s);
-
-  p {
-    margin: 0;
-    overflow-wrap: anywhere;
-  }
 }
 
 .modelsTable {
   flex: 1;
   min-height: 18rem;
+}
+
+.modelIdentity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  padding-block: var(--spacing-xs);
+  min-width: 0;
+}
+
+.modelSource {
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+  overflow-wrap: anywhere;
 }
 
 .modelControl {
@@ -126,6 +127,16 @@
   padding: var(--spacing-m);
   max-width: 28rem;
   font: var(--font-body-small);
+}
+
+.offersHelp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+
+  p {
+    margin: 0;
+  }
 }
 
 .membersPage {

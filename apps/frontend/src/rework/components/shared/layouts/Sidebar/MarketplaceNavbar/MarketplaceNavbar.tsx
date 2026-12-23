@@ -18,15 +18,23 @@ import { useTranslation } from "react-i18next";
 import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu.tsx";
 import type { NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenuItem/NavigationMenuItem.tsx";
 import SpaceHeader from "@shared/molecules/SpaceHeader/SpaceHeader.tsx";
-import { useNavigate } from "react-router-dom";
-import SpaceUpLink from "../SpaceUpLink/SpaceUpLink.tsx";
+import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
+import { skipToken } from "@reduxjs/toolkit/query";
+import { sessionQueryArgs } from "../../../../../../slices/controlPlane/controlPlaneApi";
+import { useOrganizationHomeQuery } from "../../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { IconType } from "@shared/utils/Type.ts";
 import { useFrontendProperties } from "../../../../../../hooks/useFrontendProperties.ts";
 
 export default function MarketplaceNavbar() {
   const { t } = useTranslation();
-  const navigate = useNavigate();
-  const { organization } = useWorkingOrganization();
+  const context = useWorkingOrganization();
+  const home = useOrganizationHomeQuery(
+    context.loading || context.error || !context.organizationId
+      ? skipToken
+      : sessionQueryArgs({ organizationId: context.organizationId }),
+    { refetchOnMountOrArgChange: true, refetchOnFocus: true },
+  );
+  const showcase = home.isError ? undefined : home.currentData;
   const { agentIconName, agentsNicknamePlural } = useFrontendProperties();
 
   const navigationItems: NavigationMenuItemProps[] = [
@@ -56,11 +64,25 @@ export default function MarketplaceNavbar() {
       linkProps: { to: "/marketplace/skills" },
     },
   ];
+  if (showcase?.layout === "advanced")
+    navigationItems.push({
+      type: "link",
+      label: t("rework.home.spaces.discover"),
+      icon: { category: "outlined", type: "explore" },
+      linkProps: { to: "/marketplace/discovery" },
+    });
+  if (showcase?.show_trends ?? true)
+    navigationItems.push({
+      type: "link",
+      label: t("rework.home.tabs.trending"),
+      icon: { category: "outlined", type: "bar_chart" },
+      linkProps: { to: "/marketplace/trending" },
+    });
 
   return (
     <div className={styles["marketplace-navbar-container"]}>
-      {organization && <SpaceUpLink name={organization.name} kind="organization" onClick={() => navigate("/home")} />}
-      <SpaceHeader eyebrow={organization?.name} title={t("rework.sidebar.marketplace.title")} />
+      <SpaceSwitcher />
+      <SpaceHeader title={t("rework.sidebar.marketplace.title")} />
       <NavigationMenu items={navigationItems} />
     </div>
   );

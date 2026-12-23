@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Per-device "recently viewed teams" for the organization nav-panel team list.
+// Per-person, per-device recently viewed spaces for Home and space lists.
 // Deliberately client-only (localStorage): a switcher convenience, not synced
 // across devices — so it needs no backend, no endpoint and no DB migration.
 // Every read/write is guarded: a blocked or full storage degrades to "no
@@ -20,16 +20,23 @@
 
 import { getCurrentUserPreferences, persistUserPreference } from "../../../../app/userPreferences";
 
-const RECENCY_KEY = "fred.teamRecency";
+import { KeyCloakService } from "../../../../security/KeycloakService";
+
+const recencyKey = () => `fred.teamRecency:${KeyCloakService.GetSessionIdentity()}`;
 
 export type TeamSortMode = "recent" | "alpha";
 type RecencyMap = Record<string, number>;
 
 function readRecency(): RecencyMap {
+  if (!KeyCloakService.GetSessionIdentity()) return {};
   try {
-    const raw = localStorage.getItem(RECENCY_KEY);
+    const raw = localStorage.getItem(recencyKey());
     const parsed = raw ? (JSON.parse(raw) as unknown) : null;
-    return parsed && typeof parsed === "object" ? (parsed as RecencyMap) : {};
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? Object.fromEntries(
+          Object.entries(parsed).filter(([, value]) => typeof value === "number" && Number.isFinite(value)),
+        )
+      : {};
   } catch {
     return {};
   }
@@ -42,11 +49,11 @@ export function getTeamRecency(): RecencyMap {
 
 /** Stamp a team as visited "now". Called on entry into any `/team/:id` route. */
 export function recordTeamVisit(teamId: string): void {
-  if (!teamId) return;
+  if (!teamId || !KeyCloakService.GetSessionIdentity()) return;
   try {
     const map = readRecency();
     map[teamId] = Date.now();
-    localStorage.setItem(RECENCY_KEY, JSON.stringify(map));
+    localStorage.setItem(recencyKey(), JSON.stringify(map));
   } catch {
     // Storage blocked or full — recency is best-effort, so just skip.
   }

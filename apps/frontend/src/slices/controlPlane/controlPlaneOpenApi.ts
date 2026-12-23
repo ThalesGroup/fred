@@ -2341,6 +2341,16 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    importWiki: build.mutation<ImportWikiApiResponse, ImportWikiApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.spaceId}/wiki/import`,
+        method: "POST",
+        body: queryArg.fileUpload,
+        params: {
+          preview: queryArg.preview,
+        },
+      }),
+    }),
     wikiPages: build.query<WikiPagesApiResponse, WikiPagesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/spaces/${queryArg.spaceId}/wiki/pages`,
@@ -4531,6 +4541,13 @@ export type PrepareWikiDocumentApiArg = {
   /** The bound conversation of a delegated call */
   sessionId?: string;
   prepareWikiDocumentRequest: PrepareWikiDocumentRequest;
+};
+export type ImportWikiApiResponse = /** status 200 undefined */ WikiImportReport;
+export type ImportWikiApiArg = {
+  spaceId: string;
+  /** Defaults to true: validate without writing. Send false to publish the complete branch. */
+  preview?: boolean;
+  fileUpload: FileUpload;
 };
 export type WikiPagesApiResponse = /** status 200 undefined */ WikiPageTree;
 export type WikiPagesApiArg = {
@@ -9141,6 +9158,16 @@ export type PrepareWikiDocumentRequest = {
   content_md: string;
   properties?: WikiPropertiesPatch | null;
 };
+export type WikiImportPage = {
+  parent_path?: string | null;
+  path: string;
+  title: string;
+};
+export type WikiImportReport = {
+  pages: WikiImportPage[];
+  /** Absent for a preview; navigate here only after a committed import. */
+  root_slug?: string | null;
+};
 export type WikiPageSummary = {
   agent_instance_id?: string | null;
   /** The current revision's agent name, as seen in the source conversation. */
@@ -9846,6 +9873,7 @@ export const {
   useWikiAvailabilityQuery,
   useLazyWikiAvailabilityQuery,
   usePrepareWikiDocumentMutation,
+  useImportWikiMutation,
   useWikiPagesQuery,
   useLazyWikiPagesQuery,
   useCreateWikiPageMutation,

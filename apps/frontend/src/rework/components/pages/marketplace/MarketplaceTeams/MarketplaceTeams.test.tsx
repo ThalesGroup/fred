@@ -11,6 +11,8 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const h = vi.hoisted(() => ({
   organizationId: "org-a",
   query: vi.fn(),
+  access: vi.fn(),
+  manage: { offered: false, allowed: false },
   membershipRefetch: vi.fn(),
   result: {
     currentData: { items: [] as DiscoverableTeam[], total: 0 },
@@ -18,6 +20,19 @@ const h = vi.hoisted(() => ({
     isFetching: false,
     refetch: vi.fn(),
   },
+}));
+vi.mock("@core/hooks/useSpaceAccess", () => ({
+  useSpaceAccess: (...args: unknown[]) => {
+    h.access(...args);
+    return h.manage;
+  },
+}));
+vi.mock("../../TeamSettingsPage/SpaceCreationDialog", () => ({
+  default: ({ kind, parentId, onClose }: { kind: string; parentId: string; onClose: () => void }) => (
+    <div role="dialog" data-kind={kind} data-parent={parentId}>
+      <button onClick={onClose}>close</button>
+    </div>
+  ),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
@@ -47,6 +62,8 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   h.organizationId = "org-a";
+  h.manage = { offered: false, allowed: false };
+  h.access.mockClear();
   h.result.isError = false;
   h.result.isFetching = false;
   h.result.currentData = {
@@ -116,4 +133,40 @@ it("refreshes memberships and cards immediately after enrollment", async () => {
   await act(async () => container.querySelector<HTMLButtonElement>("[data-card] button")!.click());
   expect(h.membershipRefetch).toHaveBeenCalled();
   expect(h.result.refetch).toHaveBeenCalled();
+});
+
+const createButton = () =>
+  Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+    button.textContent?.includes("rework.teamCreation.open"),
+  );
+
+it("opens the existing team creation dialog for the working organization only with Manage", async () => {
+  await render();
+  expect(h.access).toHaveBeenLastCalledWith("org-a", "manage");
+  expect(createButton()).toBeUndefined();
+  h.manage = { offered: true, allowed: false };
+  await render();
+  expect(createButton()?.disabled).toBe(true);
+  h.manage.allowed = true;
+  await render();
+  await act(async () => createButton()!.click());
+  const dialog = container.querySelector('[role="dialog"]');
+  expect(dialog?.getAttribute("data-kind")).toBe("team");
+  expect(dialog?.getAttribute("data-parent")).toBe("org-a");
+  await act(async () => dialog!.querySelector<HTMLButtonElement>("button")!.click());
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("closes creation when the working organization changes or Manage is revoked", async () => {
+  h.manage = { offered: true, allowed: true };
+  await render();
+  await act(async () => createButton()!.click());
+  h.organizationId = "org-b";
+  await render();
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => createButton()!.click());
+  expect(container.querySelector('[role="dialog"]')?.getAttribute("data-parent")).toBe("org-b");
+  h.manage = { offered: false, allowed: false };
+  await render();
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
 });

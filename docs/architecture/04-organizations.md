@@ -77,6 +77,22 @@ Home and organization-scoped pages use that shared context to show accessible
 spaces and the corresponding personal-space entry. Choosing an organization
 changes navigation, not permissions.
 
+The sidebar's compact dropdown lists Home first, then personal, team, project and
+organization spaces from a consistent location. Home is selected on `/home` and
+its activity page; it is a dashboard destination, not a space. Team creation belongs
+to the marketplace's Teams page for authorized users. The default login return
+resumes the last accessible space in the working organization, or opens Home
+without eligible history. Direct resource links keep their destination. Home and
+Marketplace have fixed links at the bottom of the sidebar; opening Home explicitly
+shows its summary without resuming a space.
+Within an open space, Agents, Skills, Prompts,
+Documents and Wiki form the primary navigation, subject to access and feature
+availability. Knowledge bases and applications appear directly below when at
+least one is accessible. Authorized space managers can create the first knowledge
+base from settings. The profile opens personal activity; the marketplace contains
+discovery and trends when configured. The same resource navigation applies to
+every kind of space.
+
 ## Personal spaces
 
 Any member of an active organization, team or project of the organization opens

@@ -274,6 +274,17 @@ changes affect new admissions, not an already admitted turn. See the
 [capability journey](02.3-agent-administration.md#which-capabilities-can-an-assistant-use)
 and [catalogue implementation](../../apps/control-plane/src/agents/catalog.rs).
 
+The shared [space settings page](../../apps/frontend/src/rework/components/pages/TeamSettingsPage/SpaceOffers.tsx)
+shows names and authorization switches, with scope explained in a help dialog.
+Organization writes reuse the existing offer authorization operation; team and
+project writes retain the source's local policy revision. A first restriction
+captures currently permitted, advertised offers. Subsequent edits preserve saved
+references, including those hidden by a parent restriction. Following the parent
+clears local restrictions source by source, stopping and reloading on a conflict;
+it is not an atomic multi-source replacement. Catalogue management remains in
+the organization's administration area. These UI contracts do not establish
+deployed acceptance.
+
 The [agent catalogue](../../apps/control-plane/src/agents.rs) keeps healthy sources
 in UI lists and logs omitted sources. Operations with saved runtime/template
 provenance query only the owning pod; the embedded Ralph catalogue stays local.

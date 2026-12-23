@@ -199,7 +199,8 @@ it("shows exact collective totals and input/output/cache without unsafe number c
   expect(html).toContain(BigInt("9007199254740990").toLocaleString());
   for (const key of ["input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"])
     expect(html).toContain(`rework.consumption.${key}`);
-  expect(html).toContain("rework.consumption.recorded");
+  expect(html).not.toContain("rework.consumption.recorded");
+  expect(html).toContain('aria-haspopup="dialog"');
   expect(html).toContain("rework.personalAnalytics.truncated");
 });
 

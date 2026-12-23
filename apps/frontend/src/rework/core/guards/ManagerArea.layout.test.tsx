@@ -1,3 +1,4 @@
+vi.mock("@shared/molecules/SpaceSwitcher/SpaceSwitcher", () => ({ default: () => <div data-space-switcher /> }));
 vi.mock("@core/guards/WorkingOrganizationRoute", () => ({
   default: ({ children }: { children: React.ReactNode }) => children,
 }));

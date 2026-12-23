@@ -117,7 +117,7 @@ describe("Team analytics contracts", () => {
   });
 });
 
-it("renders purged hourly values as unavailable and keeps retained-scope information", () => {
+it("renders purged hourly values as unavailable and keeps the availability warning visible", () => {
   const turns = result({ "activity.active_users": "2" });
   turns.availability = {
     "activity.completed_turns": "unavailable_after_purge",
@@ -136,7 +136,7 @@ it("renders purged hourly values as unavailable and keeps retained-scope informa
     />,
   );
   expect(html).toContain("rework.teamAnalytics.availability.unavailable_after_purge");
-  expect(html).toContain("rework.teamAnalytics.retainedScope");
+  expect(html).not.toContain("rework.teamAnalytics.retainedScope");
   expect(html).toContain("rework.teamAnalytics.unavailableValue");
 });
 

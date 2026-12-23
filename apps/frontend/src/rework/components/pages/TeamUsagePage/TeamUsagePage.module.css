@@ -20,6 +20,24 @@
   gap: var(--spacing-l);
 }
 
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-m);
+}
+
+.filter,
+.withInfo {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+}
+
+.filter > :first-child {
+  flex-shrink: 0;
+}
+
 /* Bento grid: the timeline is the hero chart (full width); the two
    breakdowns share the row below it. */
 .chartGrid {

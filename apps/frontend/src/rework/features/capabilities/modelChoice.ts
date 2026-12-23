@@ -15,12 +15,34 @@
 import type {
   ChatControlDescriptor,
   ModelOfferKey,
+  OrganizationModelPolicy,
   PreparationModels,
   PreparationModelOffer,
+  ReplaceModelPolicy,
 } from "../../../slices/controlPlane/controlPlaneOpenApi";
 
 // A lossless UI key, never a profile or a model name inferred from a label.
 export const modelChoiceKey = (key: ModelOfferKey): string => JSON.stringify([key.source_id, key.upstream_model_id]);
+
+export function modelPolicyUpdate(
+  policy: OrganizationModelPolicy,
+  change: Partial<Omit<ReplaceModelPolicy, "expected_revision">>,
+): ReplaceModelPolicy {
+  return {
+    expected_revision: policy.revision,
+    permitted: policy.permitted,
+    default: policy.default ?? null,
+    fallback: policy.fallback ?? null,
+    title: policy.title ?? null,
+    creation_assistant: policy.creation_assistant ?? null,
+    embedding: policy.embedding ?? null,
+    vision: policy.vision ?? null,
+    reranker: policy.reranker ?? null,
+    // Omitted transcription preserves the saved choice on the server.
+    ...change,
+  };
+}
+
 export function parseModelChoice(value: string): ModelOfferKey {
   const key: unknown = JSON.parse(value);
   if (!Array.isArray(key) || key.length !== 2 || key.some((part) => typeof part !== "string" || !part)) {

@@ -28,23 +28,14 @@
 /* Fixed width: PageHeader sizes its actions to their content, so a percentage
    width here resolved after that sizing and pushed the toolbar onto two lines. */
 .searchBar {
-  width: 180px;
+  width: 224px;
+  max-width: 100%;
 }
 
 /* Fixed width so the control does not resize as the selected option changes
    length — a toolbar that reflows on every pick is hard to aim at. */
 .sortSelect {
   min-width: 170px;
-}
-
-/* Shown in place of the list when a query matches nothing — distinct from
-   TeamAgentEmptyState, which means the team has no agents at all. */
-.emptySearch {
-  display: flex;
-  justify-content: center;
-  padding: var(--spacing-l);
-  color: var(--on-surface-retreat);
-  font: var(--font-body-medium);
 }
 
 .agentList {

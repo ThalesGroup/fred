@@ -253,7 +253,7 @@ describe("DocumentWorkspace — documents announced by the delete-folder dialog"
     });
 
     expect(container.querySelector('nav button[aria-current="page"]')?.getAttribute("title")).toBe(
-      'rework.resources.roots.resources {"context":"team"}',
+      "rework.resources.roots.resources",
     );
     expect(container.textContent).not.toContain("Dossier 112");
   });

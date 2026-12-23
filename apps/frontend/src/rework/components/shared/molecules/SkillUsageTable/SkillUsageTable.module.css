@@ -10,6 +10,9 @@
   margin: 0;
   font: var(--font-title-medium);
 }
-.description {
-  color: var(--on-surface-retreat);
+.heading {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  margin-bottom: var(--spacing-m);
 }

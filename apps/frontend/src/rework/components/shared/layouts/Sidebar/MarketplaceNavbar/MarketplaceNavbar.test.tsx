@@ -23,11 +23,13 @@ vi.mock("../../../../../../hooks/useFrontendProperties.ts", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy", agentsNicknamePlural: "agents" }),
 }));
 vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useOrganizationHomeQuery: () => ({ currentData: { layout: "classic", show_trends: false } }),
   useMySpacesQuery: () => {
     throw new Error("Marketplace navigation must not require organization-library access");
   },
 }));
 
+vi.mock("@shared/molecules/SpaceSwitcher/SpaceSwitcher", () => ({ default: () => <div data-space-switcher /> }));
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
   useWorkingOrganization: () => ({ organization: { name: "Acme" } }),
 }));
@@ -57,7 +59,7 @@ describe("MarketplaceNavbar", () => {
   it("names the marketplace without inferring a catalogue from library access", () => {
     const { heading, eyebrow, button } = render();
     expect(heading).toBe("rework.sidebar.marketplace.title");
-    expect(eyebrow).toBe("Acme");
+    expect(eyebrow).not.toBe("Acme");
     expect(button).toBeNull();
   });
 

@@ -31,7 +31,7 @@ use crate::{
 
 use super::{
     AgentInstance, CreateAgentInstanceRequest, PAGE_SIZE, TuningValue, instance_write_error,
-    prepare_create, require_instance_space, save_created, tuning,
+    prepare_create, save_created, tuning,
 };
 
 #[derive(Deserialize, ToSchema)]
@@ -365,7 +365,6 @@ async fn list_agent_instances(
         .execute(&mut *tx)
         .await?;
     let space = authorization::authorize(&mut *tx, &user.uid, space_id, Permission::Read).await?;
-    require_instance_space(space.kind)?;
     if query
         .after
         .as_deref()
@@ -521,7 +520,6 @@ async fn inherited(
     if candidates {
         super::require_project(&space)?;
     }
-    require_instance_space(space.kind)?;
     // Path is ancestors then self; only ancestors the person can read cascade down.
     let ancestors = &space.path[..space.path.len().saturating_sub(1)];
     let readable = authorization::readable_path(&mut *tx, subject, ancestors, None).await?;
@@ -570,9 +568,9 @@ async fn get_agent_instance(
         .execute(&mut *tx)
         .await?;
     let space = authorization::authorize(&mut *tx, &user.uid, space_id, Permission::Read).await?;
-    require_instance_space(space.kind)?;
     let record = super::get_for_space(&mut *tx, space_id, agent_instance_id)
         .await?
+        .filter(|record| record.platform_role.is_none())
         .ok_or(AppError::NotFound)?;
     if !authorization::can_use_agent(&mut *tx, record.template_id, &space).await? {
         return Err(AppError::NotFound);
@@ -618,9 +616,9 @@ async fn update_agent_instance(
     // A no-op PATCH (in particular {}) explicitly retries failure without changing
     // saved configuration; pending/ready preparations are retained, including on replay.
     let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Write).await?;
-    require_instance_space(space.kind)?;
     let record = super::get_for_space(&s.pool, space_id, agent_instance_id)
         .await?
+        .filter(|record| record.platform_role.is_none())
         .ok_or(AppError::NotFound)?;
     if !authorization::can_use_agent(&s.pool, record.template_id, &space).await? {
         return Err(AppError::NotFound);
@@ -709,7 +707,6 @@ async fn update_agent_instance(
     }
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
-    require_instance_space(space.kind)?;
     if let Some(discoverable) = body.discoverable {
         crate::team_discovery::validate_resource_visibility(space.kind, discoverable)?;
     }
@@ -838,9 +835,8 @@ async fn delete_agent_instance(
     AdmittedUser(user): AdmittedUser,
     ApiPath((space_id, agent_instance_id)): ApiPath<(Uuid, Uuid)>,
 ) -> AppResult<StatusCode> {
-    let (mut tx, space) =
+    let (mut tx, _) =
         spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
-    require_instance_space(space.kind)?;
     // Space editors can remove an instance even after its template is revoked.
 
     if !super::delete(&mut *tx, space_id, agent_instance_id).await? {

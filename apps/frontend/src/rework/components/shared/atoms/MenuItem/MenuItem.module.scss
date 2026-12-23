@@ -61,10 +61,11 @@
   display: flex;
   align-items: center;
   gap: var(--spacing-xs);
+  border-radius: var(--menu-item-radius, 0);
   background-color: var(--item-bg);
-  padding: var(--spacing-xs) var(--spacing-m) var(--spacing-xs) var(--padding-left);
+  padding: var(--menu-item-padding, var(--spacing-xs) var(--spacing-m) var(--spacing-xs) var(--padding-left));
   width: 100%;
-  min-height: 2.5rem;
+  min-height: var(--menu-item-height, 2.5rem);
   color: var(--item-color);
 
   &:has(.description) {

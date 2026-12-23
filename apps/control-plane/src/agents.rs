@@ -32,7 +32,7 @@ use uuid::Uuid;
 
 use crate::{
     authorization,
-    domain::{Permission, SpaceKind},
+    domain::Permission,
     error::{AppError, AppResult},
     spaces,
 };
@@ -617,14 +617,6 @@ async fn space_agent_templates(
     crate::extract::ApiPath(space_id): crate::extract::ApiPath<Uuid>,
 ) -> AppResult<axum::Json<Vec<AgentTemplateSummary>>> {
     let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
-    if !matches!(
-        space.kind,
-        SpaceKind::Team | SpaceKind::Project | SpaceKind::Personal
-    ) {
-        return Err(AppError::BadRequest(
-            "agent templates require a team, project or personal space".into(),
-        ));
-    }
     // Discovery uses the pod's public catalog; no caller can opt into hidden agents.
     // Neither discovery nor template checks retain a SQL connection/transaction.
     let catalogs = available_catalogs(&s.agent_catalog).await?;

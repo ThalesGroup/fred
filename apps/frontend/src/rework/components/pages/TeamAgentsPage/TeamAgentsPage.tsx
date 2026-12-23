@@ -48,11 +48,11 @@ import type {
 } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import AgentFormModal, { type AgentFormPayload } from "./AgentFormModal/AgentFormModal";
 import TeamAgentEmptyState from "./TeamAgentEmptyState/TeamAgentEmptyState";
+import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import AddTeamAgentsDialog from "./AddTeamAgentsDialog/AddTeamAgentsDialog";
 import { filterAgents } from "./agentFilter";
 import { sortAgents, storeAgentSort, type AgentSortValue } from "./agentSort";
 import { isAgentNameConflict, normalizeAgentName, takenAgentNames } from "./agentNames";
-import { useMediaQuery } from "@core/hooks/useMediaQuery";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { agentErrorText, createAgentRequest, resolveAgentSpace, updateAgentRequest } from "./weaverAgents";
 import {
@@ -65,12 +65,6 @@ import {
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
 import { AGENT_ORIGIN_COLORS } from "./agentOrigin";
 import styles from "./TeamAgentsPage.module.css";
-
-// Title and subtitle per space kind; teams use the default ones.
-const PAGE_TEXT: Partial<Record<MySpace["kind"], { title: string; subtitle: string }>> = {
-  personal: { title: "rework.teams.agents.titlePersonal", subtitle: "rework.teams.agents.subtitlePersonal" },
-  project: { title: "rework.teams.agents.title", subtitle: "rework.teams.agents.subtitleProject" },
-};
 
 export default function TeamAgentsPage() {
   const { teamId } = useParams();
@@ -98,8 +92,6 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
   const { showError, showSuccess, showWarn } = useToast();
   const { showConfirmationDialog } = useConfirmationDialog();
   const { agentsNicknamePlural, agentsNicknameSingular } = useFrontendProperties();
-  // Search ready on arrival with a mouse or trackpad; never on touch, where it would pop the keyboard.
-  const finePointer = useMediaQuery("(pointer: fine)");
   const spaceId = space.id;
   const access = useSpaceAccess(spaceId, "write");
   const { allowed: canManageAgents, offered: offersManagement } = access;
@@ -396,10 +388,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
     <div className={styles.teamAgentContainer} data-shell-scroll="none" data-tour={TOUR_ANCHORS.agentsPage}>
       <TeamDescriptionReminder space={space} />
       <PageHeader
-        title={t(PAGE_TEXT[space.kind]?.title ?? "rework.teams.agents.title")}
-        subtitle={t(PAGE_TEXT[space.kind]?.subtitle ?? "rework.teams.agents.subtitle", {
-          agentsNicknamePlural: agentsNicknamePlural.toLocaleLowerCase(),
-        })}
+        title={t("rework.teams.agents.title")}
         actions={
           <>
             {offersManagement &&
@@ -445,8 +434,8 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                autoFocus={finePointer}
                 placeholder={t("rework.teams.agents.searchPlaceholder", { agentsNicknamePlural })}
+                ariaLabel={t("rework.teams.agents.searchPlaceholder", { agentsNicknamePlural })}
                 clearAriaLabel={t("rework.teams.agents.clearSearch")}
                 size="xs"
               />
@@ -497,7 +486,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
           onAddTeamAgent={isProject ? () => setAddingTeamAgents(true) : undefined}
         />
       ) : searched.length === 0 ? (
-        <div className={styles.emptySearch}>{t("rework.teams.agents.emptySearch")}</div>
+        <PageEmptyState icon="search" message={t("rework.teams.agents.emptySearch")} />
       ) : (
         <div className={styles.agentListScroll}>
           <div className={styles.agentList} data-tour={TOUR_ANCHORS.agentList}>

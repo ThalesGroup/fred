@@ -229,7 +229,12 @@ receive their own Control Plane admission through `decide_title`, under the same
 organization policy and local model restrictions. This optional title model does not create a runtime-local
 selection rule.
 
-Local policies keep restrictions separate from preferences. A policy header owns
+Administration owns catalogue management. Organization settings show permitted
+chat models and a default selector, reusing the organization policy endpoint and
+revision while preserving permissions and other model choices. Only team and
+project settings write local policies. Both routes use the owning space's Manage
+permission for changes. Local policies keep restrictions separate from preferences.
+A policy header owns
 the revision and optional default; sparse settings identify disabled offers or
 reasoning defaults. Restrictions accumulate along the organization/team/project
 path. Confirmed model metadata determines reasoning support on available chat

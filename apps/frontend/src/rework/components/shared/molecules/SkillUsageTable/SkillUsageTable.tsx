@@ -13,6 +13,8 @@
 // limitations under the License.
 
 import { useTranslation } from "react-i18next";
+import type { ReactNode } from "react";
+import InfoButton from "@shared/molecules/InfoButton/InfoButton";
 import DataTable, { type DataTableColumn } from "../DataTable/LocalizedDataTable";
 import styles from "./SkillUsageTable.module.css";
 
@@ -26,11 +28,12 @@ interface SkillUsageRow {
 interface Props {
   data?: { rows: SkillUsageRow[]; truncated?: boolean };
   agentLabel?: string;
+  help?: ReactNode;
   isLoading: boolean;
   isError: boolean;
 }
 
-export default function SkillUsageTable({ data, agentLabel, isLoading, isError }: Props) {
+export default function SkillUsageTable({ data, agentLabel, help, isLoading, isError }: Props) {
   const { t, i18n } = useTranslation();
   const columns: DataTableColumn<SkillUsageRow>[] = [
     {
@@ -50,8 +53,13 @@ export default function SkillUsageTable({ data, agentLabel, isLoading, isError }
   ];
   return (
     <section className={styles.section} aria-label={t("rework.analytics.skillUsage.title")}>
-      <h2 className={styles.title}>{t("rework.analytics.skillUsage.title")}</h2>
-      <p className={styles.description}>{t("rework.analytics.skillUsage.description")}</p>
+      <div className={styles.heading}>
+        <h2 className={styles.title}>{t("rework.analytics.skillUsage.title")}</h2>
+        <InfoButton title={t("rework.analytics.skillUsage.title")}>
+          <p>{t("rework.analytics.skillUsage.description")}</p>
+          {help}
+        </InfoButton>
+      </div>
       {isError ? (
         <p role="alert">{t("common.loadingError")}</p>
       ) : isLoading ? (

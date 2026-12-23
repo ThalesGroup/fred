@@ -638,7 +638,9 @@ page-format layer of Fred's [pinned OKF 0.3 profile](https://github.com/open-kno
 Only the [`wiki/format.rs`](../../apps/control-plane/src/wiki/format.rs) HTTP bridge
 and [`wiki/index_pg.rs`](../../apps/control-plane/src/wiki/index_pg.rs) projection
 adapter import it in Control Plane. Catalogue selection, access and publication stay
-format-agnostic; the library has no IO or clock access.
+format-agnostic; the library has no filesystem, network or clock access. Its
+[`bundle`](../../libs/fred-wiki/src/bundle.rs) module validates bounded native ZIPs
+in memory; the separate offline executable owns local filesystem operations.
 It uses [`oneyaml::Document`](https://docs.rs/oneyaml/1.2.0/oneyaml/) for strict YAML
 Core reading and lossless editing; Skills keeps its existing package validator and
 YAML dependency. Fred's delimiter handling only retains the header/body boundaries.
@@ -662,6 +664,27 @@ the supplied review deadline and time: an absent deadline makes no promise and a
 invalid deadline is not fresh. Scoped fixtures exercise these pure contracts,
 including YAML Core numeric resolution, unchanged scalar spelling and alias edits.
 They establish neither a deployed Wiki journey nor bundle conformance.
+
+Native bundle authoring uses one hub page per directory and the initial H1 as
+the catalogue title; the [library README](../../libs/fred-wiki/README.md) defines
+the supported profile and commands. The offline tool and HTTP import use the same
+parser, native metadata checks, hierarchy and local-link validation. This is a
+page-only Fred profile, not a generic OKF reader or a history backup. ZIP input and
+expanded text are capped at 4 MiB, with at most 100 pages and four tree levels.
+No archive member is extracted on the server. Parsing and link rewriting run
+outside SQL transactions, on a blocking worker; imported YAML cannot supply
+catalogue identity or trust.
+
+[`import_wiki`](../../apps/control-plane/src/wiki/http.rs) admits only a person
+with the ordinary space Write permission and an enabled Wiki. The preview is
+stateless and writes nothing. Confirmation rechecks authority and uses the existing
+space writer lock, page/revision writes and transaction-bound search projection
+in [`store.rs`](../../apps/control-plane/src/wiki/store.rs). The entire new root
+branch commits or rolls back; no existing content is replaced. Root-title
+uniqueness prevents a repeated import from creating a second branch. A lost
+response requires checking the tree before retrying; preview reserves no title.
+New pages record the importing person as author and remain unverified. These are
+implementation contracts, not evidence of end-to-end acceptance.
 
 Wiki search is implemented as a rebuildable PostgreSQL projection. The
 `team_wiki` capability consumes it through `TeamWikiPort.search` and

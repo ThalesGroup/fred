@@ -14,23 +14,25 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 // limitations under the License.
 
 import { useTranslation } from "react-i18next";
-import { useWikiAvailabilityQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import {
+  useSpaceKnowledgeBasesQuery,
+  useWikiAvailabilityQuery,
+} from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { MySpace } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import type { TeamWithPermissions } from "../../../../../slices/legacyControlPlane/legacyControlPlaneOpenApi";
 import type { NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenu.tsx";
 import { IconType } from "@shared/utils/Type.ts";
-import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
+import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { useTeamApplications } from "@rework/features/applications/useTeamApplications.ts";
 import { useFrontendProperties } from "../../../../../hooks/useFrontendProperties.ts";
 
-/** A space's content menu, shared by the organization panel and the team/project/personal panel. */
+/** The same content navigation for organization, team, project and personal spaces. */
 export function useSpaceContentItems({
   teamId,
   space,
   canReadContent,
   isPersonalTeam,
-  selectedTeam,
-  skipApplications = false,
+  canManageContent,
+  skipExtensions = false,
   showProjects = false,
 }: {
   /** The route id of the space (`/team/<teamId>/...`). */
@@ -38,43 +40,49 @@ export function useSpaceContentItems({
   space: MySpace | undefined;
   canReadContent: boolean;
   isPersonalTeam: boolean;
-  /** Legacy summary, the fallback while a content area is not ported. */
-  selectedTeam?: TeamWithPermissions | null;
-  skipApplications?: boolean;
-  /** A team's entry into its projects page: its first entry and landing page. */
+  /** The existing knowledge-base list and creation require Manage. */
+  canManageContent: boolean;
+  skipExtensions?: boolean;
+  /** A team's entry into its projects page. */
   showProjects?: boolean;
-}): NavigationMenuItemProps[] {
+}): { primary: NavigationMenuItemProps[]; context: NavigationMenuItemProps[]; secondary: NavigationMenuItemProps[] } {
   const { t } = useTranslation();
   const { agentIconName, agentsNicknamePlural } = useFrontendProperties();
-  const capabilities = useTeamCapabilities(selectedTeam);
-  // Organization prompts use this same navigation; agent workspaces remain team/project/personal.
-  const hasAgentWorkspace = space?.kind !== "organization";
 
   const { data: teamApplications, isError: applicationsError } = useTeamApplications(
     teamId,
-    isPersonalTeam || !space || skipApplications,
+    isPersonalTeam || !space || skipExtensions,
   );
   // The Control Plane only returns applications already registered and authorized for this team.
-  const showApplications = !isPersonalTeam && !applicationsError && (teamApplications?.length ?? 0) > 0;
+  const showApplications =
+    !!space && !skipExtensions && !isPersonalTeam && !applicationsError && (teamApplications?.length ?? 0) > 0;
 
   // Hidden while unknown rather than shown optimistically: an entry that vanishes reads worse than a late one.
   const { currentData: wikiAvailability, isError: wikiUnavailable } = useWikiAvailabilityQuery(
     { spaceId: space?.id ?? "" },
     {
-      skip: !canReadContent || !space || !["team", "project", "personal"].includes(space.kind),
+      skip: !canReadContent || !space,
       refetchOnMountOrArgChange: true,
     },
   );
   const showWiki = !!space && !wikiUnavailable && canReadContent && wikiAvailability?.enabled === true;
-  // Porting entry only: it does not depend on the removed Swift catalog.
-  const showKnowledgeBases = canReadContent && (!!space || capabilities.canUseTeamKnowledgeBases);
+  const skipKnowledgeBases = !space || !canReadContent || !canManageContent || skipExtensions;
+  const knowledgeBases = useSpaceKnowledgeBasesQuery(
+    { spaceId: space?.id ?? "" },
+    crossSessionRefreshOptions(skipKnowledgeBases),
+  );
+  useRefetchOnWindowFocus(knowledgeBases.refetch, skipKnowledgeBases);
+  const showKnowledgeBases =
+    !skipKnowledgeBases && !knowledgeBases.isError && (knowledgeBases.currentData?.length ?? 0) > 0;
 
-  // Order: (project with a process) overview, projects, agents, processes, documents, wiki, knowledge bases, prompts, skills.
-  const items: NavigationMenuItemProps[] = [];
+  // The same five resources lead every space. Context and extensions stay separate.
+  const primary: NavigationMenuItemProps[] = [];
+  const context: NavigationMenuItemProps[] = [];
+  const secondary: NavigationMenuItemProps[] = [];
   if (canReadContent) {
     // A project's overview is its process: no process, no overview.
     if (space?.kind === "project" && space.has_process) {
-      items.push({
+      context.push({
         type: "link",
         label: t("rework.processes.nav.progress"),
         icon: { category: "outlined", type: "dashboard_2", filled: true },
@@ -82,32 +90,45 @@ export function useSpaceContentItems({
       });
     }
     if (showProjects) {
-      items.push({
+      context.push({
         type: "link",
         label: t("rework.sidebar.team.menu.projects"),
         icon: { category: "outlined", type: "assignment", filled: true },
         linkProps: { to: `/team/${teamId}/projects` },
       });
     }
-    if (hasAgentWorkspace) {
-      items.push({
+    primary.push({
+      type: "link",
+      label: (agentsNicknamePlural ?? "").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase()),
+      icon: { category: "outlined", type: agentIconName as IconType, filled: true },
+      linkProps: { to: `/team/${teamId}/agents` },
+      tourAnchor: TOUR_ANCHORS.navAgents,
+    });
+    primary.push(
+      {
         type: "link",
-        label: (agentsNicknamePlural ?? "").toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase()),
-        icon: { category: "outlined", type: agentIconName as IconType, filled: true },
-        linkProps: { to: `/team/${teamId}/agents` },
-        tourAnchor: TOUR_ANCHORS.navAgents,
-      });
-    }
+        label: t("rework.spaceSkills.title"),
+        icon: { category: "outlined", type: "school", filled: true },
+        linkProps: { to: `/team/${teamId}/skills` },
+      },
+      {
+        type: "link",
+        label: "Prompts",
+        icon: { category: "outlined", type: "chat", filled: true },
+        linkProps: { to: `/team/${teamId}/prompts` },
+        tourAnchor: TOUR_ANCHORS.navPrompts,
+      },
+    );
     // Business processes: a team owns its processes, a project shows its own in its overview.
     if (space?.kind === "team") {
-      items.push({
+      context.push({
         type: "link",
         label: t("rework.processes.nav.processes"),
         icon: { category: "outlined", type: "account_tree", filled: true },
         linkProps: { to: `/team/${teamId}/processes` },
       });
     }
-    items.push({
+    primary.push({
       type: "link",
       label: t("rework.sidebar.team.menu.resources"),
       icon: { category: "outlined", type: "folder", filled: true },
@@ -115,7 +136,7 @@ export function useSpaceContentItems({
       tourAnchor: TOUR_ANCHORS.navResources,
     });
     if (showWiki) {
-      items.push({
+      primary.push({
         type: "link",
         label: t("rework.sidebar.team.menu.wiki"),
         icon: { category: "outlined", type: "book_2", filled: true },
@@ -124,36 +145,21 @@ export function useSpaceContentItems({
       });
     }
     if (showKnowledgeBases) {
-      items.push({
+      secondary.push({
         type: "link",
         label: t("rework.sidebar.team.menu.knowledgeBases"),
         icon: { category: "outlined", type: "database", filled: true },
         linkProps: { to: `/team/${teamId}/knowledge-bases` },
       });
     }
-    items.push(
-      {
-        type: "link",
-        label: "Prompts",
-        icon: { category: "outlined", type: "chat", filled: true },
-        linkProps: { to: `/team/${teamId}/prompts` },
-        tourAnchor: TOUR_ANCHORS.navPrompts,
-      },
-      {
-        type: "link",
-        label: t("rework.spaceSkills.title"),
-        icon: { category: "outlined", type: "school", filled: true },
-        linkProps: { to: `/team/${teamId}/skills` },
-      },
-    );
   }
   if (showApplications) {
-    items.push({
+    secondary.push({
       type: "link",
       label: t("rework.sidebar.team.menu.apps"),
       icon: { category: "outlined", type: "widgets", filled: true },
       linkProps: { to: `/team/${teamId}/apps` },
     });
   }
-  return items;
+  return { primary, context, secondary };
 }

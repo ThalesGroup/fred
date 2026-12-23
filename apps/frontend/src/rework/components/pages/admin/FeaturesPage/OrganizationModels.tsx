@@ -40,6 +40,7 @@ import type {
 import { normalizeApiError } from "../../../../core/errors/normalizeApiError";
 import {
   modelChoiceKey as offerId,
+  modelPolicyUpdate,
   modelUsageNotice,
   reportedUsageFirst,
 } from "../../../../features/capabilities/modelChoice";
@@ -177,18 +178,7 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
     try {
       await replacePolicy({
         organizationId,
-        replaceModelPolicy: {
-          expected_revision: policy.revision,
-          permitted: policy.permitted,
-          default: policy.default ?? null,
-          fallback: policy.fallback ?? null,
-          title: policy.title ?? null,
-          creation_assistant: policy.creation_assistant ?? null,
-          embedding: policy.embedding ?? null,
-          vision: policy.vision ?? null,
-          reranker: policy.reranker ?? null,
-          ...change,
-        },
+        replaceModelPolicy: modelPolicyUpdate(policy, change),
       }).unwrap();
       showSuccess({ summary: t("rework.admin.capabilities.organizationModels.saved") });
     } catch (error) {
@@ -645,6 +635,8 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
         )}
         {!defaultsOpen && reindexProgress}
       </div>
+      {isError && <p role="alert">{t("rework.admin.capabilities.loadError")}</p>}
+      {!isError && !inventory && <p role="status">{t("common.loading")}</p>}
       {!isError && inventory && (
         <div
           role={selectedSource ? "tabpanel" : undefined}

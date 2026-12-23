@@ -67,6 +67,11 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useRevokeMutation: () => [h.revoke, { isLoading: false }],
 }));
 vi.mock("../../../../security/KeycloakService", () => ({ KeyCloakService: { GetUserId: () => "bob" } }));
+vi.mock("./SpaceModels", () => ({
+  SpaceModels: ({ spaceId, organization }: { spaceId: string; organization?: boolean }) => (
+    <p>{`${organization ? "organization" : "local"}-models:${spaceId}`}</p>
+  ),
+}));
 import TeamSettingsPage from "./TeamSettingsPage";
 import TeamLandingPage from "./TeamLandingPage";
 let container: HTMLDivElement;
@@ -98,6 +103,34 @@ const render = async (landing = false) => {
 };
 const roleButton = (username: string, role: string) =>
   container.querySelector<HTMLButtonElement>(`button[aria-label="${username}: rework.manager.roles.${role}"]`)!;
+
+it("uses the space default selector in organization mode for organization model settings", async () => {
+  h.section = "models";
+  h.kind = "organization";
+  await render();
+  expect(container.textContent).toContain("organization-models:pilote");
+  expect(container.textContent).not.toContain("local-models:");
+});
+
+it.each(["team", "project"])("keeps local model settings for a %s", async (kind) => {
+  h.section = "models";
+  h.kind = kind;
+  await render();
+  expect(container.textContent).toContain("local-models:pilote");
+  expect(container.textContent).not.toContain("organization-models:");
+});
+
+it("keeps organization model settings mounted while their access check settles", async () => {
+  h.section = "models";
+  h.kind = "organization";
+  h.settled = false;
+  await render();
+  expect(container.textContent).toContain("organization-models:pilote");
+  h.settled = true;
+  h.manage = false;
+  await render();
+  expect(container.textContent).toContain("organization-models:pilote");
+});
 
 it("offers the roles added to membership, never membership itself, and grants nothing automatically", async () => {
   await render();
@@ -201,17 +234,17 @@ it("waits for the organization kind and never falls through to agents after a fa
   expect(container.textContent).toBe("rework.manager.unavailable");
 });
 
-it("sends every organization landing to Home, its panel, whatever the access", async () => {
+it("opens organization agents only after Read is confirmed", async () => {
   h.kind = "organization";
   await render(true);
-  expect(container.textContent).toBe("navigate:/home");
+  expect(container.textContent).toBe("navigate:/team/pilote/agents");
   h.manage = false;
   h.read = true;
   await render(true);
-  expect(container.textContent).toBe("navigate:/home");
+  expect(container.textContent).toBe("navigate:/team/pilote/agents");
   h.read = false;
   await render(true);
-  expect(container.textContent).toBe("navigate:/home");
+  expect(container.textContent).toBe("rework.spaceMembers.forbidden");
   expect(h.grant).not.toHaveBeenCalled();
 });
 

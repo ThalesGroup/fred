@@ -34,6 +34,7 @@ vi.mock("react-i18next", () => ({
     t: (key: string, options?: { name?: string }) => (options?.name ? `${key}:${options.name}` : key),
   }),
 }));
+vi.mock("@shared/molecules/SpaceSwitcher/SpaceSwitcher", () => ({ default: () => <div data-space-switcher /> }));
 vi.mock("react-redux", () => ({ useSelector: () => 0 }));
 vi.mock("../../../../../../common/config", () => ({ getConfig: () => ({ platform_access_enabled: false }) }));
 vi.mock("@hooks/useUserCapabilities.ts", () => ({

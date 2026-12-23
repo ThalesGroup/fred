@@ -5,6 +5,7 @@
 //! Reading and editing preserve YAML values; native write policy is explicit.
 //! Catalogue metadata, authorization and the current time belong to the caller.
 
+pub mod bundle;
 mod metadata;
 
 pub use metadata::{Freshness, Generation, TrustTier, Verification, freshness, trust_tier};

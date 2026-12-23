@@ -97,7 +97,6 @@ async fn create_child_session(
     }
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, &person, space_id, Permission::Read).await?;
-    agent_instances::require_instance_space(space.kind)?;
     onboarding::require_accepted(&mut *tx, s.onboarding.gcu_version.as_deref(), &person).await?;
     // Same lock as conversation deletion: a parent being deleted gains no child.
     let parent: Option<(Uuid, Option<Uuid>)> = sqlx::query_as(

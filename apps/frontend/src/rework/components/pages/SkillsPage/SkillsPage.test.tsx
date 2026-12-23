@@ -77,9 +77,10 @@ afterEach(() => {
 });
 
 describe("space-owned skill catalog", () => {
-  it("shows the owning space to readers without offering writes", () => {
+  it("keeps the Skills heading without repeating the space or offering reader writes", () => {
     act(() => root.render(<SkillsPage />));
-    expect(container.textContent).toContain("Organization");
+    expect(container.querySelector("h1")?.textContent).toBe("rework.spaceSkills.title");
+    expect(container.textContent).not.toContain("Organization");
     expect(container.textContent).toContain("rework.spaceSkills.empty");
     expect(container.textContent).not.toContain("rework.spaceSkills.new");
   });

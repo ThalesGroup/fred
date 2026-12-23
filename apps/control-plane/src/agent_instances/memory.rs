@@ -36,8 +36,6 @@ use crate::{
     spaces,
 };
 
-use super::require_instance_space;
-
 const MAX_ACTIVE_NOTES: i64 = 20;
 const MAX_PENDING_PROPOSALS: i64 = 20;
 const MAX_NOTE_CHARS: usize = 500;
@@ -217,7 +215,6 @@ async fn open(
     }
     let editor = authorization::decide(&facts, SpacePermission::Write).is_ok();
     let space = Space::from(facts.space);
-    require_instance_space(space.kind)?;
     crate::lifecycle::store::require_active(&mut *tx, space.id).await?;
     crate::lifecycle::store::require_active(&mut *tx, space.organization).await?;
     // Holding the instance row serializes the caps without blocking the foreign-key

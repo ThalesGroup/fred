@@ -526,7 +526,7 @@ describe("Weaver prompt management", () => {
     await act(async () => render());
     expect(catalogRead).toHaveBeenLastCalledWith({ spaceId: SPACE_B });
     expect(spaceAccess).toHaveBeenCalledWith({ space_id: SPACE_B, permission: "write" });
-    expect(container.textContent).toContain("rework.teams.prompts.titlePersonal");
+    expect(container.querySelector("h1")?.textContent).toBe("rework.teams.prompts.title");
   });
 
   it("does not inherit a form or Write permission across spaces, even with an owner role", async () => {

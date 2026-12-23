@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   },
 }));
 // RTK keeps the last successful `data` when a refetch fails.
+vi.mock("@shared/molecules/SpaceSwitcher/SpaceSwitcher", () => ({ default: () => <div data-space-switcher /> }));
 vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMarketplacesQuery: () => ({
     currentData: { items: [], next_cursor: null },
