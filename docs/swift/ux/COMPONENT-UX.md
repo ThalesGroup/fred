@@ -734,8 +734,8 @@ before the final answer. The current line starts with Thinking, shows the
 most recently started tool that is still running, and switches to Awaiting confirmation for an approval pause. A
 progress message or the end of the turn closes the activity. A confirmed progress
 message appears above the activity it closes. Once its calls
-settle, it displays a concise tool summary in `--primary`. The **Work steps**
-title uses `--on-secondary-container` to distinguish the two levels.
+settle, it displays a concise tool summary in the same colour as the
+**Work steps** title (`--on-secondary-container`).
 Thinking and each newly started tool's name appear letter by letter,
 then each pass briefly lowers letter opacity to 85% as an apricot reflection
 leads into the chat gradient's cyan, indigo, peach and rose stops. Each accent

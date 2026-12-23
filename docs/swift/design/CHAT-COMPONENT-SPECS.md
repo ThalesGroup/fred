@@ -224,8 +224,8 @@ rows in the full reasoning panel.
 ### 1.3 Call details
 
 Chat activity titles and tool rows omit call counts and execution times.
-**Work steps** uses `--on-secondary-container` and completed tool summaries
-use `--primary`. Chevrons, status text and individual completed calls keep
+**Work steps** and completed tool summaries both use `--on-secondary-container`.
+Chevrons, status text and individual completed calls keep
 their neutral colours.
 Selecting a call opens its details, including the recorded latency when
 available. Administrative replay retains its duration summary and call count.

@@ -110,8 +110,7 @@ disappears when the reply is complete.
 When calls overlap, the header shows only the most recently started tool
 that is still running. Expand the activity to see each call on its own row.
 
-Different shades distinguish **Work steps** from the tool summaries
-inside it. A subtle wave moves across Thinking, then across the icon and
+A subtle wave moves across Thinking, then across the icon and
 name of each running tool, including calls in the expanded activity. It stays active
 between calls and while any overlapping call is still running. The label
 becomes static when the reply starts arriving after the last result.

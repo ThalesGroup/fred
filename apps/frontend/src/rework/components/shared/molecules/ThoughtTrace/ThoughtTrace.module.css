@@ -96,7 +96,7 @@
 }
 
 .completedTools {
-  color: var(--primary);
+  color: var(--on-secondary-container);
 }
 
 .visuallyHidden {
