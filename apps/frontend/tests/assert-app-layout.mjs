@@ -3,6 +3,16 @@
 
 import { expect } from "@playwright/test";
 
+// The space switcher opens Home, the personal space and every accessible space.
+export function spaceSwitcher(page) {
+  return page.locator('[data-tour="nav-home"] button[aria-haspopup="listbox"]');
+}
+
+export async function openSpace(page, label) {
+  await spaceSwitcher(page).click();
+  await page.getByRole("option", { name: label, exact: true }).click();
+}
+
 // Check browser geometry, not just presence: a collapsed shell leaves every
 // navigation item visible while moving the account trigger to the top.
 export async function assertAccountAtBottom(page) {

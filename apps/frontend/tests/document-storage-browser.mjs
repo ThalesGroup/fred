@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { openSpace } from "./assert-app-layout.mjs";
 
 export async function documentStorageJourney({ page, context, bearer, origin, space, expect }) {
   const processing = [];
@@ -21,7 +22,8 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
     if (/\/(knowledge-flow|runtime)\/v1\//.test(url.pathname)) processing.push(url.pathname);
   };
   page.on("request", observe);
-  await page.getByRole("button", { name: "New folder", exact: true }).click();
+  // An empty space repeats the toolbar action in its placeholder.
+  await page.getByRole("button", { name: "Create folder", exact: true }).first().click();
   const folderDialog = page.getByRole("dialog", { name: "New folder" });
   await folderDialog.getByRole("textbox", { name: "Name" }).fill("Originals");
   const creating = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/folders"));
@@ -33,7 +35,8 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
   const bytes = Buffer.from("Stored without ingestion.\n".repeat(4096));
   const file = { name: "original.txt", mimeType: "text/plain", buffer: bytes };
   const select = async (files) => {
-    await page.getByRole("button", { name: "Add files", exact: true }).click();
+    // An empty folder repeats the toolbar action in its placeholder.
+    await page.getByRole("button", { name: "Add files", exact: true }).first().click();
     const drawer = page.getByRole("dialog", { name: "Add documents" });
     await drawer.locator('input[type="file"]').setInputFiles(files);
     return drawer;
@@ -88,7 +91,7 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
     console.error({ calls, visible: await page.locator("body").innerText() });
     throw error;
   }
-  await page.getByRole("button", { name: "Home", exact: true }).click();
+  await openSpace(page, "Home");
   const recovered = page.waitForResponse(
     (r) =>
       r.request().method() === "GET" &&

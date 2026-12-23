@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { appendFileSync, writeFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import JSZip from "jszip";
+import { openSpace } from "./assert-app-layout.mjs";
 
 // Runs only inside provisioning-browser's disposable SQL/Keycloak/Control Plane.
 // All prompt and permission responses are real; no marketplace publication.
@@ -26,9 +27,7 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
   const subject = (actor) => JSON.parse(Buffer.from(actor.bearer.split(".")[1], "base64url")).sub;
   const open = async (actor, space) => {
     await actor.page.goto(`${origin}/team/${space.id}/prompts`);
-    await expect(
-      actor.page.getByText(space.kind === "personal" ? "Your personal prompts" : "Space prompts", { exact: true }),
-    ).toBeVisible();
+    await expect(actor.page.getByRole("heading", { level: 1, name: "Prompts", exact: true })).toBeVisible();
   };
   const action = async (page, title, label) => {
     await page.getByRole("button", { name: `Actions for ${title}`, exact: true }).click();
@@ -101,6 +100,7 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
       await editor.page.getByRole("menuitemradio", { name: "Prompt tests", exact: true }).click();
     };
     await selectOrganization();
+    await openSpace(editor.page, "Prompt tests");
     await editor.page.getByRole("link", { name: "Prompts", exact: true }).click();
     await expect(editor.page).toHaveURL(`${origin}/team/${collective[0].id}/prompts`);
     await editor.page.goto(`${origin}/home`);
@@ -109,7 +109,7 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
       editor.page,
       "POST",
       "/me/personal-space",
-      () => editor.page.getByRole("button", { name: "My personal space", exact: true }).click(),
+      () => openSpace(editor.page, "My personal space"),
       201,
     );
     assert.equal(
