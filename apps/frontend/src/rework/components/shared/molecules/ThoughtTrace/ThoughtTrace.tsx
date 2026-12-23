@@ -145,14 +145,18 @@ export function ThoughtTrace({
   const animateActivity =
     showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
+  const preparationLabel = useMemo(() => {
+    if (!preparing) return;
+    if (preparing.format === "diagram") return t("rework.chatTrace.preparingDiagram");
+    return preparing.format
+      ? t("rework.chatTrace.preparingFormat", { format: preparing.format })
+      : t("rework.chatTrace.preparingContent");
+  }, [preparing, t]);
+  // When prose follows the tools, ReplyWaitStatus already announces the phase below it.
+  const headerPreparation = !replyTextVisible && preparationLabel;
   const label = useMemo(() => {
     if (awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
-    if (preparing) {
-      if (preparing.format === "diagram") return t("rework.chatTrace.preparingDiagram");
-      return preparing.format
-        ? t("rework.chatTrace.preparingFormat", { format: preparing.format })
-        : t("rework.chatTrace.preparingContent");
-    }
+    if (headerPreparation) return headerPreparation;
     if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
     if (running && !replyTextVisible) return t("rework.chatTrace.thinking");
     if (replaySummary) return formatReplayMetrics(replaySummary, t) || t("rework.chatTrace.details");
@@ -160,7 +164,7 @@ export function ThoughtTrace({
   }, [
     awaitingConfirmation,
     replaySummary,
-    preparing,
+    headerPreparation,
     liveRun,
     running,
     replyTextVisible,
@@ -245,26 +249,32 @@ export function ThoughtTrace({
   ) : (
     <ToolActionIcon type="edit" />
   );
-  const summaryMotion = { label, runStartedAt: liveRun?.firstCall.timestamp, depth: 0 as const };
   const completedTools =
     activityMode &&
     !running &&
     !awaitingConfirmation &&
     activityEntries.some((entry) => entry.kind === "combo" || skillLoadOf(entry.message));
-  const summaryText =
-    liveRun || preparing ? (
-      <span key={liveRunId ?? label} className={styles.liveTool} data-tool-run-id={liveRunId}>
+  const renderLiveTool = (text: string, depth: 0 | 1) => {
+    const motion = { label: text, runStartedAt: liveRun?.firstCall.timestamp ?? preparing?.startedAt, depth };
+    const animate = animateActivity || depth === 1;
+    return (
+      <span key={liveRunId ?? text} className={styles.liveTool} data-tool-run-id={liveRunId}>
         <span className={standalonePreparation ? styles.leadingIcon : styles.toolIcon}>
-          {animateActivity ? <ToolActivityIcon {...summaryMotion}>{liveIcon}</ToolActivityIcon> : liveIcon}
+          {animate ? <ToolActivityIcon {...motion}>{liveIcon}</ToolActivityIcon> : liveIcon}
         </span>
-        {animateActivity ? (
-          <ToolActivityLabel className={styles.summary} {...summaryMotion} />
+        {animate ? (
+          <ToolActivityLabel className={styles.summary} {...motion} />
         ) : (
           <span className={styles.summary} aria-hidden="true">
-            {label}
+            {text}
           </span>
         )}
       </span>
+    );
+  };
+  const summaryText =
+    liveRun || headerPreparation ? (
+      renderLiveTool(label, 0)
     ) : animateActivity ? (
       <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
     ) : (
@@ -277,9 +287,9 @@ export function ThoughtTrace({
     );
   const headerContent = (
     <>
-      {(canExpand || (activityMode && !alwaysExpanded && !preparing)) && (
+      {canExpand && (
         <span className={styles.leadingIcon} aria-hidden="true">
-          {canExpand && <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />}
+          <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
         </span>
       )}
       {summaryText}
@@ -380,6 +390,11 @@ export function ThoughtTrace({
                   renderEntry(entry, index)
                 ),
               )}
+          {expanded && preparationLabel && (
+            <div className={styles.preparationRow} aria-hidden="true">
+              {renderLiveTool(preparationLabel, 1)}
+            </div>
+          )}
         </div>
       )}
       {latestReasoning && (

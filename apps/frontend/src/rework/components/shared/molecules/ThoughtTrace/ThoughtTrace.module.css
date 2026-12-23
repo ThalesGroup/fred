@@ -59,12 +59,16 @@
   color: var(--on-surface);
 }
 
+.preparationRow,
 .reasoningAction {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
   padding: var(--spacing-2xs);
   min-height: 28px;
+}
+
+.reasoningAction {
+  gap: var(--spacing-xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-large);
 }
@@ -90,7 +94,8 @@
   white-space: nowrap;
 }
 
-.activityHeader .summary {
+.activityHeader .summary,
+.preparationRow .summary {
   font: var(--font-label-large);
 }
 

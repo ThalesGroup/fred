@@ -753,10 +753,13 @@ the last result. Individual completed tool rows become static immediately. Reduc
 displays the full label immediately.
 
 With no outstanding call, a 1.5 second pause in provisional prose shows
-Thinking below the paragraph. A live `preparing_content` status switches
+Thinking below the paragraph. Standalone Thinking starts at the message
+margin with no space reserved for a chevron. A live `preparing_content` status switches
 that line to a pencil and a format label such as Preparing PowerPoint content.
-When there are no calls to expand, the pencil occupies the chevron's space
-so the label aligns with Thinking and completed activities.
+When there are no calls to expand, the pencil starts at the message margin.
+When the activity is expanded, the same pencil and label appear after its
+last call. This row has no click target or focus stop. The header announces
+the status once. The real call replaces the row when execution starts.
 An absent or unknown format falls back to Preparing content. Without a paragraph
 the status uses the current activity header. Work steps, activity headers
 and expanded tool names use the large label token. Both waiting states use

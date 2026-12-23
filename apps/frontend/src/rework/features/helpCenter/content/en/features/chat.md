@@ -84,8 +84,10 @@ the activity's execution trace.
 If the text pauses for 1.5 seconds with no tool running, **Thinking...**
 appears below the last paragraph. A pencil and a short label show which
 deliverable the model is preparing (PowerPoint, Excel, Word, HTML or a diagram).
-For example, **Preparing Excel content** gives way to the tool name when
-execution starts. Some models announce the tool only once its content is ready.
+If you expand the activity, preparation also appears at the bottom of the
+list. This row has no details to open. When the tool starts, its call replaces
+the row and you can select it to see the details. Some models announce the
+tool only once its content is ready.
 
 During longer tasks, the agent can briefly explain its findings, decisions and
 how it takes a clarification into account while continuing to work. Each

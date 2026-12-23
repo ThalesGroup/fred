@@ -112,6 +112,8 @@ describe("chat activity trace", () => {
   const glyphs = '[class*="activityLetter"]';
   const animatedIcon = '[class*="activityIcon"]';
   const completedTitle = '[class*="completedTools"]';
+  const waveDelay = (row: ParentNode) =>
+    Number.parseFloat(row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",")[1]);
 
   it("uses the file pencil and the current format without adding a trace entry", () => {
     const active = { alwaysExpanded: false };
@@ -126,17 +128,43 @@ describe("chat activity trace", () => {
     const pencil = host.querySelector("svg path")?.getAttribute("d");
     expect(pencil).toBeTruthy();
     expect(host.querySelector(`${animatedIcon} svg path`)).not.toBeNull();
-    show([call("read", "read_document"), result("read", true)], {
-      ...active,
-      preparingContent: { kind: "preparing_content", format: "PowerPoint" },
-    });
+  });
+
+  it("shows preparation last in the open list without a clickable or saved call", () => {
+    const read = call("read", "read_document");
+    const messages = [read, result("read", true)];
+    const start = Date.parse(read.timestamp);
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const active = { alwaysExpanded: false };
+    const preparingContent = { kind: "preparing_content", format: "PowerPoint", startedAt: read.timestamp } as const;
+    show(messages, { ...active, preparingContent });
+    const details = document.getElementById(header().getAttribute("aria-controls")!)!;
     expect(header().querySelector('[data-icon="expand_more"]')).not.toBeNull();
-    expect(header().querySelector("svg path")?.getAttribute("d")).toBe(pencil);
+    expect(details.textContent).toBe("");
+    const pencil = header().querySelector("svg path")?.getAttribute("d");
+    const headerDelay = waveDelay(header());
+    now.mockReturnValue(start + 900);
     act(() => header().click());
-    expect(toolRow("read")).not.toBeNull();
+    const row = details.lastElementChild as HTMLElement;
+    expect(row.previousElementSibling).toBe(toolRow("read"));
+    expect(row.textContent).toBe("Preparing PowerPoint content");
+    expect(row.querySelector(`${animatedIcon} svg path`)?.getAttribute("d")).toBe(pencil);
+    expect(waveDelay(row) + 900 - headerDelay).toBe(155);
+    expect(row.tabIndex).toBe(-1);
+    expect(row.closest('button,[role="button"]')).toBeNull();
+    expect(row.querySelector("button,[role=button],[tabindex]")).toBeNull();
+    act(() => row.click());
+    expect(openTrace).not.toHaveBeenCalled();
     expect(host.querySelectorAll("[data-trace-entry-key]")).toHaveLength(1);
-    show([call("deck", "build_presentation")], active);
-    expect(header().querySelector("svg path")?.getAttribute("d")).toBe(pencil);
+    const withDeck = [...messages, call("deck", "build_presentation")];
+    show(withDeck, { ...active, preparingContent });
+    expect(details.lastElementChild).toBe(toolRow("deck"));
+    expect(host.textContent).not.toContain("Preparing");
+    act(() => toolRow("deck")!.click());
+    expect(openTrace).toHaveBeenCalledTimes(1);
+    show([...withDeck, result("deck", true)], { ...active, preparingContent, done: true });
+    expect(details.children).toHaveLength(2);
+    expect(host.textContent).not.toContain("Preparing");
   });
 
   it("animates Thinking before the first tool and leaves the completed summary static", () => {
@@ -154,6 +182,7 @@ describe("chat activity trace", () => {
     ).toBe(en.rework.chatTrace.thinking);
     expect(delays()).toEqual([0, 500]);
     const thinkingLetter = letters()[0];
+    expect(thinkingLetter.parentElement?.previousElementSibling).toBeNull();
 
     now.mockReturnValue(start + 1100);
     const thought = reasoning("intro", "Inspect the document.");
@@ -263,8 +292,6 @@ describe("chat activity trace", () => {
     const summarize = { ...call("summary", "summarize_document"), timestamp: new Date(start + 300).toISOString() };
     const messages = [read, summarize];
     const active = { alwaysExpanded: false, replyTextVisible: true };
-    const waveDelay = (row: ParentNode) =>
-      Number.parseFloat(row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",")[1]);
     const iconDelay = (row: ParentNode) =>
       Number.parseFloat(row.querySelector<HTMLSpanElement>(animatedIcon)!.style.animationDelay);
     const run = (id: string) => header().querySelector<HTMLElement>(`[data-tool-run-id="${id}"]`)!;

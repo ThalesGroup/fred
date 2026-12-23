@@ -410,7 +410,7 @@ export const AssistantTurn = memo(function AssistantTurn({
                       exchangeOpen={workDisclosure?.exchangeOpen}
                       keepReasoningPreview={lastSection && workDisclosure?.keepReasoningPreview}
                       replyTextVisible={running && text.trim().length > 0}
-                      preparingContent={running && !waitingAfterText ? preparingContent : undefined}
+                      preparingContent={running ? preparingContent : undefined}
                       showInitialSkillPins={index === 0}
                       showActivityTourAnchor={false}
                       getDocumentReadSteps={getDocumentReadSteps}

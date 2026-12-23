@@ -182,6 +182,9 @@ describe("assistant progress messages", () => {
     const previous = [user, call(1, "read"), result(2, "read")];
     const messages = [...previous, provisional(text)];
     await render(messages, true);
+    const activity = headers()[0];
+    await act(async () => activity.click());
+    const details = document.getElementById(activity.getAttribute("aria-controls")!)!;
     await act(async () => vi.advanceTimersByTime(1499));
     expect(statusLabels()).not.toContain("rework.chatTrace.thinking");
     await act(async () => vi.advanceTimersByTime(1));
@@ -190,10 +193,13 @@ describe("assistant progress messages", () => {
     expect(waiting.querySelector('[class*="activityLetter"]')).not.toBeNull();
     await render(messages, true, undefined, { kind: "preparing_content", format: "PowerPoint" });
     expect(progressRows()[0].nextElementSibling).toBe(waiting);
-    expect(statusLabels().pop()).toBe("rework.chatTrace.preparingFormat");
+    expect(statusLabels().filter((label) => label === "rework.chatTrace.preparingFormat")).toHaveLength(1);
+    expect(details.lastElementChild?.textContent).toBe("rework.chatTrace.preparingFormat");
+    expect(activity.textContent).not.toContain("rework.chatTrace.preparingFormat");
     expect(waiting.querySelector("svg")).not.toBeNull();
     expect(headers()).toHaveLength(1);
     await render([...previous, thought(5, "progress", text, true), call(6, "deck", "build_presentation")], true);
+    expect(details.textContent).not.toContain("rework.chatTrace.preparingFormat");
     expect(statusLabels()).not.toContain("rework.chatTrace.preparingFormat");
     expect(headers()).toHaveLength(2);
     expect(headers()[1].querySelector('[data-tool-run-id="deck"]')).not.toBeNull();

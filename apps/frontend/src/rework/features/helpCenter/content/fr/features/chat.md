@@ -89,8 +89,9 @@ Sélectionnez-la pour déplier le détail de cette activité.
 Si le texte s'interrompt pendant plus d'une seconde et demie sans outil actif,
 **Réflexion en cours...** apparaît sous le dernier paragraphe. Quand le modèle
 prépare un livrable, un crayon accompagne le format annoncé (PowerPoint,
-Excel, Word, HTML ou diagramme). Par exemple, **Préparation du contenu Excel**
-laisse place au nom de l'outil dès qu'il démarre.
+Excel, Word, HTML ou diagramme). Si vous dépliez l'activité, la préparation
+apparaît aussi en bas de la liste. Cette ligne ne s'ouvre pas. Dès que
+l'outil démarre, son appel la remplace et vous pouvez en consulter le détail.
 Certains modèles annoncent l'outil seulement quand son contenu est prêt.
 
 Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,

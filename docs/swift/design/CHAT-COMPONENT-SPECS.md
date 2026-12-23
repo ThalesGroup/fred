@@ -189,7 +189,7 @@ shows its current status:
 
 | State | Label |
 | --- | --- |
-| Before a tool starts | Thinking... |
+| Before a tool starts | Thinking... at the message margin |
 | Provisional text unchanged for 1.5 seconds, no active tool | Thinking... below the paragraph |
 | Content generation announced in the stream | Pencil and format, e.g. Preparing Excel content, until the real tool starts |
 | Tool running | Most recently started tool that is still running |
@@ -197,6 +197,10 @@ shows its current status:
 | Calls settled, reply streaming | Latest tool name, static |
 | Approval pause | Awaiting confirmation |
 | Finished | Compact action title |
+
+An expanded activity repeats the preparation label and pencil after its
+calls. This temporary, non-interactive row shares the header's wave timing.
+It disappears when the status clears and never becomes a trace entry.
 
 ### 1.2 Entry Model
 

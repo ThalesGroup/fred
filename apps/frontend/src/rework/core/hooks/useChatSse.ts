@@ -1083,11 +1083,11 @@ export function useChatSse(
 
         case "status":
           if (event.status === "preparing_content" && !turn.terminal) {
-            turn.preparingContent = {
-              kind: "preparing_content",
-              format: CONTENT_FORMATS.find((format) => format === event.detail),
-            };
-            turn.host?.setPreparingContent(turn.preparingContent);
+            const format = CONTENT_FORMATS.find((candidate) => candidate === event.detail);
+            if (!turn.preparingContent || turn.preparingContent.format !== format) {
+              turn.preparingContent = { kind: "preparing_content", format, startedAt: ts };
+              turn.host?.setPreparingContent(turn.preparingContent);
+            }
             break;
           }
           if (event.skill_load) {
