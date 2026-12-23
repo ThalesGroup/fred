@@ -153,9 +153,14 @@ its prerequisites. Update the notes when review changes a decision.
   see and can do, including ordering, state transitions and failure cases.
   Identify contracts Weaver must preserve and distinguish these requirements
   from Swift-specific implementation choices.
-- For UI changes, record the visual details that matter for parity, such as
-  hierarchy, indentation, alignment, spacing, theme tokens, icons, animation
-  timing and the behavior of expanded, collapsed and loading states.
+- Cover each affected layer. For UI changes, record the visual and interaction
+  details that matter for parity, such as hierarchy, indentation, alignment,
+  spacing, theme tokens, icons, animation timing and disclosure states.
+- For backend changes, trace the request, event or job through its handlers
+  and consumers. Describe relevant API and event contracts, permissions,
+  persistence, migrations, ordering, retries, idempotency and error recovery.
+- For infrastructure and configuration changes, identify affected settings,
+  defaults, deployment dependencies, rollout order and rollback constraints.
 - Give the next contributor or coding agent a map from each behavior to the
   relevant Swift files and symbols, including styles and tests. Link to the
   reviewed revision where useful. Identify Weaver equivalents when verified,
