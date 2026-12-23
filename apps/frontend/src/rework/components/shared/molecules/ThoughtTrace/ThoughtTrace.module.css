@@ -18,7 +18,6 @@
 .root {
   --trace-line-h: 1.125rem;
   --trace-chevron-size: 1rem;
-  --trace-tool-size: 1.125rem;
 
   border: none;
   background: transparent;
@@ -28,7 +27,7 @@
 .toolIcon {
   display: inline-flex;
   flex-shrink: 0;
-  font-size: var(--trace-tool-size);
+  font-size: 1.125rem;
 }
 
 .liveTool {
@@ -150,13 +149,9 @@
   padding-top: var(--spacing-2xs);
 }
 
-/* Each flat row already supplies the last gap before the heading text. */
+/* Flat rows already supply the gap after the chevron. */
 .details {
   padding-inline-start: var(--trace-chevron-size);
-}
-
-.iconDetails {
-  padding-inline-start: calc(var(--trace-chevron-size) + var(--spacing-2xs) + var(--trace-tool-size));
 }
 
 .body[hidden] {

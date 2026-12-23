@@ -166,8 +166,8 @@ Hint text: `"Les agents Fred peuvent faire des erreurs · Shift+Entrée pour sau
 Progressive-disclosure component that renders the agent's internal reasoning
 and tool usage. Each activity in an `AssistantTurn` has a compact disclosure
 for calls. After completion, its first row opens the activity's recorded
-reasoning when available. The icons of expanded calls line up with the start
-of the activity title, accounting for the optional action icon.
+reasoning when available. Expanded calls share the active header's icon and
+label columns. They stay in place when the header switches to a summary.
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
 clarifications during ongoing work. Each confirmed message appears above the

@@ -780,8 +780,8 @@ restores the preview for a live activity or a completed reasoning-only reply.
 The preview alone opens reasoning during an exchange, even when a progress
 message or a clarification has closed an earlier activity. Once the exchange
 ends, **View reasoning** appears above the calls in expanded activities with
-recorded reasoning. The first icon of each row aligns with the title text,
-after the chevron and any active tool icon. The completed title uses the existing call names
+recorded reasoning. Each call's icon and label align with the active tool's
+icon and label. The completed title uses the existing call names
 and action classification, with compact combinations for retrieval and file creation.
 
 The document reading row shows the file name next to the localized action. The

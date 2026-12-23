@@ -178,11 +178,11 @@ describe("chat activity trace", () => {
     expect(delays()).toEqual([0, 500]);
 
     act(() => header().click());
-    const details = document.getElementById(header().getAttribute("aria-controls")!)!;
-    expect(details.className).toContain("iconDetails");
+    const details = () => document.getElementById(header().getAttribute("aria-controls")!)!;
+    const liveClasses = details().className;
+    expect(liveClasses).toContain("details");
     show([thought, tool, result("read", true)], { ...active, done: true });
-    expect(details.className).toContain("details");
-    expect(details.className).not.toContain("iconDetails");
+    expect(details().className).toBe(liveClasses);
     expect(letters()).toHaveLength(0);
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading documents");
   });

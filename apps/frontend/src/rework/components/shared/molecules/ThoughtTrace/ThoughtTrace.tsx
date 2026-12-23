@@ -302,7 +302,7 @@ export function ThoughtTrace({
     </button>
   );
 
-  const detailStyle = canExpand && activityMode ? (liveRun || preparing ? styles.iconDetails : styles.details) : "";
+  const detailStyle = canExpand && activityMode ? styles.details : "";
 
   return (
     <div
