@@ -233,15 +233,11 @@ through `storage.postgres`, which must then be the Control Plane database. A
 pod that keeps its runtime data in its own database on the same PostgreSQL
 server, such as an application built on the published packages, sets
 `storage.control_plane_database` to the Control Plane database name. Host,
-port and credentials come from `storage.postgres`;
-`python -m fred_runtime migrate` still targets the pod's own database. The
-pod's role needs, in the Control Plane database: `CONNECT` and schema
-`USAGE`; `SELECT` on `alembic_version_control_plane`, `users`,
-`teammetadata`, `platform_access_settings`, `platform_access_users`,
-`platform_access_links`, `platform_access_link_joiners` and
-`platform_access_pending_emails`; `INSERT, UPDATE` on `users`; `INSERT` on
-`platform_access_users`; `DELETE` on `platform_access_pending_emails`. These
-are the rights the pod's code exercises there. Each pod replica opens a second
+port and credentials come from `storage.postgres`.
+`python -m fred_runtime migrate` still targets the pod's own database.
+Grant the pod's role the [Control Plane privileges for agent pods](migrations/agent-pod-control-plane-database.md#upgrade).
+Use column-level reads on the link tables to keep reusable link tokens private.
+Each pod replica opens a second
 connection pool sized like `storage.postgres`. The admin-ops
 `platform_postgres` capability still reads `storage.postgres`.
 
