@@ -48,6 +48,7 @@ test("release planning traces shared app sources to the packages that use them",
   const plan = planWorkspaces(contract, previous, [
     TOKEN_SOURCE_PATHS[0],
     UI_COMPONENT_SOURCE_PATHS[0],
+    "libs/frontend/scripts/inspect-material-symbols.mjs",
     FONT_STYLESHEET_PATH,
     "apps/frontend/src/rework/features/applications/applicationHost.ts",
     "libs/frontend/iframe-sdk/CHANGELOG.md",
@@ -58,7 +59,14 @@ test("release planning traces shared app sources to the packages that use them",
     plan.map(({ action, changes }) => [action, changes]),
     [
       ["bump", [TOKEN_SOURCE_PATHS[0], FONT_STYLESHEET_PATH]],
-      ["bump", [UI_COMPONENT_SOURCE_PATHS[0], FONT_STYLESHEET_PATH]],
+      [
+        "bump",
+        [
+          UI_COMPONENT_SOURCE_PATHS[0],
+          "libs/frontend/scripts/inspect-material-symbols.mjs",
+          FONT_STYLESHEET_PATH,
+        ],
+      ],
       ["skip", []],
     ],
   );

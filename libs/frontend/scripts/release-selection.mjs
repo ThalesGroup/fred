@@ -46,6 +46,7 @@ const canonicalSources = {
     ...UI_COMPONENT_SOURCE_PATHS,
     ...UI_STYLE_SUPPORT_PATHS,
     UI_FONT_SOURCE.sourcePath,
+    "libs/frontend/scripts/inspect-material-symbols.mjs",
   ],
   "iframe-sdk": IFRAME_SDK_SOURCE_PATHS,
 };
