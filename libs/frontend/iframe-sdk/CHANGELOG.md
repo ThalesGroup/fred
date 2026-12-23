@@ -1,5 +1,10 @@
 # Iframe SDK changelog
 
+## 0.1.1-alpha.2
+
+Review: approved
+Changes: Align the package's declared Node.js requirement with the supported range `>=24.21.0 <25`. The client API and iframe protocol remain unchanged.
+
 ## 0.1.1-alpha.1
 
 Review: approved

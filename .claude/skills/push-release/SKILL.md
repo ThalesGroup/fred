@@ -1,6 +1,6 @@
 ---
 name: push-release
-description: Prepare a Fred release targeting swift, validate packages and locks, then request approval of the exact release and capability versions before tagging.
+description: Prepare a Fred release targeting swift, propose Python and npm versions, validate packages and locks, then request approval of exact versions before tagging.
 ---
 
 # Push Release Skill
@@ -24,8 +24,8 @@ operational facts after inspecting the checkout and notes; reuse answers already
 given. Propose the minimum eligible version instead of asking the integrator to
 calculate it. Do not guess missing migration procedures to clear a coverage check.
 
-Prepare one reviewable PR before tag approval: the proposed version, Python package
-versions and synchronized locks, user-facing notes and the complete consolidated
+Prepare one reviewable PR before tag approval with the proposed version, Python
+and npm versions and synchronized locks, user-facing notes and the consolidated
 DevOps guide, plus the Alembic head inventory. Explain required upgrade actions
 separately from optional activation and user re-ingestion. For an
 all-none release, explicitly say that normal deployment needs no additional action.
@@ -52,9 +52,10 @@ tags or publication.
   entries in `apps/frontend/public/release.md`.
 - **Release inputs are reviewed, merged, then tagged.** The tag must point at the
   approved commit on `swift` that already contains the new `release.md` entry,
-  source migration notes, generated operator guide, prepared Python
-  versions, affected capability manifest versions and synchronized locks. Order: edit,
-  commit on topic branch, PR CI and review, merge, verify, approve tags, push tags.
+  source migration notes, generated operator guide, prepared Python and npm
+  versions, npm changelogs, affected capability manifest versions and synchronized locks.
+  Commit on the topic branch, review the PR and CI, merge, verify and obtain
+  approval before pushing tags.
 - **Stable tags also publish packages.** Approval must cover the code and chart
   tags, pending PyPI versions, proposed capability tags and npm versions for
   `next`. Release candidates skip package publication and capability tagging.
@@ -166,17 +167,46 @@ a tested upgrade path before release. Review the resulting package/manifest map,
 dependency floors and `<5` ceilings, chart `appVersion` values and all changed `uv.lock` files.
 Unexpected lock dependency churn needs an explanation or correction.
 
-Build and validate the package artifacts without uploading:
+Build and validate the Python artifacts without uploading.
 
 ```bash
-make publish-libs-dry-run BASE_TAG=code/vX.Y.Z
-make plan-capability-tags BASE_TAG=code/vX.Y.Z
-make -C libs/frontend node_modules
-node libs/frontend/scripts/release-selection.mjs code/vX.Y.Z
+make publish-libs-dry-run BASE_TAG="$LAST"
+make plan-capability-tags BASE_TAG="$LAST"
 ```
 
-Use the previous stable tag throughout. Review the PyPI comparison and
-the selected npm packages with their independent versions. Check the
+### Propose npm versions for a stable release
+
+Use the same stable tag from Step 1. Run the read-only plan before editing versions.
+
+```bash
+make -C libs/frontend node_modules
+node libs/frontend/scripts/release-selection.mjs "$LAST" --plan
+```
+
+Show each package, changed inputs, previous version, current version and proposal.
+For `bump`, review the diff and propose the next prerelease on the same channel or
+a patch for a stable version. Flag compatibility changes for review. Keep
+`prepared` versions on retries and leave `skip` packages alone. Review shared
+build tooling and input-list changes as described in the
+[npm release guide](../../../libs/frontend/RELEASE.md#stable-fred-releases).
+
+Apply the agreed versions to the selected workspace `package.json` files.
+Review the public types, Node requirements and packaged README against the
+last published npm version, which can predate the previous Fred tag. Record
+consumer changes and migration steps in one reviewed `CHANGELOG.md` entry per
+version. Check the UI peer range against the planned design tokens and keep
+compatible ranges. Refresh the lockfile only when a member manifest changed.
+
+```bash
+(cd libs/frontend && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)
+make -C libs/frontend release-check pack-check
+node libs/frontend/scripts/release-selection.mjs "$LAST" --plan
+node libs/frontend/scripts/release-selection.mjs "$LAST"
+```
+
+Review the lockfile diff for unrelated churn. Resolve any remaining `bump` or
+explain why the input change leaves the archive unchanged. The last command
+must select exactly the reviewed packages for `next`. Review the PyPI comparison and check the
 [CI prerequisites](../../../docs/swift/RELEASE-STRATEGY.md#github-environment-setup)
 without printing credentials. Do not publish during tag preparation.
 
@@ -259,8 +289,9 @@ at publication and is not staged in the release-preparation PR.
 
 Verify the worktree guide, then stage only reviewed release inputs by explicit
 path: `release.md`, source migration notes, generated guide, Python `pyproject.toml`
-and manifest versions, synchronized `uv.lock` files and affected pod `Chart.yaml`
-files. Commit on the topic branch and open a PR targeting `swift`:
+and manifest versions, synchronized `uv.lock` files, affected pod `Chart.yaml`
+files, npm member manifests and changelogs, and `libs/frontend/package-lock.json`.
+Commit on the topic branch and open a PR targeting `swift`.
 Write the reviewed PR description to a temporary file and set `PR_BODY_FILE` to
 its path. The release-preparation PR title does not need an issue number.
 
@@ -285,6 +316,8 @@ Show the developer the PR link and **full new `release.md` entry** verbatim, plu
 - the prepared shared-library versions, changed and unchanged capability packages,
   selected manifest versions, saved-config compatibility evidence, chart `appVersion`
   values, lockfile diff and Python artifact validation result,
+- the npm version proposals, reasons for any skips, final selection for `next`
+  and archive validation results,
 - the PR CI status, including locked dependency installation for affected Python
   modules and any changed `uv.lock` file not exercised by CI,
 - the two release tags, the planned capability tags and what each will publish.
@@ -305,11 +338,12 @@ Fetch `origin/swift`, fast-forward to the merged commit, and verify that the
 approved release inputs are present. Rerun `make release-plan` and the committed
 guide verification for the proposed version. Regenerate and review the Alembic
 head section from this merged commit. If the merge result or release range
-changed the version, guide, Python versions or locks, update through a follow-up
+changed the version, guide, Python or npm versions or locks, update through a follow-up
 PR and repeat review and CI.
 
 Fetch the current tags. For a stable release, repeat the Step 3 package dry run,
-`make plan-capability-tags BASE_TAG="$LAST"` and npm selection on the merged SHA.
+`make plan-capability-tags BASE_TAG="$LAST"`, npm plan and CI selection on the
+merged SHA. Resolve new npm inputs through PR review before tagging.
 Show the commit, the full `code/v...` and `chart/v...` names, then a table with
 each package, previous version, proposed version, registry action and exact Git
 tag to create or retain. Use each capability's distribution version from

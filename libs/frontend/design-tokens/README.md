@@ -19,8 +19,7 @@ The package has no runtime dependencies. See the package's `LICENSE`,
 `THIRD_PARTY_NOTICES.md`, and `licenses/Geist-OFL-1.1.txt` for distribution
 terms.
 
-The checked-in manifest uses the selected first-release coordinate. Approved candidate evidence
-still requires a complete maintainer-confirmed release contract; see [../RELEASE.md](../RELEASE.md).
+See `package.json` for the package version and supported Node.js range.
 
 ## Token migrations
 

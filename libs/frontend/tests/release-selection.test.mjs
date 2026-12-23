@@ -20,6 +20,12 @@ import test from "node:test";
 
 import { loadReleaseContract } from "../scripts/release-contract.mjs";
 import {
+  FONT_STYLESHEET_PATH,
+  IFRAME_SDK_CANONICAL_SOURCE_PATH,
+  TOKEN_SOURCE_PATHS,
+  UI_COMPONENT_SOURCE_PATHS,
+} from "../scripts/package-inputs.mjs";
+import {
   reviewedProfiles,
   validatePackageInventory,
 } from "../scripts/release-inventory.mjs";
@@ -28,12 +34,75 @@ import { assertSelectedRegistryInputs } from "../scripts/registry-verifier.mjs";
 import {
   increasedWorkspaces,
   orderReleaseMembers,
+  planWorkspaces,
   selectInventoryMembers,
   selectReleaseMembers,
   selectionOption,
 } from "../scripts/release-selection.mjs";
 
 const contract = await loadReleaseContract();
+
+test("release planning traces shared app sources to the packages that use them", () => {
+  const previous = (workspace) =>
+    Object.values(contract.packages).find((pkg) => pkg.workspace === workspace);
+  const plan = planWorkspaces(contract, previous, [
+    TOKEN_SOURCE_PATHS[0],
+    UI_COMPONENT_SOURCE_PATHS[0],
+    "libs/frontend/scripts/inspect-material-symbols.mjs",
+    FONT_STYLESHEET_PATH,
+    "apps/frontend/src/rework/features/applications/applicationHost.ts",
+    "libs/frontend/iframe-sdk/CHANGELOG.md",
+    "libs/frontend/tests/release-selection.test.mjs",
+    "libs/frontend/package-lock.json",
+  ]);
+  assert.deepEqual(
+    plan.map(({ action, changes }) => [action, changes]),
+    [
+      ["bump", [TOKEN_SOURCE_PATHS[0], FONT_STYLESHEET_PATH]],
+      [
+        "bump",
+        [
+          UI_COMPONENT_SOURCE_PATHS[0],
+          "libs/frontend/scripts/inspect-material-symbols.mjs",
+          FONT_STYLESHEET_PATH,
+        ],
+      ],
+      ["skip", []],
+    ],
+  );
+  assert.deepEqual(increasedWorkspaces(contract, previous), []);
+});
+
+test("release planning increments only changed versions and keeps prepared bumps", () => {
+  const candidate = structuredClone(contract);
+  candidate.packages.designTokens.version = "1.2.3";
+  candidate.packages.ui.version = "1.2.4";
+  candidate.packages.iframeSdk.version = "1.2.3-alpha.9";
+  const previous = (workspace) => {
+    const pkg = Object.values(candidate.packages).find(
+      (p) => p.workspace === workspace,
+    );
+    return {
+      name: pkg.name,
+      version: workspace === "ui" ? "1.2.3" : pkg.version,
+    };
+  };
+  const changes = [
+    "libs/frontend/design-tokens/package.json",
+    "libs/frontend/ui/src/index.tsx",
+    IFRAME_SDK_CANONICAL_SOURCE_PATH,
+  ];
+  const plan = planWorkspaces(candidate, previous, changes);
+  assert.deepEqual(
+    plan.map(({ action, proposedVersion }) => [action, proposedVersion]),
+    [
+      ["bump", "1.2.4"],
+      ["prepared", "1.2.4"],
+      ["bump", "1.2.3-alpha.10"],
+    ],
+  );
+  assert.deepEqual(increasedWorkspaces(candidate, previous), ["ui"]);
+});
 
 test("stable release selection follows independent npm version increases", () => {
   const baseline = structuredClone(contract);
