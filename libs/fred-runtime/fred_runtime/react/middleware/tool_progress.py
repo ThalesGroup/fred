@@ -98,7 +98,7 @@ def _stale_read_rounds(messages: list[Any]) -> int:
     """Replay this user turn only; no mutable state shared across runs/resumes."""
     seen: set[str] = set()
     stale = 0
-    pending: dict[str, str] = {}
+    pending: dict[str | None, str] = {}
     batch: set[str] = set()
     reads_only = True
     start = next(

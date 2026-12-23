@@ -10,7 +10,7 @@ creation provenance does not grant a private right over collective content.
 | --- | --- | --- | --- |
 | Prompt | Any of the four spaces; Control Plane | SQL text, metadata, local category and caller favorites | Reusable current text; source-space permissions and deletion |
 | Skill | Owning space; Control Plane | Instruction package and text references | Agent Skills format within Fred's supported profile; instructions grant no tool rights |
-| Agent instance | Team, project or personal space; Control Plane | SQL configuration referring to a pod template | Configuration is distinct from the person's conversations |
+| Agent instance | Owning space; Control Plane | SQL configuration referring to a pod template | Configuration is distinct from the person's conversations |
 | Agent template | Supplied by an Agent Pod; organization authorization | Pod declaration and Control Plane policy | Defines available behavior; an instance selects and configures it |
 | Tool capability offer | Supplied by a pod; organization ceiling and local restrictions | Pod declaration, SQL catalogue and policy | Offer governance; not the four-space prompt CRUD contract |
 | MCP connection | Owning space; currently managed at organization level | Endpoint, credential reference and reviewed tool inventory | Exposed as a capability offer; authorized and selected for a compatible agent |
@@ -343,7 +343,7 @@ flowchart LR
 | Distribution | The platform distributes language packs as data; the binary ships no skill. A [provisioning bundle](A2-manager-contracts.md#provisioning-declarations) creates declared packages absent by name in declared spaces and never replaces one. The platform owns no skill; there is no platform scope. |
 | Language | One pack per organization: same names and controls, translated descriptions and instructions. Answers follow the conversation's language. |
 | Authoring | Write on the owning space creates, edits or deletes a package, in any of the four spaces. Editing a provisioned package makes it the space's own. |
-| Scope | A conversation sees the skills of the agent instance's space and of its parents where the person holds a direct read role. Unlike prompts, organization skills therefore reach team and project conversations; a personal space sees only its own. |
+| Scope | The library and a compatible conversation use the current space and its readable ancestors. The conversation's space determines this scope, even for an inherited agent. Personal spaces see only their own packages. Equal names retain distinct identities and origins. |
 | Execution | Only non-embedded ReAct and Deep templates receive the catalogue. A skill grants no tool, model or document access. |
 
 ## Prompts
@@ -370,9 +370,9 @@ flowchart TB
 
 | Consumer | Library and effect |
 | --- | --- |
-| Management and home search | The four space kinds, subject to current read permission. |
-| Conversation | Current space and available personal space of the same organization. Insert text into the draft, or resolve the slash command at send time. |
-| Agent configuration | The agent's own space. Copy the selected text; later library edits do not update the saved instructions. |
+| Management and home search | Source-space read permission applies. Collective libraries include readable ancestors, with their origin; management stays in the source space. |
+| Conversation | Current space and readable ancestors, plus the person's available personal space in the same organization. Insert text into the draft, or resolve an unambiguous slash command at send time; equal commands require source selection. |
+| Agent configuration | The agent's owning space and its readable ancestors. Copy the selected text; later library edits do not update the saved instructions. |
 
 ### Publishing a prompt
 

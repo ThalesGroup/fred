@@ -1,3 +1,4 @@
+import { isSelectableWorkspace } from "@core/utils/resourceScope";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 // Copyright Thales 2026
 //
@@ -86,7 +87,7 @@ export function useHomeSearchIndex(active: boolean) {
         const agents = dispatch(
           api.endpoints.listAgentInstances.initiate({ spaceId: space.id }, { forceRefetch: true }),
         );
-        sources.teams.push({ id: space.id, name: space.name });
+        if (isSelectableWorkspace(space)) sources.teams.push({ id: space.id, name: space.name });
         const prompts = dispatch(api.endpoints.listPrompts.initiate({ spaceId: space.id }, { forceRefetch: true }));
         pending.add(agents);
         pending.add(prompts);
@@ -101,7 +102,8 @@ export function useHomeSearchIndex(active: boolean) {
         if (!cancelled) {
           for (const instance of (results[0]?.isSuccess && results[0].data?.items) || []) {
             if (instance.status === "enabled")
-              sources.agents.push({ instance, teamId: space.id, teamName: space.name });
+              if (isSelectableWorkspace(space))
+                sources.agents.push({ instance, teamId: space.id, teamName: space.name });
           }
           sources.prompts.push(
             ...unifyPrompts([

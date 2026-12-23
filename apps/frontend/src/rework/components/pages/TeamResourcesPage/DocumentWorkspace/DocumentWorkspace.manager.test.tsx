@@ -1154,3 +1154,38 @@ it("moves a folder elsewhere in its space, never into itself, and not where it a
     folderParent: { parent_id: "archives-id" },
   });
 });
+
+it("opens an inherited search folder without write actions even for a source editor, retaining explicit copy", async () => {
+  copyListings();
+  await openDocuments();
+  await act(async () =>
+    root.render(
+      <DocumentWorkspace
+        key="inherited"
+        teamId="space-1"
+        managerSpaceId="space-1"
+        isPersonalTeam={false}
+        initialFolderId="root-id"
+        readOnly
+      />,
+    ),
+  );
+  expect(probe.query.parentId).toBe("root-id");
+  expect(action("menu.newFolder")).toBeNull();
+  expect(action("action.addFile")).toBeNull();
+  await click(action("action.more"));
+  const menu = document.querySelector('[role="presentation"]')?.textContent ?? "";
+  for (const action of ["rename", "moveTo", "delete", "searchable", "relaunchIngestion"])
+    expect(menu).not.toContain(`rework.resources.action.${action}`);
+  expect(menu).toContain("rework.resources.action.copyTo");
+  expect(menu).toContain("rework.resources.action.download");
+  await click(
+    [...document.querySelectorAll('[role="presentation"] li')].find((node) =>
+      node.textContent?.includes("rework.resources.action.copyTo"),
+    )!,
+  );
+  await click(dialogButton("Archives"));
+  await click(dialogButton("rework.resources.copyDialog.confirm"));
+  expect(probe.copyDocument).toHaveBeenCalledOnce();
+  expect(probe.deleteDocument).not.toHaveBeenCalled();
+});

@@ -1,3 +1,6 @@
+import { resourceScope } from "@core/utils/resourceScope";
+import ResourceSourceLink from "@shared/molecules/ResourceSourceLink/ResourceSourceLink";
+import type { MySpace } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 import { useState } from "react";
@@ -25,7 +28,7 @@ import ResourceCard from "@shared/organisms/PromptCard/ResourceCard";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import { FullPageModal } from "@shared/molecules/FullPageModal/FullPageModal";
-import Chip from "@shared/atoms/Chip/Chip";
+import InheritedResourceBadge from "@shared/molecules/InheritedResourceBadge/InheritedResourceBadge";
 import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import layout from "../PromptsPage/PromptsPage.module.scss";
 import styles from "./SkillsPage.module.css";
@@ -38,10 +41,12 @@ export default function SkillsPage() {
   if (spaces.isError) return <ServiceNotice icon="info" title={t("rework.manager.unavailable")} />;
   if (!spaces.currentData) return <p role="status">{t("common.loading")}</p>;
   if (!space) return <ServiceNotice icon="lock" title={t("rework.weaverAgents.scopeUnavailable")} />;
-  return <SpaceSkills key={space.id} spaceId={space.id} collectiveSpace={space.kind !== "personal"} />;
+  return <SpaceSkills key={space.id} space={space} sources={resourceScope(space, spaces.currentData)} />;
 }
 
-function SpaceSkills({ spaceId, collectiveSpace }: { spaceId: string; collectiveSpace: boolean }) {
+function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] }) {
+  const spaceId = space.id;
+  const collectiveSpace = space.kind !== "personal";
   const { t } = useTranslation();
   const read = useSpaceAccess(spaceId, "read");
   const write = useSpaceAccess(spaceId, "write");
@@ -57,7 +62,9 @@ function SpaceSkills({ spaceId, collectiveSpace }: { spaceId: string; collective
   const [selected, setSelected] = useState<string | undefined>(params.get("resource") ?? undefined);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
-  const skills = list.isError ? [] : (list.currentData?.skills ?? []);
+  const skills = list.isError
+    ? []
+    : sources.flatMap((source) => (list.currentData?.skills ?? []).filter((skill) => skill.space_id === source.id));
   const selectedSkill = skills.find((skill) => skill.skill_id === selected);
   const inherited = selectedSkill && selectedSkill.space_id !== spaceId;
   const detail = useGetSkillQuery(
@@ -141,11 +148,10 @@ function SpaceSkills({ spaceId, collectiveSpace }: { spaceId: string; collective
                 <ResourceCard
                   key={skill.skill_id}
                   title={skill.name}
-                  label={skill.space_name}
                   command={`/${skill.name}`}
                   description={skill.description}
-                  notice={
-                    skill.space_id !== spaceId ? t("rework.inheritedResource", { space: skill.space_name }) : undefined
+                  inheritedFrom={
+                    skill.space_id !== spaceId ? sources.find((source) => source.id === skill.space_id) : undefined
                   }
                   onOpen={() => setSelected(skill.skill_id)}
                 />
@@ -167,7 +173,16 @@ function SpaceSkills({ spaceId, collectiveSpace }: { spaceId: string; collective
                   {t("common.close")}
                 </Button>
               </div>
-              {inherited && <Chip label={t("rework.inheritedResource", { space: selectedSkill.space_name })} />}
+              {inherited && (
+                <>
+                  <InheritedResourceBadge source={sources.find((source) => source.id === selectedSkill.space_id)} />
+                  <ResourceSourceLink
+                    source={sources.find((source) => source.id === selectedSkill.space_id)}
+                    page="skills"
+                    resourceId={selectedSkill.skill_id}
+                  />
+                </>
+              )}
               {!selectedSkill || detail.isError ? (
                 <ServiceNotice icon="info" title={t("rework.manager.unavailable")} />
               ) : !detail.currentData || detail.isFetching ? (

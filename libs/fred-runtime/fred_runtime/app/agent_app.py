@@ -1022,14 +1022,10 @@ async def _current_person_token(context: RuntimeContext) -> str | None:
 
 
 def _running_space() -> tuple[UUID, ...]:
-    """The space an agent of another space runs in, left whole by its selections.
-
-    The admitted corpus is the running space plus the agent's own space. The
-    agent's folder choices are made in its own space, so they narrow only that one:
-    a team agent run in a project keeps the whole project.
-    """
+    """Agent folder selections narrow its owning space, leaving other admitted spaces whole."""
     admitted = current_turn().binding
-    return (admitted.space.id,) if admitted.agent_space_id else ()
+    owner = admitted.agent_space_id or admitted.space.id
+    return tuple(space for space in admitted.authorized_space_ids if space != owner)
 
 
 def _build_runtime_services(

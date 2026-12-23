@@ -16,6 +16,7 @@ vi.mock("react-redux", () => ({ useDispatch: () => vi.fn() }));
 vi.mock("./RecommendedModelField/RecommendedModelField", () => ({ RecommendedModelField: () => null }));
 vi.mock("../../../../features/capabilities/configWidgetRegistry", () => ({ configWidgetFor: () => undefined }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useMySpacesQuery: () => ({ currentData: [] }),
   usePromptCatalogQuery: () => ({}),
   useAgentMemoryQuery: () => ({}),
   useListPromptCategoriesQuery: () => ({}),

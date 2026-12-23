@@ -256,19 +256,20 @@ def _validated_tools(*tools: BaseTool) -> list[BaseTool]:
 _WIKI_ARG = (
     '"conversation" (the default): the wiki of the space this conversation '
     'belongs to, the one in your instructions. "agent": the wiki of the space '
-    "you belong to, such as your team's."
+    'you belong to, such as your team\'s. "organization" and "team": other '
+    "readable ancestors when listed for this turn; these are read-only."
 )
 _WIKI_WRITE_ARG = (
     f'{_WIKI_ARG} Propose to "agent" only when the user explicitly asks for that wiki.'
 )
 _ReadWiki = Annotated[WikiName, _WIKI_ARG]
-_WriteWiki = Annotated[WikiName, _WIKI_WRITE_ARG]
+_WriteWiki = Annotated[Literal["conversation", "agent"], _WIKI_WRITE_ARG]
 # Finding something must not depend on guessing which wiki holds it: a model
 # told the policy was "published in the team's wiki" searched the default
 # wiki five times. Unnamed, a search covers both and labels each hit.
 _FindWiki = Annotated[
     WikiName | None,
-    f"Omit it to cover both wikis; each result names its wiki. {_WIKI_ARG}",
+    f"Omit it to cover all readable wikis; each result names its wiki. {_WIKI_ARG}",
 ]
 
 
@@ -1107,8 +1108,14 @@ class _TeamWikiPromptMiddleware(AgentMiddleware):
             "read one with wiki_read_file (md, csv, txt and json only; other "
             "formats cannot be read). Read an entry before relying on it: a "
             "title is not evidence of what it says. Entries have no other "
-            "name than their title, so never quote an identifier to the user."
+            "name than their title, so never quote an identifier to the user.",
         ]
+        if any(name not in (WIKI_CONVERSATION, WIKI_AGENT) for name in port.wikis()):
+            parts.append(
+                "Readable wikis this turn: "
+                + ", ".join(_wiki_label(port, name) for name in port.wikis())
+                + ". Ancestor aliases other than agent are read-only."
+            )
         # Field evidence, 2026-09-07: asked to add a fact to a page, an agent
         # read it, found no way to write, and answered "Mise à jour appliquée"
         # with the new Markdown — a change the user believed had been saved and
@@ -1502,7 +1509,9 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
             port = _require_port()
             # Unnamed, the listing is the conversation's wiki, the one offsets
             # paginate; the other wiki is pointed to rather than interleaved.
-            other = WIKI_AGENT if wiki is None and WIKI_AGENT in port.wikis() else None
+            others: tuple[WikiName, ...] = tuple(
+                name for name in port.wikis() if name != (wiki or WIKI_CONVERSATION)
+            )
             wiki = wiki or WIKI_CONVERSATION
             effective_offset = max(offset, 0)
             started = time.monotonic()
@@ -1519,12 +1528,10 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     exc=exc,
                     elapsed_s=time.monotonic() - started,
                 )
-            pointer = (
-                f"\nThis lists {_wiki_label(port, wiki)}. Your own space's wiki, "
-                f"{_wiki_label(port, other)}, has entries of its own: call "
-                f'wiki_list_pages with wiki="{other}" to list them.'
-                if other is not None
-                else ""
+            pointer = "".join(
+                f"\nAlso available: {_wiki_label(port, other)}. "
+                f'Call wiki_list_pages with wiki="{other}" to list it.'
+                for other in others
             )
             if not pages:
                 return _ok("This wiki has no pages yet." + pointer)

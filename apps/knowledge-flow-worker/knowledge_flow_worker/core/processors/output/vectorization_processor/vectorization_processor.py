@@ -85,8 +85,6 @@ class VectorizationProcessor(BaseOutputProcessor):
             metadata.mark_retrievable()
 
             document: Document = load_langchain_doc_from_metadata(file_path, metadata)
-            if not document:
-                raise ValueError("Document is empty or not loaded correctly.")
 
             slide_assets = load_pptx_slide_assets(file_path)
 

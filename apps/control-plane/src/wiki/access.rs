@@ -23,6 +23,8 @@ pub(super) struct Query {
     pub delegation: Delegation,
     pub session_id: Option<Uuid>,
     pub cursor: Option<String>,
+    /// Admitted corpus carried only by the authenticated runtime workload.
+    pub authorized_space_ids: Option<String>,
 }
 
 pub(super) struct Access {
@@ -40,6 +42,7 @@ pub(super) struct Access {
     /// The person arbitrates: a delegated turn never does.
     pub editor: bool,
     pub delegated: bool,
+    pub inherited: bool,
 }
 
 /// Reuse the organization retirement fence, then serialize tree mutations on
@@ -51,12 +54,32 @@ pub(super) async fn open(
     space_id: Uuid,
     permission: Permission,
     mutation: bool,
+    published: bool,
 ) -> Result<Access> {
     let person = query.delegation.subject(state, caller)?.to_owned();
     let delegated = query.delegation.agent.is_some();
     if delegated && permission == Permission::Write {
         return Err(AppError::Forbidden.into());
     }
+    if !delegated && query.authorized_space_ids.is_some() {
+        return Err(AppError::Forbidden.into());
+    }
+    let admitted: Vec<Uuid> = query
+        .authorized_space_ids
+        .as_deref()
+        .map(|ids| {
+            if ids.is_empty() {
+                return Ok(Vec::new());
+            }
+            if ids.split(',').count() > 3 {
+                return Err(invalid("Invalid admitted spaces."));
+            }
+            ids.split(',')
+                .map(|id| Uuid::parse_str(id).map_err(|_| invalid("Invalid admitted spaces.")))
+                .collect()
+        })
+        .transpose()?
+        .unwrap_or_default();
     if !delegated {
         let admission = onboarding::AdmissionState::from_ref(state);
         onboarding::require_admitted(&admission.pool, &admission.auth, &person).await?;
@@ -107,6 +130,7 @@ pub(super) async fn open(
         enabled,
         editor,
         delegated,
+        inherited: false,
     };
     if delegated {
         let session = query
@@ -118,7 +142,11 @@ pub(super) async fn open(
             .as_deref()
             .and_then(|id| Uuid::parse_str(id).ok())
             .ok_or_else(|| invalid("Invalid bound agent."))?;
-        if access.own_session(session).await? != agent {
+        if access
+            .bind_session(session, if published { &admitted } else { &[] })
+            .await?
+            != agent
+        {
             return Err(AppError::NotFound.into());
         }
     }
@@ -134,28 +162,35 @@ impl Access {
         }
     }
 
-    /// A proposal cannot name another user's conversation, nor change the bound
-    /// conversation of a delegated turn. This Wiki is the conversation's space's, where
-    /// its agent runs, or the agent's own space's: a team agent run in a project reads
-    /// and proposes to the project's Wiki and to its team's. The share lock keeps the
-    /// conversation, its agent snapshot and its outputs fixed until commit.
+    /// Proposals retain the conversation/agent boundary even after inherited reads.
     pub async fn own_session(&mut self, session: Uuid) -> Result<Uuid> {
+        self.bind_session(session, &[]).await
+    }
+
+    async fn bind_session(&mut self, session: Uuid, admitted: &[Uuid]) -> Result<Uuid> {
         if self.session.is_some_and(|bound| bound != session) {
             return Err(AppError::NotFound.into());
         }
-        let (agent, name, session_space): (Uuid, String, Uuid) = sqlx::query_as(
-            "select agent_instance_id,agent_display_name,space_id from session_metadata where session_id=$1
-             and $2 in (space_id, agent_space_id) and user_id=$3 and deletion_id is null for share",
+        let (agent, name, session_space, inherited): (Uuid, String, Uuid, bool) = sqlx::query_as(
+            "select m.agent_instance_id,m.agent_display_name,m.space_id,
+                $2 not in (m.space_id,m.agent_space_id)
+             from session_metadata m join space s on s.id=m.space_id
+             where m.session_id=$1 and m.user_id=$3 and m.deletion_id is null
+             and ($2 in (m.space_id,m.agent_space_id) or
+                ($2=any($4) and s.kind <> 'personal' and $2 in (s.parent_id,s.organization_id)))
+             for share of m",
         )
         .bind(session)
         .bind(self.space.id)
         .bind(&self.person)
+        .bind(admitted)
         .fetch_optional(&mut *self.tx)
         .await?
         .ok_or(AppError::NotFound)?;
         self.session = Some(session);
         self.session_space = Some(session_space);
         self.agent = Some((agent, name));
+        self.inherited = inherited;
         Ok(agent)
     }
 }

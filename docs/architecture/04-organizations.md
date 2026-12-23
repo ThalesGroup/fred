@@ -77,8 +77,12 @@ Home and organization-scoped pages use that shared context to show accessible
 spaces and the corresponding personal-space entry. Choosing an organization
 changes navigation, not permissions.
 
-The sidebar's compact dropdown lists Home first, then personal, team, project and
-organization spaces from a consistent location. Home is selected on `/home` and
+The sidebar's compact dropdown lists Home first, then selectable personal, team,
+project and organization spaces. Selecting the organization workspace requires
+a direct Editor, Analyst, Owner or organization Admin role. A plain Member keeps
+read access to its common resources through their teams and projects, without
+opening the organization workspace. Platform roles grant no additional workspace.
+Home is selected on `/home` and
 its activity page; it is a dashboard destination, not a space. Team creation belongs
 to the marketplace's Teams page for authorized users. The default login return
 resumes the last accessible space in the working organization, or opens Home
@@ -92,6 +96,11 @@ least one is accessible. Authorized space managers can create the first knowledg
 base from settings. The profile opens personal activity; the marketplace contains
 discovery and trends when configured. The same resource navigation applies to
 every kind of space.
+
+Collective resource views include the current space and its readable ancestors,
+nearest first. Origin remains visible, and opening inherited content keeps the
+current workspace. Content stays in its owning space; its management permissions
+do not descend. Personal spaces have no inherited resource catalogue.
 
 ## Personal spaces
 

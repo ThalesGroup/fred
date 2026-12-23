@@ -1,3 +1,4 @@
+import { isSelectableWorkspace } from "@core/utils/resourceScope";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -73,6 +74,13 @@ export default function HomePage() {
     { refetchOnMountOrArgChange: true, refetchOnFocus: true },
   );
   const showcase = home.isError ? undefined : home.currentData;
+  const availableWorkspace = (spaceId: string) =>
+    !context.memberships.isError &&
+    context.memberships.currentData?.some((space) => space.id === spaceId && isSelectableWorkspace(space));
+  const recentAgents = showcase?.recent_agents?.filter((agent) => availableWorkspace(agent.space_id));
+  const featured = showcase?.featured.filter((item) => availableWorkspace(item.agent.space_id)) ?? [];
+  const askAgent =
+    showcase?.ask_agent && availableWorkspace(showcase.ask_agent.space_id) ? showcase.ask_agent : undefined;
   const advanced = showcase?.layout === "advanced";
   const projects = useOrganizationHomeProjectsQuery(
     tab !== "overview" || !showcase || advanced || !context.organizationId
@@ -145,7 +153,7 @@ export default function HomePage() {
             !advanced && (
               <div className={styles.overview}>
                 <div className={styles.main}>
-                  <RecentAgents agents={showcase.recent_agents} />
+                  <RecentAgents agents={recentAgents} />
                   <ProjectProgress
                     projects={projects.currentData}
                     isLoading={projects.isLoading}
@@ -164,9 +172,9 @@ export default function HomePage() {
           <AdvancedQuickAccess
             key={context.organizationId}
             greeting={greeting}
-            featured={showcase.featured}
-            agents={showcase.recent_agents}
-            askAgent={showcase.ask_agent}
+            featured={featured}
+            agents={recentAgents}
+            askAgent={askAgent}
             period={period}
             showResponsibleAi={showResponsibleAi}
             onShowActivity={() => navigate("/home/activity")}

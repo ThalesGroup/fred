@@ -3295,9 +3295,22 @@ class TeamWikiAdapter(TeamWikiPort):
         self._page_cache_lock = asyncio.Lock()
 
     def wikis(self) -> tuple[WikiName, ...]:
-        if self._binding.agent_space_id:
-            return (WIKI_CONVERSATION, WIKI_AGENT)
-        return (WIKI_CONVERSATION,)
+        names: list[WikiName] = [WIKI_CONVERSATION]
+        scope = RunScope.current()
+        if scope is not None and scope.turn_authority is not None:
+            admitted = scope.turn_authority.binding
+            names.extend(
+                WIKI_AGENT
+                if str(level.space_id) == self._binding.agent_space_id
+                else cast(WikiName, level.kind)
+                for level in reversed(admitted.space_contexts)
+                if level.space_id in admitted.authorized_space_ids
+                and str(level.space_id) != self._binding.runtime_context.space_id
+                and level.kind in ("organization", "team")
+            )
+        elif self._binding.agent_space_id:
+            names.append(WIKI_AGENT)
+        return tuple(names)
 
     def wiki_space(self, wiki: WikiName = WIKI_CONVERSATION) -> WikiSpace | None:
         # Names come from the space chain admitted with the turn, which holds
@@ -3314,13 +3327,18 @@ class TeamWikiAdapter(TeamWikiPort):
         return None
 
     def _space_id(self, wiki: WikiName) -> str | None:
-        # The conversation's space, or on request the agent's own space (a
-        # project's team): Control Plane accepts only these two for this session.
+        # Aliases resolve only inside this turn's admitted corpus.
         if wiki not in self.wikis():
             raise TeamWikiPortError(f"No {wiki!r} wiki in this conversation.")
         if wiki == WIKI_AGENT:
             return self._binding.agent_space_id
-        return self._binding.runtime_context.space_id
+        if wiki == WIKI_CONVERSATION:
+            return self._binding.runtime_context.space_id
+        return next(
+            str(level.space_id)
+            for level in current_turn().binding.space_contexts
+            if level.kind == wiki
+        )
 
     def _base(self, wiki: WikiName) -> str:
         if not self._control_plane_url:
@@ -3354,6 +3372,12 @@ class TeamWikiAdapter(TeamWikiPort):
                 "The Wiki requires a bound conversation."
             ),
         )
+        scope = RunScope.current()
+        if delegated and scope is not None and scope.turn_authority is not None:
+            request_kwargs["params"]["authorized_space_ids"] = ",".join(
+                str(space)
+                for space in scope.turn_authority.binding.authorized_space_ids
+            )
         return client, url, request_kwargs, delegated
 
     async def _request(
@@ -3366,6 +3390,8 @@ class TeamWikiAdapter(TeamWikiPort):
         params: Mapping[str, str] | None = None,
         wiki: WikiName = WIKI_CONVERSATION,
     ) -> Any:
+        if method != "GET" and wiki not in (WIKI_CONVERSATION, WIKI_AGENT):
+            raise TeamWikiPortError("Inherited wikis are read-only.")
         client, url, request_kwargs, delegated = await self._prepare(path, wiki)
         if params:
             request_kwargs["params"] = {**params, **request_kwargs["params"]}
@@ -3522,8 +3548,13 @@ class TeamWikiAdapter(TeamWikiPort):
             title=cached["title"],
             # The UI's legacy `team` route also addresses project spaces.
             href=(
-                f"/team/{quote(space_id or '', safe='')}"
+                f"/team/{quote(self._binding.runtime_context.space_id or '', safe='')}"
                 f"/wiki/{quote(cached['slug'], safe='')}"
+                + (
+                    f"?source={quote(space_id or '', safe='')}"
+                    if space_id != self._binding.runtime_context.space_id
+                    else ""
+                )
             ),
             content_md=text,
             page_type=cached["page_type"],

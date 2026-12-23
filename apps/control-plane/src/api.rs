@@ -304,6 +304,8 @@ struct MySpace {
     space: Space,
     /// Roles held directly on this space.
     roles: Vec<Role>,
+    /// Whether this space may be selected as the working context.
+    selectable: bool,
     /// A project following a business process: its overview shows it and is its
     /// landing page. Always false for other kinds.
     has_process: bool,
@@ -327,6 +329,7 @@ async fn my_spaces(
             .await?
             .into_iter()
             .map(|m| MySpace {
+                selectable: authorization::workspace_selectable(m.space.kind, &m.roles),
                 organization_id: m.space.organization,
                 space: m.space,
                 roles: m.roles,

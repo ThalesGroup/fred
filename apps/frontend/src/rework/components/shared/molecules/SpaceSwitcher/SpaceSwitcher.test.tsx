@@ -32,7 +32,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   useCreatePersonalSpaceMutation: () => [h.open],
 }));
 const space = (id: string, kind: MySpace["kind"], roles = ["member"], organization_id = "org") =>
-  ({ id, kind, name: id, roles, organization_id }) as MySpace;
+  ({ id, kind, name: id, roles, organization_id, selectable: true }) as MySpace;
 let host: HTMLDivElement;
 let root: Root;
 function View() {
@@ -157,10 +157,14 @@ it("reuses an existing personal space without creating it", async () => {
   expect(h.open).not.toHaveBeenCalled();
 });
 it("filters by working organization and direct membership, including projects with their parent name", async () => {
-  h.spaces.push(space("foreign", "team", ["member"], "other"), space("revoked", "team", []), {
-    ...space("project", "project"),
-    parent_id: "team",
-  });
+  h.spaces.push(
+    space("foreign", "team", ["member"], "other"),
+    { ...space("revoked", "team", []), selectable: false },
+    {
+      ...space("project", "project"),
+      parent_id: "team",
+    },
+  );
   await render();
   await act(async () => trigger().click());
   expect(options().map(labelOf)).toEqual([
@@ -214,7 +218,7 @@ it.each(["creation", "refresh", "absent", "revoked"])(
     h.refetch.mockReturnValue({
       unwrap: async () => {
         if (failure === "refresh") throw Error("unavailable");
-        return failure === "absent" ? [] : [space("private", "personal", [])];
+        return failure === "absent" ? [] : [{ ...space("private", "personal", []), selectable: false }];
       },
     });
     await render();
@@ -262,3 +266,10 @@ it.each(["member", "owner", "editor", "analyst", "organization_admin"])(
     expect(h.open).not.toHaveBeenCalled();
   },
 );
+
+it("offers working spaces but keeps a member-only organization out of the selector", async () => {
+  h.spaces[0] = { ...h.spaces[0], roles: ["member"], selectable: false };
+  await render();
+  await act(async () => trigger().click());
+  expect(options().map(labelOf)).toEqual(["rework.mainNav.home", "rework.home.personalSpace", "team"]);
+});

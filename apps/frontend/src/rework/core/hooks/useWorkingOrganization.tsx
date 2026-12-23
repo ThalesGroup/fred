@@ -1,3 +1,4 @@
+import { isSelectableWorkspace } from "@core/utils/resourceScope";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -52,7 +53,7 @@ function useSelection() {
   const recentOrganizationId = useMemo(() => {
     const recency = getTeamRecency();
     return memberships.currentData
-      ?.filter((space) => space.roles.length > 0 && recency[space.id] > 0)
+      ?.filter((space) => isSelectableWorkspace(space) && recency[space.id] > 0)
       .sort((a, b) => recency[b.id] - recency[a.id])[0]?.organization_id;
   }, [memberships.currentData]);
   // A revoked preference never silently changes the organization of subsequent writes.

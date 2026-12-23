@@ -74,6 +74,7 @@ import MonitorPage from "@components/pages/admin/MonitorPage/MonitorPage";
 import OrganizationsPage from "@components/pages/admin/OrganizationsPage/OrganizationsPage";
 import { useOrganizationOwner } from "@core/hooks/useOrganizationOwner";
 import ManagerArea from "@core/guards/ManagerArea";
+import WorkspaceGuard from "@core/guards/WorkspaceGuard";
 import OnboardingGuard from "@core/guards/OnboardingGuard";
 import ProvisioningPage from "@components/pages/admin/ProvisioningPage/ProvisioningPage";
 import AnnouncementStack from "../rework/features/announcements/AnnouncementStack";
@@ -101,7 +102,9 @@ function AdmittedContent() {
                 {business && !agentManagement && <AnnouncementStack />}
                 <div className={appStyles.routedContent}>
                   {business && !agentManagement && <PatchNoteGate />}
-                  <Outlet />
+                  <WorkspaceGuard>
+                    <Outlet />
+                  </WorkspaceGuard>
                 </div>
               </div>
             )}

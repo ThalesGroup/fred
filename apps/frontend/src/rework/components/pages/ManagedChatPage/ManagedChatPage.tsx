@@ -912,9 +912,11 @@ export function ManagedChatContent({
         detail:
           reason === "tooMany"
             ? t("chatbot.commandMenu.runErrorTooMany", { limit: MAX_TURN_PROMPTS })
-            : t(reason === "stale" ? "chatbot.commandMenu.runErrorStale" : "chatbot.commandMenu.runErrorDetail", {
-                command,
-              }),
+            : reason === "ambiguous"
+              ? t("chatbot.commandMenu.runErrorAmbiguous", { command })
+              : t(reason === "stale" ? "chatbot.commandMenu.runErrorStale" : "chatbot.commandMenu.runErrorDetail", {
+                  command,
+                }),
       }),
   });
 

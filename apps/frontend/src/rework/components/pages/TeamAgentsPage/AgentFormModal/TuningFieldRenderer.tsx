@@ -1,3 +1,4 @@
+import { usePromptScopeCatalog } from "@core/hooks/usePromptScopeCatalog";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -27,11 +28,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ManagedAgentFieldSpec } from "../../../../../slices/legacyControlPlane/legacyControlPlaneOpenApi.ts";
-import {
-  usePromptCatalogQuery,
-  useListPromptCategoriesQuery,
-  useLazyGetPromptQuery,
-} from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { useLazyGetPromptQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { SwitchRow } from "@shared/molecules/SwitchRow/SwitchRow";
@@ -94,14 +91,9 @@ export function TuningFieldRenderer({
   const pickerExplicit = pickerExplicitProp !== undefined ? pickerExplicitProp : localPickerExplicit;
   const setPickerExplicit = onPickerExplicitChange ?? setLocalPickerExplicit;
 
-  const catalog = usePromptCatalogQuery(
-    { spaceId: teamId ?? "" },
-    { skip: !teamId || !isPromptField, refetchOnMountOrArgChange: true },
-  );
-  const categoryCatalog = useListPromptCategoriesQuery(
-    { spaceId: teamId ?? "" },
-    { skip: !teamId || !isPromptField, refetchOnMountOrArgChange: true },
-  );
+  const { catalog, categoryCatalog, sources } = usePromptScopeCatalog(teamId ?? "", {
+    skip: !teamId || !isPromptField,
+  });
   const contextPrompts = catalog.currentData?.items ?? [];
   const promptCategories = categoryCatalog.currentData?.items ?? [];
   const [fetchDetail, { isLoading: isLoadingDetail }] = useLazyGetPromptQuery();
@@ -129,7 +121,9 @@ export function TuningFieldRenderer({
   const handlePickPrompt = async (promptId: string) => {
     if (!teamId || disabled || pending.current) return;
     setPickFailed(false);
-    const request = fetchDetail({ spaceId: teamId, promptId }, false);
+    const prompt = contextPrompts.find((item) => item.prompt_id === promptId);
+    if (!prompt) return;
+    const request = fetchDetail({ spaceId: prompt.space_id, promptId }, false);
     pending.current = request;
     try {
       const detail = await request.unwrap();
@@ -241,6 +235,7 @@ export function TuningFieldRenderer({
               <ServiceNotice icon="info" title={t("rework.teams.prompts.noPrompt")} />
             ) : (
               <PromptPicker
+                sources={sources}
                 key={teamId}
                 prompts={contextPrompts}
                 categories={promptCategories}

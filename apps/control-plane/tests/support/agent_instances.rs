@@ -2973,8 +2973,8 @@ async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revoca
     let path = format!("{}/runtime", item(team.id, &instance));
     let admitted = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
     assert_eq!(admitted.0, 200, "{admitted:?}");
-    // A team agent run in its team reads the team, never the organization above it.
-    assert_eq!(admitted.1["authorized_space_ids"], json!([team.id]));
+    // A team agent reads its conversation space and readable ancestors.
+    assert_eq!(admitted.1["authorized_space_ids"], json!([org.id, team.id]));
     // Alice leaves the team, which keeps another owner.
     grant(&e, org.id, Role::Member, "bob").await;
     grant(&e, team.id, Role::Owner, "bob").await;
@@ -2984,7 +2984,7 @@ async fn runtime_corpus_uses_direct_read_roles_and_new_admissions_observe_revoca
     let next = request(&app, &identity, Some("alice"), "GET", &path, Value::Null).await;
     assert_eq!(next.0, 403, "{next:?}");
     // The previous response is a snapshot, not a route to refresh its permissions.
-    assert_eq!(admitted.1["authorized_space_ids"], json!([team.id]));
+    assert_eq!(admitted.1["authorized_space_ids"], json!([org.id, team.id]));
 }
 
 #[tokio::test]
@@ -4067,6 +4067,7 @@ async fn projects_use_only_the_team_agents_they_added() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
+    grant(&e, org.id, Role::Editor, "alice").await;
     let project = spaces::create_space(
         &e.pool,
         "alice",
@@ -4095,6 +4096,19 @@ async fn projects_use_only_the_team_agents_they_added() {
     let identity = support::IdentityServer::start().await;
     let app = app(&e, &identity, &catalog).await;
     let shared = create(&app, &identity, team.id, creation(template, "Team agent")).await;
+    let common = create(&app, &identity, org.id, creation(template, "Common agent")).await;
+    let outside_org = support::member_organization(&e.pool, "Outside", "alice")
+        .await
+        .unwrap();
+    grant(&e, outside_org.id, Role::Editor, "alice").await;
+    let outside_template = enable(&e, outside_org.id, "custom", true).await;
+    let outside = create(
+        &app,
+        &identity,
+        outside_org.id,
+        creation(outside_template, "Outside agent"),
+    )
+    .await;
     let foreign = create(
         &app,
         &identity,
@@ -4148,15 +4162,40 @@ async fn projects_use_only_the_team_agents_they_added() {
     assert_eq!(status, 200, "{body}");
     assert_eq!(ids(&body), [shared["agent_instance_id"].clone()]);
     assert_eq!(
-        call("alice", "GET", inherited.clone()).await.1,
-        json!({"items":[]})
+        ids(&call("alice", "GET", inherited.clone()).await.1),
+        [common["agent_instance_id"].clone()]
     );
     assert_eq!(start(&shared).await.0, 404);
     assert_eq!(start(&own).await.0, 201);
+    assert_eq!(start(&common).await.0, 201);
+    assert_eq!(start(&outside).await.0, 404);
+    // Organization agents are automatic inheritance, never a project-team candidate/link.
+    assert_eq!(call("alice", "PUT", link(project.id, &common)).await.0, 404);
+    let profiles = call(
+        "alice",
+        "GET",
+        format!("{}/callable", collection(project.id)),
+    )
+    .await;
+    assert_eq!(profiles.0, 200, "{}", profiles.1);
+    let profile_ids: Vec<_> = profiles
+        .1
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["agent_instance_id"].clone())
+        .collect();
+    assert!(profile_ids.contains(&common["agent_instance_id"]));
+    assert!(!profile_ids.contains(&shared["agent_instance_id"]));
+    assert!(!profile_ids.contains(&outside["agent_instance_id"]));
 
     // A member without the right to create an agent in the project cannot add one.
     sqlx::query("insert into space_role_grant(space_id,subject,role) values($1,'bob','member'),($2,'bob','member'),($3,'bob','member')")
         .bind(org.id).bind(team.id).bind(project.id).execute(&e.pool).await.unwrap();
+    let inherited_use = request(&app, &identity, Some("bob"), "POST",
+        &format!("/spaces/{}/sessions", project.id),
+        json!({"session_id":Uuid::new_v4(),"agent_instance_id":common["agent_instance_id"],"agent_configuration_revision":1})).await;
+    assert_eq!(inherited_use.0, 201, "{inherited_use:?}");
     assert_eq!(call("bob", "PUT", link(project.id, &shared)).await.0, 403);
     assert_eq!(call("bob", "GET", candidates.clone()).await.0, 403);
     // Another team's agent, the project's own agent and a team space are refused.
@@ -4178,7 +4217,10 @@ async fn projects_use_only_the_team_agents_they_added() {
     }
     assert_eq!(
         ids(&call("bob", "GET", inherited.clone()).await.1),
-        [shared["agent_instance_id"].clone()]
+        [
+            shared["agent_instance_id"].clone(),
+            common["agent_instance_id"].clone()
+        ]
     );
     assert_eq!(
         call("alice", "GET", candidates.clone()).await.1,
@@ -4197,8 +4239,9 @@ async fn projects_use_only_the_team_agents_they_added() {
 
     // The project's process opens this agent: it cannot be removed meanwhile.
     let process = format!(
-        "schema: 2\nkey: tender\nname: Tender\nroles:\n  - {{ key: lead, name: Lead }}\nphases:\n  - key: study\n    name: Study\n    activities:\n      - key: read\n        name: Read\n        agent: team/{}\n",
-        shared["logical_name"].as_str().unwrap()
+        "schema: 2\nkey: tender\nname: Tender\nroles:\n  - {{ key: lead, name: Lead }}\nphases:\n  - key: study\n    name: Study\n    activities:\n      - key: read\n        name: Read\n        agent: team/{}\n      - key: common\n        name: Common\n        agent: organization/{}\n",
+        shared["logical_name"].as_str().unwrap(),
+        common["logical_name"].as_str().unwrap()
     );
     sqlx::query("insert into process_instance(space_id, applied_yaml, draft_yaml, status, created_by, language) values($1,$2,$2,'running','alice','en')")
         .bind(project.id)
@@ -4206,6 +4249,16 @@ async fn projects_use_only_the_team_agents_they_added() {
         .execute(&e.pool)
         .await
         .unwrap();
+    let process_view = call("alice", "GET", format!("/spaces/{}/process", project.id)).await;
+    assert_eq!(process_view.0, 200, "{}", process_view.1);
+    let resolved_common = process_view.1["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["agent_instance_id"] == common["agent_instance_id"])
+        .unwrap();
+    assert_eq!(resolved_common["origin"], "organization");
+    assert_eq!(resolved_common["missing"], false);
     let refused = call("alice", "DELETE", link(project.id, &shared)).await;
     assert_eq!(refused.0, 409, "{}", refused.1);
     assert_eq!(refused.1["code"], "team_agent_used_by_process");
@@ -4229,8 +4282,8 @@ async fn projects_use_only_the_team_agents_they_added() {
         404
     );
     assert_eq!(
-        call("alice", "GET", inherited.clone()).await.1,
-        json!({"items":[]})
+        ids(&call("alice", "GET", inherited.clone()).await.1),
+        [common["agent_instance_id"].clone()]
     );
     assert_eq!(start(&shared).await.0, 404);
     assert!(!delegable(&call("alice", "GET", callable.clone()).await.1));

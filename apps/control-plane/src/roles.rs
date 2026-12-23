@@ -53,6 +53,8 @@ impl PlatformPermission {
 #[serde(rename_all = "snake_case")]
 pub enum SpacePermission {
     Read,
+    /// Choose this space as the conversation workspace.
+    SelectWorkspace,
     Write,
     Manage,
     RunEvaluations,
@@ -67,8 +69,9 @@ pub enum SpacePermission {
     CreatePersonalSpace,
 }
 impl SpacePermission {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Read,
+        Self::SelectWorkspace,
         Self::Write,
         Self::Manage,
         Self::RunEvaluations,

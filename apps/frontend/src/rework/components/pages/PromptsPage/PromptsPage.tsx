@@ -1,3 +1,5 @@
+import { resourceScope } from "@core/utils/resourceScope";
+import { usePromptScopeCatalog } from "@core/hooks/usePromptScopeCatalog";
 import { captureTourPrompt, isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
 import { PROMPTS_TOUR } from "@rework/features/onboarding/tours";
 import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
@@ -37,8 +39,6 @@ import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import {
   useMySpacesQuery,
   useMarketplaceProposalSpacesQuery,
-  usePromptCatalogQuery,
-  useListPromptCategoriesQuery,
   useGetPromptQuery,
   useCreatePromptMutation,
   useUpdatePromptMutation,
@@ -86,20 +86,15 @@ export default function PromptsPage() {
   const ordinarySpace = !context.isError
     ? context.currentData?.find((item) => (teamId === "personal" ? item.kind === "personal" : item.id === teamId))
     : undefined;
-  const space = ordinarySpace ?? publishingSpace;
+  const space = ordinarySpace;
   if (context.isError) return <ServiceNotice icon="info" title={agentErrorText(context.error, t)} />;
-  if (!context.currentData || (!ordinarySpace && !publication.currentData && !publication.isError))
-    return <Spinner size={20} />;
+  if (!context.currentData) return <Spinner size={20} />;
   if (!space) return <ServiceNotice icon="lock" title={t("rework.weaverAgents.scopeUnavailable")} centered />;
   return (
     <SpacePrompts
       key={space.id}
       space={space}
-      parents={
-        space.kind === "personal"
-          ? []
-          : context.currentData.filter((parent) => parent.id !== space.id && space.path.includes(parent.id))
-      }
+      parents={space.kind === "personal" ? [] : resourceScope(space, context.currentData).slice(1)}
       marketplaceSpaceId={publishingSpace?.marketplace_space_ids[0]}
     />
   );
@@ -138,70 +133,13 @@ function SpacePrompts({
   canPublishRef.current = canPublish;
   const canManageRef = useRef(canManage);
   canManageRef.current = canManage;
-  const catalog = usePromptCatalogQuery(
-    { spaceId },
-    { ...crossSessionRefreshOptions(false), refetchOnMountOrArgChange: true },
-  );
-  const categoryCatalog = useListPromptCategoriesQuery(
-    { spaceId },
-    { ...crossSessionRefreshOptions(false), refetchOnMountOrArgChange: true },
-  );
-  useRefetchOnWindowFocus(catalog.refetch, false);
-  useRefetchOnWindowFocus(categoryCatalog.refetch, false);
-  // The hierarchy has at most two parents (organization and team). Each request
-  // uses the existing catalog and its owning space's server-side Read check.
-  const parentCatalog = usePromptCatalogQuery(
-    { spaceId: parents[0]?.id ?? "" },
-    {
-      ...crossSessionRefreshOptions(!parents[0]),
-      refetchOnMountOrArgChange: true,
-    },
-  );
-  const ancestorCatalog = usePromptCatalogQuery(
-    { spaceId: parents[1]?.id ?? "" },
-    {
-      ...crossSessionRefreshOptions(!parents[1]),
-      refetchOnMountOrArgChange: true,
-    },
-  );
-  const parentCategories = useListPromptCategoriesQuery(
-    { spaceId: parents[0]?.id ?? "" },
-    {
-      ...crossSessionRefreshOptions(!parents[0]),
-      refetchOnMountOrArgChange: true,
-    },
-  );
-  const ancestorCategories = useListPromptCategoriesQuery(
-    { spaceId: parents[1]?.id ?? "" },
-    {
-      ...crossSessionRefreshOptions(!parents[1]),
-      refetchOnMountOrArgChange: true,
-    },
-  );
-  useRefetchOnWindowFocus(parentCatalog.refetch, !parents[0]);
-  useRefetchOnWindowFocus(ancestorCatalog.refetch, !parents[1]);
-  useRefetchOnWindowFocus(parentCategories.refetch, !parents[0]);
-  useRefetchOnWindowFocus(ancestorCategories.refetch, !parents[1]);
-  const inheritedSources = [
-    { space: parents[0], catalog: parentCatalog, categories: parentCategories },
-    { space: parents[1], catalog: ancestorCatalog, categories: ancestorCategories },
-  ].filter((source) => source.space);
-  const inheritedLoading = inheritedSources.some(
-    (source) =>
-      (!source.catalog.currentData && !source.catalog.isError) ||
-      (!source.categories.currentData && !source.categories.isError),
-  );
-  const inheritedError = inheritedSources.some((source) => source.catalog.isError || source.categories.isError);
-  const availableSources = inheritedSources.filter((source) => !source.catalog.isError && !source.categories.isError);
-  const prompts = [
-    ...(catalog.currentData?.items ?? []),
-    ...availableSources.flatMap((source) => source.catalog.currentData?.items ?? []),
-  ];
+  const scoped = usePromptScopeCatalog(spaceId);
+  const { catalog, categoryCatalog } = scoped.local;
+  const inheritedError = scoped.inheritedError;
+  const inheritedLoading = !scoped.catalog.currentData || !scoped.categoryCatalog.currentData;
+  const prompts = scoped.catalog.currentData?.items ?? [];
   const categories = categoryCatalog.currentData?.items ?? [];
-  const visibleCategories = [
-    ...categories,
-    ...availableSources.flatMap((source) => source.categories.currentData?.items ?? []),
-  ];
+  const visibleCategories = scoped.categoryCatalog.currentData?.items ?? [];
   const categoryNameById = useMemo(
     () => new Map(visibleCategories.map((category) => [category.id, category.name])),
     [visibleCategories],
@@ -219,7 +157,7 @@ function SpacePrompts({
     )
       setActiveCategory(null);
   }, [categoryCatalog.currentData, categoryCatalog.isFetching, activeCategory, visibleCategories]);
-  const toggleFavorite = usePromptFavoriteToggle(spaceId);
+  const toggleFavorite = usePromptFavoriteToggle();
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<"create" | "edit" | null>(null);
@@ -559,14 +497,12 @@ function SpacePrompts({
               prompt={prompt}
               categoryName={prompt.category_id ? categoryNameById.get(prompt.category_id) : null}
               inheritedFrom={
-                prompt.space_id !== spaceId ? parents.find((parent) => parent.id === prompt.space_id)?.name : undefined
+                prompt.space_id !== spaceId ? parents.find((parent) => parent.id === prompt.space_id) : undefined
               }
               canManage={prompt.space_id === spaceId && offersManage && !busy}
               publishable={prompt.space_id === spaceId && canPublish && !busy}
               onPropose={() => setProposing(prompt)}
-              onToggleFavorite={
-                prompt.space_id === spaceId && canFavorite ? () => void toggleFavorite(prompt) : undefined
-              }
+              onToggleFavorite={canFavorite ? () => void toggleFavorite(prompt) : undefined}
               onView={() => {
                 setViewingSpaceId(prompt.space_id);
                 setViewingId(prompt.prompt_id);
@@ -732,14 +668,12 @@ function SpacePrompts({
         key={`${viewingSpaceId}:${viewingId}`}
         open={
           Boolean(viewingId) &&
-          (viewingSpaceId === spaceId || availableSources.some((source) => source.space.id === viewingSpaceId))
+          (viewingSpaceId === spaceId || scoped.sources.some((source) => source.id === viewingSpaceId))
         }
         spaceId={viewingSpaceId}
         promptId={viewingId}
+        source={parents.find((parent) => parent.id === viewingSpaceId)}
         categories={visibleCategories}
-        inheritedFrom={
-          viewingSpaceId !== spaceId ? parents.find((parent) => parent.id === viewingSpaceId)?.name : undefined
-        }
         onClose={() => setViewingId(undefined)}
       />
       <DuplicatePromptDialog

@@ -1710,17 +1710,18 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         Uuid::new_v4(),
         Uuid::new_v4(),
     );
-    for (id, kind, parent) in [
-        (org, "organization", None),
-        (team, "team", Some(org)),
-        (project, "project", Some(team)),
-        (empty_project, "project", Some(team)),
+    for (id, kind, name, parent) in [
+        (org, "organization", "Organization", None),
+        (team, "team", "Team", Some(org)),
+        (project, "project", "Project", Some(team)),
+        (empty_project, "project", "Empty project", Some(team)),
     ] {
         sqlx::query(
-            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$2,$3,$4)",
+            "insert into space(id,kind,name,organization_id,parent_id) values($1,$2::text::space_kind,$3,$4,$5)",
         )
         .bind(id)
         .bind(kind)
+        .bind(name)
         .bind(org)
         .bind(parent)
         .execute(&pool)
@@ -1802,6 +1803,20 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
     let conversation = |owner: &'static str, space: Uuid| {
         let pool = pool.clone();
         async move {
+            // A team agent cannot run in its parent organization or a personal space.
+            let agent = if space == org || space == personal.id {
+                crate::reviewed_agent(
+                    &pool,
+                    space,
+                    Some(template),
+                    "native",
+                    "editor",
+                    json!({"selected_capability_ids": ["project_process"]}),
+                )
+                .await
+            } else {
+                agent
+            };
             let session = Uuid::new_v4();
             sqlx::query("insert into session_metadata (session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values ($1,$2,$3,$4,$5,'native','Assistant',1)")
                 .bind(session).bind(owner).bind(space).bind(agent).bind(template).execute(&pool).await.unwrap();

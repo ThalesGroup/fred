@@ -154,11 +154,12 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
       assert.equal(prompt.category_id, category.id);
       const path = `${collection}/${prompt.prompt_id}`;
       await page.reload();
-      await expect(page.getByText(prompt.display_name, { exact: true })).toBeVisible();
-      await page.getByRole("button", { name: "Add to favorites", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Remove from favorites", exact: true })).toBeVisible();
+      const card = page.getByRole("button").filter({ has: page.getByText(prompt.display_name, { exact: true }) });
+      await expect(card).toBeVisible();
+      await card.getByRole("button", { name: "Add to favorites", exact: true }).click();
+      await expect(card.getByRole("button", { name: "Remove from favorites", exact: true })).toBeVisible();
       await page.reload();
-      await expect(page.getByRole("button", { name: "Remove from favorites", exact: true })).toBeVisible();
+      await expect(card.getByRole("button", { name: "Remove from favorites", exact: true })).toBeVisible();
       await page.getByText(prompt.display_name, { exact: true }).click();
       await expect(page.getByText(prompt.text, { exact: true })).toBeVisible();
       await page.getByRole("button", { name: "Close", exact: true }).click();
@@ -191,7 +192,7 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
       );
       assert.notEqual(copy.prompt_id, prompt.prompt_id);
       assert.equal(copy.text, renamed.text);
-      // Keep just one card for subsequent role checks.
+      // Keep one prompt per source for subsequent role checks.
       await request(editor, "DELETE", `${collection}/${copy.prompt_id}`, 204);
       await request(editor, "DELETE", `/spaces/${space.id}/prompt-categories/${category.id}`, 409);
       await page.reload();
@@ -306,20 +307,26 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
           await request(actor, "DELETE", `${item.path}/favorite`, 204);
           assert.equal((await request(actor, "GET", item.path)).is_favorite, false);
           assert.equal((await request(editor, "GET", item.path)).is_favorite, true);
-          await open(actor, item.space);
+          const inherited = item.space.kind === "organization" && name === "reader";
+          if (inherited) {
+            // Read membership keeps source access, but cannot open the organization workspace.
+            await actor.page.goto(`${origin}/team/${item.space.id}/prompts`);
+            await expect(actor.page).toHaveURL(`${origin}/home`);
+          }
+          const workspace = inherited ? collective[1] : item.space;
+          await open(actor, workspace);
           await expect(actor.page.getByText(item.prompt.display_name, { exact: true })).toBeVisible();
           await expect(actor.page.getByRole("button", { name: "Create prompt", exact: true })).toHaveCount(0);
           await expect(actor.page.getByRole("button", { name: "Manage categories", exact: true })).toBeDisabled();
           await expect(actor.page.getByRole("button", { name: /^Actions for / })).toHaveCount(0);
           await actor.page.getByText(item.prompt.display_name, { exact: true }).click();
           await expect(actor.page.getByText(item.prompt.text, { exact: true })).toBeVisible();
+          await expect(actor.page).toHaveURL(`${origin}/team/${workspace.id}/prompts`);
           await actor.page.getByRole("button", { name: "Close", exact: true }).click();
         } else {
           await actor.page.goto(`${origin}/team/${item.space.id}/prompts`);
-          // The organization guard rejects unknown memberships before mounting the prompt page.
-          await expect(
-            actor.page.getByText("Unable to load your access. Retry or reload this page.", { exact: true }),
-          ).toBeVisible();
+          // Inaccessible workspaces return Home without mounting the prompt page.
+          await expect(actor.page).toHaveURL(`${origin}/home`);
           await expect(actor.page.getByRole("button", { name: "Create prompt", exact: true })).toHaveCount(0);
           await expect(actor.page.getByText(item.prompt.display_name, { exact: true })).toHaveCount(0);
         }
@@ -366,7 +373,27 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
       const commandGroup = editor.page.locator(
         `[data-source="${item.space.kind === "personal" ? "personal" : "team"}"]`,
       );
-      await expect(commandGroup.getByRole("option").filter({ hasText: "/acceptance" })).toBeVisible();
+      const commands = commandGroup.getByRole("option").filter({ hasText: "/acceptance" });
+      const sourceCount =
+        item.space.kind === "personal" ? 1 : collective.findIndex((space) => space.id === item.space.id) + 1;
+      await expect(commands).toHaveCount(sourceCount);
+      for (const command of await commands.all()) await expect(command).toBeVisible();
+      const localCommands =
+        item.space.kind === "personal"
+          ? commandGroup
+          : editor.page.getByRole("group", { name: item.space.name, exact: true });
+      await localCommands.getByRole("option").filter({ hasText: "/acceptance" }).click();
+      const preview = await exchange(
+        editor.page,
+        "GET",
+        item.path,
+        () =>
+          composer.getByRole("button", { name: "Open the prompt behind the /acceptance command", exact: true }).click(),
+        200,
+      );
+      assert.equal(preview.text, item.prompt.text);
+      await expect(editor.page.getByText(item.prompt.display_name, { exact: true })).toBeVisible();
+      await expect(editor.page.getByText(item.prompt.text, { exact: true })).toBeVisible();
       await editor.page.screenshot({ path: `target/prompts-composer-${item.space.kind}.png`, fullPage: true });
       await editor.page.goto(`${origin}/home`);
       await request(editor, "DELETE", `${agentPath}/${instance.agent_instance_id}`, 204);

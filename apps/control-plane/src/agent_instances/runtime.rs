@@ -133,8 +133,8 @@ pub struct RuntimeBinding {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<TitleAdmission>,
     pub attachments: Vec<RuntimeAttachment>,
-    /// The agent's corpus fixed at admission: `space`, plus `agent_space_id` when
-    /// set, never a space in between or above. Document publication/lifecycle stays live.
+    /// The readable conversation space and ancestors, fixed at admission.
+    /// Document publication and lifecycle stay live.
     pub authorized_space_ids: Vec<Uuid>,
 }
 
@@ -239,7 +239,7 @@ const CALLABLE_LIMIT: i64 = 200;
 /// Enabled, ready agents an agent of `space` may call (#3799): those of its own
 /// space and of the ancestor spaces the person reads, never of a child or sibling
 /// space. The calling space comes first, then its ancestors from the nearest.
-/// A project calls only the team agents it added.
+/// Organization agents are inherited; a project selects its parent team agents.
 /// Ancestors come from `Space.path`, so an organization level needs no change here.
 /// `connectors` loads the organization's connector catalog to fill `connector_names`.
 pub(crate) async fn callable_profiles(
@@ -262,7 +262,7 @@ pub(crate) async fn callable_profiles(
             and ($3::uuid[] is null or a.agent_instance_id = any($3))
             and a.enabled and a.platform_role is null
             and (select preparation_state from agent_readiness(a.agent_instance_id, a.configuration_revision)) = 'ready'
-            and (a.space_id = $5 or not $6 or exists(select 1 from project_team_agent l
+            and (a.space_id = $5 or a.space_id = $2 or not $6 or exists(select 1 from project_team_agent l
                 where l.project_space_id = $5 and l.agent_instance_id = a.agent_instance_id))
          order by array_position($1, s.id) desc, a.display_name, a.agent_instance_id
          limit $4",
@@ -575,7 +575,13 @@ async fn resolve_runtime_binding(
     .await?;
     // `space` is where the agent runs and the conversation lives; the agent belongs to
     // it or to a readable ancestor (a project's team), checked by `callable_instance`.
-    let space = authorization::authorize(&state.pool, subject, space_id, Permission::Read).await?;
+    let space = authorization::authorize(
+        &state.pool,
+        subject,
+        space_id,
+        crate::roles::SpacePermission::SelectWorkspace,
+    )
+    .await?;
     let (_, initial) = {
         let mut conn = state.pool.acquire().await?;
         super::usable_instance(&mut conn, subject, &space, instance_id).await?
@@ -606,7 +612,13 @@ async fn resolve_runtime_binding(
     sqlx::query("set transaction isolation level repeatable read, read only")
         .execute(&mut *tx)
         .await?;
-    let space = authorization::authorize(&mut *tx, subject, space_id, Permission::Read).await?;
+    let space = authorization::authorize(
+        &mut *tx,
+        subject,
+        space_id,
+        crate::roles::SpacePermission::SelectWorkspace,
+    )
+    .await?;
     let (agent_space, mut record) =
         super::usable_instance(&mut tx, subject, &space, instance_id).await?;
     // The organization's process assistant holds nothing in the organization: it
@@ -615,16 +627,9 @@ async fn resolve_runtime_binding(
     if platform && query.conversation.is_none() {
         return Err(AppError::Forbidden);
     }
-    // An agent reaches the space it runs in and its own space, nothing in between
-    // or above: a team agent run in a project reads the project and its team, never
-    // the organization; a project agent reads its project only. Ancestor first.
-    let reached: &[Uuid] = if platform {
-        &[space.id]
-    } else {
-        &[agent_space.id, space.id]
-    };
+    // Corpus authority belongs to the conversation, independently of the agent's owner.
     let authorized_space_ids =
-        authorization::readable_path(&mut *tx, subject, reached, None).await?;
+        authorization::readable_path(&mut *tx, subject, &space.path, None).await?;
     let attachments = if let Some(conversation) = &query.conversation {
         crate::sessions::require_association(&mut tx, subject, conversation, space_id, &record)
             .await?;
@@ -827,7 +832,13 @@ async fn resolve_runtime_binding(
         subject,
     )
     .await?;
-    let space = authorization::authorize(&state.pool, subject, space_id, Permission::Read).await?;
+    let space = authorization::authorize(
+        &state.pool,
+        subject,
+        space_id,
+        crate::roles::SpacePermission::SelectWorkspace,
+    )
+    .await?;
     let policy_space = if platform {
         &space
     } else {

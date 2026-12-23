@@ -35,6 +35,7 @@ interface WikiTreeProps {
   onSelectRules: () => void;
   /** Editors only: start a new page under this one. */
   canEdit: boolean;
+  tourAnchors?: boolean;
   onAddChild: (parent: WikiPageSummary) => void;
 }
 
@@ -57,6 +58,7 @@ export function WikiTree({
   onSelectRules,
   canEdit,
   onAddChild,
+  tourAnchors = true,
 }: WikiTreeProps) {
   const { t } = useTranslation();
   const tree = useMemo(() => buildWikiTree(pages), [pages]);
@@ -68,7 +70,11 @@ export function WikiTree({
   const anyExpandable = rows.some((row) => row.children.length > 0);
 
   return (
-    <nav className={styles.rail} aria-label={t("rework.wiki.tree.ariaLabel")} data-tour={TOUR_ANCHORS.wikiTree}>
+    <nav
+      className={styles.rail}
+      aria-label={t("rework.wiki.tree.ariaLabel")}
+      data-tour={tourAnchors ? TOUR_ANCHORS.wikiTree : undefined}
+    >
       <ul className={styles.list}>
         {rows.map(({ page, depth, children }) => (
           <li key={page.page_id}>
@@ -93,6 +99,7 @@ export function WikiTree({
               <button
                 type="button"
                 className={styles.label}
+                title={page.title}
                 onClick={() => onSelect(page.slug)}
                 aria-current={page.slug === activeSlug ? "page" : undefined}
               >
@@ -136,7 +143,7 @@ export function WikiTree({
             className={`${styles.rulesRow} ${activeSlug === rulesPage.slug ? styles.rowActive : ""}`}
             onClick={onSelectRules}
             aria-current={activeSlug === rulesPage.slug ? "page" : undefined}
-            data-tour={TOUR_ANCHORS.wikiRules}
+            data-tour={tourAnchors ? TOUR_ANCHORS.wikiRules : undefined}
           >
             <Icon category="outlined" type="gavel" filled />
             <span>{t("rework.wiki.rules.title")}</span>

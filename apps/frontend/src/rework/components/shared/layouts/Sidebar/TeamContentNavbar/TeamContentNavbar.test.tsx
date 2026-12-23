@@ -33,6 +33,7 @@ const h = vi.hoisted(() => ({
     kind: string;
     name: string;
     roles: string[];
+    selectable?: boolean;
     parent_id?: string;
     organization_id?: string;
   }[],
@@ -75,7 +76,10 @@ vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () 
     h.avatarQuery(skip);
     return { currentData: skip ? undefined : h.userPictureUrl };
   },
-  useMySpacesQuery: () => ({ currentData: h.memberships, isError: h.membershipError }),
+  useMySpacesQuery: () => ({
+    currentData: h.memberships.map((space) => ({ selectable: true, ...space })),
+    isError: h.membershipError,
+  }),
   useWikiAvailabilityQuery: (
     args: { spaceId: string },
     options: { skip: boolean; refetchOnMountOrArgChange: boolean },

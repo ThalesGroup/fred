@@ -14,7 +14,7 @@ import AgentChatButton from "@shared/organisms/AgentCard/AgentChatButton";
 import { resolveAgentIcon } from "@shared/utils/agentIcon";
 import type { IconType } from "@shared/utils/Type";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
-import { AGENT_ORIGIN_COLORS } from "../TeamAgentsPage/agentOrigin";
+import { SPACE_ORIGIN_COLORS } from "@shared/utils/spaceOrigin";
 import type { ResolvedProcessAgent } from "./processTypes";
 import styles from "./ProcessItem.module.css";
 
@@ -138,7 +138,7 @@ export function ProcessAgentChip({
       size={size}
       label={t(`rework.teams.agents.originKind.${agent.origin}`)}
       title={hint}
-      color={AGENT_ORIGIN_COLORS[agent.origin]}
+      color={SPACE_ORIGIN_COLORS[agent.origin]}
     />
   );
 }

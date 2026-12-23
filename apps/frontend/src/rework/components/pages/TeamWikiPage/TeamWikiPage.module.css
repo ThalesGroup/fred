@@ -125,3 +125,17 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
 }
+
+.sources {
+  min-height: 0;
+  overflow: auto;
+}
+
+.sourceHeading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  padding: var(--spacing-s);
+  font: var(--font-label-medium);
+  overflow-wrap: anywhere;
+}

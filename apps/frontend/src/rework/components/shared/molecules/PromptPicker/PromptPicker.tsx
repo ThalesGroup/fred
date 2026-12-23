@@ -16,7 +16,7 @@ import PromptCard from "@shared/organisms/PromptCard/PromptCard.tsx";
 import FilterChips from "@shared/molecules/FilterChips/FilterChips.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { PromptSummary, PromptCategory } from "../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
+import type { PromptSummary, PromptCategory, MySpace } from "../../../../../slices/controlPlane/controlPlaneOpenApi.ts";
 import { filterPrompts, countPromptsByCategory, NO_CATEGORY_FILTER_ID } from "@shared/utils/promptFilter.ts";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import FavoritesFilterChip from "@shared/molecules/FavoritesFilterChip/FavoritesFilterChip";
@@ -25,11 +25,12 @@ import styles from "./PromptPicker.module.css";
 type PromptPickerProps = {
   prompts: PromptSummary[];
   categories: PromptCategory[];
+  sources?: MySpace[];
   disabled?: boolean;
   onSelect: (id: string) => void;
 };
 
-export function PromptPicker({ prompts, categories, disabled, onSelect }: PromptPickerProps) {
+export function PromptPicker({ prompts, categories, sources, disabled, onSelect }: PromptPickerProps) {
   const { t } = useTranslation();
   const [activeCategory, setActiveCategory] = useState<string | null>(null);
 
@@ -96,6 +97,7 @@ export function PromptPicker({ prompts, categories, disabled, onSelect }: Prompt
           <PromptCard
             key={p.prompt_id}
             prompt={p}
+            inheritedFrom={sources?.slice(1).find((source) => source.id === p.space_id)}
             categoryName={(p.category_id && categoryNameById.get(p.category_id)) || null}
             canManage={false}
             onView={() => !disabled && onSelect(p.prompt_id)}

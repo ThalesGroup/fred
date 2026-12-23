@@ -465,7 +465,7 @@ class WeaverRuntimeResolution(ResolverFact):
     skill_files: dict[str, str] | None = None
     title: TitleAdmission | None = None
     attachments: tuple[RuntimeAttachment, ...]
-    # The agent's corpus: `space`, plus `agent_space_id` when set, nothing between.
+    # Readable conversation space and ancestors, fixed at turn admission.
     authorized_space_ids: tuple[UUID, ...]
 
     @model_validator(mode="after")

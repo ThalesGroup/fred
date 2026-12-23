@@ -1,3 +1,5 @@
+import ResourceSourceLink from "@shared/molecules/ResourceSourceLink/ResourceSourceLink";
+import { resourceScope } from "@core/utils/resourceScope";
 import { isTourRunning, stopTour } from "@rework/features/onboarding/runTour";
 import { CREATE_AGENT_TOUR, RAG_TOUR } from "@rework/features/onboarding/tours";
 import { clearTourRequest } from "@rework/features/onboarding/tutorialStore";
@@ -63,7 +65,7 @@ import {
   useSuggestStarterPrompts,
 } from "./AgentFormModal/StarterPromptsField/starterPromptsSuggestion";
 import MarketplaceProposalDialog from "../marketplace/MarketplaceProposalDialog";
-import { AGENT_ORIGIN_COLORS } from "./agentOrigin";
+import { SPACE_ORIGIN_COLORS } from "@shared/utils/spaceOrigin";
 import styles from "./TeamAgentsPage.module.css";
 
 export default function TeamAgentsPage() {
@@ -76,9 +78,7 @@ export default function TeamAgentsPage() {
   if (!space) return <ServiceNotice icon="lock" title={t("rework.weaverAgents.scopeUnavailable")} centered />;
   // A new scope cannot inherit the previous scope's list, dialog or write decision.
   // Readable ancestors, nearest first: their agents cascade into this page read-only.
-  const parents = context.currentData
-    .filter((parent) => parent.id !== space.id && space.path.includes(parent.id))
-    .sort((a, b) => space.path.indexOf(b.id) - space.path.indexOf(a.id));
+  const parents = resourceScope(space, context.currentData).slice(1);
   return <SpaceAgents key={space.id} space={space} parents={parents} />;
 }
 
@@ -350,7 +350,9 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       ? t("rework.teams.formAgent.noTemplates")
       : undefined;
   // Own agents first in counts and chips, then each ancestor nearest first.
-  const allInstances = [...managedInstances, ...inheritedInstances];
+  const allInstances = [space, ...parents].flatMap((source) =>
+    [...managedInstances, ...inheritedInstances].filter((instance) => instance.space_id === source.id),
+  );
   const originCounts = new Map<string, number>();
   for (const instance of allInstances) {
     originCounts.set(instance.space_id, (originCounts.get(instance.space_id) ?? 0) + 1);
@@ -359,30 +361,21 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
     .filter((item) => originCounts.has(item.id))
     .map((item) => ({
       id: item.id,
-      label: t(`rework.teams.agents.originKind.${item.kind}`),
+      label: `${t(`rework.teams.agents.originKind.${item.kind}`)}: ${item.name}`,
       count: originCounts.get(item.id),
-      color: AGENT_ORIGIN_COLORS[item.kind],
+      color: SPACE_ORIGIN_COLORS[item.kind],
     }));
   const activeOrigin = origin && originCounts.has(origin) ? origin : null;
-  const searched = sortAgents(
-    filterAgents(
-      activeOrigin ? allInstances.filter((instance) => instance.space_id === activeOrigin) : allInstances,
-      search,
-    ),
-    sort,
+  const searched = filterAgents(
+    activeOrigin ? allInstances.filter((instance) => instance.space_id === activeOrigin) : allInstances,
+    search,
   );
-  // Inherited agents need an origin even when no local agent exists yet.
-  const originKind = (instance: ManagedAgentInstanceSummary) => {
-    if (originOptions.length < 2 && instance.space_id === space.id) return undefined;
-    const owner = [space, ...parents].find((item) => item.id === instance.space_id);
-    return owner
-      ? {
-          label: t(`rework.teams.agents.originKind.${owner.kind}`),
-          hint: t(`rework.teams.agents.originHint.${owner.kind}`),
-          color: AGENT_ORIGIN_COLORS[owner.kind],
-        }
-      : undefined;
-  };
+  const sorted = [space, ...parents].flatMap((source) =>
+    sortAgents(
+      searched.filter((instance) => instance.space_id === source.id),
+      sort,
+    ),
+  );
   const names = new Set([...takenAgentNames(managedInstances, editingId), ...refusedNames]);
   return (
     <div className={styles.teamAgentContainer} data-shell-scroll="none" data-tour={TOUR_ANCHORS.agentsPage}>
@@ -490,7 +483,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
       ) : (
         <div className={styles.agentListScroll}>
           <div className={styles.agentList} data-tour={TOUR_ANCHORS.agentList}>
-            {searched.map((instance) => {
+            {sorted.map((instance) => {
               // An inherited agent is read-only here; Chat runs it in this space.
               const own = instance.space_id === spaceId;
               return (
@@ -503,7 +496,16 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                   }
                   runtimeId={instance.source_runtime_id}
                   teamId={spaceId}
-                  origin={originKind(instance)}
+                  inheritedFrom={!own ? parents.find((parent) => parent.id === instance.space_id) : undefined}
+                  sourceAction={
+                    !own && (
+                      <ResourceSourceLink
+                        source={parents.find((parent) => parent.id === instance.space_id)}
+                        page="agents"
+                        resourceId={instance.agent_instance_id}
+                      />
+                    )
+                  }
                   chatAvailable
                   canManageAgents={own && offersManagement}
                   managementBusy={busy}
@@ -518,7 +520,12 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                   onCopyTo={() => {}}
                   onPropose={own && canManageAgents && !busy ? () => setProposing(instance) : undefined}
                   onRemoveFromProject={
-                    isProject && !own && canManageAgents ? () => void handleRemoveFromProject(instance) : undefined
+                    isProject &&
+                    !own &&
+                    parents.find((parent) => parent.id === instance.space_id)?.kind === "team" &&
+                    canManageAgents
+                      ? () => void handleRemoveFromProject(instance)
+                      : undefined
                   }
                 />
               );

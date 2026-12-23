@@ -253,6 +253,7 @@ mod tests {
                 enabled: true,
                 editor: false,
                 delegated: false,
+                inherited: false,
             };
             let result = access
                 .search(&SearchQuery {

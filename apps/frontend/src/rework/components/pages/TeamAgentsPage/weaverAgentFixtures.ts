@@ -60,6 +60,7 @@ export const INSTANCE: ManagedAgentInstanceSummary = {
   updated_by: "author",
 };
 export const SPACES: MySpace[] = [SPACE_A, SPACE_B].map((id, index) => ({
+  selectable: true,
   id,
   name: index ? "Personal" : "Team",
   kind: index ? "personal" : "team",

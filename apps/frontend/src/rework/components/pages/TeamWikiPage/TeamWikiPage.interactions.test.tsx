@@ -34,6 +34,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ teamId: "team-1", slug: h.slug }),
   useNavigate: () => vi.fn(),
+  useSearchParams: () => [new URLSearchParams()],
   useBlocker: () => ({ state: "unblocked" }),
 }));
 vi.mock("react-i18next", () => ({
@@ -52,6 +53,7 @@ const h = vi.hoisted(() => ({
   slug: "s",
   patchPage: vi.fn(),
   writePage: vi.fn(),
+  membershipsError: false,
   showError: vi.fn(),
   editorProps: null as null | {
     onSave: (content: string, placement: { title: string; parentId: string } | null) => void;
@@ -74,7 +76,11 @@ vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
 }));
 
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useMySpacesQuery: () => ({ currentData: [{ id: "team-1", kind: "team" }] }),
+  useMySpacesQuery: () => ({
+    currentData: [{ id: "team-1", kind: "team" }],
+    isError: h.membershipsError,
+    error: h.membershipsError ? { status: 503 } : undefined,
+  }),
   useWikiPagesQuery: () => ({
     currentData: { pages: [{ page_id: "page-1", slug: "s", title: "S", kind: "page", parent_page_id: null }] },
     isLoading: false,
@@ -147,6 +153,7 @@ describe("TeamWikiPage — interactions", () => {
     h.patchPage.mockReset();
     h.writePage.mockReset();
     h.editorProps = null;
+    h.membershipsError = false;
     h.showError.mockClear();
     wikiRevisionsKeys.length = 0;
     container = document.createElement("div");
@@ -233,6 +240,18 @@ describe("TeamWikiPage — interactions", () => {
       }
     },
   );
+
+  it("preserves an open draft when the same workspace membership refresh fails transiently", async () => {
+    await openEditor();
+    const editor = container.querySelector('[data-testid="wiki-editor"]');
+    const initialContent = h.editorProps!.initialContent;
+    h.membershipsError = true;
+    mount();
+    await settle();
+    expect(container.querySelector('[data-testid="wiki-editor"]')).toBe(editor);
+    expect(h.editorProps!.initialContent).toBe(initialContent);
+    expect(h.writePage).not.toHaveBeenCalled();
+  });
 
   it("opens and closes proposals without unmounting the page editor or changing its draft", async () => {
     await openEditor();

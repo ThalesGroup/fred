@@ -239,7 +239,11 @@ const fetchPrompt = (args: { spaceId: string; promptId: string }, preferCache: b
 vi.mock("@core/hooks/usePromptFavoriteToggle", () => ({ usePromptFavoriteToggle: () => vi.fn() }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useGetSpaceContextChainQuery: () => ({ currentData: contextChain.current, refetch: vi.fn() }),
-  useListPromptCategoriesQuery: () => ({ currentData: { items: [], next_cursor: null }, isFetching: false }),
+  useListPromptCategoriesQuery: () => ({
+    currentData: { items: [], next_cursor: null },
+    isFetching: false,
+    refetch: vi.fn(),
+  }),
   useMySpacesQuery: () => ({
     currentData: spaces.map((s) => (s.kind === "team" ? { ...s, roles: spaceRoles.current } : s)),
   }),
@@ -248,9 +252,16 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     return {
       currentData: options.skip
         ? undefined
-        : { items: args.spaceId === "team-1" ? teamCommands.current : personalCommands, next_cursor: null },
+        : {
+            items: (args.spaceId === "team-1" ? teamCommands.current : personalCommands).map((prompt) => ({
+              ...prompt,
+              space_id: args.spaceId,
+            })),
+            next_cursor: null,
+          },
       isFetching: false,
       isError: false,
+      refetch: vi.fn(),
     };
   },
   useLazyGetPromptQuery: () => [fetchPrompt, promptPreviewResult],
@@ -1622,7 +1633,7 @@ describe("ManagedChatPage slash prompt sources", () => {
     chatValue = baseChatValue([]);
     commandQueries.mockClear();
     renderToStaticMarkup(<ManagedChatPage />);
-    expect(commandQueries.mock.calls).toContainEqual([{ spaceId: "team-1" }, { skip: false }]);
+    expect(commandQueries.mock.calls).toContainEqual([{ spaceId: "team-1" }, expect.objectContaining({ skip: false })]);
     expect(commandQueries.mock.calls).toContainEqual([{ spaceId: "personal-1" }, { skip: false }]);
     expect(commandQueries.mock.calls.some(([args]) => args.spaceId === "wrong-org")).toBe(false);
     spaces = [{ ...SPACES[0], id: "team-1", name: "Finance" }];

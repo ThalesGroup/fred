@@ -244,3 +244,31 @@ async def test_reranking_choice_keeps_the_admitted_document_scope(monkeypatch, r
     assert call["rerank"] is rerank
     assert call["document_context"].space_id == authority.binding.space.id
     assert call["document_context"].attachment_ids == ()
+
+
+@pytest.mark.parametrize("owner", [None, UUID(int=2)])
+def test_agent_folder_selection_exempts_other_admitted_spaces(monkeypatch, owner):
+    from types import SimpleNamespace
+
+    from fred_runtime.app import agent_app
+
+    organization, team, project = UUID(int=1), UUID(int=2), UUID(int=3)
+    binding = SimpleNamespace(
+        space=SimpleNamespace(id=project),
+        agent_space_id=owner,
+        authorized_space_ids=(organization, team, project),
+    )
+    monkeypatch.setattr(
+        agent_app, "current_turn", lambda: SimpleNamespace(binding=binding)
+    )
+    selected_folder, outside_folder, document = UUID(int=4), UUID(int=5), UUID(int=6)
+    scope = DocumentScope.from_ids([str(selected_folder)]).exempting(
+        agent_app._running_space()
+    )
+    assert scope.covers(document, selected_folder, owner or project)
+    assert not scope.covers(document, outside_folder, owner or project)
+    assert scope.covers(document, outside_folder, organization)
+    assert scope.covers(document, outside_folder, project if owner else team)
+    # Explicit user restrictions still intersect the whole corpus.
+    explicit = scope.intersect(DocumentScope.from_ids([], [str(UUID(int=7))]))
+    assert not explicit.covers(document, outside_folder, organization)

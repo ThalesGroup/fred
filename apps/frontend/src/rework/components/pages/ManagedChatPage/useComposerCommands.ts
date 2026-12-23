@@ -1,3 +1,4 @@
+import { usePromptScopeCatalog } from "@core/hooks/usePromptScopeCatalog";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -108,13 +109,13 @@ function isGone(error: unknown): boolean {
   return status === 403 || status === 404;
 }
 
-function promptEntries(prompts: PromptSummary[], teamId: string, source: "personal" | "team") {
+function promptEntries(prompts: PromptSummary[], source: "personal" | "team") {
   return prompts
     .filter((prompt) => prompt.logical_name !== "skill")
     .map((prompt) => ({
       kind: "prompt" as const,
       promptId: prompt.prompt_id,
-      promptTeamId: teamId,
+      promptTeamId: prompt.space_id,
       source,
       command: prompt.logical_name,
       name: prompt.display_name,
@@ -130,8 +131,8 @@ function promptCommands(
   personalTeamId: string | undefined,
 ) {
   return [
-    ...promptEntries(team ?? [], teamId, personalTeamId === teamId ? "personal" : "team"),
-    ...(personalTeamId && personalTeamId !== teamId ? promptEntries(personal ?? [], personalTeamId, "personal") : []),
+    ...promptEntries(team ?? [], personalTeamId === teamId ? "personal" : "team"),
+    ...(personalTeamId && personalTeamId !== teamId ? promptEntries(personal ?? [], "personal") : []),
   ];
 }
 
@@ -213,7 +214,7 @@ export function useComposerCommands(params: {
   /** The message is held back because of `command`: `stale` when its prompt is
    *  gone, renamed or from another agent or team; `unreadable` when the read
    *  failed for now; `tooMany` when it is the first one past the limit. */
-  onResolveError: (reason: "stale" | "unreadable" | "tooMany", command: string) => void;
+  onResolveError: (reason: "stale" | "unreadable" | "tooMany" | "ambiguous", command: string) => void;
 }): {
   trigger: CommandTriggerBinding;
   menu: ComposerCommandsMenu | null;
@@ -292,7 +293,10 @@ export function useComposerCommands(params: {
   }, []);
 
   const teamQueried = enabled && !!teamId;
-  const teamCatalog = usePromptCatalogQuery({ spaceId: teamId }, { skip: !teamQueried });
+  const { catalog: teamCatalog, sources: promptSources } = usePromptScopeCatalog(teamId, {
+    skip: !teamQueried,
+    categories: false,
+  });
   const prompts = !teamQueried
     ? []
     : teamCatalog.isError || teamCatalog.isFetching
@@ -349,8 +353,18 @@ export function useComposerCommands(params: {
   const [fetchPrompt] = useLazyGetPromptQuery();
 
   const commands = useMemo(
-    () => promptCommands(prompts, personalPrompts, teamId, personalTeamId),
-    [prompts, personalPrompts, teamId, personalTeamId],
+    () =>
+      promptCommands(prompts, personalPrompts, teamId, personalTeamId).map((entry) => ({
+        ...entry,
+        section:
+          promptSources.length > 1
+            ? {
+                key: entry.promptTeamId,
+                title: promptSources.find((source) => source.id === entry.promptTeamId)?.name ?? entry.promptTeamId,
+              }
+            : undefined,
+      })),
+    [prompts, personalPrompts, teamId, personalTeamId, promptSources],
   );
   const commandsRef = useRef(commands);
   commandsRef.current = commands;
@@ -412,6 +426,7 @@ export function useComposerCommands(params: {
       const shown =
         !standaloneAction &&
         entry &&
+        (choice || commands.filter((candidate) => candidate.command === range.name).length === 1) &&
         (range.to < params.input.length ||
           choice ||
           shownBefore.some((token) => token.from === range.from && token.name === range.name)) &&
@@ -483,6 +498,9 @@ export function useComposerCommands(params: {
         promptId: "platform:skill:" + skill.skill_id,
         skillId: skill.skill_id,
         spaceId: skill.space_id,
+        section: skills.some((other) => other.space_id !== skill.space_id)
+          ? { key: skill.space_id, title: skill.space_name }
+          : undefined,
         command: skill.name,
         name: skillPresentation(t, skill).title,
         description: skillPresentation(t, skill).description,
@@ -843,6 +861,10 @@ export function useComposerCommands(params: {
               (candidate.promptId === explicit.promptId &&
                 (!explicit.promptTeamId || candidate.promptTeamId === explicit.promptTeamId))),
         );
+        if (!explicit && catalogs.commands.filter((candidate) => candidate.command === range.name).length > 1) {
+          paramsRef.current.onResolveError("ambiguous", range.name);
+          return;
+        }
         if (!entry) {
           paramsRef.current.onResolveError(catalogs.promptsReady ? "stale" : "unreadable", range.name);
           return;
