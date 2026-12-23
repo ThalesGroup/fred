@@ -16,6 +16,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { InlineDrawer } from "@shared/molecules/InlineDrawer/InlineDrawer";
 import { TourSuggestions, type TourSuggestionsContent } from "./TourSuggestions";
 import {
   buildTourSteps,
@@ -32,6 +33,8 @@ import { CREATE_AGENT_TOUR, PROMPTS_TOUR, RAG_TOUR, TUTORIAL_MENU_HINT, type Tou
 
 const writeRichClipboard = vi.hoisted(() => vi.fn());
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard }));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const tour: TourDefinition = {
   id: "demo",
@@ -483,6 +486,33 @@ describe("action steps", () => {
 });
 
 describe("startTour", () => {
+  it("keeps the tour running when Escape closes a drawer opened during a step", async () => {
+    const root = createRoot(document.body.appendChild(document.createElement("div")));
+    const onFinish = vi.fn();
+    const onClose = vi.fn(() => root.render(null));
+    const escape = () => {
+      for (const type of ["keydown", "keyup"]) {
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent(type, { key: "Escape", bubbles: true, cancelable: true }),
+        );
+      }
+    };
+
+    try {
+      startTour(tour, { t, onFinish });
+      await vi.waitFor(() => expect(document.querySelector(".driver-popover")).not.toBeNull());
+      act(() => root.render(createElement(InlineDrawer, { open: true, title: "Details", onClose })));
+      act(escape);
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(onFinish).not.toHaveBeenCalled();
+      act(escape);
+      expect(onFinish).toHaveBeenCalledWith(false);
+    } finally {
+      stopTour(tour.id);
+      act(() => root.unmount());
+    }
+  });
+
   it("focuses the profile without a keyboard ring when the hint opens automatically", async () => {
     const profile = place(TOUR_ANCHORS.profileMenu, true);
     const focus = vi.spyOn(profile, "focus");
@@ -803,7 +833,6 @@ describe("startTour", () => {
 
 describe("useTourBlocksSend", () => {
   it("holds sending back while a tour is on screen", () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     let activeNow = false;
     function Probe() {
       activeNow = useTourBlocksSend();

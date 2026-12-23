@@ -179,7 +179,7 @@ export const ADVANCED_CHAT_TOUR: TourDefinition = {
     {
       key: "trace",
       anchor: TOUR_ANCHORS.chatTraceActivity,
-      side: "bottom",
+      side: "right",
       allowedAnchors: [
         TOUR_ANCHORS.chatWorkSteps,
         TOUR_ANCHORS.chatWorkContent,

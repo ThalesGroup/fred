@@ -145,7 +145,9 @@ in the `/` menu - except when a step with `allowSend` asks the user to send. In
 the proofreading demo, sending requires a selected prompt and text after it.
 In both demos, Next highlights Send and Previous returns to the composer.
 Sending directly advances to the same waiting step. The conversation remains
-highlighted and interactive while it streams, including tool details and citations. The
+highlighted and interactive while it streams, including tool details and citations.
+When a step allows the reasoning panel, keep it above the tour overlay
+and let Escape close the panel without skipping the tour. The
 waiting card sits beside the messages, or above them when there is no room at
 the sides. The tour resumes on the complete answer (`chat-answer`) after any
 pending confirmation. The agent list stays scrollable while the tour waits
@@ -4038,6 +4040,11 @@ _(none yet)_
 **Status:** `Functional`
 
 Non-blocking right-side panel. `position: fixed`, slides in from the right via `transform: translateX(100%)` → `translateX(0)`. ESC key closes. `--drawer-width` CSS variable, default `480px`. Does not trap focus (main content stays interactive).
+
+Escape dismisses one layer at a time. An open Select or Tooltip handles the
+key on the body before it reaches the drawer on the document. The drawer
+handles the next Escape before the guided tour on the window, even when
+the user opened the drawer during the tour.
 
 Push layout supports opt-in drag-to-resize (`resizable` prop, 2026-07-22): a col-resize
 grip on the left edge, bounds 320–900px capped at 45vw, width persisted per

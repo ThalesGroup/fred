@@ -438,4 +438,22 @@ describe("Select search", () => {
     type("zzz");
     expect(document.querySelector('[role="status"]')?.textContent).toBe("Nothing");
   });
+
+  it("keeps Escape in the open menu after a click on the empty results drops focus", () => {
+    render(<Select size="small" options={options} search={search} onChange={vi.fn()} />);
+    act(() => trigger().click());
+    type("zzz");
+    act(() => searchField().blur());
+    expect(document.activeElement).toBe(document.body);
+    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+
+    const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    const reachedHost = vi.fn();
+    document.addEventListener("keydown", reachedHost);
+    act(() => document.body.dispatchEvent(escape));
+    document.removeEventListener("keydown", reachedHost);
+    expect(reachedHost).not.toHaveBeenCalled();
+    expect(trigger().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(trigger());
+  });
 });

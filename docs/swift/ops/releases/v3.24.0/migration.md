@@ -193,6 +193,14 @@ The npm packages are versioned independently. Platform upgrades do not install t
 
 See the source note for applicability, validation and rollback.
 
+## Dismiss lists and tooltips before closing a side panel
+
+Impact: **none** - [Source](https://github.com/ThalesGroup/fred/blob/code/v3.24.0/docs/swift/ops/migrations/side-panel-escape.md)
+
+Only the frontend handles these key presses. Stored data and tour progress remain compatible.
+
+See the source note for applicability, validation and rollback.
+
 ## Expose manual Weaver workflows in GitHub Actions
 
 Impact: **none** - [Source](https://github.com/ThalesGroup/fred/blob/code/v3.24.0/docs/swift/ops/migrations/weaver-manual-actions.md)

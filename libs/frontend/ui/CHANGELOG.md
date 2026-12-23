@@ -7,9 +7,10 @@ Changes: Add filters to PageHeader, search to Select and keyboard focus handoff 
 
 Breaking change from `0.1.1-alpha.0`: remove the `sticky` prop from `PageHeader`. To keep a header pinned, wrap it in a container with `position: sticky` and `top: 0` inside the scrolling element.
 
+Escape dismisses an open `Select` or `Tooltip` inside an `InlineDrawer`. Press Escape again to close the drawer.
+
 Known limitations in this alpha:
 
-- Pressing Escape inside an open `Select` or `Tooltip` can also close its parent `InlineDrawer`. Keep unsaved form state outside the drawer.
 - Hosted `DataTable` does not support row selection. Avoid `headerSelection`, `rowSelectionMode` and `rangeSelection` even though the types accept them. Column resize buttons use English labels.
 
 ## 0.1.1-alpha.0

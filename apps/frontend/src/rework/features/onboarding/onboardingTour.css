@@ -49,6 +49,7 @@
   display: none;
 }
 
+body:has([data-tour="chat-trace-reasoning-details"].driver-allowed-element) .fred-tour,
 body:has(:is([data-tour="chat-trace-details"], [data-tour="chat-source-details"]).driver-allowed-element)
   .fred-tour-chat-wait {
   visibility: hidden;
@@ -69,10 +70,28 @@ body:has(.fred-tour-chat-wait-docked) [data-tour-chat-stage] {
   outline-offset: -1px;
 }
 
+/* If driver.js falls back below the heading, leave space for the expanded activity controls. */
+body:has([data-tour="chat-trace-activity"].driver-active-element[data-expanded])
+  .fred-tour:has(.driver-popover-arrow-side-bottom) {
+  top: auto !important;
+  bottom: var(--spacing-m) !important;
+}
+
+/* The activity heading has the spotlight. Expanded rows sit outside it. */
+.driver-active [data-tour="chat-work-content"].driver-allowed-element {
+  position: relative;
+}
+
+/* The reasoning panel's copy hint is portaled to body. */
+body.driver-active:has([data-tour="chat-trace-reasoning-details"].driver-allowed-element) > [role="tooltip"] {
+  z-index: calc(var(--driver-allowed-z-index, 10001) + 1);
+}
+
 .driver-active
   :is(
     [data-tour="chat-prompt-preview"],
     [data-tour="chat-trace-details"],
+    [data-tour="chat-trace-reasoning-details"],
     [data-tour="chat-source-details"]
   ).driver-allowed-element {
   z-index: var(--driver-allowed-z-index, 10001);

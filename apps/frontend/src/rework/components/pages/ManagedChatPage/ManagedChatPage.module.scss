@@ -398,10 +398,16 @@
   z-index: 2;
 }
 
-/* Let the tutorial raise the open menu without raising the rest of the chat. */
+/* Let the tutorial raise the open menu or work steps without raising the rest of the chat. */
+.leftStack:has([data-tour="chat-work-content"]:global(.driver-allowed-element)),
 .leftStack:has([data-tour="chat-command-menu"]:global(.driver-allowed-element)),
 .inputOverlay:has([data-tour="chat-command-menu"]:global(.driver-allowed-element)) {
   z-index: auto;
+}
+
+.chatArea:has([data-tour="chat-work-content"]:global(.driver-allowed-element)) {
+  mask-image: none;
+  -webkit-mask-image: none;
 }
 
 .todoPanelSlot {

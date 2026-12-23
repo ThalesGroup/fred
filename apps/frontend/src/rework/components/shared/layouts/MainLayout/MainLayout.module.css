@@ -61,9 +61,13 @@
 
 /* The chat menu and inspection panels can be raised above the tour's page overlay. */
 .content:has(
-    :is([data-tour="chat-command-menu"], [data-tour="chat-prompt-preview"], [data-tour="chat-trace-details"]):global(
-        .driver-allowed-element
-      )
+    :is(
+        [data-tour="chat-command-menu"],
+        [data-tour="chat-work-content"],
+        [data-tour="chat-prompt-preview"],
+        [data-tour="chat-trace-details"],
+        [data-tour="chat-trace-reasoning-details"]
+      ):global(.driver-allowed-element)
   ) {
   isolation: auto;
 }

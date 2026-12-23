@@ -136,6 +136,10 @@ and their outcomes. **Hide restatements** shortens leading passages that
 repeat earlier sentences. Copying follows the displayed text. The original
 history stays intact.
 
+When the tour highlights the agent's activity, you can explore the reasoning
+panel and press **Escape** to close it without leaving the step. If a tooltip
+is visible, **Escape** dismisses the tooltip first.
+
 When a reply cites web pages, expand **Sources** just below the answer to
 open the links. Document sources appear next, followed by any generated files.
 

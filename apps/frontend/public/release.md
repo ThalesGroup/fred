@@ -12,6 +12,7 @@
 
   - See each tool above the progress update that followed it, even when its result arrives later (#4014)
   - Keep file and reasoning previews in the conversation where you opened them (#4014)
+  - Press Escape to dismiss a list or tooltip without closing the side panel or interrupting a guided tour (#4018)
 
 - **Deployment note**
 

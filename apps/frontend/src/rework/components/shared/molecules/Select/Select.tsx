@@ -169,25 +169,22 @@ export default function Select<T>({
     return () => document.removeEventListener("focusin", handler);
   }, [isOpen]);
 
-  // Close on Escape. The event is stopped here: an open menu is what Escape
-  // dismisses, and letting it travel on would also close whatever hosts the
-  // select — a Dialog listening on `window` cancels, taking the user's edits.
+  // Catch Escape from the trigger or portal before drawers on document and dialogs or tours on window.
   useEffect(() => {
     if (!isOpen) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (
-        !containerRef.current?.contains(document.activeElement) &&
-        !popoverRef.current?.contains(document.activeElement)
-      )
+      // Clicking an empty result can leave focus on body without closing the menu.
+      const focus = document.activeElement;
+      if (focus !== document.body && !containerRef.current?.contains(focus) && !popoverRef.current?.contains(focus))
         return;
       e.stopPropagation();
       setIsOpen(false);
-      if (search) triggerRef.current?.focus();
+      triggerRef.current?.focus();
     };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [isOpen, search]);
+    document.body.addEventListener("keydown", handler);
+    return () => document.body.removeEventListener("keydown", handler);
+  }, [isOpen]);
 
   const selectedOption = options.find((opt) => opt.value === value);
   const visible = search && query ? options.filter((opt) => fold(opt.label).includes(fold(query))) : options;
