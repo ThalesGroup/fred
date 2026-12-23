@@ -191,9 +191,11 @@ build tooling and input-list changes as described in the
 [npm release guide](../../../libs/frontend/RELEASE.md#stable-fred-releases).
 
 Apply the agreed versions to the selected workspace `package.json` files.
-Add one reviewed entry per version to each corresponding `CHANGELOG.md` and
-check the UI peer range against the planned design tokens. Keep compatible
-ranges. Run the lockfile refresh only when a member manifest changed.
+Review the public types, Node requirements and packaged README against the
+last published npm version, which can predate the previous Fred tag. Record
+consumer changes and migration steps in one reviewed `CHANGELOG.md` entry per
+version. Check the UI peer range against the planned design tokens and keep
+compatible ranges. Refresh the lockfile only when a member manifest changed.
 
 ```bash
 (cd libs/frontend && npm install --package-lock-only --ignore-scripts --no-audit --no-fund)

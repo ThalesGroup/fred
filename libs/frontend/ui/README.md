@@ -1,8 +1,7 @@
 # `@fred-oss/ui`
 
-This package is generated from FRED's canonical React components. The reviewed
-`@fred-oss/ui@0.1.0-alpha.4` candidate extends the published alpha.2 surface for
-hosted applications. Publication is a separate protected release step.
+This package is generated from FRED's canonical React components for hosted
+applications. See `package.json` for the version and supported Node.js range.
 
 The public root exports `Button`, `Icon`, `IconButton`, `Spinner`, `TextInput`,
 `Dialog`, `Select`, `Chip`, `Tooltip`, `Checkbox`, `TextArea`, `Switch`,
@@ -59,9 +58,9 @@ application adapters supply its existing translations. Pagination options use
 `StatusBadge` renders a label with `success`, `error`, `warning`, `info`, or
 `neutral` tone; use `Chip` for removable input tokens. `InlineDrawer` is a single
 overlay drawer with `open`, `onClose`, `title`, `closeLabel`, `width` and
-`headerActions`; nested drawers are not supported. It behaves like FRED's in-app
-overlay: opening it does not move keyboard focus and the page behind the backdrop
-stays focusable, so Escape also reaches a Dialog opened from that page.
+`headerActions`. A user-triggered opening moves focus into the drawer unless
+the user is typing. Closing it restores focus to the trigger when possible.
+Nested drawers are unsupported.
 `TextArea` is controlled: pass `value` and `onChange`, which its `maxLength`
 counter reads; it does not accept `id`. `ToastProvider` accepts `dismissLabel`.
 `useToast` exposes success,
@@ -92,9 +91,9 @@ Canonical ownership, package boundaries, and future work are described by the ex
 Sharp, custom SVG icons, domain-specific components, iframe SDK work, and
 adopter migrations are outside this extension milestone.
 
-The checked-in manifest names the `0.1.0-alpha.4` candidate, which is not yet
-published. Release candidates must still be compared with a complete, maintainer-confirmed contract as described in
-[../RELEASE.md](../RELEASE.md).
+When upgrading from `0.1.1-alpha.0`, remove `PageHeader`'s `sticky` prop.
+To pin the header, apply `position: sticky` and `top: 0` to a wrapper inside
+the scrolling element.
 
 Real-consumer interaction props: `DataTable<T>.onRowClick(row)` activates row
 background/cells by pointer while leaving embedded controls alone; give keyboard

@@ -3,7 +3,9 @@
 ## 0.1.1-alpha.1
 
 Review: approved
-Changes: Refresh the shared components, including InlineDrawer keyboard handling so Escape closes the topmost overlay first. The package now declares Node.js `>=24.21.0 <25`.
+Changes: Add filters to PageHeader, search to Select and keyboard focus handoff to InlineDrawer. The package now declares Node.js `>=24.21.0 <25`.
+
+Breaking change from `0.1.1-alpha.0`: remove the `sticky` prop from `PageHeader`. To keep a header pinned, wrap it in a container with `position: sticky` and `top: 0` inside the scrolling element.
 
 ## 0.1.1-alpha.0
 

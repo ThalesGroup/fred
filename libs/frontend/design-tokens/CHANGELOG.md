@@ -3,7 +3,7 @@
 ## 0.1.1-alpha.1
 
 Review: approved
-Changes: Expose the individual spectrum colors as CSS variables alongside the existing gradient stops. The package now declares Node.js `>=24.21.0 <25`.
+Changes: Add map and trace outcome colors and expose individual spectrum colors alongside the existing gradient stops. The package now declares Node.js `>=24.21.0 <25`.
 
 ## 0.1.1-alpha.0
 
