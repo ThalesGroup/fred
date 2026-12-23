@@ -153,3 +153,11 @@ describe("sourceRepositoryLabel", () => {
     expect(sourceRepositoryLabel("  ")).toBeUndefined();
   });
 });
+
+it("preserves a cited passage fragment and the filename needed for the native preview", () => {
+  const path = buildDocumentViewerPath(
+    { uid: "doc", file_name: "report.pdf", citation_url: "/documents/doc#page=12" },
+    "/fred",
+  );
+  expect(path).toBe("/fred/documents/doc?file=report.pdf#page=12");
+});

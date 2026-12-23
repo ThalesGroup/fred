@@ -168,7 +168,7 @@ it("keeps one filename card per cited chunk with full provenance", () => {
       ]}
     />,
   );
-  expect(html.match(/aria-label="very-long-report.PDF"/g)).toHaveLength(3);
+  expect(html.match(/title="very-long-report.PDF"/g)).toHaveLength(3);
   expect(html.match(/Research \/ Annual reports/g)).toHaveLength(2);
   expect(html).toContain("chatbot.sourceDetails.attachment");
   expect(html).not.toContain("Anonymous template");

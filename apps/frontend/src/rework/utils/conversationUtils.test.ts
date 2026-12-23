@@ -12,10 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { ChatMessage } from "../../slices/runtime/runtimeOpenApi";
 import type { VectorSearchHit } from "../../slices/runtime/runtimeOpenApi";
-import { hitToSource, chatMessagesToMessage, buildConversation, activeThread } from "./conversationUtils";
+import { turnSources, hitToSource, chatMessagesToMessage, buildConversation, activeThread } from "./conversationUtils";
+
+vi.mock("../../common/config", () => ({ getConfig: () => ({ frontend_basename: "/" }) }));
 
 // ── Factory ───────────────────────────────────────────────────────────────────
 
@@ -297,5 +299,25 @@ describe("activeThread", () => {
     const thread = activeThread(conv);
     expect(thread).toHaveLength(1);
     expect(thread[0].role).toBe("user");
+  });
+});
+
+describe("structured turn sources", () => {
+  it("keeps passage positions even for identical text and collapses only generic reads", () => {
+    const hits = [hit({ page: 1 }), hit({ page: 2 })];
+    const part = { type: "link", kind: "citation", document_uid: "doc-1", href: "/documents/doc-1", title: "Read" };
+    expect(turnSources(hits, [part, part]).map((source) => source.hit?.page)).toEqual([1, 2]);
+  });
+  it("does not turn model text, web citations or produced files into documentary sources", () => {
+    expect(
+      turnSources(
+        [],
+        [
+          { type: "text", text: "[Invented](/documents/doc)" },
+          { type: "link", kind: "citation", document_uid: "doc", href: "https://external.test/doc" },
+          { type: "link", kind: "download", document_uid: "doc", href: "/files/doc" },
+        ],
+      ),
+    ).toEqual([]);
   });
 });

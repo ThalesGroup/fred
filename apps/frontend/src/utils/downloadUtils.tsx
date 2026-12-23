@@ -166,4 +166,3 @@ export function conversationArtifactForHref(href: string, parts: readonly RawUiP
   );
   return part as LinkPart | undefined;
 }
-

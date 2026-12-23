@@ -27,17 +27,17 @@ async def test_admitted_corpus_is_reused_without_permission_refresh_but_publicat
     engine = MagicMock()
     scope = SearchScope(space_id=anchor, space_ids=admitted)
     resolver = AsyncMock(return_value=scope)
-    artifact = SimpleNamespace(prefix="published/", size=4, sha256="0" * 64)
+    artifact = SimpleNamespace(prefix="published/", size=4, sha256="0" * 64, file_name="handbook.md")
     publication = AsyncMock(side_effect=[artifact, artifact, None])
     authorization = MagicMock(side_effect=AssertionError("No per-read authority refresh"))
     app = SimpleNamespace(get_pg_async_engine=lambda: engine, get_authorization_client=authorization, get_published_artifact_reader=lambda: SimpleNamespace(read_bytes=lambda *_: b"text"))
     monkeypatch.setattr(markdown.ApplicationContext, "get_instance", lambda: app)
     monkeypatch.setattr(markdown, "resolve_scope", resolver)
     monkeypatch.setattr(markdown, "published_artifact", publication)
-    assert await markdown.published_markdown(PERSON, str(document), access) == "text"
+    assert await markdown.published_markdown(PERSON, str(document), access) == markdown.MarkdownResponse(content="text", file_name="handbook.md")
     # A subsequent denial from Control Plane must not be consulted within this turn.
     authorization.side_effect = HTTPException(403, "revoked")
-    assert await markdown.published_markdown(PERSON, str(document), access) == "text"
+    assert await markdown.published_markdown(PERSON, str(document), access) == markdown.MarkdownResponse(content="text", file_name="handbook.md")
     with pytest.raises(HTTPException) as error:
         await markdown.published_markdown(PERSON, str(document), access)
     assert error.value.status_code == 404

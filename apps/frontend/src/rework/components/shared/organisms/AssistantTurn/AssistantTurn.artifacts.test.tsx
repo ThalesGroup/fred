@@ -267,7 +267,8 @@ it.each(["stream", "history"] as const)(
     render(citation.href!, [citation], carrier, false, [source]);
     expect(container.querySelector('[aria-label="chatbot.artifactLinks.citationAria"]')).toBeNull();
     render(citation.href!, [citation], carrier);
-    expect(container.querySelector('[aria-label="chatbot.artifactLinks.citationAria"]')).not.toBeNull();
+    expect(container.querySelector('[data-tour="chat-sources"]')?.textContent).toContain("Document");
+    expect(container.querySelector('[aria-label="chatbot.artifactLinks.citationAria"]')).toBeNull();
   },
 );
 
@@ -357,4 +358,169 @@ it("does not borrow a previous turn's emitted links", () => {
   expect(prose).toHaveLength(2);
   expect(prose[0].querySelector("a")).not.toBeNull();
   expect(prose[1].querySelector("a")).toBeNull();
+});
+
+const handbook: LinkPart & { type: "link" } = {
+  type: "link",
+  kind: "citation",
+  document_uid: documentId,
+  href: `/documents/${documentId}`,
+  file_name: "handbook.md",
+  title: "Handbook",
+};
+const checklist: LinkPart & { type: "link" } = {
+  ...handbook,
+  document_uid: "44444444-4444-4444-8444-444444444444",
+  href: "/documents/44444444-4444-4444-8444-444444444444",
+  file_name: "checklist.md",
+};
+const sourcePanel = () => container.querySelector('[data-tour="chat-sources"]')!;
+const sourceCards = () => sourcePanel().querySelectorAll<HTMLElement>('[role="button"]');
+
+it("converges tool streaming, final and reloaded references without Markdown or duplicate cards", async () => {
+  const base = { session_id: "session", exchange_id: "turn", timestamp: "2026-12-23T00:00:00Z" };
+  const tool = {
+    ...base,
+    rank: 0,
+    role: "tool",
+    channel: "tool_result",
+    parts: [{ type: "tool_result", call_id: "read", content: "partial text" }, handbook, checklist, handbook],
+  };
+  const final = {
+    ...base,
+    rank: 1,
+    role: "assistant",
+    channel: "final",
+    parts: [{ type: "text", text: "Answer without Markdown references" }],
+    metadata: { ui_parts: [handbook, checklist] },
+  };
+  for (const [messages, streaming] of [
+    [[tool], true],
+    [[tool, final], false],
+    [[final], false],
+  ] as const) {
+    const [turn] = toThreadMessages(JSON.parse(JSON.stringify(messages)), streaming);
+    act(() => root.render(<AssistantTurn {...turn} />));
+    expect(sourceCards()).toHaveLength(2);
+    expect(sourcePanel().textContent).toContain("(2)");
+    expect(sourcePanel().textContent).toContain("handbook.md");
+    expect(sourcePanel().textContent).not.toContain("%");
+    await click(sourceCards()[0]);
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).not.toContain("chatbot.sourceDetails.extract");
+    expect(dialog.textContent).not.toContain("chatbot.sourceDetails.page");
+    expect(dialog.querySelector("a")?.getAttribute("href")).toBe(`/fred/documents/${documentId}`);
+    await click(dialog.querySelector('button[aria-label="common.close"]')!);
+  }
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("keeps distinct RAG passages and citation indices when direct reads are also present", async () => {
+  const hits = [1, 2].map((page) => ({
+    uid: documentId,
+    title: "Handbook",
+    file_name: "handbook.md",
+    content: `Passage ${page}`,
+    page,
+    section: `Section ${page}`,
+    score: 0.8,
+  }));
+  act(() =>
+    root.render(
+      <AssistantTurn
+        text="Evidence [2]"
+        traceMessages={[]}
+        sources={hits}
+        uiParts={[handbook, handbook, checklist]}
+        isStreaming={false}
+      />,
+    ),
+  );
+  expect(sourceCards()).toHaveLength(3);
+  expect(sourcePanel().textContent).toContain("(3)");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const badge = container.querySelector<HTMLElement>('[data-copyable-content] [role="button"]')!;
+    await click(badge);
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Passage 2");
+    expect(dialog.textContent).toContain("Section 2");
+    await click(dialog.querySelector('button[aria-label="common.close"]')!);
+  }
+});
+
+it("keeps a selected direct source coherent when search results arrive during streaming", async () => {
+  const props = { text: "Reading", traceMessages: [], uiParts: [handbook, checklist], isStreaming: true };
+  act(() => root.render(<AssistantTurn {...props} sources={[]} />));
+  await click(sourceCards()[1]);
+  const hit = { uid: documentId, title: "Handbook", content: "A passage", score: 0.8 };
+  act(() => root.render(<AssistantTurn {...props} sources={[hit, { ...hit, content: "Another passage" }]} />));
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("[3]");
+  expect(dialog.querySelector("h2")?.textContent).toBe("checklist.md");
+});
+
+it("keeps document cards inert in read-only replay and unavailable RAG references inert in details", async () => {
+  act(() =>
+    root.render(
+      <AssistantTurn
+        text={`[Invented](/documents/other)`}
+        traceMessages={[]}
+        sources={[]}
+        uiParts={[handbook]}
+        isStreaming={false}
+        localLinksAsText
+      />,
+    ),
+  );
+  expect(sourcePanel().textContent).toContain("handbook.md");
+  expect(sourceCards()).toHaveLength(0);
+  expect(container.querySelector("a")).toBeNull();
+  expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+  act(() =>
+    root.render(
+      <AssistantTurn
+        text="Historical answer"
+        traceMessages={[]}
+        sources={[{ uid: documentId, title: "Missing", content: "Historical excerpt", score: 0.8, unavailable: true }]}
+        uiParts={[handbook]}
+        isStreaming={false}
+      />,
+    ),
+  );
+  expect(sourceCards()).toHaveLength(1);
+  await click(sourceCards()[0]);
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("chatbot.sourceDetails.unavailable");
+  expect(dialog.querySelector("a")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it("opens an attachment from Sources through the authenticated download mechanism", async () => {
+  const attachment = {
+    ...artifact,
+    type: "link" as const,
+    href: path.replace("/files/", "/attachments/"),
+    file_name: "Input.pdf",
+  };
+  act(() =>
+    root.render(
+      <AssistantTurn
+        text="Read the input"
+        traceMessages={[]}
+        sources={[]}
+        uiParts={[attachment]}
+        isStreaming={false}
+      />,
+    ),
+  );
+  expect(sourceCards()).toHaveLength(1);
+  await click(sourceCards()[0]);
+  const dialog = document.body.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("chatbot.sourceDetails.attachment");
+  expect(dialog.querySelector('a[href*="/documents/"]')).toBeNull();
+  await click(dialog.querySelector('button[aria-label="chatbot.artifactLinks.downloadAria"]')!);
+  expect(fetchMock).toHaveBeenCalledWith(new URL(attachment.href, window.location.href).href, {
+    headers: { Authorization: "Bearer fred-test-token" },
+    redirect: "error",
+  });
 });

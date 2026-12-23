@@ -76,7 +76,7 @@ _CANDIDATE_DOCUMENTS = text(
 _PUBLISHED_ARTIFACT = text(
     # _DOCUMENT_FACTS is a fixed column list; document_id and path are bound
     # parameters passed separately to execute(), never interpolated into SQL.
-    "SELECT " + _DOCUMENT_FACTS + ", a.prefix, a.size, a.sha256"  # nosec B608
+    "SELECT " + _DOCUMENT_FACTS + ", d.name, a.prefix, a.size, a.sha256"  # nosec B608
     " FROM cp_read.document_visibility d"
     " JOIN cp_read.published_artifact a ON a.document_id = d.document_id AND a.path = :path"
     " WHERE d.document_id = :document_id"
@@ -96,6 +96,7 @@ class PublishedArtifact:
     prefix: str
     size: int
     sha256: str
+    file_name: str | None = None
 
 
 class SpaceNotFoundError(LookupError):
@@ -413,7 +414,10 @@ async def published_artifact(
     if row is None or not is_visible_document(scope, row):
         return None
     return PublishedArtifact(
-        prefix=row["prefix"], size=row["size"], sha256=row["sha256"]
+        prefix=row["prefix"],
+        size=row["size"],
+        sha256=row["sha256"],
+        file_name=row["name"],
     )
 
 

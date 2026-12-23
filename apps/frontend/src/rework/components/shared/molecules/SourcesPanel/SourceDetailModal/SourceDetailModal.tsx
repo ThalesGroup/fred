@@ -48,7 +48,13 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
   const fileName = hit?.file_name ?? reference?.file_name;
   const title = source.title || t("chatbot.sourceDetails.title");
   const { folderPaths, repository } = hit ? getSourceProvenance(hit) : { folderPaths: [], repository: undefined };
-  const href = reference ? source.url : hit && !hit.unavailable && hit.uid !== "Unknown" ? buildDocumentViewerPath(hit) : undefined;
+  const href = hit?.unavailable
+    ? undefined
+    : reference
+      ? source.url
+      : hit && hit.uid !== "Unknown"
+        ? buildDocumentViewerPath(hit)
+        : undefined;
   const score = typeof source.score === "number" ? Math.round(source.score * 100) : null;
   const originRef = useRef<HTMLSpanElement>(null);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
@@ -128,13 +134,14 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
               )}
 
               {hit?.unavailable && <p>{t("chatbot.sourceDetails.unavailable")}</p>}
-              {href && (reference?.kind === "download" ? (
-                <ArtifactLinkChip link={reference} />
-              ) : (
-                <a className={styles.openDocLink} href={href} target="_blank" rel="opener">
-                  {t("chatbot.sourceDetails.openDocument")} ↗
-                </a>
-              ))}
+              {href &&
+                (reference?.kind === "download" ? (
+                  <ArtifactLinkChip link={reference} />
+                ) : (
+                  <a className={styles.openDocLink} href={href} target="_blank" rel="opener">
+                    {t("chatbot.sourceDetails.openDocument")} ↗
+                  </a>
+                ))}
             </div>
           </div>
         </Portal>

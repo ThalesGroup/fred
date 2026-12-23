@@ -52,7 +52,7 @@ class ExtractService:
 
     async def extract_document(self, user: AssertedUser, document_uid: str, request: ExtractDocumentRequest, context: DocumentAccessContext) -> ExtractDocumentResponse:
         started = time.monotonic()
-        text = await published_markdown(user, document_uid, context)
+        text = (await published_markdown(user, document_uid, context)).content
         extractor = await self._build_extractor(context)
         result = await extractor.extract(text=text, instruction=request.instruction)
         logger.info(

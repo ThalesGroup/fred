@@ -14,6 +14,7 @@
 
 import { useTranslation } from "react-i18next";
 import type { Source } from "@rework/types/conversation";
+import { RestrictedBadge } from "@shared/atoms/RestrictedBadge/RestrictedBadge";
 import { FilenameLabel } from "@shared/atoms/FilenameLabel/FilenameLabel";
 import { hasSourceText } from "@rework/utils/conversationUtils";
 import styles from "./SourceCard.module.css";
@@ -45,6 +46,7 @@ export function SourceCard({ source, index, active = false, onSelect }: SourceCa
         <span className={styles.title} title={title}>
           {source.isFileName ? <FilenameLabel name={title} /> : title}
         </span>
+        {source.restricted && <RestrictedBadge />}
         {score !== null && <span className={styles.score}>{score}%</span>}
       </div>
       {origin && <p className={styles.origin}>{origin}</p>}

@@ -79,7 +79,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   localLinksAsText = false,
 }: AssistantTurnProps) {
   const { t } = useTranslation();
-  const [activeSourceIndex, setActiveSourceIndex] = useState<number | null>(null);
+  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const { copied, confirmCopied } = useCopyConfirmation();
   const contentRef = useRef<HTMLDivElement>(null);
 
@@ -127,7 +127,8 @@ export const AssistantTurn = memo(function AssistantTurn({
     [copied, copyAction, t, onFork, forkExchangeId, forkBusy],
   );
 
-  const hasContent = traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || uiSources.length > 0 || isStreaming;
+  const hasContent =
+    traceMessages.length > 0 || text.length > 0 || uiParts.length > 0 || uiSources.length > 0 || isStreaming;
   if (!hasContent) return null;
 
   return (
@@ -160,12 +161,21 @@ export const AssistantTurn = memo(function AssistantTurn({
         uiParts={artifactParts}
         sources={sources}
         localLinksAsText={localLinksAsText}
-        onSourceClick={!localLinksAsText && uiSources.length > 0 ? setActiveSourceIndex : undefined}
+        onSourceClick={
+          !localLinksAsText && uiSources.length > 0
+            ? (index) => setSelectedSourceId(uiSources[index - 1]?.id ?? null)
+            : undefined
+        }
       />
 
       {uiSources.length > 0 && (
         <div data-tour={TOUR_ANCHORS.chatSources}>
-          <SourcesPanel sources={uiSources} activeIndex={activeSourceIndex} readOnly={localLinksAsText} />
+          <SourcesPanel
+            sources={uiSources}
+            selectedId={selectedSourceId}
+            onSelect={setSelectedSourceId}
+            readOnly={localLinksAsText}
+          />
         </div>
       )}
 
@@ -183,7 +193,6 @@ export const AssistantTurn = memo(function AssistantTurn({
           )}
         </div>
       )}
-
     </div>
   );
 });

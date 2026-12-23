@@ -75,6 +75,11 @@ def _filename_from_content_disposition(header: Optional[str], fallback: str) -> 
     return fallback
 
 
+class MarkdownDocumentResult(BaseModel):
+    content: str
+    file_name: str | None = None
+
+
 class SummarizeDocumentResult(BaseModel):
     document_uid: str
     summary: str
@@ -208,12 +213,12 @@ class KfDocumentClient(KfBaseClient):
         *,
         document_uid: str,
         document_context: DocumentAccessContext,
-    ) -> str:
+    ) -> MarkdownDocumentResult:
         """Fetch a document's FULL parsed markdown (``output.md``) by uid.
 
         Wire format (matches controller):
           GET /documents/{document_uid}/markdown
-          -> {"content": "<full markdown text>"}
+          -> {"content": "<full markdown text>", "file_name": "<document name>"}
 
         Returns the whole document verbatim; the adapter owns pagination (this
         client stays wire-format only). Knowledge Flow checks the space permission
@@ -226,10 +231,7 @@ class KfDocumentClient(KfBaseClient):
             headers={DOCUMENT_CONTEXT_HEADER: document_context.model_dump_json()},
         )
         r.raise_for_status()
-        data = r.json()
-        if isinstance(data, dict):
-            return str(data.get("content", ""))
-        return str(data)
+        return MarkdownDocumentResult.model_validate(r.json())
 
     async def tree(
         self,

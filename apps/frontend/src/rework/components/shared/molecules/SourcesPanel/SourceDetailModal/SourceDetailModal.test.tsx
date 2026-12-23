@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import fr from "../../../../../../locales/fr/translation.json";
+import { hitToSource } from "@rework/utils/conversationUtils";
 import { SourceDetailModal } from "./SourceDetailModal";
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 vi.mock("react-i18next", () => ({
@@ -29,7 +30,7 @@ it("localizes source metadata and actions without displaying a managed repositor
     mime_type: "text/markdown",
   };
   root = createRoot(container);
-  await act(async () => root.render(<SourceDetailModal source={source} index={1} onClose={vi.fn()} />));
+  await act(async () => root.render(<SourceDetailModal source={hitToSource(source, 0)} index={1} onClose={vi.fn()} />));
   const dialog = document.body.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("Fichier");
   expect(dialog.textContent).toContain("Extrait");
@@ -51,7 +52,7 @@ it("keeps the historical excerpt without offering to open an unavailable file", 
     unavailable: true,
   };
   root = createRoot(container);
-  await act(async () => root.render(<SourceDetailModal source={source} index={1} onClose={vi.fn()} />));
+  await act(async () => root.render(<SourceDetailModal source={hitToSource(source, 0)} index={1} onClose={vi.fn()} />));
   const dialog = document.body.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("The original excerpt");
   expect(dialog.textContent).toContain("12");
@@ -64,18 +65,21 @@ it("shows the uploaded filename, meaningful embedded title and every full folder
   await act(async () =>
     root.render(
       <SourceDetailModal
-        source={{
-          uid: "doc",
-          title: "A useful embedded title",
-          file_name: "a-very-long-original-filename.PDF",
-          score: 0.8,
-          content: " ",
-          folder_path: "Research / Reports / 2026",
-          tag_full_paths: ["Research / Reports / 2026", "Shared / Annual reports", " "],
-          repository: "manual",
-          author: " ",
-          language: " ",
-        }}
+        source={hitToSource(
+          {
+            uid: "doc",
+            title: "A useful embedded title",
+            file_name: "a-very-long-original-filename.PDF",
+            score: 0.8,
+            content: " ",
+            folder_path: "Research / Reports / 2026",
+            tag_full_paths: ["Research / Reports / 2026", "Shared / Annual reports", " "],
+            repository: "manual",
+            author: " ",
+            language: " ",
+          },
+          0,
+        )}
         index={1}
         onClose={vi.fn()}
       />,
@@ -97,15 +101,18 @@ it.each([false, true])("labels only explicit attachments: %s", async (isAttachme
   await act(async () =>
     root.render(
       <SourceDetailModal
-        source={{
-          uid: "doc",
-          title: "report",
-          file_name: "report.pdf",
-          content: "body",
-          score: 0.8,
-          file_path: "fast_ingest",
-          is_attachment: isAttachment,
-        }}
+        source={hitToSource(
+          {
+            uid: "doc",
+            title: "report",
+            file_name: "report.pdf",
+            content: "body",
+            score: 0.8,
+            file_path: "fast_ingest",
+            is_attachment: isAttachment,
+          },
+          0,
+        )}
         index={1}
         onClose={vi.fn()}
       />,

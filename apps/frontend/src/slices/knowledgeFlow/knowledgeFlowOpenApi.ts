@@ -447,6 +447,8 @@ export type SearchRequest = {
 export type MarkdownResponse = {
   /** Full UTF-8 text of the authorized published output.md artifact; no pagination or response-size limit is imposed here. */
   content: string;
+  /** Current authorized document filename. */
+  file_name?: string | null;
 };
 export type SummarizeDocumentResponse = {
   document_uid: string;

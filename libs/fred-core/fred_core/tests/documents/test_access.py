@@ -175,13 +175,17 @@ async def test_no_valid_document_reads_nothing() -> None:
 @pytest.mark.parametrize("space_id", [ORG, TEAM])
 async def test_published_artifact_uses_one_query(space_id: UUID) -> None:
     row = document(
-        space_id=space_id, prefix="org/doc/output/generation/", size=42, sha256="a" * 64
+        space_id=space_id,
+        prefix="org/doc/output/generation/",
+        size=42,
+        sha256="a" * 64,
+        name="current.pdf",
     )
     conn = MagicMock(spec=AsyncConnection)
     conn.execute = AsyncMock(return_value=MagicMock())
     conn.execute.return_value.mappings.return_value.first.return_value = row
     artifact = await published_artifact(conn, SCOPE, row["id"], "output.md")
-    assert artifact == PublishedArtifact(row["prefix"], 42, "a" * 64)
+    assert artifact == PublishedArtifact(row["prefix"], 42, "a" * 64, "current.pdf")
     conn.execute.assert_awaited_once()
     _, params = conn.execute.call_args.args
     assert params == {"document_id": row["id"], "path": "output.md"}
@@ -441,7 +445,9 @@ async def test_markdown_rechecks_attachment_conversation_after_scope_resolution(
     conn.execute.return_value.mappings.return_value.first.return_value = row
     result = await published_artifact(conn, scope, row["id"], "output.md")
     assert result == (
-        None if retired else PublishedArtifact("published/current/", 42, "a" * 64)
+        None
+        if retired
+        else PublishedArtifact("published/current/", 42, "a" * 64, row["name"])
     )
 
 
