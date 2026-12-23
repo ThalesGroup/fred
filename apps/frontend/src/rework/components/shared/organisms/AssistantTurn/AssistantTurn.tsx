@@ -50,6 +50,7 @@ import { isTraceTurnOpen, splitAssistantActivity } from "@rework/utils/activityS
 
 export interface AssistantWorkDisclosure {
   hasWork: boolean;
+  exchangeOpen: boolean;
   keepReasoningPreview?: boolean;
   foldable: boolean;
   collapsed: boolean;
@@ -390,25 +391,16 @@ export const AssistantTurn = memo(function AssistantTurn({
                   {activityCards
                     ?.slice(firstCardIndex, nextCardIndex)
                     .map((card) => <Fragment key={card.id}>{card.content}</Fragment>)}
-                  {section.progressAfter && (
-                    <AssistantMessage
-                      text={textOf(section.progressAfter)}
-                      isStreaming={false}
-                      searchMatch={section.progressAfter.rank === searchMatchProgressRank}
-                      onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
-                      hiddenCitations={inheritedResources?.hiddenCitations}
-                      omitResource={inheritedResources?.omitResource}
-                    />
-                  )}
                   {(section.messages.length > 0 || running) && (
                     <ThoughtTrace
                       messages={section.messages}
                       done={!running}
                       activityMode
                       turnOpen={turnOpen}
+                      exchangeOpen={workDisclosure?.exchangeOpen}
                       keepReasoningPreview={lastSection && workDisclosure?.keepReasoningPreview}
                       replyTextVisible={running && text.trim().length > 0}
-                      preparingContent={running && !waitingAfterText ? preparingContent : undefined}
+                      preparingContent={running ? preparingContent : undefined}
                       showInitialSkillPins={index === 0}
                       showActivityTourAnchor={false}
                       getDocumentReadSteps={getDocumentReadSteps}
@@ -420,6 +412,16 @@ export const AssistantTurn = memo(function AssistantTurn({
                           ? searchMatchCall
                           : undefined
                       }
+                    />
+                  )}
+                  {section.progressAfter && (
+                    <AssistantMessage
+                      text={textOf(section.progressAfter)}
+                      isStreaming={false}
+                      searchMatch={section.progressAfter.rank === searchMatchProgressRank}
+                      onSourceClick={uiSources.length > 0 ? setActiveSourceIndex : undefined}
+                      hiddenCitations={inheritedResources?.hiddenCitations}
+                      omitResource={inheritedResources?.omitResource}
                     />
                   )}
                 </Fragment>

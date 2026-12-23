@@ -165,11 +165,13 @@ Hint text: `"Les agents Fred peuvent faire des erreurs · Shift+Entrée pour sau
 
 Progressive-disclosure component that renders the agent's internal reasoning
 and tool usage. Each activity in an `AssistantTurn` has a compact disclosure
-for calls. Its first row opens the activity's recorded reasoning when available.
+for calls. After completion, its first row opens the activity's recorded
+reasoning when available. Expanded calls share the active header's icon and
+label columns. They stay in place when the header switches to a summary.
 Confirmed assistant progress messages divide the turn into activity sections.
 These messages convey user-relevant findings, explain decisions and acknowledge
-clarifications during ongoing work. Each confirmed message appears above the
-activity it closes. Each section starts collapsed, retains its own disclosure choice and shows its
+clarifications during ongoing work. Each confirmed message follows the
+activity it closes and precedes any new calls. Each section starts collapsed, retains its own disclosure choice and shows its
 short action summary once the section closes and its calls settle. When the
 exchange has a confirmed final reply and is no longer running, each user
 message followed by work gets an independent **Work steps** disclosure.
@@ -187,7 +189,7 @@ shows its current status:
 
 | State | Label |
 | --- | --- |
-| Before a tool starts | Thinking... |
+| Before a tool starts | Thinking... at the message margin |
 | Provisional text unchanged for 1.5 seconds, no active tool | Thinking... below the paragraph |
 | Content generation announced in the stream | Pencil and format, e.g. Preparing Excel content, until the real tool starts |
 | Tool running | Most recently started tool that is still running |
@@ -195,6 +197,10 @@ shows its current status:
 | Calls settled, reply streaming | Latest tool name, static |
 | Approval pause | Awaiting confirmation |
 | Finished | Compact action title |
+
+An expanded activity repeats the preparation label and pencil after its
+calls. This temporary, non-interactive row shares the header's wave timing.
+It disappears when the status clears and never becomes a trace entry.
 
 ### 1.2 Entry Model
 
@@ -222,8 +228,8 @@ rows in the full reasoning panel.
 ### 1.3 Call details
 
 Chat activity titles and tool rows omit call counts and execution times.
-**Work steps** uses `--on-secondary-container` and completed tool summaries
-use `--primary`. Chevrons, status text and individual completed calls keep
+**Work steps** and completed tool summaries both use `--on-secondary-container`.
+Chevrons, status text and individual completed calls keep
 their neutral colours.
 Selecting a call opens its details, including the recorded latency when
 available. Administrative replay retains its duration summary and call count.
@@ -258,8 +264,12 @@ activity label as a single update even when the visible text is truncated.
 The active or paused section shows up to three lines from the start of its
 latest readable reasoning, including before the first tool and after progress.
 The preview stays below the activity whether its calls are open or closed.
-Selecting the preview opens the right-hand panel for that activity. The preview
-disappears while its reasoning is open. If any tool ran in the exchange,
+A single wave crosses the three lines together while that block streams.
+It stops on completion or confirmation and respects reduced motion and forced colors.
+Selecting the preview opens the right-hand panel for that activity. This is
+the only reasoning control during the exchange, including across progress
+messages and queued clarifications. The preview disappears while its reasoning
+is open. If any tool ran in the exchange,
 including before a clarification, the preview disappears on completion.
 The panel interleaves reasoning blocks with compact call rows in message
 order. The activity's completed title is computed from its recorded calls in
@@ -376,8 +386,8 @@ Container organism that groups all output for one assistant exchange.
 ### 4.2 Vertical stack
 
 The assistant turn fills the centered conversation lane. Confirmed progress
-prose precedes the activity it closes, followed by any subsequent activities
-before the final answer and source cards. The conversation lane
+prose follows the activity it closes. Later activities appear below that
+message, before the final answer and source cards. The conversation lane
 owns its maximum width and reflows when a push panel opens.
 
 ### 4.3 Activity partition
@@ -385,8 +395,8 @@ owns its maximum width and reflows when a push panel opens.
 `AssistantTurn` partitions its raw trace messages at completed progress
 blocks. Each `ThoughtTrace` receives the ordered activity for its section, with
 late results attached to their original calls and document-reading context
-shared across the turn. Confirmed progress text uses `AssistantMessage` above
-the corresponding activity. Saved confirmation cards retain their order
+shared across the turn. Confirmed progress text uses `AssistantMessage` after
+the activity it closes, in the same position as its provisional text. Saved confirmation cards retain their order
 relative to the progress messages. The final `AssistantMessage` receives the answer text and streaming
 state, and owns the existing answer actions. Search selects progress by its
 original history rank.

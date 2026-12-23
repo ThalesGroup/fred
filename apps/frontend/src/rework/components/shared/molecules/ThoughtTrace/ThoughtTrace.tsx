@@ -61,6 +61,7 @@ interface ThoughtTraceProps {
   /** The managed chat presents tools in a flat list, with reasoning in its side panel. */
   activityMode?: boolean;
   turnOpen?: boolean;
+  exchangeOpen?: boolean;
   keepReasoningPreview?: boolean;
   replyTextVisible?: boolean;
   preparingContent?: ContentPreparation;
@@ -96,6 +97,7 @@ export function ThoughtTrace({
   partialHistory = false,
   activityMode = false,
   turnOpen,
+  exchangeOpen,
   keepReasoningPreview = false,
   replyTextVisible = false,
   preparingContent,
@@ -139,18 +141,22 @@ export function ThoughtTrace({
   const running = replaySummary?.running ?? (!done || hasRunningCalls);
   const showLiveActivity = activityMode && activeTurn && running && !awaitingConfirmation;
   const preparing = showLiveActivity && !hasRunningCalls && !pendingToolCallIds?.length ? preparingContent : undefined;
-  const liveRun = showLiveActivity && !preparing ? toolRuns?.header : undefined;
+  const liveRun = showLiveActivity && (!preparing || replyTextVisible) ? toolRuns?.header : undefined;
   const animateActivity =
     showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
+  const preparationLabel = useMemo(() => {
+    if (!preparing) return;
+    if (preparing.format === "diagram") return t("rework.chatTrace.preparingDiagram");
+    return preparing.format
+      ? t("rework.chatTrace.preparingFormat", { format: preparing.format })
+      : t("rework.chatTrace.preparingContent");
+  }, [preparing, t]);
+  // When prose follows the tools, ReplyWaitStatus already announces the phase below it.
+  const headerPreparation = !replyTextVisible && preparationLabel;
   const label = useMemo(() => {
     if (awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
-    if (preparing) {
-      if (preparing.format === "diagram") return t("rework.chatTrace.preparingDiagram");
-      return preparing.format
-        ? t("rework.chatTrace.preparingFormat", { format: preparing.format })
-        : t("rework.chatTrace.preparingContent");
-    }
+    if (headerPreparation) return headerPreparation;
     if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
     if (running && !replyTextVisible) return t("rework.chatTrace.thinking");
     if (replaySummary) return formatReplayMetrics(replaySummary, t) || t("rework.chatTrace.details");
@@ -158,7 +164,7 @@ export function ThoughtTrace({
   }, [
     awaitingConfirmation,
     replaySummary,
-    preparing,
+    headerPreparation,
     liveRun,
     running,
     replyTextVisible,
@@ -176,10 +182,8 @@ export function ThoughtTrace({
   const expanded = alwaysExpanded || userExpanded;
   const reasoningOnly = firstReasoning && activityEntries.length === 0;
   // Late parallel results can animate an earlier activity. Only the current one owns the preview.
-  const showReasoningPreview =
-    activityMode &&
-    (!done || awaitingConfirmation || (keepReasoningPreview && reasoningOnly)) &&
-    !(reasoningScope && entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey));
+  const panelOpen = reasoningScope && entries.some((entry) => traceEntryKey(entry) === reasoningScope.entryKey);
+  const showReasoningPreview = activityMode && (!done || awaitingConfirmation || keepReasoningPreview) && !panelOpen;
   const latestReasoning = useMemo(
     () => (showReasoningPreview ? latestReasoningPreview(entries, initialSkillCount) : undefined),
     [entries, initialSkillCount, showReasoningPreview],
@@ -198,7 +202,7 @@ export function ThoughtTrace({
   const standalonePreparation = preparing && !canExpand;
   const rememberFocus = useTraceRowFocusReturn(disclosureId, reasoningId);
   const trackPreviewFocus = useCallback(
-    (row: HTMLButtonElement | null) => {
+    (row: HTMLElement | null) => {
       if (row) return () => rememberFocus(row);
     },
     [rememberFocus],
@@ -239,32 +243,34 @@ export function ThoughtTrace({
     );
   };
 
-  const liveRunId = liveRun ? toolCallId(liveRun.firstCall) : undefined;
-  const liveIcon = liveRun ? (
-    <ToolTraceIcon entry={{ kind: "combo", call: liveRun.call }} />
-  ) : (
-    <ToolActionIcon type="edit" />
-  );
-  const summaryMotion = { label, runStartedAt: liveRun?.firstCall.timestamp, depth: 0 as const };
   const completedTools =
     activityMode &&
     !running &&
     !awaitingConfirmation &&
     activityEntries.some((entry) => entry.kind === "combo" || skillLoadOf(entry.message));
-  const summaryText =
-    liveRun || preparing ? (
-      <span key={liveRunId ?? label} className={styles.liveTool} data-tool-run-id={liveRunId}>
+  const renderLiveTool = (text: string, depth: 0 | 1, run?: typeof liveRun) => {
+    const liveRunId = run ? toolCallId(run.firstCall) : undefined;
+    const liveIcon = run ? <ToolTraceIcon entry={{ kind: "combo", call: run.call }} /> : <ToolActionIcon type="edit" />;
+    const motion = { label: text, runStartedAt: run?.firstCall.timestamp ?? preparing?.startedAt, depth };
+    const animate = !run || animateActivity;
+    return (
+      <span key={liveRunId ?? text} className={styles.liveTool} data-tool-run-id={liveRunId}>
         <span className={standalonePreparation ? styles.leadingIcon : styles.toolIcon}>
-          {animateActivity ? <ToolActivityIcon {...summaryMotion}>{liveIcon}</ToolActivityIcon> : liveIcon}
+          {animate ? <ToolActivityIcon {...motion}>{liveIcon}</ToolActivityIcon> : liveIcon}
         </span>
-        {animateActivity ? (
-          <ToolActivityLabel className={styles.summary} {...summaryMotion} />
+        {animate ? (
+          <ToolActivityLabel className={styles.summary} {...motion} />
         ) : (
           <span className={styles.summary} aria-hidden="true">
-            {label}
+            {text}
           </span>
         )}
       </span>
+    );
+  };
+  const summaryText =
+    liveRun || headerPreparation ? (
+      renderLiveTool(label, 0, liveRun)
     ) : animateActivity ? (
       <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />
     ) : (
@@ -277,16 +283,16 @@ export function ThoughtTrace({
     );
   const headerContent = (
     <>
-      {(canExpand || (activityMode && !alwaysExpanded && !preparing)) && (
+      {canExpand && (
         <span className={styles.leadingIcon} aria-hidden="true">
-          {canExpand && <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />}
+          <Icon category="outlined" type={expanded ? "expand_less" : "expand_more"} />
         </span>
       )}
       {summaryText}
     </>
   );
   const reasoningLabel = t("rework.chatTrace.openActivityReasoning");
-  const reasoningAction = firstReasoning && (
+  const reasoningAction = !(exchangeOpen ?? activeTurn) && firstReasoning && (
     <button
       ref={trackPreviewFocus}
       id={reasoningOnly ? disclosureId : reasoningId}
@@ -301,6 +307,8 @@ export function ThoughtTrace({
       {reasoningLabel}
     </button>
   );
+
+  const detailStyle = canExpand && activityMode ? styles.details : "";
 
   return (
     <div
@@ -347,9 +355,21 @@ export function ThoughtTrace({
           {label}
         </span>
       )}
+      {/* The drawer needs the preview's focus target even when reply text has replaced the status. */}
+      {reasoningOnly && panelOpen && !reasoningAction && (
+        <span
+          ref={trackPreviewFocus}
+          id={disclosureId}
+          data-focus-return-id={disclosureId}
+          tabIndex={-1}
+          className={styles.visuallyHidden}
+        >
+          {t("chatbot.fullReasoning.activityTitle")}
+        </span>
+      )}
       {reasoningOnly && !latestReasoning && reasoningAction}
       {activityEntries.length > 0 && (
-        <div id={detailsId} className={styles.body} hidden={!expanded}>
+        <div id={detailsId} className={`${styles.body} ${detailStyle}`} hidden={!expanded}>
           {expanded && reasoningAction}
           {activityMode
             ? expanded && activityEntries.map((entry) => renderEntry(entry))
@@ -366,6 +386,11 @@ export function ThoughtTrace({
                   renderEntry(entry, index)
                 ),
               )}
+          {expanded && preparationLabel && (
+            <div className={styles.preparationRow} aria-hidden="true">
+              {renderLiveTool(preparationLabel, 1)}
+            </div>
+          )}
         </div>
       )}
       {latestReasoning && (
@@ -375,9 +400,9 @@ export function ThoughtTrace({
           entry={latestReasoning.entry}
           text={latestReasoning.reasoningText ?? ""}
           restated={false}
-          focusReturnId={reasoningOnly || !expanded ? disclosureId : reasoningId}
+          focusReturnId={disclosureId}
           selected={traceEntryKey(latestReasoning.entry) === selectedEntryKey}
-          preview
+          preview={!done && !pendingToolCallIds?.length && !replyTextVisible ? "live" : "static"}
         />
       )}
     </div>

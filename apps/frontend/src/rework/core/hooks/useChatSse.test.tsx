@@ -948,7 +948,13 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
     });
     const openRequests = () => dispatchMock.mock.calls.filter(([action]) => requestSidePanelOpen.match(action));
     expect(openRequests()).toEqual([
-      [requestSidePanelOpen({ capabilityId: "technical_diagram", widget: "technical_diagram" })],
+      [
+        requestSidePanelOpen({
+          sessionId: "session-1",
+          capabilityId: "technical_diagram",
+          widget: "technical_diagram",
+        }),
+      ],
     ]);
 
     await act(async () => {
@@ -2743,10 +2749,13 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       mount();
       const { stream, fetchSpy, sendPromise } = await startStreaming("session-1");
       const preparation = { kind: "status", status: "preparing_content", detail: "PowerPoint" };
-      const expected = { kind: "preparing_content", format: "PowerPoint" };
+      const expected = { kind: "preparing_content", format: "PowerPoint", startedAt: expect.any(String) };
       const initial = latest.messages;
       await act(async () => stream.push(preparation));
       expect(latest.preparingContent).toEqual(expected);
+      const firstPhase = latest.preparingContent;
+      await act(async () => stream.push(preparation));
+      expect(latest.preparingContent).toBe(firstPhase);
       expect(latest.messages).toBe(initial);
       act(() => latest.reset());
       expect(latest.preparingContent).toBeUndefined();
@@ -2757,7 +2766,7 @@ describe("useChatSse — send() ordering barrier and prepare-execution failure h
       await act(async () => stream.push({ ...preparation, detail: "Excel" }));
       expect(latest.preparingContent?.format).toBe("Excel");
       await act(async () => stream.push({ ...preparation, detail: "untrusted text" }));
-      expect(latest.preparingContent).toEqual({ kind: "preparing_content", format: undefined });
+      expect(latest.preparingContent).toEqual({ ...expected, format: undefined });
       await act(async () => stream.push({ kind: "assistant_delta", delta: "I'll make the slides." }));
       expect(latest.preparingContent).toBeUndefined();
       await act(async () => stream.push(preparation));

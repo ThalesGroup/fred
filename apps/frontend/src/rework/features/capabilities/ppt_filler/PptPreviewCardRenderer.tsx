@@ -60,7 +60,9 @@ export function PptPreviewCardRenderer({ part }: UiPartRendererProps) {
   // capability that produced it (the page owns the single-push-drawer state).
   const openPane = (data: PptPreviewPartData) => {
     dispatch(openPreview({ sessionId, preview: data }));
-    dispatch(requestSidePanelOpen({ capabilityId: data.capability_id ?? "ppt_filler", widget: "ppt_preview_pane" }));
+    dispatch(
+      requestSidePanelOpen({ sessionId, capabilityId: data.capability_id ?? "ppt_filler", widget: "ppt_preview_pane" }),
+    );
   };
 
   useEffect(() => {

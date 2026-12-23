@@ -711,7 +711,9 @@ export function useChatSse(
             dispatch(deliverDiagrams({ sessionId, refs: diagrams }));
             dispatch(technicalDiagramCapabilityApi.util.invalidateTags([{ type: "DiagramList", id: sessionId }]));
             if (!wasKnown && turn.host) {
-              dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+              dispatch(
+                requestSidePanelOpen({ sessionId, capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }),
+              );
             }
           }
           // `final` is the only reliable end-of-turn signal on this stream (see
@@ -1083,11 +1085,11 @@ export function useChatSse(
 
         case "status":
           if (event.status === "preparing_content" && !turn.terminal) {
-            turn.preparingContent = {
-              kind: "preparing_content",
-              format: CONTENT_FORMATS.find((format) => format === event.detail),
-            };
-            turn.host?.setPreparingContent(turn.preparingContent);
+            const format = CONTENT_FORMATS.find((candidate) => candidate === event.detail);
+            if (!turn.preparingContent || turn.preparingContent.format !== format) {
+              turn.preparingContent = { kind: "preparing_content", format, startedAt: ts };
+              turn.host?.setPreparingContent(turn.preparingContent);
+            }
             break;
           }
           if (event.skill_load) {

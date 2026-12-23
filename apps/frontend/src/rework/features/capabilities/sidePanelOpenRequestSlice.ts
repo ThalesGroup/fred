@@ -26,19 +26,22 @@
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export interface SidePanelOpenRequestState {
+  /** A request can reach the page after navigation to a different conversation. */
+  sessionId: string | null;
   /** `${capabilityId}:${widget}` of the panel to open, or null before any request. */
   key: string | null;
   /** Monotonic counter — a change signals one request, even for the same key. */
   requestId: number;
 }
 
-const initialState: SidePanelOpenRequestState = { key: null, requestId: 0 };
+const initialState: SidePanelOpenRequestState = { sessionId: null, key: null, requestId: 0 };
 
 export const sidePanelOpenRequestSlice = createSlice({
   name: "capabilitySidePanelOpenRequest",
   initialState,
   reducers: {
-    requestSidePanelOpen(state, action: PayloadAction<{ capabilityId: string; widget: string }>) {
+    requestSidePanelOpen(state, action: PayloadAction<{ sessionId: string; capabilityId: string; widget: string }>) {
+      state.sessionId = action.payload.sessionId;
       state.key = `${action.payload.capabilityId}:${action.payload.widget}`;
       state.requestId += 1;
     },

@@ -17,6 +17,7 @@
 /* ThoughtTrace: transparent strip, no box chrome */
 .root {
   --trace-line-h: 1.125rem;
+  --trace-chevron-size: 1rem;
 
   border: none;
   background: transparent;
@@ -58,12 +59,16 @@
   color: var(--on-surface);
 }
 
+.preparationRow,
 .reasoningAction {
   display: flex;
   align-items: center;
-  gap: var(--spacing-xs);
   padding: var(--spacing-2xs);
   min-height: 28px;
+}
+
+.reasoningAction {
+  gap: var(--spacing-xs);
   color: var(--on-surface-retreat);
   font: var(--font-label-large);
 }
@@ -78,7 +83,7 @@
   align-items: center;
   inline-size: 1em;
   block-size: 1em;
-  font-size: 1rem;
+  font-size: var(--trace-chevron-size);
 }
 
 .summary {
@@ -89,12 +94,13 @@
   white-space: nowrap;
 }
 
-.activityHeader .summary {
+.activityHeader .summary,
+.preparationRow .summary {
   font: var(--font-label-large);
 }
 
 .completedTools {
-  color: var(--primary);
+  color: var(--on-secondary-container);
 }
 
 .visuallyHidden {
@@ -146,6 +152,11 @@
      line. Breathing room comes from the rows' own vertical padding instead. */
   gap: 0;
   padding-top: var(--spacing-2xs);
+}
+
+/* Flat rows already supply the gap after the chevron. */
+.details {
+  padding-inline-start: var(--trace-chevron-size);
 }
 
 .body[hidden] {

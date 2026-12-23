@@ -25,6 +25,8 @@ import {
   traceEntryKey,
 } from "../../../../../utils/traceUtils";
 import { useTraceDrawer } from "../traceDrawerContext";
+import { activityWaveStyle } from "../ToolActivityLabel";
+import wave from "../ToolActivityLabel.module.css";
 import styles from "./ReasoningRow.module.css";
 
 /** Roughly the three clamped lines the row actually shows. */
@@ -46,7 +48,7 @@ export function ReasoningRow({
   selected,
   focusReturnId,
   standaloneId,
-  preview = false,
+  preview,
   ref,
 }: {
   entry: TraceEntry;
@@ -55,7 +57,7 @@ export function ReasoningRow({
   selected?: boolean;
   focusReturnId?: string;
   standaloneId?: string;
-  preview?: boolean;
+  preview?: "live" | "static";
   ref?: Ref<HTMLButtonElement>;
 }) {
   const { t } = useTranslation();
@@ -63,6 +65,7 @@ export function ReasoningRow({
 
   const extras = entry.kind === "solo" ? thoughtExtras(entry.message) : {};
   const isStreaming = statusForEntry(entry) === "streaming";
+  const animatePreview = preview === "live" && isStreaming;
   const durationMs = extras.duration_ms ?? null;
 
   // Model-native blocks carry a generic backend title ("Model reasoning") that
@@ -100,7 +103,14 @@ export function ReasoningRow({
 
       <span className={styles.content}>
         {!preview && title && <span className={styles.title}>{title}</span>}
-        {visiblePreview && <span className={styles.preview}>{visiblePreview}</span>}
+        {visiblePreview && (
+          <span
+            className={animatePreview ? `${styles.preview} ${wave.previewWave}` : styles.preview}
+            style={animatePreview ? activityWaveStyle : undefined}
+          >
+            {visiblePreview}
+          </span>
+        )}
         {!preview && extras.conclusion && <span className={styles.conclusion}>{extras.conclusion}</span>}
       </span>
 

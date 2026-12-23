@@ -46,7 +46,7 @@ export function SpreadsheetCardRenderer({ part }: UiPartRendererProps) {
 
   const openPane = () => {
     dispatch(openSpreadsheet({ sessionId, preview }));
-    dispatch(requestSidePanelOpen({ capabilityId: CAPABILITY_ID, widget: PANE_WIDGET }));
+    dispatch(requestSidePanelOpen({ sessionId, capabilityId: CAPABILITY_ID, widget: PANE_WIDGET }));
   };
 
   useEffect(() => {

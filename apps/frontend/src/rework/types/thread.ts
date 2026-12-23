@@ -29,7 +29,12 @@ import type { RawUiPart } from "./parts";
 import type { HitlAnswerSummary } from "../utils/hitlAnswerSummary";
 
 export const CONTENT_FORMATS = ["PowerPoint", "Excel", "Word", "HTML", "diagram"] as const;
-export type ContentPreparation = { kind: "preparing_content"; format?: (typeof CONTENT_FORMATS)[number] };
+export type ContentPreparation = {
+  kind: "preparing_content";
+  format?: (typeof CONTENT_FORMATS)[number];
+  /** Local wave origin shared by the heading and a later expansion. */
+  startedAt?: string;
+};
 
 export interface ThreadMessage {
   id: string;

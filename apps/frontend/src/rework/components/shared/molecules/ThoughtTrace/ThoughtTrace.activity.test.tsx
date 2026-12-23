@@ -112,6 +112,8 @@ describe("chat activity trace", () => {
   const glyphs = '[class*="activityLetter"]';
   const animatedIcon = '[class*="activityIcon"]';
   const completedTitle = '[class*="completedTools"]';
+  const waveDelay = (row: ParentNode) =>
+    Number.parseFloat(row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",")[1]);
 
   it("uses the file pencil and the current format without adding a trace entry", () => {
     const active = { alwaysExpanded: false };
@@ -126,17 +128,43 @@ describe("chat activity trace", () => {
     const pencil = host.querySelector("svg path")?.getAttribute("d");
     expect(pencil).toBeTruthy();
     expect(host.querySelector(`${animatedIcon} svg path`)).not.toBeNull();
-    show([call("read", "read_document"), result("read", true)], {
-      ...active,
-      preparingContent: { kind: "preparing_content", format: "PowerPoint" },
-    });
+  });
+
+  it("shows preparation last in the open list without a clickable or saved call", () => {
+    const read = call("read", "read_document");
+    const messages = [read, result("read", true)];
+    const start = Date.parse(read.timestamp);
+    const now = vi.spyOn(Date, "now").mockReturnValue(start);
+    const active = { alwaysExpanded: false };
+    const preparingContent = { kind: "preparing_content", format: "PowerPoint", startedAt: read.timestamp } as const;
+    show(messages, { ...active, preparingContent });
+    const details = document.getElementById(header().getAttribute("aria-controls")!)!;
     expect(header().querySelector('[data-icon="expand_more"]')).not.toBeNull();
-    expect(header().querySelector("svg path")?.getAttribute("d")).toBe(pencil);
+    expect(details.textContent).toBe("");
+    const pencil = header().querySelector("svg path")?.getAttribute("d");
+    const headerDelay = waveDelay(header());
+    now.mockReturnValue(start + 900);
     act(() => header().click());
-    expect(toolRow("read")).not.toBeNull();
+    const row = details.lastElementChild as HTMLElement;
+    expect(row.previousElementSibling).toBe(toolRow("read"));
+    expect(row.textContent).toBe("Preparing PowerPoint content");
+    expect(row.querySelector(`${animatedIcon} svg path`)?.getAttribute("d")).toBe(pencil);
+    expect(waveDelay(row) + 900 - headerDelay).toBe(155);
+    expect(row.tabIndex).toBe(-1);
+    expect(row.closest('button,[role="button"]')).toBeNull();
+    expect(row.querySelector("button,[role=button],[tabindex]")).toBeNull();
+    act(() => row.click());
+    expect(openTrace).not.toHaveBeenCalled();
     expect(host.querySelectorAll("[data-trace-entry-key]")).toHaveLength(1);
-    show([call("deck", "build_presentation")], active);
-    expect(header().querySelector("svg path")?.getAttribute("d")).toBe(pencil);
+    const withDeck = [...messages, call("deck", "build_presentation")];
+    show(withDeck, { ...active, preparingContent });
+    expect(details.lastElementChild).toBe(toolRow("deck"));
+    expect(host.textContent).not.toContain("Preparing");
+    act(() => toolRow("deck")!.click());
+    expect(openTrace).toHaveBeenCalledTimes(1);
+    show([...withDeck, result("deck", true)], { ...active, preparingContent, done: true });
+    expect(details.children).toHaveLength(2);
+    expect(host.textContent).not.toContain("Preparing");
   });
 
   it("animates Thinking before the first tool and leaves the completed summary static", () => {
@@ -154,6 +182,7 @@ describe("chat activity trace", () => {
     ).toBe(en.rework.chatTrace.thinking);
     expect(delays()).toEqual([0, 500]);
     const thinkingLetter = letters()[0];
+    expect(thinkingLetter.parentElement?.previousElementSibling).toBeNull();
 
     now.mockReturnValue(start + 1100);
     const thought = reasoning("intro", "Inspect the document.");
@@ -177,7 +206,12 @@ describe("chat activity trace", () => {
     ).toBe("Reading a document");
     expect(delays()).toEqual([0, 500]);
 
+    act(() => header().click());
+    const details = () => document.getElementById(header().getAttribute("aria-controls")!)!;
+    const liveClasses = details().className;
+    expect(liveClasses).toContain("details");
     show([thought, tool, result("read", true)], { ...active, done: true });
+    expect(details().className).toBe(liveClasses);
     expect(letters()).toHaveLength(0);
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading documents");
   });
@@ -258,8 +292,6 @@ describe("chat activity trace", () => {
     const summarize = { ...call("summary", "summarize_document"), timestamp: new Date(start + 300).toISOString() };
     const messages = [read, summarize];
     const active = { alwaysExpanded: false, replyTextVisible: true };
-    const waveDelay = (row: ParentNode) =>
-      Number.parseFloat(row.querySelector<HTMLSpanElement>(glyphs)!.style.animationDelay.split(",")[1]);
     const iconDelay = (row: ParentNode) =>
       Number.parseFloat(row.querySelector<HTMLSpanElement>(animatedIcon)!.style.animationDelay);
     const run = (id: string) => header().querySelector<HTMLElement>(`[data-tool-run-id="${id}"]`)!;
@@ -307,7 +339,7 @@ describe("chat activity trace", () => {
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading instructions");
   });
 
-  it("keeps a stable live preview below the tools and opens the full activity from its first row", () => {
+  it("sweeps the stable preview only while reasoning streams and uses it to open the activity", () => {
     const active = { alwaysExpanded: false };
     const intro = {
       ...reasoning("intro", "Inspect the attached documents."),
@@ -316,6 +348,8 @@ describe("chat activity trace", () => {
     show([intro], active);
     const preview = reasoningRow("intro")!;
     expect(preview.textContent).toBe("Inspect the attached documents.");
+    const wave = () => preview.querySelector('[class*="previewWave"]');
+    expect(wave()).toBeNull();
     expect(preview.id).toBeTruthy();
     expect(preview.dataset.focusReturnId).toBe(preview.id);
     expect(header()).toBeNull();
@@ -331,10 +365,14 @@ describe("chat activity trace", () => {
     expect(reasoningRow("intro")).toBe(preview);
     show([...first, stream(opening)], active);
     expect(reasoningRow("retry")).toBe(preview);
+    const sweep = wave();
+    expect(sweep).not.toBeNull();
+    expect(sweep!.childElementCount).toBe(0);
     const readableText = preview.textContent;
     const readableLabel = preview.getAttribute("aria-label");
     const latest = stream(`${opening}Verify the totals now.`);
     show([...first, latest], active);
+    expect(wave()).toBe(sweep);
     expect(preview.textContent).toBe(readableText);
     expect(preview.getAttribute("aria-label")).toBe(readableLabel);
     expect(document.activeElement).toBe(preview);
@@ -345,37 +383,48 @@ describe("chat activity trace", () => {
     act(() => header().click());
     expect(host.querySelectorAll('[data-trace-entry-key^="thought:"]')).toHaveLength(1);
     expect(reasoningRow("retry")).toBe(preview);
-    expect(reasoningAction().compareDocumentPosition(toolRow("a1")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(reasoningAction()).toBeNull();
+    expect(wave()).toBe(sweep);
+    expect(preview.dataset.focusReturnId).toBe(header().id);
     expect(toolRow("a1")!.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    act(() => reasoningAction().click());
-    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: intro });
+    act(() => preview.click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: latest });
     expect(toolRow("a1")?.textContent).toContain("Failed");
     expect(header().getAttribute("aria-expanded")).toBe("true");
     act(() => header().click());
     expect(reasoningAction()).toBeNull();
     expect(reasoningRow("retry")).not.toBeNull();
+    show([...first, reasoning("retry", opening)], active);
+    expect(wave()).toBeNull();
     const approval = call("approval", "save_record");
     show([...first, latest, approval], { ...active, done: true, pendingToolCallIds: ["approval"] });
     expect(reasoningRow("retry")).not.toBeNull();
+    expect(wave()).toBeNull();
+    act(() => header().click());
+    expect(reasoningAction()).toBeNull();
     reasoningRow("retry")!.focus();
     show([...first, latest, approval, result("approval", true)], { ...active, done: true });
     expect(reasoningRow("retry")).toBeNull();
     expect(document.activeElement).toBe(header());
+    expect(reasoningAction().compareDocumentPosition(toolRow("a1")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => reasoningAction().click());
+    expect(openTrace).toHaveBeenLastCalledWith({ kind: "solo", message: intro });
     expect(host.querySelector(glyphs)).toBeNull();
   });
 
-  it("keeps the drawer's focus target when the first tool arrives during a standalone preview", () => {
+  it.each([false, true])("keeps the drawer's focus target without a tool (reply visible: %s)", (replyTextVisible) => {
     const thought = reasoning("intro", "Inspect the document.");
-    const active = { alwaysExpanded: false };
+    const active = { alwaysExpanded: false, replyTextVisible };
     const scope = { entryKey: "thought:intro" };
     show([thought], active);
     const preview = reasoningRow("intro")!;
     const target = preview.id;
     preview.focus();
     show([thought], active, scope);
-    expect(reasoningAction().id).toBe(target);
-    expect(reasoningAction().dataset.focusReturnId).toBe(target);
-    expect(document.activeElement).toBe(reasoningAction());
+    expect(reasoningAction()).toBeNull();
+    expect(document.activeElement?.id).toBe(target);
+    expect(document.activeElement?.getAttribute("data-focus-return-id")).toBe(target);
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
     show([thought], active);
     expect(document.activeElement).toBe(reasoningRow("intro"));
     show([thought], active, scope);
@@ -389,6 +438,7 @@ describe("chat activity trace", () => {
     const saved = { done: true, alwaysExpanded: false, keepReasoningPreview: true };
     show(messages, saved, { entryKey: "thought:another" });
     const preview = reasoningRow("plan")!;
+    expect(preview.querySelector('[class*="previewWave"]')).toBeNull();
     preview.focus();
     show(messages, saved, { entryKey: "thought:plan" });
     expect(host.textContent).not.toContain("Check the summary.");
@@ -431,7 +481,7 @@ describe("chat activity trace", () => {
     show(messages, active, { entryKey: "thought:intro" });
     expect(reasoningRow("intro")).toBeNull();
     act(() => header().click());
-    expect(reasoningAction()).not.toBeNull();
+    expect(reasoningAction()).toBeNull();
     expect(reasoningRow("intro")).toBeNull();
     show(messages, active);
     expect(reasoningRow("intro")).not.toBeNull();

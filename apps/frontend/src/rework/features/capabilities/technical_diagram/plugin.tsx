@@ -30,7 +30,7 @@ function DiagramCard({ part }: UiPartRendererProps) {
       openAriaLabel={t("capability.technical_diagram.open", { title: ref.title })}
       onOpen={() => {
         dispatch(selectDiagram({ sessionId, ref, historical: true }));
-        dispatch(requestSidePanelOpen({ capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
+        dispatch(requestSidePanelOpen({ sessionId, capabilityId: DIAGRAM_CAPABILITY, widget: DIAGRAM_CAPABILITY }));
       }}
     />
   );

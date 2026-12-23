@@ -144,7 +144,7 @@ describe("WritableDocumentPane Markdown import", () => {
     await act(async () => open?.click());
     expect(state.dispatch.mock.calls.flat()).toEqual([
       selectWritableDocument("d2"),
-      requestSidePanelOpen({ capabilityId: "writable_document", widget: "writable_document_pane" }),
+      requestSidePanelOpen({ sessionId: "s1", capabilityId: "writable_document", widget: "writable_document_pane" }),
     ]);
 
     state.dispatch.mockClear();

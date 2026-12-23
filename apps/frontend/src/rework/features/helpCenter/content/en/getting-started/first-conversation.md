@@ -29,10 +29,10 @@ An answer can carry several things:
   the file name appears on the reading step and in its request details. When a
   document is read in several parts, each step indicates whether the agent
   starts reading, reads another passage, or returns to a passage already read.
-  The agent can post progress messages above the activity they close. If
+  The agent can post progress messages between activities. If
   **Work steps** appears above the reply, expand it to revisit them. Expand an
   [activity line](/help/en/features/chat) to see its tool calls and outcomes. A
-  completed activity has a short action title, with its count and duration beside it.
+  short title summarizes each completed activity.
 - **Produced documents**: some agents generate a file, which you download.
 
 ## Checking

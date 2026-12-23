@@ -733,9 +733,9 @@ The chat shows compact activity lines between assistant progress messages and
 before the final answer. The current line starts with Thinking, shows the
 most recently started tool that is still running, and switches to Awaiting confirmation for an approval pause. A
 progress message or the end of the turn closes the activity. A confirmed progress
-message appears above the activity it closes. Once its calls
-settle, it displays a concise tool summary in `--primary`. The **Work steps**
-title uses `--on-secondary-container` to distinguish the two levels.
+message stays below the activity it closes, even if some results arrive later. Once its calls
+settle, it displays a concise tool summary in the same colour as the
+**Work steps** title (`--on-secondary-container`).
 Thinking and each newly started tool's name appear letter by letter,
 then each pass briefly lowers letter opacity to 85% as an apricot reflection
 leads into the chat gradient's cyan, indigo, peach and rose stops. Each accent
@@ -753,10 +753,13 @@ the last result. Individual completed tool rows become static immediately. Reduc
 displays the full label immediately.
 
 With no outstanding call, a 1.5 second pause in provisional prose shows
-Thinking below the paragraph. A live `preparing_content` status switches
+Thinking below the paragraph. Standalone Thinking starts at the message
+margin with no space reserved for a chevron. A live `preparing_content` status switches
 that line to a pencil and a format label such as Preparing PowerPoint content.
-When there are no calls to expand, the pencil occupies the chevron's space
-so the label aligns with Thinking and completed activities.
+When there are no calls to expand, the pencil starts at the message margin.
+When the activity is expanded, the same pencil and label appear after its
+last call. This row has no click target or focus stop. The header announces
+the status once. The real call replaces the row when execution starts.
 An absent or unknown format falls back to Preparing content. Without a paragraph
 the status uses the current activity header. Work steps, activity headers
 and expanded tool names use the large label token. Both waiting states use
@@ -770,14 +773,18 @@ the turn are visible within the work steps. A search result can open its matchin
 
 During a running or paused turn, the current activity shows the beginning of
 its latest readable reasoning below the calls, even when expanded or following
-a progress message. The preview keeps up to three lines stable as text streams.
+a progress message. The preview keeps up to three lines stable. A single gradient
+sweeps across the text while that block streams, using the tool palette and period.
+It remains static for confirmations, saved replies, reduced motion and forced colors.
 It retains the prior block until a new one has content. Selecting it opens the
 activity's reasoning panel and hides the matching preview. Closing the panel
 restores the preview for a live activity or a completed reasoning-only reply.
 
-When reasoning is available, **View reasoning** is the first row above the
-calls in the expanded activity. Focus can return to this action or the activity toggle
-when the preview disappears. The completed title uses the existing call names
+The preview alone opens reasoning during an exchange, even when a progress
+message or a clarification has closed an earlier activity. Once the exchange
+ends, **View reasoning** appears above the calls in expanded activities with
+recorded reasoning. Each call's icon and label align with the active tool's
+icon and label. The completed title uses the existing call names
 and action classification, with compact combinations for retrieval and file creation.
 
 The document reading row shows the file name next to the localized action. The
@@ -2216,7 +2223,8 @@ _(none)_
 **Status:** `Functional`
 
 One assistant turn interleaves independently collapsible activities with
-confirmed user-facing progress prose, displayed above the activity it closes.
+confirmed user-facing progress prose. The order follows call starts and
+progress messages during streaming and in saved conversations.
 The progress messages persist with the
 original trace and history ranks. The exchange closes as a whole. Each user
 message followed by work then gets an independent **Work steps** disclosure.
@@ -5856,10 +5864,12 @@ Earlier behaviour (#2459):
   `InlineDrawer`'s new `hideHeader` (the drawer keeps `title` as its accessible
   name) plus `flushBody`, and the pane renders its own close button. A panel with
   no header of its own keeps the drawer's.
-- **Switching conversations closes any open push drawer** (2026-08-28). Opening one
-  is a statement about one conversation and every panel reads the open session, so
-  a drawer carried across sat there empty. A capability whose new conversation
-  warrants its panel asks for it again through the open-request counter.
+- **Switching conversations closes any open push drawer**. New conversation
+  closes the panel immediately and preserves the previous conversation's
+  choice for the next visit. Panel requests carry their originating session
+  so a late preview cannot reopen in another chat. The capability host resets
+  its pending slide and mounted content on navigation. A draft can keep a
+  panel open when the first send assigns the conversation its ID.
 - **Both panes' header bands were trimmed** (2026-08-28) - `PptPreviewPane` and
   `WritableDocumentPane` share the same title + actions row, padded down from
   `8px/16px` to `4px/12px`; the editor toolbar under it lost the same 4px. Two

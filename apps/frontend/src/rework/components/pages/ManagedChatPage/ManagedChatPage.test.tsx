@@ -34,13 +34,17 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // The capability side-panel open request the page watches, mutable so a test
 // can raise the counter the way a capability renderer's dispatch does.
-const openRequest = vi.hoisted(() => ({ requestId: 0, key: null as string | null }));
+const openRequest = vi.hoisted(() => ({ requestId: 0, key: null as string | null, sessionId: null as string | null }));
 
 // The launcher rail's buttons, captured so a test can press one the way the
 // user does. They open the other push drawers, which share the capability
 // panel's one slot.
 type CapturedLauncher = { key: string; icon?: string; iconFilled?: boolean; badgeCount?: number; onOpen: () => void };
-const rail = vi.hoisted(() => ({ launchers: [] as CapturedLauncher[], footerLaunchers: [] as CapturedLauncher[] }));
+const rail = vi.hoisted(() => ({
+  launchers: [] as CapturedLauncher[],
+  footerLaunchers: [] as CapturedLauncher[],
+  onActiveKeyChange: undefined as ((key: string | null) => void) | undefined,
+}));
 const attachmentDrawer = vi.hoisted(() => ({ attachments: [] as { attachmentId: string }[] }));
 // The personal team's id: a chat in it counts as administered by its owner.
 const bootstrap = vi.hoisted(() => ({ activeTeamId: "team-1" }));
@@ -340,12 +344,15 @@ vi.mock("../../../features/capabilities/ChatLauncherRail", () => ({
   ChatLauncherRail: ({
     launchers,
     footerLaunchers,
+    onActiveKeyChange,
   }: {
     launchers: CapturedLauncher[];
     footerLaunchers: CapturedLauncher[];
+    onActiveKeyChange: (key: string | null) => void;
   }) => {
     rail.launchers = launchers;
     rail.footerLaunchers = footerLaunchers;
+    rail.onActiveKeyChange = onActiveKeyChange;
     return null;
   },
 }));
@@ -1091,6 +1098,7 @@ describe("ManagedChatPage capability panel memory", () => {
   const openPanel = (key: string) => {
     openRequest.requestId += 1;
     openRequest.key = key;
+    openRequest.sessionId = chatValue.sessionId as string | null;
     rerender();
   };
 
@@ -1149,13 +1157,43 @@ describe("ManagedChatPage capability panel memory", () => {
     const { wasPanelOpen } = await import("../../../features/capabilities/capabilityPanelMemory");
     chatValue = { ...chatValue, sessionId: null };
     mount();
-    openPanel(PANEL_KEY);
+    act(() => rail.onActiveKeyChange!(PANEL_KEY));
 
     chatValue = { ...chatValue, sessionId: "session-1" };
     rerender();
     rerender();
 
     expect(wasPanelOpen("session-1", PANEL_KEY)).toBe(true);
+  });
+
+  it("closes a presentation on New conversation even before navigation and rejects its late open request", async () => {
+    const { wasPanelOpen } = await import("../../../features/capabilities/capabilityPanelMemory");
+    const startNewConversation = vi.fn();
+    chatValue = { ...baseChatValue([]), capabilityIds: ["ppt_filler"], startNewConversation };
+    mount();
+    openPanel(OTHER_PANEL_KEY);
+    const panel = () => container.querySelector('[data-testid="capability-panel"]');
+    expect(panel()).not.toBeNull();
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="chatbot.newConversation"]')!.click());
+    expect(startNewConversation).toHaveBeenCalledOnce();
+    expect(panel()).toBeNull();
+
+    // The old request and the fresh route can reach the same render.
+    chatValue = { ...chatValue, sessionId: null, threadMessages: [] };
+    openRequest.requestId += 1;
+    rerender();
+    expect(panel()).toBeNull();
+    chatValue = { ...chatValue, sessionId: "session-2" };
+    openRequest.requestId += 1;
+    rerender();
+    expect(panel()).toBeNull();
+    expect(wasPanelOpen("session-1", OTHER_PANEL_KEY)).toBe(true);
+    expect(wasPanelOpen("session-2", OTHER_PANEL_KEY)).toBe(false);
+    openPanel(OTHER_PANEL_KEY);
+    expect(panel()).not.toBeNull();
+    chatValue = { ...chatValue, sessionId: null, threadMessages: [] };
+    rerender();
+    expect(panel()).toBeNull();
   });
 
   it("records nothing for a conversation whose panel was never opened", async () => {
@@ -1191,6 +1229,7 @@ describe("ManagedChatPage restores a panel behind the conversation", () => {
   const requestOpen = (key: string) => {
     openRequest.requestId += 1;
     openRequest.key = key;
+    openRequest.sessionId = chatValue.sessionId as string | null;
     rerender();
   };
 

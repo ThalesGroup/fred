@@ -20,6 +20,9 @@ The list on the left keeps your conversations. A **Group by agent** switch
 changes the display (off by default). You can **resume** one, **start** a new
 one, or **delete** one.
 
+Starting a new conversation closes the right-hand panel.
+To view a file again, reopen the previous conversation and select its file card.
+
 Select the magnifying glass in **Conversations** to search your messages, the agent's progress messages and
 final replies in the current personal or team space. Each result shows the
 agent, conversation title, and message date. The matching words or phrase appear
@@ -84,12 +87,15 @@ the activity's execution trace.
 If the text pauses for 1.5 seconds with no tool running, **Thinking...**
 appears below the last paragraph. A pencil and a short label show which
 deliverable the model is preparing (PowerPoint, Excel, Word, HTML or a diagram).
-For example, **Preparing Excel content** gives way to the tool name when
-execution starts. Some models announce the tool only once its content is ready.
+If you expand the activity, preparation also appears at the bottom of the
+list. This row has no details to open. When the tool starts, its call replaces
+the row and you can select it to see the details. Some models announce the
+tool only once its content is ready.
 
 During longer tasks, the agent can briefly explain its findings, decisions and
-how it takes a clarification into account while continuing to work. Each
-confirmed progress message appears above the activity it closes. Once its calls finish, a short
+how it takes a clarification into account while continuing to work. Tools
+already started stay above the progress message, even if their results arrive
+later. Once those calls finish, a short
 title describes the main actions, such as **Searching and reading** or
 **Creating deliverables**. The next tool starts a new activity line, even when
 it uses the same tool. Once the final reply is ready, each message followed
@@ -99,8 +105,9 @@ Two messages with no activity between them stay together.
 
 While work is in progress, up to three lines from the start of the latest
 available reasoning appear below the current activity, even after a progress
-message or when tools are expanded. Select the preview to open the right-hand
-panel. The preview disappears while that reasoning is open.
+message or when tools are expanded. A wave moves across the preview while
+the reasoning continues. Select the preview to open the right-hand panel.
+The preview disappears while that reasoning is open.
 
 If reasoning was the only activity, the preview stays above the answer, even
 in history, without a **Work steps** section. If a tool ran, the preview
@@ -109,12 +116,11 @@ disappears when the reply is complete.
 When calls overlap, the header shows only the most recently started tool
 that is still running. Expand the activity to see each call on its own row.
 
-Different shades distinguish **Work steps** from the tool summaries
-inside it. A subtle wave moves across Thinking, then across the icon and
+A subtle wave moves across Thinking, then across the icon and
 name of each running tool, including calls in the expanded activity. It stays active
 between calls and while any overlapping call is still running. The label
 becomes static when the reply starts arriving after the last result.
-With reduced motion enabled, labels stay still and the steps open and close immediately.
+With reduced motion enabled, labels and previews stay still and the steps open and close immediately.
 
 Expand an activity to see its calls in order and the status of each call
 (success, failure, running or awaiting confirmation). A globe marks a web search.
@@ -123,8 +129,9 @@ read. Look for a text snippet for targeted extraction, a picture for image
 analysis and a pencil for file creation or editing. Select a call to see its
 request, result and execution time when available.
 
-If the activity has recorded reasoning, expand it and select **View reasoning**
-above the calls. The panel shows the reasoning in order alongside the tools
+After the reply, open **Work steps** and expand an activity. If it has
+recorded reasoning, select **View reasoning** above the calls.
+The panel shows the reasoning in order alongside the tools
 and their outcomes. **Hide restatements** shortens leading passages that
 repeat earlier sentences. Copying follows the displayed text. The original
 history stays intact.

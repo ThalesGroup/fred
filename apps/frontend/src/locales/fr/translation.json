@@ -6920,7 +6920,7 @@
         },
         "trace": {
           "title": "Comment l'agent a travaillé",
-          "body": "Dépliez Étapes de travail pour retrouver les activités et les messages d'avancement. Ouvrez une activité pour voir les appels, leur état et le lien Voir le raisonnement. Si la réflexion est la seule activité, sélectionnez son aperçu au-dessus de la réponse pour lire le détail dans le panneau de droite."
+          "body": "Pendant le travail, sélectionnez l'aperçu du raisonnement pour ouvrir le panneau de droite. Après la réponse, dépliez Étapes de travail puis une activité pour retrouver les appels, leur état et le lien Voir le raisonnement si disponible. Si la réflexion est la seule activité, l'aperçu reste au-dessus de la réponse."
         },
         "title": {
           "title": "Renommer la conversation",
