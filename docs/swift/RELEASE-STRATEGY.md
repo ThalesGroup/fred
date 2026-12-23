@@ -175,6 +175,10 @@ or expected.
 
 ## Publishing packages from CI
 
+During preparation, review the [npm version plan](../../libs/frontend/RELEASE.md#stable-fred-releases)
+against the same stable baseline as the Python packages. Include approved npm
+version changes, changelogs and the producer lockfile in the preparation PR.
+
 Before creating any tags, the release skill asks the developer to approve the
 exact code, chart and capability tag names and the proposed package versions
 on the reviewed commit. This single approval authorizes automatic uploads.

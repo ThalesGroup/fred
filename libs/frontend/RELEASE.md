@@ -164,6 +164,28 @@ credentials cannot be mixed; select the mode that owns the credential explicitly
 
 ## Stable Fred releases
 
+From the repository root, use the previous stable tag reported by `make release-plan`.
+Replace `code/vX.Y.Z` with that tag.
+
+```sh
+make -C libs/frontend node_modules
+node libs/frontend/scripts/release-selection.mjs code/vX.Y.Z --plan
+```
+
+The plan compares tracked package files and build inputs, including canonical
+sources under `apps/frontend`, with the tag. A `bump` suggests the next prerelease
+or stable patch. Review the listed paths for actual archive changes. A
+`prepared` package already has a higher version. A `skip` has no direct change.
+Review shared tooling changes separately, especially source list edits in
+`scripts/package-inputs.mjs` and build dependency changes in the producer lockfile.
+Host-only tests, CI wiring and changelog edits alone do not require new versions.
+
+For each approved bump, update the member manifest and add one changelog section
+headed `## <version>` with `Review: approved` and a `Changes:` line. Verify the
+UI peer range still covers the intended design tokens. In `libs/frontend`, run
+`npm install --package-lock-only --ignore-scripts --no-audit --no-fund` and
+`make release-check pack-check`. Review the lockfile and preview CI selection.
+
 [Publish release packages](../../.github/workflows/Publish-packages.yml) compares
 the three npm manifests with the stable tag recorded in the migration guide.
 Only a SemVer increase selects a package. An unchanged version is skipped even

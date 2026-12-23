@@ -14,45 +14,127 @@
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import path from "node:path";
 
 import semver from "semver";
 
 import {
+  FONT_SOURCES,
+  FONT_STYLESHEET_PATH,
+  IFRAME_SDK_SOURCE_PATHS,
+  ROOT_LICENSE_PATH,
+  TOKEN_SOURCE_PATHS,
+  UI_COMPONENT_SOURCE_PATHS,
+  UI_FONT_SOURCE,
+  UI_STYLE_SUPPORT_PATHS,
+} from "./package-inputs.mjs";
+import {
   loadReleaseContract,
   validateReleaseContract,
+  workspaceRoot,
 } from "./release-contract.mjs";
 import { releasePackageNames } from "./release-operation-inputs.mjs";
 
-// Only an explicit SemVer increase opts a package into a platform release.
-export function increasedWorkspaces(contract, previousManifest) {
-  const selected = [];
-  for (const id of selectReleaseMembers(contract)) {
+// The PR validation filter also includes host tests and tooling that never ship.
+const canonicalSources = {
+  "design-tokens": [
+    ...TOKEN_SOURCE_PATHS,
+    FONT_STYLESHEET_PATH,
+    ...FONT_SOURCES.map(({ sourcePath }) => sourcePath),
+  ],
+  ui: [
+    ...UI_COMPONENT_SOURCE_PATHS,
+    ...UI_STYLE_SUPPORT_PATHS,
+    UI_FONT_SOURCE.sourcePath,
+  ],
+  "iframe-sdk": IFRAME_SDK_SOURCE_PATHS,
+};
+
+function packageInputs({ workspace, expectedManifest }) {
+  const root = `libs/frontend/${workspace}`;
+  return [
+    ROOT_LICENSE_PATH,
+    ...canonicalSources[workspace],
+    `libs/frontend/scripts/build-${workspace}.mjs`,
+    `libs/frontend/scripts/pack-${workspace}.mjs`,
+    `${root}/src`,
+    `${root}/tsconfig.json`,
+    `${root}/license-inputs`,
+    `${root}/package.json`,
+    ...expectedManifest.files.map((file) => `${root}/${file}`),
+  ];
+}
+
+// Suggestions are advisory. Only a version already increased in Git opts into CI.
+export function planWorkspaces(contract, previousManifest, changedPaths = []) {
+  return selectReleaseMembers(contract).map((id) => {
     const { workspace, name, version } = contract.packages[id];
     assert(releasePackageNames.includes(workspace), "unknown npm package");
     const previous = previousManifest(workspace);
     assert.equal(name, previous.name, "npm package name changed");
     const difference = semver.compare(version, previous.version);
     assert(difference >= 0, `${name} version decreased since the last release`);
-    if (difference > 0) selected.push(workspace);
-  }
-  return selected;
+    const inputs = packageInputs(contract.packages[id]);
+    const changes = changedPaths.filter((file) =>
+      inputs.some((input) => file === input || file.startsWith(`${input}/`)),
+    );
+    const action =
+      difference > 0 ? "prepared" : changes.length ? "bump" : "skip";
+    const proposedVersion =
+      action === "bump"
+        ? semver.inc(
+            version,
+            semver.prerelease(version) ? "prerelease" : "patch",
+          )
+        : version;
+    return {
+      workspace,
+      name,
+      previousVersion: previous.version,
+      version,
+      action,
+      proposedVersion,
+      changes,
+    };
+  });
+}
+
+export function increasedWorkspaces(contract, previousManifest) {
+  return planWorkspaces(contract, previousManifest)
+    .filter(({ action }) => action === "prepared")
+    .map(({ workspace }) => workspace);
 }
 
 if (process.argv[1] === import.meta.filename) {
-  const tag = process.argv[2] ?? "";
+  const [tag = "", mode, ...extra] = process.argv.slice(2);
   assert.match(tag, /^code\/v\d+\.\d+\.\d+$/);
-  const selected = increasedWorkspaces(
-    await loadReleaseContract(),
-    (workspace) =>
-      JSON.parse(
-        execFileSync(
-          "git",
-          ["show", `refs/tags/${tag}:libs/frontend/${workspace}/package.json`],
-          { encoding: "utf8" },
-        ),
-      ),
-  );
-  console.log(JSON.stringify(selected));
+  assert((mode === undefined || mode === "--plan") && extra.length === 0);
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: path.resolve(workspaceRoot, "../.."),
+      encoding: "utf8",
+    });
+  const contract = await loadReleaseContract();
+  const ref = `refs/tags/${tag}`;
+  const previous = (workspace) =>
+    JSON.parse(git("show", `${ref}:libs/frontend/${workspace}/package.json`));
+  if (mode === "--plan") {
+    const inputs = Object.values(contract.packages).flatMap(packageInputs);
+    const changes = git(
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      ref,
+      "--",
+      ...new Set(inputs),
+    ).split("\0");
+    console.log(
+      JSON.stringify(planWorkspaces(contract, previous, changes), null, 2),
+    );
+  } else {
+    console.log(JSON.stringify(increasedWorkspaces(contract, previous)));
+  }
 }
 
 // A missing option keeps the existing all-member development commands. An
