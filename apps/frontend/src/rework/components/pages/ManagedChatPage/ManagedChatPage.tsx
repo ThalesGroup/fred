@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { resourceScope } from "@core/utils/resourceScope";
 import {
   DIAGRAM_CAPABILITY,
   DiagramHistoryUrlContext,
@@ -156,6 +157,7 @@ export default function ManagedChatPage() {
       key={`${KeyCloakService.GetSessionIdentity()}:${space.id}:${agentInstanceId}`}
       space={space}
       agentInstanceId={agentInstanceId}
+      promptSourceIds={resourceScope(space, context.currentData ?? []).map((source) => source.id)}
       personalSpaceId={
         context.currentData?.find(
           (candidate) => candidate.kind === "personal" && candidate.organization_id === space.organization_id,
@@ -189,11 +191,13 @@ export function ManagedChatContent({
   space,
   agentInstanceId,
   personalSpaceId,
+  promptSourceIds = [space.id],
   embedded,
 }: {
   space: MySpace;
   agentInstanceId: string;
   personalSpaceId?: string;
+  promptSourceIds?: string[];
   embedded?: EmbeddedChat;
 }) {
   const { t, i18n } = useTranslation();
@@ -663,7 +667,7 @@ export function ManagedChatContent({
   // dismissing the list under them.
   const executionDisabledRef = useRef(chat.executionDisabled);
   executionDisabledRef.current = chat.executionDisabled;
-  const promptScope = JSON.stringify([space.id, personalSpaceId, agentInstanceId, chat.sessionId]);
+  const promptScope = JSON.stringify([space.id, personalSpaceId, agentInstanceId, chat.sessionId, promptSourceIds]);
   const promptScopeRef = useRef({ key: promptScope });
   if (promptScopeRef.current.key !== promptScope) promptScopeRef.current = { key: promptScope };
   const promptScopeIdentity = promptScopeRef.current;
@@ -680,7 +684,7 @@ export function ManagedChatContent({
   const insertContextPrompt = async (prompt: PromptSummary): Promise<boolean> => {
     if (executionDisabledRef.current) return false;
     const promptTeamId = prompt.space_id;
-    if (promptTeamId !== teamId && promptTeamId !== personalSpaceId) return false;
+    if (!promptSourceIds.includes(promptTeamId) && promptTeamId !== personalSpaceId) return false;
     try {
       // No owning team means no way to fetch the text — the same dead end as a
       // failed request, so it gets the same toast rather than a silent no-op.
