@@ -16,6 +16,63 @@ fn schema() -> Value {
 }
 
 #[test]
+fn invalid_upload_warning_stops_startup_before_services_are_contacted() {
+    for (warning, diagnostic) in [
+        (
+            json!({"severity": "warning", "messages": {"en": " "}}),
+            "platform.frontend.upload_warning.messages",
+        ),
+        (
+            json!({"severity": "private-invalid-value", "messages": {"en": "Notice"}}),
+            "invalid configuration YAML at line",
+        ),
+    ] {
+        let mut config: Value =
+            serde_yaml_ng::from_str(include_str!("../config/configuration.yaml")).unwrap();
+        config["platform"]["frontend"] = json!({"upload_warning": warning});
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), serde_yaml_ng::to_string(&config).unwrap()).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_control-plane"))
+            .arg("serve")
+            .env("CONFIG_FILE", file.path())
+            .env("ENV_FILE", "/does/not/exist")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(diagnostic), "{error}");
+        assert!(!error.contains("private-invalid-value"));
+    }
+}
+
+#[test]
+fn upload_warning_is_only_exposed_in_the_authenticated_user_contract() {
+    let api = schema();
+    let schemas = &api["components"]["schemas"];
+    assert!(
+        schemas["FrontendConfig"]["properties"]
+            .get("upload_warning")
+            .is_none()
+    );
+    assert!(schemas["Me"]["properties"].get("upload_warning").is_some());
+    assert!(
+        api["paths"]["/control-plane/v1/me"]["get"]
+            .get("security")
+            .is_none()
+    );
+    assert!(!api["security"].as_array().unwrap().is_empty());
+    assert_eq!(
+        schemas["UploadWarningSeverity"]["enum"],
+        json!(["info", "warning", "error", "success"])
+    );
+    let messages = &schemas["UploadWarning"]["properties"]["messages"];
+    assert_eq!(messages["minProperties"], 1);
+    assert_eq!(messages["maxProperties"], 32);
+    assert_eq!(messages["additionalProperties"]["maxLength"], 4096);
+    assert_eq!(messages["additionalProperties"]["pattern"], r"\S");
+}
+
+#[test]
 fn personal_avatar_uses_one_versioned_authenticated_resource() {
     let api = schema();
     let path = &api["paths"]["/control-plane/v1/users/me/avatar"];

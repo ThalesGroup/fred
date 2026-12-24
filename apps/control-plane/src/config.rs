@@ -18,7 +18,7 @@
 //! FRED_JWT_* stay environment settings.
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::postgres::PgConnectOptions;
 use utoipa::ToSchema;
 
@@ -40,6 +40,71 @@ pub struct Configuration {
     pub platform: crate::agents::PlatformConfig,
     #[serde(default)]
     pub policies: crate::lifecycle::policy::Policies,
+}
+
+/// Deployment-owned notices, exposed only after user admission.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FrontendSettings {
+    #[serde(default)]
+    pub upload_warning: Option<UploadWarning>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UploadWarning {
+    pub severity: UploadWarningSeverity,
+    /// At least one locale; each message is nonblank and at most 4096 characters.
+    #[schema(schema_with = upload_warning_messages_schema)]
+    pub messages: std::collections::BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UploadWarningSeverity {
+    Info,
+    Warning,
+    Error,
+    Success,
+}
+
+fn upload_warning_messages_schema() -> utoipa::openapi::schema::Object {
+    use utoipa::openapi::schema::{AdditionalProperties, ObjectBuilder, Type};
+    ObjectBuilder::new()
+        .schema_type(Type::Object)
+        .min_properties(Some(1))
+        .max_properties(Some(32))
+        .additional_properties(Some(AdditionalProperties::RefOr(
+            ObjectBuilder::new()
+                .schema_type(Type::String)
+                .min_length(Some(1))
+                .max_length(Some(4096))
+                .pattern(Some(r"\S"))
+                .into(),
+        )))
+        .build()
+}
+
+impl FrontendSettings {
+    pub fn validate(&self) -> Result<()> {
+        if let Some(warning) = &self.upload_warning {
+            anyhow::ensure!(
+                (1..=32).contains(&warning.messages.len()),
+                "platform.frontend.upload_warning.messages must contain 1 to 32 locales"
+            );
+            for (locale, message) in &warning.messages {
+                anyhow::ensure!(
+                    !locale.is_empty() && locale.trim() == locale && locale.len() <= 35,
+                    "platform.frontend.upload_warning.messages locale must be nonblank, without surrounding spaces, and at most 35 bytes"
+                );
+                anyhow::ensure!(
+                    !message.trim().is_empty() && message.chars().count() <= 4096,
+                    "platform.frontend.upload_warning.messages texts must be nonblank and at most 4096 characters"
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, ToSchema)]
@@ -192,9 +257,10 @@ impl Configuration {
             std::env::var("CONFIG_FILE").unwrap_or_else(|_| "./config/configuration.yaml".into());
         let text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read CONFIG_FILE: {path}"))?;
-        let config: Self = serde_yaml_ng::from_str(&text).map_err(|_| {
+        let config: Self = serde_yaml_ng::from_str(&text).map_err(|error| {
+            let location = error.location().map(|l| format!(" at line {}, column {}", l.line(), l.column())).unwrap_or_default();
             anyhow::anyhow!(
-                "invalid configuration YAML: check field names and types; input values are withheld"
+                "invalid configuration YAML{location}: check field names and types; input values are withheld"
             )
         })?;
         config.validate()?;
@@ -354,6 +420,67 @@ pub fn schema() -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn upload_warning_is_optional_and_accepts_all_severities() {
+        let shipped = include_str!("../config/configuration.yaml");
+        let config: Configuration = serde_yaml_ng::from_str(shipped).unwrap();
+        assert!(config.platform.frontend.upload_warning.is_none());
+        for severity in ["info", "warning", "error", "success"] {
+            let mut value: serde_json::Value = serde_yaml_ng::from_str(shipped).unwrap();
+            value["platform"]["frontend"] = serde_json::json!({"upload_warning": {
+                "severity": severity, "messages": {"en": "Notice", "fr": "é".repeat(4096)}
+            }});
+            let config: Configuration = serde_json::from_value(value).unwrap();
+            config.validate().unwrap();
+            let warning = config.platform.frontend.upload_warning.unwrap();
+            assert_eq!(serde_json::to_value(warning).unwrap()["severity"], severity);
+        }
+    }
+
+    #[test]
+    fn upload_warning_rejects_empty_or_unbounded_messages_at_startup() {
+        for messages in [
+            serde_json::json!({}),
+            serde_json::json!({"en": ""}),
+            serde_json::json!({"en": " \n\t"}),
+            serde_json::json!({"en": "é".repeat(4097)}),
+            serde_json::json!({"": "Notice"}),
+            serde_json::json!({" en ": "Notice"}),
+            serde_json::to_value(
+                (0..33)
+                    .map(|i| (format!("lang{i}"), "Notice"))
+                    .collect::<std::collections::BTreeMap<_, _>>(),
+            )
+            .unwrap(),
+        ] {
+            let mut value: serde_json::Value =
+                serde_yaml_ng::from_str(include_str!("../config/configuration.yaml")).unwrap();
+            value["platform"]["frontend"] = serde_json::json!({"upload_warning": {
+                "severity": "warning", "messages": messages
+            }});
+            let config: Configuration = serde_json::from_value(value).unwrap();
+            assert!(
+                config
+                    .validate()
+                    .unwrap_err()
+                    .to_string()
+                    .contains("platform.frontend.upload_warning.messages")
+            );
+        }
+    }
+
+    #[test]
+    fn upload_warning_requires_a_known_severity_and_messages() {
+        for warning in [
+            serde_json::json!({"severity": "critical", "messages": {"en": "Notice"}}),
+            serde_json::json!({"severity": "warning"}),
+            serde_json::json!({"messages": {"en": "Notice"}}),
+        ] {
+            let value = serde_json::json!({"frontend": {"upload_warning": warning}});
+            assert!(serde_json::from_value::<crate::agents::PlatformConfig>(value).is_err());
+        }
+    }
 
     // The host configuration for fred-deployment-factory's Docker Compose services.
     #[test]

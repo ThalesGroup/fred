@@ -61,9 +61,6 @@ vi.mock("../../../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi", () => 
   ],
   useQuotaPrecheckKnowledgeFlowV1QuotaPrecheckPostMutation: () => [probe.precheck],
 }));
-vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements", () => ({
-  useGetTeamQuery: () => ({ data: undefined }),
-}));
 
 import { DocumentUploadDrawer } from "./DocumentUploadDrawer";
 

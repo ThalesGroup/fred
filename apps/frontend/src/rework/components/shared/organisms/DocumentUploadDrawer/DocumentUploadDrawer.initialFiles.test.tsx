@@ -62,9 +62,6 @@ vi.mock("../../../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi", () => 
     () => ({ unwrap: () => Promise.resolve({ allowed: true }) }),
   ],
 }));
-vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements", () => ({
-  useGetTeamQuery: () => ({ data: undefined }),
-}));
 
 import { DocumentUploadDrawer } from "./DocumentUploadDrawer";
 

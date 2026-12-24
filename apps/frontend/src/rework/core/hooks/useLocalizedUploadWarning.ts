@@ -14,8 +14,8 @@
 
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useFrontendBootstrap } from "../../../hooks/useFrontendBootstrap";
-import type { UploadWarning } from "../../../slices/legacyControlPlane/legacyControlPlaneOpenApi";
+import { useMeQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { UploadWarning } from "../../../slices/controlPlane/controlPlaneOpenApi";
 
 type LocalizedUploadWarning = {
   uploadWarning: UploadWarning | null;
@@ -44,7 +44,7 @@ export function resolveLocalizedText(
  * falling back to "en", then to nothing (banner hidden).
  *
  * Exported separately so the fallback contract is unit-testable without
- * mocking the bootstrap query or i18next.
+ * mocking the current-user query or i18next.
  */
 export function resolveUploadWarningMessage(
   uploadWarning: UploadWarning | null,
@@ -53,28 +53,11 @@ export function resolveUploadWarningMessage(
   return resolveLocalizedText(uploadWarning?.messages, language);
 }
 
-/**
- * Resolve the deployer-configured upload warning for the current locale.
- *
- * Why this hook exists:
- * - document uploads and chat attachments both display the same
- *   platform-managed banner (`platform.frontend.upload_warning`, served on
- *   `/frontend/bootstrap`) and must not duplicate locale fallback logic
- * - ported from the main-branch `useLocalizedUploadWarning` (MIGR-01.01),
- *   re-sourced from the control-plane bootstrap instead of agentic-backend
- *   properties
- *
- * How to use it:
- * - call inside a component, render the banner only when both `uploadWarning`
- *   and `uploadWarningMessage` are non-null — `UploadWarningBanner` does this
- *
- * Example:
- * - `const { uploadWarning, uploadWarningMessage } = useLocalizedUploadWarning();`
- */
+/** Deployment notice from the authenticated current-user response, shared by both upload surfaces. */
 export function useLocalizedUploadWarning(): LocalizedUploadWarning {
   const { i18n } = useTranslation();
-  const { bootstrap } = useFrontendBootstrap();
-  const uploadWarning = bootstrap?.upload_warning ?? null;
+  const { data } = useMeQuery(undefined, { refetchOnMountOrArgChange: 60 });
+  const uploadWarning = data?.upload_warning ?? null;
 
   return useMemo(
     () => ({

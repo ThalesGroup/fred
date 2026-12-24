@@ -276,6 +276,7 @@ struct Me {
     user_id: String,
     username: String,
     platform_roles: Vec<PlatformRole>,
+    upload_warning: Option<crate::config::UploadWarning>,
 }
 
 #[utoipa::path(
@@ -289,6 +290,7 @@ struct Me {
 )]
 async fn me(State(s): State<AppState>, AdmittedUser(user): AdmittedUser) -> AppResult<Json<Me>> {
     Ok(Json(Me {
+        upload_warning: s.agent_catalog.frontend.upload_warning.clone(),
         platform_roles: authorization::platform_roles(&s.pool, &user.uid).await?,
         user_id: user.uid,
         username: user.username,

@@ -43,6 +43,8 @@ const NATIVE_RUNTIME_ID: &str = fred_rust_agent::DEFINITION.provider;
 #[serde(deny_unknown_fields)]
 pub struct PlatformConfig {
     #[serde(default)]
+    pub frontend: crate::config::FrontendSettings,
+    #[serde(default)]
     pub capability_preparation: crate::capability_preparation::Config,
     /// Optional server-owned KF base URL; enables Ralph's fixed document search tool.
     #[serde(default)]
@@ -82,6 +84,7 @@ pub struct RuntimeCatalogSource {
 
 impl PlatformConfig {
     pub fn validate(&self) -> Result<()> {
+        self.frontend.validate()?;
         if let Some(url) = &self.knowledge_flow_url {
             crate::embedded_agent::kf_search::endpoint(url)?;
         }

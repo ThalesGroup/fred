@@ -19402,6 +19402,50 @@
                       },
                       "type": "object"
                     },
+                    "frontend": {
+                      "additionalProperties": false,
+                      "description": "Deployment-owned notices, exposed only after user admission.",
+                      "properties": {
+                        "upload_warning": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "messages": {
+                                  "additionalProperties": {
+                                    "maxLength": 4096,
+                                    "minLength": 1,
+                                    "pattern": "\\S",
+                                    "type": "string"
+                                  },
+                                  "maxProperties": 32,
+                                  "minProperties": 1,
+                                  "type": "object"
+                                },
+                                "severity": {
+                                  "enum": [
+                                    "info",
+                                    "warning",
+                                    "error",
+                                    "success"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "severity",
+                                "messages"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "object"
+                    },
                     "inference_credentials": {
                       "items": {
                         "additionalProperties": false,

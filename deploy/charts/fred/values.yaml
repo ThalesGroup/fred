@@ -1915,6 +1915,14 @@ applications:
           accept_delegated_calls: true
           service_accounts_only: true
       platform:
+        # Optional authenticated upload notice; omit to disable. Restart after editing.
+        # 1-32 locales, nonblank messages of at most 4096 characters; severity: info|warning|error|success.
+        # frontend:
+        #   upload_warning:
+        #     severity: warning
+        #     messages:
+        #       en: "Do not upload classified documents."
+        #       fr: "Ne téléversez pas de documents classifiés."
         knowledge_flow_url: http://knowledge-flow-backend:8000/knowledge-flow/v2
         runtime_catalog_sources:
         - runtime_id: fred-agents

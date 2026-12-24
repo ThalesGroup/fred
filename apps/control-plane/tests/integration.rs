@@ -1465,6 +1465,70 @@ async fn space_grants_recheck_parent_membership_and_retirement_after_lookup() {
 
 #[tokio::test]
 #[ignore = "needs Postgres: make test-integration"]
+async fn upload_warning_is_authenticated_and_absent_from_public_config() {
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+    };
+    use control_plane::api::{AppState, routes};
+    use serde_json::{Value, json};
+    use std::sync::Arc;
+    use tower::ServiceExt;
+
+    let e = env().await;
+    let server = support::IdentityServer::start().await;
+    bootstrap::grant_root(&e.pool, "root").await.unwrap();
+    for warning in [
+        Value::Null,
+        json!({
+            "severity": "warning", "messages": {"en": "Private deployment notice", "fr": "Avis interne"}
+        }),
+    ] {
+        let agent_catalog = serde_json::from_value(json!({
+            "frontend": {"upload_warning": warning}
+        }))
+        .unwrap();
+        let app = routes(AppState {
+            agent_catalog,
+            onboarding: Default::default(),
+            lifecycle: Default::default(),
+            auth: Arc::new(server.auth().await),
+            pool: e.pool.clone(),
+            directory: Some(server.directory()),
+            content: None,
+            processing: None,
+        });
+        for (path, authenticated, status) in [
+            ("/frontend/config", false, StatusCode::OK),
+            ("/me", false, StatusCode::UNAUTHORIZED),
+            ("/me", true, StatusCode::OK),
+        ] {
+            let mut request = Request::builder().uri(path);
+            if authenticated {
+                request =
+                    request.header("authorization", format!("Bearer {}", server.token("root")));
+            }
+            let response = app
+                .clone()
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status);
+            let body: Value =
+                serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap())
+                    .unwrap();
+            if authenticated {
+                assert_eq!(body["upload_warning"], warning);
+            } else {
+                assert!(body.get("upload_warning").is_none());
+                assert!(!body.to_string().contains("Private deployment notice"));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
 async fn governance_http_reports_effective_roles_and_checks_only_its_caller() {
     use axum::{
         body::{Body, to_bytes},

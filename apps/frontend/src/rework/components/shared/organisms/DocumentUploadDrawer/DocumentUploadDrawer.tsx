@@ -27,7 +27,6 @@ import Select from "@shared/molecules/Select/Select";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import UploadWarningBanner from "@shared/molecules/UploadWarningBanner/UploadWarningBanner";
 import { formatBytes } from "@shared/utils/formatBytes";
-import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { leafFileName } from "../../../../../slices/streamDocumentUpload";
 import {
   IngestionProcessingProfile,
@@ -36,7 +35,6 @@ import {
   type ImportNameConflicts,
   type QuotaPrecheckResponse,
 } from "../../../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi";
-import { useGetTeamQuery } from "../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements";
 import type { OptionModel } from "@models/Option.model";
 import { importPanelOpenRequested } from "../../../../features/tasks/taskSlice";
 import {
@@ -180,11 +178,7 @@ export function DocumentUploadDrawer({
   }, [isOpen, initialFiles, requireFolderPerFile, destinationPath]);
 
   const resolvedTeamId = teamId ?? "personal";
-  const { data: team } = useGetTeamQuery(
-    { teamId: resolvedTeamId },
-    { skip: !!unavailableReason || !!managerDestination },
-  );
-  const { canUpdateResources: canSelectProfile } = useTeamCapabilities(team);
+  const canSelectProfile = !!managerDestination;
 
   const newFilesSize = useMemo(() => files.reduce((acc, f) => acc + f.size, 0), [files]);
 
@@ -666,7 +660,7 @@ export function DocumentUploadDrawer({
                 />
               </div>
 
-              {(canSelectProfile || !!managerDestination) && (
+              {canSelectProfile && (
                 <div className={styles.field}>
                   <label className={styles.label}>{t("documentLibrary.processingProfile")}</label>
                   <Select<IngestionProcessingProfile>

@@ -59,9 +59,6 @@ vi.mock("../../../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi", () => 
   ],
   useQuotaPrecheckKnowledgeFlowV1QuotaPrecheckPostMutation: () => [vi.fn()],
 }));
-vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements", () => ({
-  useGetTeamQuery: () => ({ data: undefined }),
-}));
 
 import { DocumentUploadDrawer } from "./DocumentUploadDrawer";
 import { MAX_FOLDER_DEPTH } from "./droppedPaths";

@@ -467,6 +467,23 @@
         }
       ]
     },
+    "FrontendSettings": {
+      "additionalProperties": false,
+      "description": "Deployment-owned notices, exposed only after user admission.",
+      "properties": {
+        "upload_warning": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/UploadWarning"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
     "InferenceCredentialBinding": {
       "additionalProperties": false,
       "description": "Local deployment attestation, independent of the received admission.",
@@ -1028,6 +1045,9 @@
         "capability_preparation": {
           "$ref": "#/$defs/Config"
         },
+        "frontend": {
+          "$ref": "#/$defs/FrontendSettings"
+        },
         "inference_credentials": {
           "items": {
             "$ref": "#/$defs/InferenceCredentialBinding"
@@ -1415,6 +1435,39 @@
         }
       },
       "type": "object"
+    },
+    "UploadWarning": {
+      "additionalProperties": false,
+      "properties": {
+        "messages": {
+          "additionalProperties": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "pattern": "\\S",
+            "type": "string"
+          },
+          "maxProperties": 32,
+          "minProperties": 1,
+          "type": "object"
+        },
+        "severity": {
+          "$ref": "#/$defs/UploadWarningSeverity"
+        }
+      },
+      "required": [
+        "severity",
+        "messages"
+      ],
+      "type": "object"
+    },
+    "UploadWarningSeverity": {
+      "enum": [
+        "info",
+        "warning",
+        "error",
+        "success"
+      ],
+      "type": "string"
     },
     "UserConfig": {
       "additionalProperties": false,

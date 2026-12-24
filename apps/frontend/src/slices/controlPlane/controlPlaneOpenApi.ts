@@ -6279,8 +6279,16 @@ export type CredentialRequest = {
   rejected_access_token?: string | null;
 };
 export type PlatformRole = "platform_admin" | "platform_observer" | "feature_manager" | "prompt_editor";
+export type UploadWarningSeverity = "info" | "warning" | "error" | "success";
+export type UploadWarning = {
+  messages: {
+    [key: string]: string;
+  };
+  severity: UploadWarningSeverity;
+};
 export type Me = {
   platform_roles: PlatformRole[];
+  upload_warning?: UploadWarning | null;
   user_id: string;
   username: string;
 };

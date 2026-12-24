@@ -615,6 +615,8 @@ does not remove its UI; Home remains interactive while its bootstrap data is
 loading or unavailable. Rebuilding the frontend preserves manager consent,
 bootstrap and imported data.
 
+The deployment-owned [upload notice](../../apps/control-plane/config/configuration.yaml) is exposed through authenticated `GET /me`, with browser acknowledgement tied to its content.
+
 ## Space deletion lifecycle
 
 API and worker share `scheduler.lifecycle` and `policies.purge_catalog_path`.

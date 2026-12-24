@@ -94,6 +94,14 @@ scheduler:
       pending: 100
 
 platform:
+  # Optional authenticated upload notice; omit to disable. Restart after editing.
+  # 1-32 locales, nonblank messages of at most 4096 characters; severity: info|warning|error|success.
+  # frontend:
+  #   upload_warning:
+  #     severity: warning
+  #     messages:
+  #       en: "Do not upload classified documents."
+  #       fr: "Ne téléversez pas de documents classifiés."
   capability_preparation:
     workers:
       fred-agents:
