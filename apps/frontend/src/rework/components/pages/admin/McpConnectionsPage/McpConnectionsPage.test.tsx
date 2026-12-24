@@ -34,12 +34,18 @@ vi.mock("@shared/molecules/McpOAuthConnections/McpOAuthConnections", () => ({
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: h.t, i18n: { language: "en" } }) }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({
-  useSpaceAccess: () => ({ offered: h.admin, allowed: h.admin && h.allowed, settled: h.allowed, error: undefined }),
+  useSpaceAccess: () => ({
+    offered: h.admin,
+    visible: h.admin,
+    allowed: h.admin && h.allowed,
+    settled: h.allowed,
+    error: undefined,
+  }),
 }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMcpConnectionsQuery: (...args: unknown[]) => {
     h.query(...args);
-    return { currentData: h.rows, isError: h.error, isFetching: h.loading };
+    return { currentData: h.loading ? undefined : h.rows, isError: h.error, isFetching: h.loading };
   },
   useOrganizationCapabilitiesQuery: () => ({
     isError: h.inventoryError,
@@ -435,6 +441,8 @@ it("keeps the form and drawer mounted while access is rechecked but blocks saves
   h.allowed = false;
   render();
   expect(container.querySelector("aside")).toBe(drawer);
+  expect(h.query).toHaveBeenLastCalledWith({ spaceId: "org-a" }, expect.objectContaining({ skip: false }));
+  expect(container.textContent).not.toContain("common.loading");
   expect(document.querySelector('[role="dialog"] input')).toBe(input);
   const save = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
     (item) => item.textContent === "rework.mcp.save",

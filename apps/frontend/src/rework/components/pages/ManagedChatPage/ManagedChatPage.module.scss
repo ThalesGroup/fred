@@ -532,8 +532,11 @@
 
 /* The chat inside another page's side panel: it fills the panel, takes the
    panel's surface and gives the composer its whole width. */
-.embedded {
+.embedded[data-chat-layout="panel"] {
   --composer-max-width: 100%;
+}
+
+.embedded {
   flex: 1 1 0;
   height: auto;
   min-height: 0;

@@ -48,7 +48,7 @@ function Directory({ organizationId }: { organizationId: string }) {
     if (total !== undefined && page >= pageCount) setPage(pageCount - 1);
   }, [total, page, pageCount]);
   // Never render a previous organization/search/page or failed authorization response.
-  const teams = !query.isError && !query.isFetching ? query.currentData?.items : undefined;
+  const teams = query.isError ? undefined : query.currentData?.items;
   return (
     <div className={styles.marketplaceTeamsContainer} data-shell-scroll="none">
       <div className={styles.marketplaceTeamsHeader}>

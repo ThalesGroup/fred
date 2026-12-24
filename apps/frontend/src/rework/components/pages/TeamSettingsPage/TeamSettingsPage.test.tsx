@@ -13,6 +13,8 @@ const h = vi.hoisted(() => ({
   manage: true,
   read: false,
   settled: true,
+  fetching: false,
+  rosterError: false,
   hasProcess: true,
   section: "members",
   grant: vi.fn(),
@@ -20,6 +22,7 @@ const h = vi.hoisted(() => ({
   remove: vi.fn(),
   navigate: vi.fn(),
   roster: vi.fn(),
+  refreshRoster: vi.fn(),
   candidates: vi.fn(),
   blocked: {} as Record<string, string>,
 }));
@@ -31,7 +34,8 @@ vi.mock("react-router-dom", () => ({
 }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({
   useSpaceAccess: (_id: string, permission: string) => ({
-    allowed: permission === "manage" ? h.manage : h.read,
+    visible: permission === "manage" ? h.manage : h.read,
+    allowed: h.settled && (permission === "manage" ? h.manage : h.read),
     settled: h.settled,
   }),
 }));
@@ -45,6 +49,8 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useSpaceMembersQuery: (...args: unknown[]) => {
     h.roster(...args);
     return {
+      isFetching: h.fetching,
+      isError: h.rosterError,
       currentData: {
         items: [
           { user: { id: "nova", username: "nova.responsable" }, roles: ["member", "owner"] },
@@ -55,7 +61,7 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
         ].map((member) => ({ ...member, removal_blocked: h.blocked[member.user.id] })),
         next_cursor: null,
       },
-      refetch: vi.fn(),
+      refetch: h.refreshRoster,
     };
   },
   useSpaceMemberCandidatesQuery: (...args: unknown[]) => {
@@ -78,6 +84,8 @@ let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   h.kind = "team";
+  h.fetching = false;
+  h.rosterError = false;
   h.spacesLoading = false;
   h.spacesError = false;
   h.manage = true;
@@ -152,6 +160,39 @@ it("keeps cumulative roles and reports a refused last-owner removal", async () =
   expect(container.textContent).toContain("rework.spaceMembers.conflict");
   expect(roleButton("nova.responsable", "owner").getAttribute("aria-pressed")).toBe("true");
 });
+it("keeps the same role controls through a grant, roster refresh and permission recheck", async () => {
+  await render();
+  expect(h.roster).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ pollingInterval: 300_000 }));
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(h.refreshRoster).toHaveBeenCalledOnce();
+  const role = roleButton("bob", "analyst");
+  role.focus();
+  await act(async () => role.click());
+  expect(h.grant).toHaveBeenCalledOnce();
+  h.fetching = true;
+  await render();
+  expect(roleButton("bob", "analyst")).toBe(role);
+  expect(role.getAttribute("aria-disabled")).toBe("true");
+  expect(roleButton("nova.responsable", "owner").getAttribute("aria-disabled")).toBe("false");
+  h.settled = false;
+  h.fetching = false;
+  await render();
+  expect(h.roster).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ skip: false }));
+  expect(roleButton("bob", "analyst")).toBe(role);
+  expect(document.activeElement).toBe(role);
+  expect(addButton()).toBeDefined();
+  await act(async () => role.click());
+  expect(h.grant).toHaveBeenCalledOnce();
+  h.settled = true;
+  await render();
+  expect(roleButton("bob", "analyst")).toBe(role);
+  expect(role.getAttribute("aria-disabled")).toBe("false");
+  h.rosterError = true;
+  await render();
+  expect(roleButton("bob", "analyst")).toBeNull();
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+});
+
 it("blocks direct access and stops roster reads when membership is revoked", async () => {
   await render();
   h.manage = false;

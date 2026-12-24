@@ -1,8 +1,10 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { Fragment, type PropsWithChildren } from "react";
+import { type PropsWithChildren } from "react";
 import { matchPath, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { AccessInterruption } from "./AccessInterruption";
+import { useTeamInterruption } from "../hooks/accessInterruption";
 import { useTranslation } from "react-i18next";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
@@ -25,9 +27,16 @@ export default function WorkingOrganizationRoute({
     pathname === "/" ||
     /^\/(home|team|marketplace)(\/|$)/.test(pathname) ||
     /^\/admin\/(conversation-traces|observers)(\/|$)/.test(pathname);
+  const teamOrganizationId = context.memberships.currentData?.find((space) => space.id === teamId)?.organization_id;
+  const interrupted = useTeamInterruption(
+    pathname + search,
+    !!teamOrganizationId && teamOrganizationId === context.organizationId && !context.memberships.isFetching,
+    context.error,
+  );
+  const organizationId = interrupted ? teamOrganizationId : context.organizationId;
   if (!scoped) return children;
   if (context.loading) return silent ? null : <Spinner size={20} />;
-  if (context.error || !context.organizationId)
+  if ((context.error && !interrupted) || !organizationId)
     return silent ? null : (
       <ServiceNotice
         icon="lock"
@@ -46,13 +55,11 @@ export default function WorkingOrganizationRoute({
       <ServiceNotice icon="lock" title={t("rework.home.noSpaces")} />
     );
   }
-  const targetId = teamId
-    ? context.memberships.currentData?.find((space) => space.id === teamId)?.organization_id
-    : catalogue;
+  const targetId = teamId ? teamOrganizationId : catalogue;
   // An unknown/revoked space has no trusted organization placement. Do not
   // mount its consumers under the currently selected organization.
   if (teamId && !targetId) return silent ? null : <ServiceNotice icon="lock" title={t("rework.manager.unavailable")} />;
-  if (targetId && targetId !== context.organizationId) {
+  if (targetId && targetId !== organizationId) {
     if (silent) return null;
     const target = context.organizations.find((item) => item.id === targetId);
     return (
@@ -78,5 +85,14 @@ export default function WorkingOrganizationRoute({
       />
     );
   }
-  return <Fragment key={context.organizationId}>{children}</Fragment>;
+  return (
+    <AccessInterruption
+      key={organizationId}
+      interrupted={interrupted && !silent}
+      checking={!silent && !!teamId && context.memberships.isFetching}
+      retry={context.memberships.refetch}
+    >
+      {children}
+    </AccessInterruption>
+  );
 }

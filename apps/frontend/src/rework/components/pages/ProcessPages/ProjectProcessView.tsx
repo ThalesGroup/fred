@@ -875,6 +875,7 @@ export function ProjectProcessView({
                 color="primary"
                 variant="outlined"
                 icon={{ category: "outlined", type: "edit" }}
+                disabled={busy}
                 onClick={onAdjust}
               >
                 {t("rework.processes.project.adjust")}

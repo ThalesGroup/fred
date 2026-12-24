@@ -10,6 +10,76 @@ fn immediate() -> Lifecycle {
         serde_yaml_ng::from_str("PT0S").unwrap();
     lifecycle
 }
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn project_retirement_by_project_or_parent_owner_only() {
+    let e = env().await;
+    bootstrap::grant_root(&e.pool, "root").await.unwrap();
+    let (org, team) = org_and_team(&e).await;
+    for user in ["bob", "carol"] {
+        grant(&e, org.id, Role::Member, user).await;
+        grant(&e, team.id, Role::Member, user).await;
+    }
+    let create = |name: &str| {
+        spaces::create_space(
+            &e.pool,
+            "alice",
+            SpaceKind::Project,
+            team.id,
+            name.into(),
+            "bob",
+        )
+    };
+    let first = create("First").await.unwrap();
+    let second = create("Second").await.unwrap();
+    let other = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Team,
+        org.id,
+        "Other".into(),
+        "carol",
+    )
+    .await
+    .unwrap();
+    let mut lifecycle = Lifecycle::default();
+    lifecycle.config.enabled = true;
+    for (actor, target, immediate) in [
+        ("carol", first.id, false),
+        ("bob", team.id, false),
+        ("alice", team.id, false),
+        ("bob", first.id, true),
+        ("alice", second.id, true),
+    ] {
+        assert!(matches!(
+            lifecycle.accept(&e.pool, actor, target, immediate).await,
+            Err(AppError::Forbidden)
+        ));
+    }
+    for (actor, project) in [("bob", first.id), ("alice", second.id)] {
+        let receipt = lifecycle
+            .accept(&e.pool, actor, project, false)
+            .await
+            .unwrap();
+        assert_eq!(receipt.target_id, project);
+        assert!(receipt.due_at > receipt.requested_at);
+        assert_eq!(
+            lifecycle
+                .accept(&e.pool, actor, project, false)
+                .await
+                .unwrap()
+                .id,
+            receipt.id
+        );
+        assert!(matches!(
+            lifecycle.accept(&e.pool, "carol", project, false).await,
+            Err(AppError::Forbidden)
+        ));
+    }
+    store::require_active(&e.pool, team.id).await.unwrap();
+    store::require_active(&e.pool, other.id).await.unwrap();
+}
+
 async fn drain(e: &Env, id: Uuid) {
     for _ in 0..100 {
         if store::status(&e.pool, "root", id).await.unwrap().status == Status::Completed {

@@ -13,6 +13,7 @@ import {
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
+import { useAccessInterrupted } from "@core/hooks/accessInterruption";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams, useSearchParams } from "react-router-dom";
@@ -71,9 +72,10 @@ import styles from "./TeamAgentsPage.module.css";
 export default function TeamAgentsPage() {
   const { teamId } = useParams();
   const { t } = useTranslation();
-  const context = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: true });
+  const context = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const space = resolveAgentSpace(context.currentData, teamId);
-  if (context.isError) return <AgentNotice error={context.error} />;
+  const interrupted = useAccessInterrupted();
+  if (context.isError && (!space || !interrupted)) return <AgentNotice error={context.error} />;
   if (!context.currentData) return <Spinner size={20} />;
   if (!space) return <ServiceNotice icon="lock" title={t("rework.weaverAgents.scopeUnavailable")} centered />;
   // A new scope cannot inherit the previous scope's list, dialog or write decision.
@@ -508,7 +510,7 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                   }
                   chatAvailable
                   canManageAgents={own && offersManagement}
-                  managementBusy={busy}
+                  managementBusy={busy || !canManageAgents}
                   unavailableActionsReason={unavailable}
                   onEdit={() => {
                     setIsEnrollOpen(false);
@@ -518,12 +520,12 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
                   onDelete={() => handleDelete(instance)}
                   onDuplicate={() => {}}
                   onCopyTo={() => {}}
-                  onPropose={own && canManageAgents && !busy ? () => setProposing(instance) : undefined}
+                  onPropose={own && offersManagement ? () => setProposing(instance) : undefined}
                   onRemoveFromProject={
                     isProject &&
                     !own &&
                     parents.find((parent) => parent.id === instance.space_id)?.kind === "team" &&
-                    canManageAgents
+                    offersManagement
                       ? () => void handleRemoveFromProject(instance)
                       : undefined
                   }
@@ -533,8 +535,9 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
           </div>
         </div>
       )}
-      {proposing && canManageAgents && (
+      {proposing && access.visible && (
         <MarketplaceProposalDialog
+          checkingAccess={!canManageAgents}
           sourceName={proposing.display_name}
           source={{
             kind: "agent",
@@ -545,8 +548,9 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
           onClose={() => setProposing(undefined)}
         />
       )}
-      {addingTeamAgents && canManageAgents && (
+      {addingTeamAgents && access.visible && (
         <AddTeamAgentsDialog
+          checkingAccess={!canManageAgents}
           projectId={spaceId}
           onAdded={(count) => {
             if (!live.current) return;
@@ -563,7 +567,8 @@ function SpaceAgents({ space, parents }: { space: MySpace; parents: MySpace[] })
         <AgentFormModal
           key={editing?.agent_instance_id ?? "create"}
           isOpen
-          isSubmitting={busy || !canManageAgents || (Boolean(editingId) && detail.isError)}
+          isSubmitting={busy || !access.visible || (Boolean(editingId) && detail.isError)}
+          checkingAccess={access.visible && !canManageAgents}
           loadErrorMessage={editingId && detail.isError ? agentErrorText(detail.error, t) : undefined}
           mode={editing ? "edit" : "create"}
           teamName={space.name}

@@ -36,7 +36,7 @@ const server = vi.hoisted(() => ({
   applications: [] as ApplyProcessRequest[],
   applyConflict: false,
 }));
-const access = vi.hoisted(() => ({ settled: true, offered: true, allowed: true }));
+const access = vi.hoisted(() => ({ settled: true, offered: true, visible: true, allowed: true }));
 const toast = vi.hoisted(() => ({ showWarn: vi.fn(), showSuccess: vi.fn(), notifyApiError: vi.fn() }));
 const acted = vi.hoisted(() => ({ requests: [] as { action: string; target: string | null }[] }));
 const navigate = vi.hoisted(() => vi.fn());
@@ -251,7 +251,7 @@ beforeEach(() => {
   server.preview = undefined;
   server.applications = [];
   server.applyConflict = false;
-  Object.assign(access, { settled: true, offered: true, allowed: true });
+  Object.assign(access, { settled: true, offered: true, visible: true, allowed: true });
   acted.requests = [];
   navigate.mockClear();
   location.state = null;
@@ -436,7 +436,7 @@ it("starts an activity still to do when its agent opens, silently, and never one
 it("sends a project without a process to its agents, whoever the person", () => {
   server.missing = true;
   for (const allowed of [false, true]) {
-    Object.assign(access, { offered: allowed, allowed });
+    Object.assign(access, { offered: allowed, visible: allowed, allowed });
     act(() => root.render(<ProjectOverviewPage />));
     expect(container.textContent).toBe("navigate:/team/project-1/agents");
   }
@@ -455,7 +455,7 @@ it("opens the editor on a process of the project's own when its settings ask, on
 });
 
 it("waits for the answer about another project before sending a reader to its agents", () => {
-  Object.assign(access, { offered: false, allowed: false });
+  Object.assign(access, { offered: false, visible: false, allowed: false });
   act(() => root.render(<ProjectOverviewPage />));
   // Another project on the same route: its answer has not come yet.
   server.project = "project-2";

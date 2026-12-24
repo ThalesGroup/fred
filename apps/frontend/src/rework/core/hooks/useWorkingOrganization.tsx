@@ -4,18 +4,25 @@ import { isSelectableWorkspace } from "@core/utils/resourceScope";
 
 import { createContext, useContext, useEffect, useMemo, useState, type PropsWithChildren } from "react";
 import { useTranslation } from "react-i18next";
-import { useMySpacesQuery, useMarketplacesQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
+import {
+  useMySpacesQuery,
+  useMarketplacesQuery,
+  useAccessEventsQuery,
+} from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { sessionQueryArgs } from "../../../slices/controlPlane/controlPlaneApi";
 import { KeyCloakService } from "../../../security/KeycloakService";
-import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
+import { accessRefreshOptions, crossSessionRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
 import { getTeamRecency } from "@shared/utils/teamRecency";
 
 /** One navigation preference per identity and tab. Memberships remain server-owned. */
 function useSelection() {
   const { t } = useTranslation();
-  const memberships = useMySpacesQuery(undefined, crossSessionRefreshOptions(false));
+  const memberships = useMySpacesQuery(undefined, {
+    ...accessRefreshOptions(false),
+    refetchOnMountOrArgChange: true,
+  });
   const marketplaces = useMarketplacesQuery(sessionQueryArgs({}), crossSessionRefreshOptions(false));
-  useRefetchOnWindowFocus(memberships.refetch, false);
+  useRefetchOnWindowFocus(memberships.refetch, false, true, 120);
   useRefetchOnWindowFocus(marketplaces.refetch, false);
   const storageKey = `working.organization:${KeyCloakService.GetSessionIdentity()}`;
   const [selectedId, setSelectedId] = useState<string | undefined>(() => {
@@ -88,6 +95,10 @@ export function WorkingOrganizationProvider({ children }: PropsWithChildren) {
 
 function SessionOrganization({ children }: PropsWithChildren) {
   const context = useSelection();
+  const spaces = context.memberships.currentData;
+  // Older servers omit grouped permissions. Accounts with no spaces can still gain a role.
+  const supportsEvents = spaces && (spaces.length === 0 || spaces.some((space) => space.permissions !== undefined));
+  useAccessEventsQuery(undefined, { skip: !supportsEvents });
   return <WorkingOrganizationContext.Provider value={context}>{children}</WorkingOrganizationContext.Provider>;
 }
 

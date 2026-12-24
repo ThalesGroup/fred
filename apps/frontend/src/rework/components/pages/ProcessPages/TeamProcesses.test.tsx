@@ -7,6 +7,7 @@
 // draft. An editor deletes a process after a confirmation naming the projects
 // that keep using it. The server is a fake; the heavy children are stubs.
 
+import type { ProcessAssistantPanelProps } from "./ProcessAssistantPanel";
 import type { ReactNode } from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -15,12 +16,14 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const server = vi.hoisted(() => ({
+  checking: false,
   created: [] as string[],
   saves: [] as { id: string; yaml: string; base: number }[],
   archived: [] as string[],
   processId: "new",
   navigate: vi.fn(),
-  assistant: {} as { ensureProcess?: () => Promise<string>; processId?: string },
+  assistant: {} as Partial<ProcessAssistantPanelProps>,
+  yaml: "",
   list: [] as unknown[],
   revision: 0,
   warn: vi.fn(),
@@ -54,7 +57,9 @@ vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showWarn: server.warn, showSuccess: vi.fn() }),
 }));
 vi.mock("@core/hooks/useApiErrorToast.ts", () => ({ useApiErrorToast: () => ({ notifyApiError: vi.fn() }) }));
-vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, offered: true }) }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({
+  useSpaceAccess: () => ({ allowed: !server.checking, offered: true, visible: true }),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
   const unwrapped = <T,>(value: () => Promise<T>) => ({ unwrap: value });
   return {
@@ -63,11 +68,10 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => {
     useProcessGetQuery: ({ processId }: { processId: string }, options: { skip?: boolean }) => {
       if (options.skip) return { currentData: undefined, isFetching: false, isError: false };
       if (processId === "new") throw new Error("a new process is not read from the server");
-      return { currentData: detail(processId, "server: text\n", server.revision), isFetching: false, isError: false };
+      return { currentData: detail(processId, server.yaml, server.revision), isFetching: false, isError: false };
     },
     useLazyProcessGetQuery: () => [
-      ({ processId }: { processId: string }) =>
-        unwrapped(async () => detail(processId, "server: text\n", server.revision)),
+      ({ processId }: { processId: string }) => unwrapped(async () => detail(processId, server.yaml, server.revision)),
     ],
     useListAgentInstancesQuery: () => ({ currentData: { items: [] } }),
     useProcessCreateMutation: () => [
@@ -114,18 +118,31 @@ vi.mock("@shared/molecules/PageHeader/PageHeader", () => ({
 }));
 vi.mock("./ProcessEditorHead", () => ({
   ProcessEditorHead: ({ actions }: { actions?: ReactNode }) => <header>{actions}</header>,
-  AssistantToggle: () => null,
+  AssistantToggle: ({ assistant }: { assistant: { show: () => void } }) => (
+    <button onClick={assistant.show}>Assistant</button>
+  ),
   processEditorStatus: () => "",
 }));
 vi.mock("./ProcessEditorPanel", () => ({
-  ProcessEditorPanel: ({ yaml, onChange }: { yaml: string; onChange: (text: string, source: "view") => void }) => (
-    <textarea aria-label="draft" value={yaml} onChange={(event) => onChange(event.target.value, "view")} />
-  ),
+  ProcessEditorPanel: ({
+    mode,
+    yaml,
+    onChange,
+  }: {
+    mode: string;
+    yaml: string;
+    onChange: (text: string, source: "view") => void;
+  }) =>
+    mode === "view" ? (
+      <section aria-label="view" />
+    ) : (
+      <textarea aria-label="draft" value={yaml} onChange={(event) => onChange(event.target.value, "view")} />
+    ),
 }));
 vi.mock("./ProcessAssistantPanel", () => ({
-  ProcessAssistantPanel: (props: { ensureProcess?: () => Promise<string>; processId?: string }) => {
+  ProcessAssistantPanel: (props: ProcessAssistantPanelProps) => {
     server.assistant = props;
-    return null;
+    return <aside hidden={!props.open} />;
   },
 }));
 
@@ -135,12 +152,14 @@ import TeamProcessesPage from "./TeamProcessesPage";
 let container: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
+  server.checking = false;
   server.created = [];
   server.saves = [];
   server.archived = [];
   server.processId = "new";
   server.navigate.mockClear();
   server.assistant = {};
+  server.yaml = "";
   server.list = [];
   server.revision = 0;
   server.warn.mockClear();
@@ -161,9 +180,70 @@ const type = (text: string) =>
     area.dispatchEvent(new Event("input", { bubbles: true }));
   });
 
+const openYaml = async () => {
+  const yaml = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "rework.processes.editor.tabYaml",
+  )!;
+  act(() => yaml.click());
+  await settle();
+};
+
+const flow = "name: Review\nphases:\n  - key: review\n    name: Review\n";
+
+it("opens an existing flow on the view, with the assistant a click away", async () => {
+  server.processId = "review";
+  server.yaml = flow;
+  act(() => root.render(<ProcessEditorPage />));
+  await settle();
+  expect(container.querySelector('[aria-label="view"]')).not.toBeNull();
+  expect(container.querySelector("textarea")).toBeNull();
+  expect(container.querySelector("aside")).toBeNull();
+  const toggle = [...container.querySelectorAll("button")].find((button) => button.textContent === "Assistant")!;
+  act(() => toggle.click());
+  expect(container.querySelector("aside")?.hidden).toBe(false);
+  await openYaml();
+  expect(container.querySelector("textarea")?.value).toBe(flow);
+  const view = [...container.querySelectorAll("button")].find(
+    (button) => button.textContent === "rework.processes.editor.tabView",
+  )!;
+  act(() => view.click());
+  expect(container.querySelector('[aria-label="view"]')).not.toBeNull();
+  expect(server.saves).toEqual([]);
+});
+
+it("keeps the YAML editor stable while typing a first flow manually", async () => {
+  act(() => root.render(<ProcessEditorPage />));
+  await openYaml();
+  const editor = container.querySelector("textarea");
+  type(flow);
+  await settle();
+  expect(container.querySelector("textarea")).toBe(editor);
+  expect(container.querySelector("aside")?.hidden).toBe(true);
+  type("phases: [");
+  await settle();
+  expect(container.textContent).toContain("rework.processes.editor.tabView");
+  expect(container.querySelector("textarea")).toBe(editor);
+});
+
+it("retains the assistant while a permission recheck prevents a new turn", async () => {
+  act(() => root.render(<ProcessEditorPage />));
+  await settle();
+  const panel = container.querySelector("aside");
+  expect(panel).not.toBeNull();
+  server.checking = true;
+  act(() => root.render(<ProcessEditorPage />));
+  expect(container.querySelector("aside")).toBe(panel);
+  await expect(server.assistant.beforeTurn!()).resolves.toBe(false);
+  expect(server.created).toEqual([]);
+});
+
 it("opens a new process without creating it, and creates it with the first change", async () => {
   act(() => root.render(<ProcessEditorPage />));
   await settle();
+  expect(server.assistant.primary).toBe(true);
+  expect(container.querySelector("textarea, section")).toBeNull();
+  expect(container.textContent).not.toContain("rework.processes.publish.title");
+  await openYaml();
   expect(container.querySelector("textarea")?.value).toBe("");
   expect(server.created).toEqual([]);
 
@@ -194,6 +274,7 @@ it("opens a new process without creating it, and creates it with the first chang
 it("keeps typing in order while the assistant creates the draft", async () => {
   act(() => root.render(<ProcessEditorPage />));
   await settle();
+  await openYaml();
   let created: Promise<string> = Promise.resolve("");
   await act(async () => {
     created = server.assistant.ensureProcess!();
@@ -223,6 +304,20 @@ it("creates the draft once for a first message to the assistant", async () => {
   await expect(first).resolves.toBe("created-1");
   await expect(second).resolves.toBe("created-1");
   expect(server.created).toEqual([""]);
+  const panel = container.querySelector("aside");
+  server.processId = "created-1";
+  act(() => root.render(<ProcessEditorPage />));
+  expect(server.assistant.primary).toBe(true);
+  expect(container.querySelector("section")).toBeNull();
+  server.yaml = flow;
+  act(() => server.assistant.onBusyChange!(true));
+  act(() => server.assistant.onBusyChange!(false));
+  await settle();
+  expect(container.querySelector("section")).not.toBeNull();
+  expect(container.querySelector("aside")).toBe(panel);
+  expect(server.assistant.open).toBe(true);
+  expect(server.assistant.primary).toBe(false);
+  expect(container.textContent).toContain("rework.processes.publish.title");
 });
 
 it("opens the editor from the list without creating anything", () => {
@@ -280,6 +375,14 @@ it("deletes a process after a confirmation saying its projects keep it", async (
   const confirm = [...dialog.querySelectorAll("button")].find(
     (button) => button.textContent === "rework.processes.list.deleteConfirm",
   )!;
+  server.checking = true;
+  act(() => root.render(<TeamProcessesPage />));
+  expect(confirm.disabled).toBe(true);
+  await act(async () => confirm.click());
+  expect(server.archived).toEqual([]);
+  server.checking = false;
+  act(() => root.render(<TeamProcessesPage />));
+  expect(confirm.disabled).toBe(false);
   await act(async () => confirm.click());
   expect(server.archived).toEqual(["p-1"]);
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();

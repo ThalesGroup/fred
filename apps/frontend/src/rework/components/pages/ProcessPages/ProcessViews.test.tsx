@@ -50,6 +50,141 @@ const definition = parseProcessYaml(SPEC_EXAMPLE_YAML).definition!;
 const panel = () =>
   container.querySelector('button[aria-label="rework.processes.project.closeDetail"]')?.closest("section") ?? null;
 
+const field = (selector: "input" | "textarea") =>
+  document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[role="dialog"] ${selector}`)!;
+const fill = (selector: "input" | "textarea", value: string) =>
+  act(() => {
+    const input = field(selector);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+const button = (label: string) =>
+  [...document.querySelectorAll<HTMLButtonElement>(':is([role="dialog"], [role="alertdialog"]) button')].find(
+    (item) => item.textContent === label,
+  )!;
+
+it("adds phases and activities from the view, and confirms before removing work", () => {
+  const onEdit = vi.fn();
+  act(() => root.render(<ProcessEditorView definition={definition} agents={DEMO_AGENTS} onEdit={onEdit} />));
+  const click = (key: string) => act(() => buttonWithText(`rework.processes.editor.${key}`)!.click());
+  click("addPhase");
+  fill("input", "Suivi");
+  act(() => button("common.save").click());
+  expect(onEdit).toHaveBeenLastCalledWith({
+    kind: "add_work",
+    parentKey: undefined,
+    name: "Suivi",
+    description: "",
+    parallel: false,
+  });
+  click("addActivityTo:Chiffrage");
+  fill("input", "Validation");
+  act(() => button("common.save").click());
+  expect(onEdit).toHaveBeenLastCalledWith({
+    kind: "add_work",
+    parentKey: "chiffrage",
+    name: "Validation",
+    description: "",
+    position: { mode: "after", keys: ["bpu"] },
+  });
+  click("deleteWork:Analyser le DCE");
+  act(() => button("common.cancel").click());
+  expect(onEdit).toHaveBeenCalledTimes(2);
+  click("deleteWork:Analyser le DCE");
+  act(() => button("common.delete").click());
+  expect(onEdit).toHaveBeenLastCalledWith({ kind: "remove_work", key: "analyser_dce" });
+  click("deleteWork:Qualification Go / No-Go");
+  expect(button("common.delete").disabled).toBe(true);
+});
+
+it("previews the destination column and lets a new activity follow several selected steps", () => {
+  const onEdit = vi.fn();
+  const definition = parseProcessYaml(ACTIVITY_CARDS_EXAMPLE_YAML).definition!;
+  act(() => root.render(<ProcessEditorView definition={definition} agents={{}} onEdit={onEdit} />));
+  act(() => buttonWithText("rework.processes.editor.addActivityTo:Qualify")!.click());
+  fill("input", "Review");
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const choices = dialog.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  expect([...choices].map((input) => input.checked)).toEqual([false, true, true]);
+  const preview = () => dialog.querySelector('[role="status"]')?.textContent;
+  expect(preview()).toContain("rework.processes.editor.afterPreview:Decide, Brief|3");
+  act(() => choices[1].click());
+  act(() => choices[2].click());
+  expect(button("common.save").disabled).toBe(true);
+  act(() => choices[0].click());
+  act(() => choices[2].click());
+  expect(preview()).toContain("rework.processes.editor.afterPreview:Read the tender, Brief|2");
+  act(() => button("common.save").click());
+  expect(onEdit).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "add_work", position: { mode: "after", keys: ["read", "brief"] } }),
+  );
+});
+
+it("moves an existing activity with the pencil without changing its title", () => {
+  const onEdit = vi.fn();
+  const definition = parseProcessYaml(ACTIVITY_CARDS_EXAMPLE_YAML).definition!;
+  act(() => root.render(<ProcessEditorView definition={definition} agents={{}} onEdit={onEdit} />));
+  act(() => buttonWithText("rework.processes.editor.editStep:Decide")!.click());
+  const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')?.checked).toBe(true);
+  expect(button("common.save").disabled).toBe(true);
+  act(() => dialog.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!.click());
+  const below = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
+    item.textContent?.includes("rework.processes.editor.belowActivity"),
+  )!;
+  act(() => below.click());
+  expect(dialog.textContent).toContain("rework.processes.editor.belowPreview:Read the tender|1");
+  act(() => button("common.save").click());
+  expect(onEdit).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "set_step_details", key: "decide", position: { mode: "below", key: "read" } }),
+  );
+});
+
+it("edits a phase title and description together, with explicit save and cancel", () => {
+  const onEdit = vi.fn();
+  const phase = definition.phases[0];
+  const open = () => act(() => buttonWithText(`rework.processes.editor.editStep:${phase.name}`)!.click());
+  act(() => root.render(<ProcessEditorView definition={definition} agents={DEMO_AGENTS} onEdit={onEdit} />));
+  open();
+  expect(field("input").value).toBe(phase.name);
+  expect(field("textarea").value).toBe(phase.description);
+  expect(button("common.save").disabled).toBe(true);
+  fill("input", "Test");
+  act(() => button("common.cancel").click());
+  expect(onEdit).not.toHaveBeenCalled();
+  open();
+  expect(field("input").value).toBe(phase.name);
+  fill("input", " ");
+  expect(button("common.save").disabled).toBe(true);
+  fill("input", "Qualification");
+  fill("textarea", "Vérifier le dossier");
+  act(() => button("common.save").click());
+  expect(onEdit).toHaveBeenCalledExactlyOnceWith({
+    kind: "set_step_details",
+    key: phase.key,
+    name: "Qualification",
+    description: "Vérifier le dossier",
+  });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("offers editing only to writers on phases, activities and checkpoints", () => {
+  const render = (readOnly: boolean) =>
+    act(() =>
+      root.render(
+        <ProcessEditorView definition={definition} agents={DEMO_AGENTS} onEdit={vi.fn()} readOnly={readOnly} />,
+      ),
+    );
+  render(false);
+  for (const name of ["Qualification Go / No-Go", "Analyser le DCE", "Go / No-Go"]) {
+    expect(buttonWithText(`rework.processes.editor.editStep:${name}`)).toBeDefined();
+  }
+  render(true);
+  expect(container.querySelector('[aria-label^="rework.processes.editor.editStep"]')).toBeNull();
+  expect(container.querySelector('[aria-label^="rework.processes.editor.deleteWork"]')).toBeNull();
+  expect(buttonWithText("rework.processes.editor.addPhase")).toBeUndefined();
+});
+
 it("draws phases, parallel group, agent chips and emits a removal", () => {
   const onEdit = vi.fn();
   act(() => root.render(<ProcessEditorView definition={definition} agents={DEMO_AGENTS} onEdit={onEdit} />));

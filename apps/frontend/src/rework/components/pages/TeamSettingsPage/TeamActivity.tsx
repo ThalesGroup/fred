@@ -40,11 +40,11 @@ export default function TeamActivity({ spaceId }: { spaceId: string }) {
   // `view` changes cache identity only; the generated client sends declared fields.
   const args = sessionQueryArgs({ id: spaceId, kind, status, until, before, view });
   const query = useTeamDocumentActivityQuery(args, {
-    skip: !access.allowed,
+    skip: !access.visible,
     pollingInterval: POLL_MS,
     refetchOnMountOrArgChange: true,
   });
-  useRefetchOnWindowFocus(query.refetch, !access.allowed, true);
+  useRefetchOnWindowFocus(query.refetch, !access.visible, true);
   const page = query.currentData;
   // Fix the creation window, not the outcomes. A reload preserves filters, page
   // and disclosure, while a fresh server read still checks current permissions.
@@ -91,7 +91,7 @@ export default function TeamActivity({ spaceId }: { spaceId: string }) {
   const forbidden = failure === 403 || (access.settled && !access.allowed);
   const unavailable = failure !== undefined && [401, 403, 404, 409, 422].includes(failure);
   // A network failure does not undo a known terminal result. Refusals do hide it.
-  const rows = access.allowed && !unavailable ? page?.items : undefined;
+  const rows = access.visible && !unavailable ? page?.items : undefined;
 
   return (
     <section className={styles.teamSettingsPage} data-shell-scroll="none">
@@ -101,7 +101,7 @@ export default function TeamActivity({ spaceId }: { spaceId: string }) {
         <p role="alert">{t("rework.teamActivity.forbidden")}</p>
       ) : access.error ? (
         <p role="alert">{t("rework.taskActivity.loadError")}</p>
-      ) : !access.settled ? (
+      ) : !access.settled && !access.visible ? (
         <p role="status">{t("common.loading")}</p>
       ) : (
         <>

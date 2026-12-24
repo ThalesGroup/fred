@@ -45,7 +45,7 @@ export function DocumentLibraryScopePicker(props: DocumentLibraryScopePickerProp
 
 function ScopePicker(props: DocumentLibraryScopePickerProps) {
   const { t } = useTranslation();
-  const context = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: true });
+  const context = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const [browsedSpaceId, setBrowsedSpaceId] = useState(props.spaceId);
   const owner = context.currentData?.find((space) => space.id === props.spaceId);
   const spaces = owner?.path.flatMap((id) => context.currentData?.find((space) => space.id === id) ?? []) ?? [];

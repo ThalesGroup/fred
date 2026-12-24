@@ -74,7 +74,6 @@ import OnboardingGuard from "@core/guards/OnboardingGuard";
 import { KeyCloakService } from "../security/KeycloakService";
 import { enhancedControlPlaneApi as api } from "../slices/controlPlane/controlPlaneApiEnhancements";
 import { legacyControlPlaneApi } from "../slices/legacyControlPlane/legacyControlPlaneApi";
-import { CROSS_SESSION_REFRESH_INTERVAL_MS } from "../rework/core/hooks/crossSessionRefresh";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => {
@@ -305,7 +304,11 @@ it.each(["v1", null])("observes revocation and readmission without a focus event
     expect(host.textContent).toContain("Admitted");
     state.admitted = false;
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(CROSS_SESSION_REFRESH_INTERVAL_MS + 20);
+      await vi.advanceTimersByTimeAsync(299_000);
+    });
+    expect(state.calls).toHaveLength(1);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_020);
     });
     expect(host.textContent).toContain("rework.manager.notAdmitted");
     expect([...host.querySelectorAll("p")].some((paragraph) => paragraph.textContent === "Admitted")).toBe(false);
@@ -314,7 +317,7 @@ it.each(["v1", null])("observes revocation and readmission without a focus event
     expect(state.calls).toHaveLength(2);
     state.admitted = true;
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(CROSS_SESSION_REFRESH_INTERVAL_MS + 20);
+      await vi.advanceTimersByTimeAsync(300_000 + 20);
     });
     expect(host.textContent).toContain("Admitted");
     expect(state.calls).toHaveLength(3);

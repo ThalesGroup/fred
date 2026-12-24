@@ -113,6 +113,7 @@ afterEach(() => {
 });
 
 function render(mode: "create" | "edit", template = TEMPLATE, instance = INSTANCE, isSubmitting = false) {
+  const onClose = vi.fn();
   act(() => {
     root.render(
       <AgentFormModal
@@ -122,11 +123,12 @@ function render(mode: "create" | "edit", template = TEMPLATE, instance = INSTANC
         teamId="team-1"
         templates={[template]}
         editInstance={mode === "edit" ? instance : undefined}
-        onClose={vi.fn()}
+        onClose={onClose}
         onSubmit={vi.fn()}
       />,
     );
   });
+  return onClose;
 }
 
 const assistantButton = () =>
@@ -135,6 +137,19 @@ const assistantButton = () =>
   ) as HTMLButtonElement;
 const lastBodyProps = () => h.body.mock.lastCall?.[0] as Record<string, unknown>;
 describe("Weaver creation assistant", () => {
+  it("only cancels agent creation with the Cancel button", () => {
+    const onClose = render("create");
+    const backdrop = document.querySelector<HTMLElement>('[aria-labelledby="agent-form-modal-title"]')!;
+    act(() => {
+      backdrop.click();
+      backdrop.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    const cancel = [...backdrop.querySelectorAll("button")].find((node) => node.textContent === "rework.cancel")!;
+    act(() => cancel.click());
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
   it("automatically selects the sole eligible template", () => {
     render("create");
     expect([...document.querySelectorAll("button")].some((node) => node.textContent === "pick-template")).toBe(false);

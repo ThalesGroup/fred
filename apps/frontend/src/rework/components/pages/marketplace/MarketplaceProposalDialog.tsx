@@ -30,6 +30,7 @@ type ProposalProps = {
   source: Omit<SubmitProposalRequest, "entry_id">;
   onClose: () => void;
   recoveryOnly?: boolean;
+  checkingAccess?: boolean;
   sourceName?: string;
 };
 
@@ -47,7 +48,7 @@ export default function MarketplaceProposalDialog(props: ProposalProps) {
   );
 }
 
-function ProposalContext({ source, onClose, recoveryOnly = false, sourceName }: ProposalProps) {
+function ProposalContext({ source, onClose, recoveryOnly = false, checkingAccess = false, sourceName }: ProposalProps) {
   const { t } = useTranslation();
   const attempt = useMarketplaceAttempt<Omit<SubmitMarketplaceProposalApiArg, "Idempotency-Key">, MarketplaceProposal>([
     "proposal",
@@ -97,9 +98,10 @@ function ProposalContext({ source, onClose, recoveryOnly = false, sourceName }: 
               source={source}
               marketplaceSpaceId={selected}
               attempt={attempt}
-              checkingAccess={spaces.isFetching || catalogues.isFetching}
+              checkingAccess={checkingAccess || spaces.isFetching || catalogues.isFetching}
               canStart={
                 !recoveryOnly &&
+                !checkingAccess &&
                 !spaces.isError &&
                 !catalogues.isError &&
                 !spaces.isFetching &&

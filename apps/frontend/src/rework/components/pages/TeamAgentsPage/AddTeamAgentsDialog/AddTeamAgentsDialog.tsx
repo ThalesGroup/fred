@@ -19,13 +19,20 @@ import styles from "./AddTeamAgentsDialog.module.css";
 
 interface AddTeamAgentsDialogProps {
   projectId: string;
+  checkingAccess: boolean;
   onAdded: (count: number) => void;
   onError: (error: unknown) => void;
   onClose: () => void;
 }
 
 /** Picks the team agents a project starts using; the team keeps managing them. */
-export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClose }: AddTeamAgentsDialogProps) {
+export default function AddTeamAgentsDialog({
+  projectId,
+  checkingAccess,
+  onAdded,
+  onError,
+  onClose,
+}: AddTeamAgentsDialogProps) {
   const { t } = useTranslation();
   const { agentIconName } = useFrontendProperties();
   const candidates = useListTeamAgentCandidatesQuery({ spaceId: projectId }, { refetchOnMountOrArgChange: true });
@@ -60,7 +67,7 @@ export default function AddTeamAgentsDialog({ projectId, onAdded, onError, onClo
       maxWidth={520}
       title={t("rework.teams.agents.addTeamAgentDialog.title")}
       confirmLabel={t("rework.teams.agents.addTeamAgentDialog.confirm")}
-      confirmDisabled={selected.size === 0}
+      confirmDisabled={checkingAccess || selected.size === 0}
       busy={adding.isLoading}
       actionsAddon={
         selected.size > 0 ? (

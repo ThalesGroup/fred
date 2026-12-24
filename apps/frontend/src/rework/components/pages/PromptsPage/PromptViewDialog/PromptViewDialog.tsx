@@ -60,7 +60,7 @@ export default function PromptViewDialog({
     },
   );
   useRefetchOnWindowFocus(weaver.refetch, !open || !spaceId || !promptId);
-  const detail = spaceId && !weaver.isError && !weaver.isFetching ? weaver.currentData : undefined;
+  const detail = spaceId && !weaver.isError ? weaver.currentData : undefined;
   const failed = weaver.isError;
   const name = detail?.display_name;
 

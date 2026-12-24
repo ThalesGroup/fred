@@ -6,7 +6,7 @@
 // pause, a Vue tab edit saves at once. A 409 (someone else saved meanwhile)
 // drops the pending text and asks the page to reload.
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { errorStatus } from "./processApi";
 import type { ProcessDiagnostic } from "./processTypes";
 
@@ -45,6 +45,7 @@ export class DraftAutosave {
   private inflight: Promise<void> | null = null;
   private generation = 0;
   private failed = false;
+  private paused = false;
   private conflicted = false;
   private listener: (status: DraftSaveStatus) => void = () => undefined;
 
@@ -81,13 +82,23 @@ export class DraftAutosave {
     return this.conflicted;
   }
 
+  /** A membership check can pause writes without replacing the editor. */
+  setPaused(paused: boolean) {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    clearTimeout(this.timer);
+    if (!paused && this.pending !== null && !this.failed && !this.conflicted && !this.inflight) {
+      this.timer = setTimeout(() => void this.run(), this.pause);
+    }
+  }
+
   change(yaml: string, immediate: boolean) {
     this.pending = yaml;
     this.failed = false;
     // A new edit tries again; a draft still stale gets a new conflict and its reload.
     this.conflicted = false;
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.run(), immediate ? 0 : this.pause);
+    if (!this.paused) this.timer = setTimeout(() => void this.run(), immediate ? 0 : this.pause);
     if (!this.inflight) this.listener("pending");
   }
 
@@ -96,23 +107,26 @@ export class DraftAutosave {
    * revision, or null if it could not be saved or the draft is in conflict.
    */
   async flush(): Promise<number | null> {
+    if (this.paused) return null;
     clearTimeout(this.timer);
     this.failed = false;
     while (this.inflight || (this.pending !== null && !this.failed && !this.conflicted)) {
       await (this.inflight ?? this.run());
+      if (this.paused) return null;
     }
     return this.failed || this.conflicted ? null : this.revision;
   }
 
   /** Leaving the page: the pending text is still sent, without waiting. */
   dispose() {
-    if (this.pending !== null && !this.inflight) {
+    if (this.pending !== null && !this.inflight && !this.failed && !this.paused) {
       clearTimeout(this.timer);
       void this.run();
     }
   }
 
   private run(): Promise<void> {
+    if (this.paused) return Promise.resolve();
     if (this.inflight) return this.inflight;
     const text = this.pending;
     if (text === null) return Promise.resolve();
@@ -143,7 +157,8 @@ export class DraftAutosave {
         if (generation !== this.generation) return;
         this.inflight = null;
         if (this.pending !== null && !this.failed) {
-          void this.run();
+          if (this.paused) this.listener("pending");
+          else void this.run();
         } else {
           this.listener(this.failed ? "failed" : "saved");
         }
@@ -154,11 +169,12 @@ export class DraftAutosave {
 }
 
 /** The autosave of one draft for a page; `save` and handlers may change between renders. */
-export function useDraftAutosave(save: DraftSave, handlers: DraftAutosaveHandlers) {
+export function useDraftAutosave(save: DraftSave, handlers: DraftAutosaveHandlers, allowed = true) {
   const [engine] = useState(() => new DraftAutosave(save, handlers));
   const [status, setStatus] = useState<DraftSaveStatus>("saved");
   engine.save = save;
   engine.handlers = handlers;
+  useLayoutEffect(() => engine.setPaused(!allowed), [engine, allowed]);
   useEffect(() => {
     engine.subscribe(setStatus);
     return () => {

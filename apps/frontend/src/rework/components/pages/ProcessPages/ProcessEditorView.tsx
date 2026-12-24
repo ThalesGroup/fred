@@ -1,15 +1,14 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-// The editor's Vue tab (F3). It draws the parsed YAML and emits edits; the page
-// applies them with `applyProcessEdit` so the YAML stays the only source. It
-// only sets the essentials (the checkpoints, between phases or between activities,
-// and their deciders); the rest is kept as written. A phase's or an activity's own
-// activities and checkpoints are drawn as the project's band draws them, left to
-// right with parallel ones stacked.
+// The view emits edits on the YAML document, the editor's single source of truth.
+// Nested activities and checkpoints use the same flow as the project.
 
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useTranslation } from "react-i18next";
+import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
+import { StepForm } from "./StepForm";
 import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip";
 import IconButton from "@shared/atoms/IconButton/IconButton";
@@ -45,12 +44,14 @@ export interface ProcessEditorViewProps {
 
 export function ProcessEditorView({ definition, agents, readOnly = false, onEdit }: ProcessEditorViewProps) {
   const { t } = useTranslation();
+  const [removing, setRemoving] = useState<ProcessWork | null>(null);
   const roles: SelectOption<string>[] = definition.roles.map((role) => ({
     value: role.key,
     key: role.key,
     label: role.name,
   }));
   const items = workItems(definition);
+  const firstActivity = items.find((item) => item.ancestors.length === 1)?.work;
   const itemOf = new Map(items.map((item) => [item.work.key, item]));
   const checkpoints = allCheckpoints(definition);
   // The name of a phase, an activity or a checkpoint, at any level.
@@ -70,6 +71,40 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
       spec.brief && !spec.team_agent ? [[`process/${spec.key}`, spec.brief] as const] : [],
     ),
   );
+
+  const removeWork = (work: ProcessWork) => {
+    const title = t("rework.processes.editor.deleteWork", { name: work.name });
+    return (
+      <IconButton
+        variant="icon"
+        size="small"
+        color="on-surface-retreat"
+        icon={{ category: "outlined", type: "delete" }}
+        title={title}
+        aria-label={title}
+        onClick={() => setRemoving(work)}
+      />
+    );
+  };
+  // Never leave a decision with no predecessor or a group of only optional activities.
+  const removalBlock = () => {
+    if (!removing) return;
+    const ancestors = itemOf.get(removing.key)?.ancestors ?? [];
+    const parent = ancestors[ancestors.length - 1];
+    if (!parent && definition.phases.length === 1) return t("rework.processes.editor.lastPhase");
+    if (
+      parent &&
+      parent.activities.length > 1 &&
+      !parent.activities.some((a) => a.key !== removing.key && a.required)
+    ) {
+      return t("rework.processes.editor.lastRequired");
+    }
+    const blocked = (parent ?? definition).checkpoints.find(
+      (c) => !removing.needs.length && c.needs.length === 1 && c.needs[0] === removing.key,
+    );
+    if (blocked) return t("rework.processes.editor.orphan", { name: blocked.name });
+  };
+  const block = removalBlock();
 
   // Who carries the work and, for an activity, the ones beside it that come first.
   const renderWorkMeta = (work: ProcessWork, ordered: boolean, className = styles.description) => {
@@ -156,8 +191,22 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             {work.description && <span className={styles.activityDescription}>{work.description}</span>}
             {renderWorkMeta(work, true)}
           </div>
+          {!readOnly && (
+            <div
+              className={styles.stepActions}
+              data-tour={work === firstActivity ? TOUR_ANCHORS.processActivity : undefined}
+            >
+              <StepForm step={work} parent={holder} onEdit={onEdit} />
+              {removeWork(work)}
+            </div>
+          )}
         </div>
         {isLeaf(work) ? renderResources(work) : renderChildren(work)}
+        {!readOnly && item.ancestors.length < 2 && (
+          <div>
+            <StepForm parent={work} onEdit={onEdit} />
+          </div>
+        )}
         {/* Between activities: only where another activity beside it comes after it. */}
         {holder?.activities.some((sibling) => sibling.needs.includes(work.key)) &&
           renderAddCheckpoint(work, holder.checkpoints)}
@@ -239,17 +288,21 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
           </span>
         </span>
         {!readOnly && (
-          <IconButton
-            variant="icon"
-            size="medium"
-            color="on-surface-retreat"
-            icon={{ category: "outlined", type: "delete" }}
-            title={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
-            aria-label={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
-            onClick={() => onEdit({ kind: "remove_checkpoint", checkpointKey: checkpoint.key })}
-          />
+          <div className={styles.stepActions}>
+            <StepForm step={checkpoint} onEdit={onEdit} />
+            <IconButton
+              variant="icon"
+              size="medium"
+              color="on-surface-retreat"
+              icon={{ category: "outlined", type: "delete" }}
+              title={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
+              aria-label={t("rework.processes.editor.removeCheckpoint", { name: checkpoint.name })}
+              onClick={() => onEdit({ kind: "remove_checkpoint", checkpointKey: checkpoint.key })}
+            />
+          </div>
         )}
         <div className={styles.checkpointBody}>
+          {checkpoint.description && <span className={styles.description}>{checkpoint.description}</span>}
           <span className={styles.kicker}>{t("rework.processes.checkpoint.deciders")}</span>
           <div className={styles.deciders}>
             {checkpoint.by.map((key) => {
@@ -347,12 +400,26 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
                 phases: phase.needs.map((key) => stepName.get(key) ?? key).join(` ${t("rework.processes.and")} `),
               })}
         </span>
+        {!readOnly && (
+          <div
+            className={styles.stepActions}
+            data-tour={phase === definition.phases[0] ? TOUR_ANCHORS.processPhase : undefined}
+          >
+            <StepForm step={phase} onEdit={onEdit} />
+            {removeWork(phase)}
+          </div>
+        )}
         {phase.description && <span className={styles.phaseDescription}>{phase.description}</span>}
         {renderWorkMeta(phase, false, styles.phaseDescription)}
       </div>
       <div className={styles.phaseBody}>
         {/* A phase without activities carries its own agents and deliverables. */}
         {isLeaf(phase) ? renderResources(phase) : renderChildren(phase)}
+        {!readOnly && (
+          <div data-tour={phase === definition.phases[0] ? TOUR_ANCHORS.processAddActivity : undefined}>
+            <StepForm parent={phase} onEdit={onEdit} />
+          </div>
+        )}
         {renderAddCheckpoint(phase, definition.checkpoints)}
       </div>
     </section>
@@ -372,7 +439,27 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
           ))}
         </div>
       )}
-      <span className={styles.hint}>{t("rework.processes.editor.unordered")}</span>
+      <div className={styles.toolbar}>
+        <span className={styles.hint}>{t("rework.processes.editor.unordered")}</span>
+        {!readOnly && <StepForm count={definition.phases.length} onEdit={onEdit} />}
+      </div>
+      {removing && (
+        <ConfirmationDialog
+          open
+          title={t("rework.processes.editor.deleteWork", { name: removing.name })}
+          message={block ?? t("rework.processes.editor.deleteWorkMessage")}
+          criticalAction
+          confirmLabel={t("common.delete")}
+          cancelLabel={t("common.cancel")}
+          confirmDisabled={readOnly || !!block}
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            if (block || readOnly) return;
+            onEdit({ kind: "remove_work", key: removing.key });
+            setRemoving(null);
+          }}
+        />
+      )}
       {flowColumns(definition).map((column, index) => (
         <Fragment key={column[0].key}>
           {index > 0 && <span className={styles.link} aria-hidden="true" />}

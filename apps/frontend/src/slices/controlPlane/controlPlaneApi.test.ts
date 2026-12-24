@@ -82,6 +82,7 @@ function setup(reply: unknown, status = 200) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  vi.mocked(KeyCloakService.GetUserId).mockReset();
 });
 
 describe("generated control-plane client", () => {
@@ -914,6 +915,49 @@ it("keeps Globex currentData after a late Acme reply for the same user", async (
   });
   expect(fetch).toHaveBeenCalledTimes(2);
   await act(async () => root.unmount());
+  store.dispatch(api.util.resetApiState());
+});
+
+it("shares the authenticated access stream across consumers and rechecks spaces on a hint", async () => {
+  const { store, fetch } = setup([]);
+  const spaces = store.dispatch(api.endpoints.mySpaces.initiate());
+  await spaces.unwrap();
+  fetch.mockClear();
+  fetch.mockImplementationOnce(
+    async () => new Response("data: true\n\n", { headers: { "content-type": "text/event-stream" } }),
+  );
+  const first = store.dispatch(api.endpoints.accessEvents.initiate());
+  const second = store.dispatch(api.endpoints.accessEvents.initiate());
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(fetch.mock.calls[0][0]).toBe("/control-plane/v1/me/access-events");
+  expect(fetch.mock.calls[1][0].url).toBe("http://localhost/control-plane/v1/me/spaces");
+  first.unsubscribe();
+  second.unsubscribe();
+  store.dispatch(api.util.resetApiState());
+});
+
+it("refreshes only affected rosters for a colleague and rechecks memberships for self or a refusal", async () => {
+  const { store, fetch } = setup([]);
+  const spaces = store.dispatch(api.endpoints.mySpaces.initiate());
+  const members = store.dispatch(api.endpoints.spaceMembers.initiate({ id: "team" }));
+  const other = store.dispatch(api.endpoints.spaceMembers.initiate({ id: "other" }));
+  await Promise.all([spaces.unwrap(), members.unwrap(), other.unwrap()]);
+  const paths = () =>
+    fetch.mock.calls.map(([request]) => new URL(request.url).pathname.replace("/control-plane/v1", ""));
+  fetch.mockClear();
+  const first = { id: "team", user: "colleague", role: "editor" as const, deferRoster: true };
+  await store.dispatch(api.endpoints.grant.initiate(first)).unwrap();
+  expect(paths()).toHaveLength(1);
+  expect(fetch.mock.calls[0][0].url).not.toContain("deferRoster");
+  await store.dispatch(api.endpoints.grant.initiate({ id: "team", user: "colleague", role: "analyst" })).unwrap();
+  await vi.waitFor(() => expect(paths().slice(2)).toEqual(["/spaces/team/members"]));
+  fetch.mockClear();
+  await store.dispatch(api.endpoints.revoke.initiate({ id: "team", user: "operator", role: "editor" })).unwrap();
+  await vi.waitFor(() => expect(paths()).toContain("/me/spaces"));
+  fetch.mockClear();
+  fetch.mockImplementationOnce(async () => new Response("{}", { status: 403 }));
+  await store.dispatch(api.endpoints.grant.initiate({ id: "team", user: "colleague", role: "analyst" }));
+  await vi.waitFor(() => expect(paths()).toContain("/me/spaces"));
   store.dispatch(api.util.resetApiState());
 });
 

@@ -37,6 +37,8 @@ export interface ProcessAssistantPanelProps {
   ensureProcess?: () => Promise<string>;
   /** Folded, the panel stays mounted: its conversation survives. */
   open: boolean;
+  /** Before the first flow, the assistant fills the workspace. */
+  primary?: boolean;
   onClose: () => void;
   /** A turn starts (true) or ends (false). */
   onBusyChange: (busy: boolean) => void;
@@ -51,6 +53,7 @@ export function ProcessAssistantPanel({
   processId,
   ensureProcess,
   open,
+  primary = false,
   onClose,
   onBusyChange,
   beforeTurn,
@@ -134,7 +137,13 @@ export function ProcessAssistantPanel({
       assistant.currentData
         ? {
             agent: assistant.currentData.agent,
-            welcome: (
+            hidden: !open,
+            welcome: primary ? (
+              <div className={styles.welcome}>
+                <h2 className={styles.question}>{t("rework.processes.assistant.question")}</h2>
+                <span className={styles.welcomeText}>{t("rework.processes.assistant.intro")}</span>
+              </div>
+            ) : (
               <div className={styles.welcome}>
                 <span className={styles.welcomeTitle}>{t("rework.processes.assistant.welcomeTitle")}</span>
                 <span className={styles.welcomeText}>
@@ -146,20 +155,28 @@ export function ProcessAssistantPanel({
                 </span>
               </div>
             ),
-            placeholder: t("rework.processes.assistant.placeholder"),
+            starterPrompts: primary
+              ? [
+                  t("rework.processes.assistant.tender"),
+                  t("rework.processes.assistant.onboarding"),
+                  t("rework.processes.assistant.incident"),
+                  t("rework.processes.assistant.review"),
+                ]
+              : undefined,
+            placeholder: t(primary ? "rework.processes.assistant.describe" : "rework.processes.assistant.placeholder"),
             createSession,
             aboveComposer: (attachments: SessionAttachment[]) => <DocumentsRead attachments={attachments} />,
             onBusyChange,
             beforeTurn,
           }
         : undefined,
-    [assistant.currentData, createSession, onBusyChange, beforeTurn, teamProcess, t],
+    [assistant.currentData, createSession, onBusyChange, beforeTurn, teamProcess, primary, open, t],
   );
 
   const unavailable = assistant.isError || (!spaces.isFetching && spaces.currentData && !space);
   return (
     <>
-      {open && (
+      {open && !primary && (
         <div
           className={styles.resizeHandle}
           role="separator"
@@ -176,8 +193,9 @@ export function ProcessAssistantPanel({
       <aside
         ref={panelRef}
         className={styles.panel}
+        data-primary={primary || undefined}
         // Inline only while open: folded, the stylesheet's zero width takes over and animates.
-        style={open ? { width: `min(${resize.width}px, 45vw)` } : undefined}
+        style={open && !primary ? { width: `min(${resize.width}px, 45vw)` } : undefined}
         data-dragging={resize.dragging || undefined}
         hidden={!open}
         tabIndex={-1}
@@ -187,16 +205,18 @@ export function ProcessAssistantPanel({
           <div className={styles.header}>
             <Icon category="outlined" type="auto_awesome" />
             <span className={styles.title}>{t("rework.processes.assistant.title")}</span>
-            <Tooltip text={t("rework.processes.assistant.close")}>
-              <IconButton
-                variant="icon"
-                size="small"
-                color="on-surface-retreat"
-                icon={{ category: "outlined", type: "close" }}
-                aria-label={t("rework.processes.assistant.close")}
-                onClick={onClose}
-              />
-            </Tooltip>
+            {!primary && (
+              <Tooltip text={t("rework.processes.assistant.close")}>
+                <IconButton
+                  variant="icon"
+                  size="small"
+                  color="on-surface-retreat"
+                  icon={{ category: "outlined", type: "close" }}
+                  aria-label={t("rework.processes.assistant.close")}
+                  onClick={onClose}
+                />
+              </Tooltip>
+            )}
           </div>
           {unavailable ? (
             <div className={styles.notice}>

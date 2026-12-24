@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
 import DefaultLabel from "@shared/atoms/DefaultLabel/DefaultLabel";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
@@ -34,7 +35,11 @@ export function SpaceModels({ spaceId, organization = false }: { spaceId: string
   const access = useSpaceAccess(spaceId, "manage");
   const readAccess = useSpaceAccess(organization ? undefined : spaceId, "read");
   const viewAccess = organization ? access : readAccess;
-  const query = useSpaceModelsQuery({ spaceId }, { skip: !viewAccess.allowed, refetchOnMountOrArgChange: true });
+  const query = useSpaceModelsQuery(
+    { spaceId },
+    { ...crossSessionRefreshOptions(!viewAccess.visible), refetchOnMountOrArgChange: true },
+  );
+  useRefetchOnWindowFocus(query.refetch, !viewAccess.visible);
   const [replace, saving] = useReplaceSpaceModelPolicyMutation();
   const [replaceOrganization, savingOrganization] = useReplaceOrganizationModelPolicyMutation();
   const [error, setError] = useState<string>();
@@ -111,12 +116,12 @@ export function SpaceModels({ spaceId, organization = false }: { spaceId: string
         }
       />
       {error && <p role="alert">{t(`rework.toolGovernance.${error}`)}</p>}
-      {!access.allowed && viewAccess.allowed && <p>{t("rework.teamSettings.routing.readOnly")}</p>}
+      {!access.offered && viewAccess.visible && !access.error && <p>{t("rework.teamSettings.routing.readOnly")}</p>}
       {access.error || viewAccess.error || query.isError ? (
         <p role="alert">{t("rework.manager.unavailable")}</p>
-      ) : !access.settled || !viewAccess.settled ? (
+      ) : !viewAccess.settled && !viewAccess.visible ? (
         <p role="status">{t("common.loading")}</p>
-      ) : !viewAccess.allowed ? (
+      ) : !viewAccess.visible ? (
         <p role="alert">{t("rework.spaceMembers.forbidden")}</p>
       ) : !data ? (
         <p role="status">{t("common.loading")}</p>
@@ -295,7 +300,7 @@ export function SpaceModels({ spaceId, organization = false }: { spaceId: string
             <p>{t("rework.spaceModels.effects")}</p>
             {agents.isError ? (
               <p role="alert">{t("rework.manager.unavailable")}</p>
-            ) : agents.isFetching || !agents.currentData ? (
+            ) : !agents.currentData ? (
               <p role="status">{t("common.loading")}</p>
             ) : (
               <>

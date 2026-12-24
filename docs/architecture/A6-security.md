@@ -287,8 +287,10 @@ direct space roles, and platform actions require their separate platform permiss
 
 `platform.can_delete_space` is computed from `platform_admin` only. Request and receipt APIs
 require real authentication and CGU admission, including for receipts whose target
-no longer exists. Deletion grants no content access. Organization administration and
-space administration confer no implicit deletion power.
+no longer exists. A direct owner of a project or of its parent team may also
+request deletion of that project under the normal retention policy. The original
+requester can repeat this request to retrieve the same receipt. This exception
+grants no content access, immediate purge, or authority to delete other space types.
 
 Acceptance checks authority after acquiring the platform lock and capturing its
 revision, then locks the organization, verifies the scope and fences both guards.

@@ -30,6 +30,7 @@ export interface LinkDeliverableDialogProps {
   /** The producing activity's deliverables folder, opened first when known. */
   folderId?: string;
   busy?: boolean;
+  confirmDisabled?: boolean;
   onCancel: () => void;
   onLink: (documentId: string, name: string) => void;
 }
@@ -43,6 +44,7 @@ export function LinkDeliverableDialog({
   title,
   folderId,
   busy = false,
+  confirmDisabled = false,
   onCancel,
   onLink,
 }: LinkDeliverableDialogProps) {
@@ -68,7 +70,7 @@ export function LinkDeliverableDialog({
   const date = new Intl.DateTimeFormat(i18n?.language, { dateStyle: "medium" });
 
   const link = (document: Document) => {
-    if (!busy) onLink(document.id, document.name);
+    if (!busy && !confirmDisabled) onLink(document.id, document.name);
   };
 
   const documentRow = (document: Document, place?: string) => (
@@ -177,7 +179,7 @@ export function LinkDeliverableDialog({
       open={open}
       title={title ?? t("rework.processes.project.linkTitle")}
       confirmLabel={t("rework.processes.project.linkConfirm")}
-      confirmDisabled={!selected}
+      confirmDisabled={confirmDisabled || !selected}
       onConfirm={() => selected && link(selected)}
       onCancel={onCancel}
       busy={busy}

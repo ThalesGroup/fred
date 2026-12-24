@@ -25,6 +25,7 @@ import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAcce
 import { PageError, RouteError } from "@components/pages/PageError/PageError.tsx";
 import Unauthorized from "@components/pages/PageUnauthorized/PageUnauthorized.tsx";
 import { getConfig } from "./config";
+import { KeyCloakService } from "../security/KeycloakService";
 import { WorkingOrganizationProvider } from "@core/hooks/useWorkingOrganization";
 import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
 import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
@@ -121,10 +122,10 @@ const SuspenseWrapper = ({ children }: { children: React.ReactNode }) => (
 const basename = getConfig().frontend_basename;
 
 function AdmittedContent() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const agentManagement = isWeaverContentRoute(pathname);
   return (
-    <OnboardingGuard>
+    <OnboardingGuard key={KeyCloakService.GetSessionIdentity()} route={pathname + search}>
       <WorkingOrganizationProvider>
         <OrganizationSupervisionAccessProvider>
           <ManagerArea>

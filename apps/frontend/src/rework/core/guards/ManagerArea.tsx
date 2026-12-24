@@ -3,8 +3,9 @@
 
 import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import { AccessInterruption, AccessNotice } from "./AccessInterruption";
+import { useTeamInterruption } from "../hooks/accessInterruption";
 import { useTranslation } from "react-i18next";
-import Button from "@shared/atoms/Button/Button";
 import MainLayout from "@shared/layouts/MainLayout/MainLayout";
 import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
 import { useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
@@ -30,13 +31,14 @@ const ORGANIZATION_ROUTES = new Set([
 export default function ManagerArea({ children }: { children: (business: boolean) => ReactNode }) {
   const access = useManagerPlatformAdmin();
   const area = usePlatformArea();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const path = pathname.replace(/\/$/, "");
   const organizationRoute =
     ORGANIZATION_ROUTES.has(path) || /^\/admin\/(conversation-traces|observers)(\/|$)/.test(path);
   const selfTest = useSelfTestAccess(path !== "/admin/self-test");
   const { t } = useTranslation();
   useRefetchOnWindowFocus(access.refetch, false);
+  const interrupted = useTeamInterruption(pathname + search, !!access.currentData && !access.isFetching, access.error);
   if (access.isLoading || (access.isFetching && !access.currentData) || area.loading || selfTest.loading) {
     return (
       <MainLayout navigation={false}>
@@ -44,15 +46,10 @@ export default function ManagerArea({ children }: { children: (business: boolean
       </MainLayout>
     );
   }
-  if (access.isError || access.error || !access.currentData) {
+  if (((access.isError || access.error) && !interrupted) || !access.currentData) {
     return (
       <MainLayout navigation={false}>
-        <div role="alert">
-          <p>{t("rework.manager.unavailable")}</p>
-          <Button color="primary" variant="outlined" size="medium" onClick={() => void access.refetch()}>
-            {t("rework.provisioning.retryAuthority")}
-          </Button>
-        </div>
+        <AccessNotice message={t("rework.manager.unavailable")} retry={access.refetch} />
       </MainLayout>
     );
   }
@@ -61,5 +58,9 @@ export default function ManagerArea({ children }: { children: (business: boolean
     return <Navigate to="/admin/organizations" replace />;
   // One output shape for every route, so the layout stays mounted across a space change;
   // only the business consumers (announcements, patch notes) depend on the route.
-  return <>{children(!area.platformArea && !organizationRoute)}</>;
+  return (
+    <AccessInterruption interrupted={interrupted} retry={access.refetch}>
+      {children(!area.platformArea && !organizationRoute)}
+    </AccessInterruption>
+  );
 }

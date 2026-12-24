@@ -28,6 +28,7 @@ import {
   type ListResourceActivationsApiArg,
 } from "./controlPlaneOpenApi";
 
+import { watchAccessEvents } from "./accessEvents";
 import { KeyCloakService } from "../../security/KeycloakService";
 
 async function readAvatar(response: Response) {
@@ -224,10 +225,38 @@ const WRITES = {
   "process.link_deliverable": ["ProjectProcess"],
 } as const satisfies Record<AgentActionKind, readonly string[]>;
 
+const membershipTags = [
+  "MySpaces",
+  "SpaceAccess",
+  "Marketplaces",
+  "MarketplaceContent",
+  "SpaceMembers",
+  "TeamDirectory",
+] as const;
+
+// A change to another person does not normally change the current session.
+// Recheck the actor after a refusal or an uncertain result. Always reconcile the
+// roster at the end of a batch, including successful grants before a conflict.
+function memberChangeTags(
+  _result: unknown,
+  error: FetchBaseQueryError | undefined,
+  { id, user, deferRoster }: { id: string; user: string; deferRoster?: boolean },
+) {
+  const self = KeyCloakService.GetUserId?.();
+  if (!self || user === self || (error && error.status !== 409 && error.status !== 422)) {
+    return [...membershipTags, "TeamAvatar"] as const;
+  }
+  return deferRoster
+    ? []
+    : ([{ type: "SpaceMembers", id }, { type: "MemberDependency", id: user }, "TeamDirectory"] as const);
+}
+
 // The generator types binary fields as Blob, but sends the enclosing object as
 // JSON. Adapt only the transport; URL, method, arguments and result stay generated.
 export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
   addTagTypes: [
+    "AccessIdentity",
+    "MemberDependency",
     "SpaceContext",
     "SpaceContextChain",
     "UserContext",
@@ -656,7 +685,21 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       invalidatesTags: ["TeamDirectory", "MySpaces", "SpaceMembers", "SpaceAccess", "Marketplaces"],
       extraOptions: { retryUnauthorized: false },
     },
+    me: { providesTags: ["AccessIdentity"] },
+    onboardingStatus: { providesTags: ["AccessIdentity"] },
     mySpaces: { providesTags: ["MySpaces"] },
+    accessEvents(endpoint) {
+      // The generated endpoint owns the path. Streaming lasts for the subscription.
+      const request = endpoint.query!();
+      const url = typeof request === "string" ? request : request.url;
+      endpoint.keepUnusedDataFor = 0;
+      endpoint.query = undefined;
+      endpoint.queryFn = () => ({ data: "" });
+      endpoint.onCacheEntryAdded = (_, { dispatch, cacheEntryRemoved }) =>
+        watchAccessEvents(url, cacheEntryRemoved, () => {
+          dispatch(enhancedControlPlaneApi.util.invalidateTags(["AccessIdentity", ...membershipTags]));
+        });
+    },
     teamJoinLink: { keepUnusedDataFor: 0, providesTags: (_r, _e, { id }) => [{ type: "SpaceMembers", id }] },
     createTeamJoinLink: {
       invalidatesTags: (_r, _e, { id }) => [{ type: "SpaceMembers", id }],
@@ -672,7 +715,7 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       extraOptions: { retryUnauthorized: false },
     },
     updateTeamParameters: {
-      invalidatesTags: ["MySpaces", "TeamDirectory", "TeamAvatar"],
+      invalidatesTags: (_result, _error, { id }) => ["MySpaces", "TeamDirectory", { type: "TeamAvatar", id }],
       extraOptions: { retryUnauthorized: false },
     },
     createSpace: {
@@ -682,48 +725,19 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     },
     spaceMembers: {
       keepUnusedDataFor: 0,
-      providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }],
+      // Child membership can change removal eligibility on a parent's open roster.
+      providesTags: (result, _error, { id }) => [
+        { type: "SpaceMembers", id },
+        ...(result?.items ?? []).map(({ user }) => ({ type: "MemberDependency" as const, id: user.id })),
+      ],
     },
     spaceMemberCandidates: {
       keepUnusedDataFor: 0,
-      providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }],
+      providesTags: (_result, _error, { id }) => [{ type: "SpaceMembers", id }, "TeamDirectory"],
     },
-    grant: {
-      extraOptions: { retryUnauthorized: false },
-      invalidatesTags: [
-        "SpaceMembers",
-        "MySpaces",
-        "SpaceAccess",
-        "Marketplaces",
-        "MarketplaceContent",
-        "TeamAvatar",
-        "TeamDirectory",
-      ],
-    },
-    removeSpaceMember: {
-      extraOptions: { retryUnauthorized: false },
-      invalidatesTags: [
-        "SpaceMembers",
-        "MySpaces",
-        "SpaceAccess",
-        "Marketplaces",
-        "MarketplaceContent",
-        "TeamAvatar",
-        "TeamDirectory",
-      ],
-    },
-    revoke: {
-      extraOptions: { retryUnauthorized: false },
-      invalidatesTags: [
-        "SpaceMembers",
-        "MySpaces",
-        "SpaceAccess",
-        "Marketplaces",
-        "MarketplaceContent",
-        "TeamAvatar",
-        "TeamDirectory",
-      ],
-    },
+    grant: { extraOptions: { retryUnauthorized: false }, invalidatesTags: memberChangeTags },
+    removeSpaceMember: { extraOptions: { retryUnauthorized: false }, invalidatesTags: memberChangeTags },
+    revoke: { extraOptions: { retryUnauthorized: false }, invalidatesTags: memberChangeTags },
     // All three consumers need the complete catalog. Keep its pages in one RTK
     // result, never a component store. A failed page publishes no partial list.
     marketplaces(endpoint) {
@@ -1540,6 +1554,7 @@ export const {
   useTeamMetadataQuery,
   useTeamProjectsQuery,
   useJoinTeamMutation,
+  useAccessEventsQuery,
   useMySpacesQuery,
   useUpdateTeamParametersMutation,
   useCreateSpaceMutation,

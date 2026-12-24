@@ -5,18 +5,21 @@
 // YAML text. The Vue tab shows the last valid parse while the YAML is broken.
 // The page places the assistant panel on its right.
 
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import { ProcessChecksPanel } from "./ProcessChecksPanel";
 import { ProcessEditorView } from "./ProcessEditorView";
 import { ProcessYamlEditor, type ProcessYamlEditorHandle } from "./ProcessYamlEditor";
-import { applyProcessEdit, parseProcessYaml, type ProcessDefinition } from "./processYaml";
+import { applyProcessEdit, type ProcessDefinition, type ProcessParseResult } from "./processYaml";
 import type { ProcessDiagnostic, ResolvedProcessAgent } from "./processTypes";
 import styles from "./ProcessEditorPanel.module.css";
 
 export interface ProcessEditorPanelProps {
+  /** The team editor chooses the display in its toolbar. Projects keep the tabs. */
+  mode?: "view" | "yaml";
   yaml: string;
+  parsed: ProcessParseResult;
   /** `view` for a Vue tab edit (saved at once), `yaml` for typing (saved after a pause). */
   onChange: (yaml: string, source: "view" | "yaml") => void;
   agents: Record<string, ResolvedProcessAgent>;
@@ -26,7 +29,9 @@ export interface ProcessEditorPanelProps {
 }
 
 export function ProcessEditorPanel({
+  mode,
   yaml,
+  parsed,
   onChange,
   agents,
   diagnostics = [],
@@ -34,9 +39,9 @@ export function ProcessEditorPanel({
 }: ProcessEditorPanelProps) {
   const { t } = useTranslation();
   const [tab, setTab] = useState(0);
+  const showView = mode ? mode === "view" : tab === 0;
   const editor = useRef<ProcessYamlEditorHandle>(null);
   const lastValid = useRef<ProcessDefinition | null>(null);
-  const parsed = useMemo(() => parseProcessYaml(yaml), [yaml]);
   // An empty draft (a new process) is not an error: there is nothing to check yet.
   const empty = yaml.trim() === "";
   if (parsed.ok) lastValid.current = parsed.definition;
@@ -57,23 +62,25 @@ export function ProcessEditorPanel({
 
   return (
     <section className={styles.pane} aria-label={t("rework.processes.editor.title")}>
-      <div className={styles.head}>
-        <ButtonGroup
-          variant="tabs"
-          size="2xs"
-          color="secondary"
-          aria-label={t("rework.processes.editor.tabsLabel")}
-          selectedIndex={tab}
-          onSelectedIndexChange={setTab}
-          items={[
-            { label: t("rework.processes.editor.tabView") },
-            { label: t("rework.processes.editor.tabYaml"), hasError: !parsed.ok && !empty },
-          ]}
-        />
-        <span className={styles.sync}>{t("rework.processes.editor.synced")}</span>
-      </div>
-      <div className={tab === 0 ? `${styles.body} ${styles.viewBody}` : styles.body}>
-        {tab === 0 ? (
+      {!mode && (
+        <div className={styles.head}>
+          <ButtonGroup
+            variant="tabs"
+            size="2xs"
+            color="secondary"
+            aria-label={t("rework.processes.editor.tabsLabel")}
+            selectedIndex={tab}
+            onSelectedIndexChange={setTab}
+            items={[
+              { label: t("rework.processes.editor.tabView") },
+              { label: t("rework.processes.editor.tabYaml"), hasError: !parsed.ok && !empty },
+            ]}
+          />
+          <span className={styles.sync}>{t("rework.processes.editor.synced")}</span>
+        </div>
+      )}
+      <div className={showView ? `${styles.body} ${styles.viewBody}` : styles.body}>
+        {showView ? (
           lastValid.current ? (
             <>
               {!parsed.ok && <span className={styles.warning}>{t("rework.processes.editor.staleView")}</span>}

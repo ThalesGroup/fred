@@ -1,9 +1,10 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Navigate, useParams, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { accessRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
 import { KeyCloakService } from "../../../../security/KeycloakService";
@@ -95,7 +96,7 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
   const access = useSpaceAccess(spaceId, observers ? "administer_organization" : "manage");
   // Every role holder is a member: whoever manages the space also reads it.
   const read = useSpaceAccess(spaceId, observers ? "administer_organization" : organization ? "manage" : "read");
-  const canRead = read.allowed;
+  const canRead = read.visible;
   const navigate = useNavigate();
   const self = KeyCloakService.GetUserId();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -106,23 +107,41 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
   const [adding, setAdding] = useState(false);
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const after = cursors[cursors.length - 1];
+  // Keep the roster subscribed while permissions refresh. Changes in another
+  // session still reach it on focus and on the regular polling interval.
+  const skipRoster = !canRead || (!observers && !space);
   const query = useSpaceMembersQuery(
     { id: spaceId, after, search: search || undefined },
-    { skip: !canRead || (!observers && !space), refetchOnMountOrArgChange: true },
+    { ...accessRefreshOptions(skipRoster), refetchOnMountOrArgChange: true },
   );
-  const [grant, granting] = useGrantMutation();
-  const [revoke, revoking] = useRevokeMutation();
+  useRefetchOnWindowFocus(query.refetch, skipRoster);
+  const [grant] = useGrantMutation();
+  const [revoke] = useRevokeMutation();
   const [error, setError] = useState<string>();
-  const busy = granting.isLoading || revoking.isLoading || removal.isLoading;
-  const page = canRead && !query.isFetching && !query.isError ? query.currentData : undefined;
+  const [pendingRoles, setPendingRoles] = useState<ReadonlySet<string>>(new Set());
+  const [reconciling, setReconciling] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!query.isFetching) setReconciling((previous) => (previous.size ? new Set() : previous));
+  }, [query.isFetching]);
+  const busy = removal.isLoading || pendingRoles.has(self ?? "") || !read.allowed;
+  const rowBusy = (id: string) => busy || pendingRoles.has(id) || (query.isFetching && reconciling.has(id));
+  const page = canRead && !query.isError ? query.currentData : undefined;
   const changeRole = async (member: SpaceMember, role: Role, checked: boolean) => {
-    if (!access.allowed || busy) return;
+    if (!access.allowed || rowBusy(member.user.id)) return;
+    setPendingRoles((previous) => new Set(previous).add(member.user.id));
     setError(undefined);
     try {
       const args = { id: spaceId, user: member.user.id, role };
       await (checked ? grant(args) : revoke(args)).unwrap();
     } catch (failure) {
       reportError(failure);
+    } finally {
+      setReconciling((previous) => new Set(previous).add(member.user.id));
+      setPendingRoles((previous) => {
+        const next = new Set(previous);
+        next.delete(member.user.id);
+        return next;
+      });
     }
   };
   // The removal dialog stays open on a refusal and explains it instead.
@@ -207,7 +226,7 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
                     value: "refresh",
                     label: t("rework.spaceMembers.refresh"),
                     icon: { category: "outlined", type: "refresh" },
-                    disabled: busy || query.isFetching,
+                    disabled: busy,
                   },
                   ...(!observers && !organization && space && self
                     ? [
@@ -250,17 +269,23 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
                   size="xs"
                 />
               </form>
-              {access.allowed && space?.kind === "team" && (
-                <Button color="primary" variant="outlined" size="small" onClick={() => setInviteOpen(true)}>
+              {access.visible && space?.kind === "team" && (
+                <Button
+                  color="primary"
+                  variant="outlined"
+                  size="small"
+                  disabled={!access.allowed}
+                  onClick={() => setInviteOpen(true)}
+                >
                   {t("rework.teamSettings.members.inviteLink.title")}
                 </Button>
               )}
-              {access.allowed && (observers || (space && space.kind !== "personal")) && (
+              {access.visible && (observers || (space && space.kind !== "personal")) && (
                 <Button
                   color="primary"
                   variant="filled"
                   size="small"
-                  disabled={busy}
+                  disabled={busy || !access.allowed}
                   onClick={() => {
                     setError(undefined);
                     setAdding(true);
@@ -273,9 +298,12 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
           )
         }
       />
-      {inviteOpen && access.allowed && <TeamInviteLinkDialog teamId={spaceId} onClose={() => setInviteOpen(false)} />}
-      {adding && access.allowed && (observers || (space && space.kind !== "personal")) && (
+      {inviteOpen && access.visible && (
+        <TeamInviteLinkDialog teamId={spaceId} disabled={!access.allowed} onClose={() => setInviteOpen(false)} />
+      )}
+      {adding && access.visible && (observers || (space && space.kind !== "personal")) && (
         <AddSpaceMembersDialog
+          disabled={!access.allowed}
           spaceId={spaceId}
           kind={observers ? "observers" : (space!.kind as "team" | "project" | "organization")}
           onClose={() => setAdding(false)}
@@ -359,7 +387,7 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
                             key: role,
                             label: t(`rework.manager.roles.${role}`),
                             held: member.roles.includes(role),
-                            disabled: busy || !access.allowed,
+                            disabled: rowBusy(member.user.id) || !access.allowed,
                             ariaLabel: `${userLabel(member)}: ${t(`rework.manager.roles.${role}`)}`,
                             onToggle: () => void changeRole(member, role, !member.roles.includes(role)),
                           })),
@@ -378,7 +406,7 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
                       />
                     ),
                   },
-                  ...(!observers && access.allowed
+                  ...(!observers && access.visible
                     ? [
                         {
                           label: "",
@@ -391,7 +419,7 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
                               aria-label={`${t("rework.spaceMembers.remove")}: ${userLabel(member)}`}
                               title={t("rework.spaceMembers.remove")}
                               size="small"
-                              disabled={busy}
+                              disabled={rowBusy(member.user.id) || !access.allowed}
                               onClick={() => openRemoval(member.user.id, userLabel(member))}
                             />
                           ),

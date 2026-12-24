@@ -24,6 +24,7 @@ macro_rules! space_target {
     };
 }
 
+mod access_events;
 pub mod agent_actions;
 pub mod agent_instances;
 pub mod agents;

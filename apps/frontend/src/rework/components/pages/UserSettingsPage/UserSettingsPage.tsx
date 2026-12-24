@@ -60,8 +60,7 @@ export default function UserSettingsPage() {
   const userEmail = KeyCloakService.GetUserMail();
   const me = useMeQuery(undefined, { refetchOnMountOrArgChange: 60 });
   useRefetchOnWindowFocus(me.refetch, false);
-  const memberships = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: true });
-  useRefetchOnWindowFocus(memberships.refetch, false);
+  const memberships = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const spacesById = new Map(memberships.currentData?.map((space) => [space.id, space]));
   const { notifyApiError } = useApiErrorToast();
   const picture = useGetMyAvatarQuery(undefined, { refetchOnMountOrArgChange: 60 });
@@ -289,9 +288,9 @@ export default function UserSettingsPage() {
           )}
           {!me.isError &&
             !me.isLoading &&
-            !me.isFetching &&
+            (!me.isFetching || !!me.currentData) &&
             me.data?.user_id === managerUserId &&
-            (memberships.isLoading || memberships.isFetching ? (
+            (memberships.isLoading || (memberships.isFetching && !memberships.currentData) ? (
               <span role="status" className={styles.userSettingsIdentityRole}>
                 {t("common.loading")}
               </span>

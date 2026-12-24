@@ -11,6 +11,7 @@ import type {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const h = vi.hoisted(() => ({
   allowed: true,
+  checking: false,
   fail: false,
   policies: [] as SpaceCapabilityPolicy[],
   calls: [] as ReplaceSpaceCapabilityPolicyApiArg[],
@@ -23,7 +24,9 @@ vi.mock("react-i18next", () => ({
     t: (key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? key,
   }),
 }));
-vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: h.allowed, settled: true }) }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({
+  useSpaceAccess: () => ({ visible: h.allowed, allowed: h.allowed && !h.checking, settled: !h.checking }),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({ currentData: [{ id: "project", kind: "project" }] }),
   useOrganizationCapabilitiesQuery: () => ({}),
@@ -46,6 +49,7 @@ let root: Root;
 let container: HTMLDivElement;
 beforeEach(() => {
   h.allowed = true;
+  h.checking = false;
   h.fail = false;
   h.calls = [];
   h.refresh.mockClear();
@@ -101,6 +105,20 @@ it("uses the direct Manage gate without requiring content Read", () => {
   expect(container.textContent).toContain("rework.spaceMembers.forbidden");
   expect(container.querySelector("input")).toBeNull();
 });
+it("retains the offers while rechecking management and disables changes", () => {
+  render();
+  const toggle = container.querySelector<HTMLInputElement>("input")!;
+  h.checking = true;
+  render();
+  expect(h.query).toHaveBeenLastCalledWith({ spaceId: "project" }, expect.objectContaining({ skip: false }));
+  expect(container.querySelector("input")).toBe(toggle);
+  expect(toggle.disabled).toBe(true);
+  h.checking = false;
+  h.allowed = false;
+  render();
+  expect(container.querySelector("input")).toBeNull();
+});
+
 it("starts a local restriction from the effective parent ceiling and current revision", async () => {
   render();
   await act(async () => {

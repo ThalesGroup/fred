@@ -3956,6 +3956,13 @@
       }
     },
     "teamProjects": {
+      "rename": "Rename project “{{name}}”",
+      "delete": "Delete project “{{name}}”",
+      "deleteMessage": "All members will immediately lose access to this project. Its contents, including conversations, will be erased after the retention period. This action cannot be undone.",
+      "deleted": "Deletion requested for project “{{name}}”.",
+      "deleteFailed": "Could not delete this project. Check your permissions and try again.",
+      "deleteDocuments": "This project still contains source documents. Move or delete them before requesting project deletion.",
+      "deleteConflict": "Deletion is blocked. Check source documents and wait for pending uploads or deletions to finish.",
       "title": "Projects",
       "subtitle": "The team projects you can open or join.",
       "empty": "No projects to display.",
@@ -7234,6 +7241,8 @@
       }
     },
     "manager": {
+      "checkingAccess": "Checking permissions. Submissions are paused.",
+      "interruptedAccess": "Unable to verify your permissions. Keep this page open and try again to resume your work.",
       "notAdmitted": "Your account does not yet have access to Weaver. Contact your organization owner.",
       "spaces": "Your spaces",
       "empty": "You do not belong to any organization or space.",
@@ -8019,6 +8028,31 @@
         "summary": "Ask a question, add context and find the conversation panels."
       },
       "gotIt": "Got it",
+      "process-plan": {
+        "label": "Edit a process plan",
+        "summary": "Add, edit and remove phases and activities in the graphical view.",
+        "where": "Open a process you can edit and switch to its graphical view. The tour starts once a phase is visible.",
+        "addPhase": {
+          "title": "Add a phase",
+          "body": "Give your phase a title. Place it after the existing steps or at the start of the plan to run in parallel."
+        },
+        "phase": {
+          "title": "Edit a phase",
+          "body": "Use the pencil to change the title and description. Save updates the draft. The trash button asks for confirmation before removing the phase and its activities."
+        },
+        "activity": {
+          "title": "Adjust an activity",
+          "body": "Use the pencil to move an activity. Choose “Below another activity, in parallel” to share its prerequisites or “To the right of selected steps” to pick one or more dependencies."
+        },
+        "addActivity": {
+          "title": "Break down the work",
+          "body": "Add an activity to this phase. The first activity takes over the phase’s agents and deliverables. An activity can also contain sub-activities."
+        },
+        "yaml": {
+          "title": "Review your draft",
+          "body": "YAML shows the same draft. View brings you back to the plan. Check your changes before publishing a new version."
+        }
+      },
       "tutorial-menu": {
         "profile": {
           "title": "Explore the platform",
@@ -8620,12 +8654,38 @@
         "tabsLabel": "Process display",
         "tabView": "View",
         "tabYaml": "YAML",
+        "addPhase": "Add phase",
+        "addActivity": "Add activity",
+        "addSubactivity": "Add sub-activity",
+        "addActivityTo": "Add an activity to “{{name}}”",
+        "position": "Position",
+        "append": "After all existing phases and decisions",
+        "parallelPhase": "At the start of the plan, in parallel",
+        "firstColumn": "First column, no dependencies",
+        "belowActivity": "Below another activity, in parallel",
+        "afterSelection": "To the right of selected steps",
+        "columnStep": "Column {{column}} · {{name}}",
+        "referenceActivity": "Place directly below",
+        "chooseSteps": "This activity depends on",
+        "needSelection": "Select at least one step.",
+        "firstPreview": "This activity can start immediately without waiting for another step.",
+        "belowPreview": "Column {{column}}, directly below “{{name}}”. Both activities have the same prerequisites and can run in parallel.",
+        "afterPreview": "Column {{column}}, after all selected steps ({{names}}).",
+        "successorsHidden": "Steps that already depend on this activity are excluded to prevent a loop.",
+        "moveResources": "This step’s agents, inputs and deliverables will move to its first activity.",
+        "deleteWork": "Delete “{{name}}”",
+        "deleteWorkMessage": "This step, its activities, internal checkpoints and deliverables will be removed from the draft. Following steps will inherit its dependencies.",
+        "lastPhase": "A process needs at least one phase. Add another phase before deleting this one.",
+        "lastRequired": "At least one activity must be required. Add one or remove the remaining optional activities.",
+        "orphan": "The checkpoint “{{name}}” depends on this step alone. Delete it or change its dependencies first.",
+        "editStep": "Edit “{{name}}”",
+        "stepTitle": "Title",
         "synced": "View and YAML stay in sync · both can be edited",
         "staleView": "The YAML has an error: the view shows the last valid version, read-only.",
         "noView": "Fix the YAML to show the view.",
         "yamlLabel": "Process YAML",
         "roles": "Roles",
-        "unordered": "Within a phase, activities follow one another left to right; stacked ones run in parallel.",
+        "unordered": "Stacked activities can run in parallel. Use the pencil to move an activity and choose its dependencies.",
         "parallel": "In parallel",
         "phase": "Phase {{number}}",
         "phaseKind": "Phase",
@@ -8978,6 +9038,13 @@
         "resize": "Resize the assistant",
         "placeholder": "Describe what to change…",
         "welcomeTitle": "Describe how you work",
+        "question": "What process would you like to create?",
+        "intro": "Describe what you need or attach a document. The assistant will help you define the steps, roles and deliverables.",
+        "describe": "Describe your process…",
+        "tender": "Prepare a tender response, from reviewing the requirements to submitting the bid.",
+        "onboarding": "Onboard a new colleague, from setting up access to the first monthly check-in.",
+        "incident": "Manage a production incident from the first alert through the incident review.",
+        "review": "Review a document and approve the changes before sharing it.",
         "welcomeTeam": "The assistant writes the process with you: phases, activities, roles, deliverables and agents. Attach your reference documents; it uses them to make proposals. Each change shows at once in the view.",
         "welcomeProject": "The assistant adapts this project's process with you. Attach your documents; it uses them to make proposals. Each change shows at once in the view; applying it to the project stays your decision.",
         "documentsRead": "Documents read",

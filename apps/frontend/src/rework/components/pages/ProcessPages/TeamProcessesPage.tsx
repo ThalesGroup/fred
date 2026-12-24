@@ -41,7 +41,7 @@ export default function TeamProcessesPage() {
   const createProcess = () => navigate(`/team/${teamId}/processes/${NEW_PROCESS}`);
   const open = (id: string) => navigate(`/team/${teamId}/processes/${id}`);
   const confirmDelete = async () => {
-    if (!deleting) return;
+    if (!deleting || !access.allowed || archiving.isLoading) return;
     try {
       await archive({ spaceId: teamId, processId: deleting.id }).unwrap();
       setDeleting(null);
@@ -112,7 +112,8 @@ export default function TeamProcessesPage() {
         <ProcessList
           processes={processes}
           onOpen={open}
-          onDelete={access.offered && access.allowed ? setDeleting : undefined}
+          onDelete={access.visible ? setDeleting : undefined}
+          deleteDisabled={!access.allowed}
         />
       )}
       <ConfirmationDialog
@@ -122,7 +123,7 @@ export default function TeamProcessesPage() {
         confirmLabel={t("rework.processes.list.deleteConfirm")}
         cancelLabel={t("rework.processes.list.deleteCancel")}
         criticalAction
-        confirmDisabled={archiving.isLoading}
+        confirmDisabled={!access.allowed || archiving.isLoading}
         onConfirm={() => void confirmDelete()}
         onCancel={() => setDeleting(null)}
       />

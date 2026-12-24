@@ -68,15 +68,11 @@ const emptyForm: CreatePromptRequest = {
 export default function PromptsPage() {
   const { teamId } = useParams();
   const { t } = useTranslation();
-  const context = useMySpacesQuery(undefined, {
-    ...crossSessionRefreshOptions(false),
-    refetchOnMountOrArgChange: true,
-  });
+  const context = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const publication = useMarketplaceProposalSpacesQuery(sessionQueryArgs({}), {
     ...crossSessionRefreshOptions(false),
     refetchOnMountOrArgChange: true,
   });
-  useRefetchOnWindowFocus(context.refetch, false);
   useRefetchOnWindowFocus(publication.refetch, false);
   const publishingSpace = !publication.isError
     ? publication.currentData?.items.find(

@@ -266,6 +266,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "put /users/me/context",
         "patch /users/me/preferences",
         "get /me/spaces",
+        "get /me/access-events",
         "post /analytics/query",
         "post /me/personal-space",
         "post /spaces",

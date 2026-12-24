@@ -110,12 +110,13 @@ it("queries only the working organization and resets pagination on search or org
   await render();
   expect(h.query).toHaveBeenLastCalledWith({ organizationId: "org-b", search: "", page: 0 });
 });
-it("hides cached metadata during refresh and on failed authority", async () => {
+it("keeps current cards during refresh and hides them on failed authority", async () => {
   await render();
-  expect(container.querySelector("[data-card]")).not.toBeNull();
+  const card = container.querySelector("[data-card]");
+  expect(card).not.toBeNull();
   h.result.isFetching = true;
   await render();
-  expect(container.querySelector("[data-card]")).toBeNull();
+  expect(container.querySelector("[data-card]")).toBe(card);
   h.result.isFetching = false;
   h.result.isError = true;
   await render();

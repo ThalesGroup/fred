@@ -21,7 +21,8 @@ export interface SettingsModalProps {
   /** Submit from a single-line field; leaves Enter in editors and menus alone. */
   onSubmit?: () => void;
   submitDisabled?: boolean;
-  onClose: () => void;
+  /** Omit when cancellation must go through the form's Cancel button. */
+  onClose?: () => void;
   /** Root for the dialog's DOM ids. The title carries `${id}-title`, which is
    *  what `FullPageModal` points `aria-labelledby` at. */
   id: string;

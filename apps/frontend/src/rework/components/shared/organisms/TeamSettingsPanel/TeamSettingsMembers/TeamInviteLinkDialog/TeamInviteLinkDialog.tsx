@@ -17,10 +17,11 @@ import styles from "./TeamInviteLinkDialog.module.scss";
 
 interface TeamInviteLinkDialogProps {
   teamId: string;
+  disabled?: boolean;
   onClose: () => void;
 }
 
-export default function TeamInviteLinkDialog({ teamId, onClose }: TeamInviteLinkDialogProps) {
+export default function TeamInviteLinkDialog({ teamId, disabled = false, onClose }: TeamInviteLinkDialogProps) {
   const { t } = useTranslation();
   const link = useTeamJoinLinkQuery({ id: teamId }, { refetchOnMountOrArgChange: true });
   const [revoke, setting] = useRevokeTeamJoinLinkMutation();
@@ -30,7 +31,7 @@ export default function TeamInviteLinkDialog({ teamId, onClose }: TeamInviteLink
   const [copyFailed, setCopyFailed] = useState(false);
   const urlRef = useRef<HTMLInputElement>(null);
   const labelId = useId();
-  const busy = link.isFetching || setting.isLoading || regenerating.isLoading;
+  const busy = disabled || link.isFetching || setting.isLoading || regenerating.isLoading;
   const enabled =
     !link.isError && !!link.currentData?.token && new Date(link.currentData.expires_at).getTime() > Date.now();
   const { refetch } = link;

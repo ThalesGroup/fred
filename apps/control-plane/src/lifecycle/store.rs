@@ -621,38 +621,39 @@ impl Lifecycle {
         id: Uuid,
         immediate: bool,
     ) -> AppResult<Receipt> {
-        // Repeat requests never require a target row or a running scheduler.
+        // Serialize the decision with role changes and other deletion requests.
+        let mut tx = bootstrap::locked(pool).await?;
+        let admin =
+            authorization::check_platform(&mut *tx, actor, PlatformPermission::DeleteSpace).await?;
+        // A replay can outlive the space and its grants. Only return the caller's
+        // own project receipt outside the platform administration path.
         const REPLAY: &str = concat!(
             "select * from deletion where target_id = $1 and ",
             space_target!()
         );
         if let Some(receipt) = sqlx::query_as::<_, Receipt>(REPLAY)
             .bind(id)
-            .fetch_optional(pool)
-            .await?
-        {
-            authorization::require_platform(pool, actor, PlatformPermission::DeleteSpace).await?;
-            if immediate && receipt.actor_subject != actor {
-                return Err(AppError::NotFound);
-            }
-            return Ok(receipt);
-        }
-        if !self.config.enabled {
-            authorization::require_platform(pool, actor, PlatformPermission::DeleteSpace).await?;
-            return Err(AppError::Unavailable("space deletion is disabled".into()));
-        }
-        let mut tx = bootstrap::locked(pool).await?;
-        authorization::require_platform(&mut *tx, actor, PlatformPermission::ManagePlatform)
-            .await?;
-        if let Some(receipt) = sqlx::query_as::<_, Receipt>(REPLAY)
-            .bind(id)
             .fetch_optional(&mut *tx)
             .await?
         {
+            if !admin
+                && (immediate
+                    || receipt.target_kind != TargetKind::Project
+                    || receipt.actor_subject != actor)
+            {
+                return Err(AppError::Forbidden);
+            }
             if immediate && receipt.actor_subject != actor {
                 return Err(AppError::NotFound);
             }
             return Ok(receipt);
+        }
+        if !admin && (immediate || !authorization::owns_project_or_team(&mut tx, actor, id).await?)
+        {
+            return Err(AppError::Forbidden);
+        }
+        if !self.config.enabled {
+            return Err(AppError::Unavailable("space deletion is disabled".into()));
         }
         require_active(&mut *tx, id).await?;
         let root = Space::from(db::space(&mut *tx, id).await?);

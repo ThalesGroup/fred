@@ -71,7 +71,7 @@ vi.mock("@rework/core/hooks/usePaneResize", () => ({
   usePaneResize: () => ({ width: 260, handleProps: {} }),
 }));
 vi.mock("@hooks/useSpaceAccess", () => ({
-  useSpaceAccess: () => ({ allowed: true }),
+  useSpaceAccess: () => ({ offered: true, allowed: true }),
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
   useToast: () => ({ showError: vi.fn(), showSuccess: vi.fn() }),

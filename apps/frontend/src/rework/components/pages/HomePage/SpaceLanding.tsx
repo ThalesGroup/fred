@@ -17,7 +17,7 @@ import { useMySpacesQuery } from "../../../../slices/controlPlane/controlPlaneAp
 export default function SpaceLanding() {
   const { t } = useTranslation();
   const { organizationId } = useWorkingOrganization();
-  const memberships = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: true });
+  const memberships = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const recency = useMemo(() => getTeamRecency(), []);
   const [denied, setDenied] = useState<string[]>([]);
   const recent = memberships.isError

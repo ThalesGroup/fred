@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
     organization_id: "org",
     roles: ["owner"],
   } as MySpace,
-  access: { offered: true, allowed: true, settled: true },
+  access: { offered: true, visible: true, allowed: true, settled: true },
   fetching: false,
   error: false,
   save: vi.fn(),
@@ -98,7 +98,7 @@ beforeEach(() => {
   h.space.name = "Research";
   h.space.kind = "team";
   h.space.description = null;
-  h.access = { offered: true, allowed: true, settled: true };
+  h.access = { offered: true, visible: true, allowed: true, settled: true };
   h.fetching = false;
   h.error = false;
   vi.clearAllMocks();
@@ -168,6 +168,7 @@ it("keeps an unsaved draft mounted through refresh and disables writes until per
   h.fetching = false;
   h.access.settled = true;
   h.access.offered = false;
+  h.access.visible = false;
   await render();
   expect(container.querySelector("textarea")).toBeNull();
   expect(h.save).not.toHaveBeenCalled();

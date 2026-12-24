@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMeQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
+import { accessRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
 
 /** Manager authority is independent of the control-plane's bootstrap roles. */
 export function useManagerPlatformAdmin(skip = false, refresh = false) {
   const query = useMeQuery(undefined, {
     refetchOnMountOrArgChange: 60,
-    ...(refresh ? crossSessionRefreshOptions(skip) : { skip }),
+    ...(refresh ? accessRefreshOptions(skip) : { skip }),
   });
   useRefetchOnWindowFocus(query.refetch, skip || !refresh);
   return {
