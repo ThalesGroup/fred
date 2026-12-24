@@ -1,0 +1,9 @@
+{
+  "category": "restored category",
+  "prompt": {
+    "logical_name": "restored",
+    "display_name": "Test restored",
+    "description": "Synthetic provisioning prompt.",
+    "text": "Read the supplied test input."
+  }
+}

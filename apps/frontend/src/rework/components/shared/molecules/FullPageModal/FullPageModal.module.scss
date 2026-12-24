@@ -37,6 +37,9 @@
   }
 
   &[data-background="scrim"] {
+    /* A dialog preview can open from another Dialog (e.g. global search).
+       Share its layer so portal order puts the newly opened preview on top. */
+    z-index: 1300;
     backdrop-filter: blur(4px);
     background: var(--scrim);
   }

@@ -444,8 +444,11 @@ fn name(text: &str) -> String {
     truncate(text.trim(), NAME_CHARS)
 }
 
-async fn open(state: &AppState, bound: &Conversation) -> AppResult<Opened> {
-    let mut conn = state.pool.acquire().await?;
+/// Discovery and direct calls share the conversation and read-access checks.
+async fn project_space(
+    conn: &mut sqlx::PgConnection,
+    bound: &Conversation,
+) -> AppResult<Option<Space>> {
     let owned: bool = sqlx::query_scalar(
         "select exists(select 1 from session_metadata where session_id = $1 and space_id = $2
             and user_id = $3 and deletion_id is null)",
@@ -460,9 +463,14 @@ async fn open(state: &AppState, bound: &Conversation) -> AppResult<Opened> {
     }
     let space =
         authorization::authorize(&mut *conn, &bound.person, bound.space, Permission::Read).await?;
-    if space.kind != SpaceKind::Project {
-        return Err(AppError::Unprocessable(NO_PROCESS.into()));
-    }
+    Ok((space.kind == SpaceKind::Project).then_some(space))
+}
+
+async fn open(state: &AppState, bound: &Conversation) -> AppResult<Opened> {
+    let mut conn = state.pool.acquire().await?;
+    let space = project_space(&mut conn, bound)
+        .await?
+        .ok_or_else(|| AppError::Unprocessable(NO_PROCESS.into()))?;
     let row = match project::load(&mut conn, space.id, false).await {
         Err(AppError::NotFound) => return Err(AppError::Unprocessable(NO_PROCESS.into())),
         other => other?,
@@ -1396,8 +1404,27 @@ impl ServerHandler for Server {
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
+        let bound: Conversation = bound(&context)?;
+        // Resolve applicability once at discovery, without loading process state
+        // or adding an authority refresh to each model call. Errors are not absence.
+        let available: AppResult<bool> = async {
+            let mut conn = self.state.pool.acquire().await?;
+            let Some(space) = project_space(&mut conn, &bound).await? else {
+                return Ok(false);
+            };
+            Ok(sqlx::query_scalar(
+                "select exists(select 1 from process_instance where space_id = $1)",
+            )
+            .bind(space.id)
+            .fetch_one(&mut *conn)
+            .await?)
+        }
+        .await;
+        if !available.map_err(|error| ErrorData::internal_error(error.client_message(), None))? {
+            return Ok(ListToolsResult::default());
+        }
         Ok(ListToolsResult {
             tools: vec![
                 tool::<ReadProcessState>(

@@ -26,12 +26,16 @@ test-one: dev ## Run a specific test by setting TEST=...
 INTEGRATION_POSTGRES_IMAGE ?= mirror.gcr.io/postgres:15.12-alpine3.20
 
 .PHONY: test-integration
+test-integration: CARGO_TEST_OPTS = --test integration
 test-integration: dev ## Run integration tests against a throwaway Postgres container, removed afterwards
 	@set -e; pg=$(PROJECT_SLUG)-it-pg-$$$$; \
 	trap 'docker rm -f $$pg >/dev/null 2>&1 || true' EXIT; \
 	docker run -d --name $$pg -e POSTGRES_PASSWORD=it -p 127.0.0.1::5432 $(INTEGRATION_POSTGRES_IMAGE) >/dev/null; \
 	pg_addr=$$(docker port $$pg 5432/tcp | head -n1); \
-	until docker exec $$pg psql -U postgres -h 127.0.0.1 -c 'select 1' >/dev/null 2>&1; do sleep 1; done; \
+	ready=false; for attempt in $$(seq 1 60); do \
+		if docker exec $$pg psql -U postgres -h 127.0.0.1 -c 'select 1' >/dev/null 2>&1; then ready=true; break; fi; \
+		sleep 1; \
+	done; test "$$ready" = true; \
 	echo "************ INTEGRATION TESTING ************"; \
 	CONTROL_PLANE_IT_POSTGRES=postgres://postgres:it@$$pg_addr \
-	$(CARGO) test $(CARGO_TEST_OPTS) --test integration -- --ignored
+	$(CARGO) test $(CARGO_TEST_OPTS) -- --ignored

@@ -1639,6 +1639,8 @@
     "renderError": "Le diagramme n'a pas pu être affiché."
   },
   "common": {
+    "about": "À propos de : {{subject}}",
+    "gotIt": "J'ai compris",
     "cancel": "Annuler",
     "close": "Fermer",
     "copied": "Copié",
@@ -2117,6 +2119,10 @@
       "saveFailed": "Impossible d’enregistrer les réglages. Vérifiez votre accès et réessayez."
     },
     "teamAnalytics": {
+      "help": {
+        "scope": "Comprendre les chiffres de cet espace",
+        "period": "Période et jours pris en compte"
+      },
       "unavailableValue": "Indisponible",
       "export": "Exporter cet onglet (Excel)",
       "exportSheet": "Agrégats",
@@ -2156,13 +2162,13 @@
       "consumption": "Consommation",
       "usage": "Usage observé",
       "agents": "Agents et skills",
-      "teamScope": "Équipe et ses projets, y compris les projets retirés ou supprimés. Les agrégats portent sur les actions dans ces espaces, y compris celles d’anciens membres. Ils ne donnent pas accès aux conversations.",
-      "projectScope": "Ce projet uniquement, sans les autres projets ni l’équipe parente. Les agrégats ne donnent pas accès aux conversations.",
-      "period": "Du {{since}} inclus au {{until}} exclu. Jours et séries en UTC. Maximum : 366 jours.",
+      "teamScope": "Les chiffres de l'équipe regroupent son activité et celle de ses projets, y compris les projets retirés ou supprimés et l'activité d'anciens membres. L'accès à ces chiffres ne donne pas accès au contenu des conversations.",
+      "projectScope": "Les chiffres concernent uniquement ce projet. Ils n'incluent ni les autres projets ni l'équipe à laquelle il appartient. L'accès à ces chiffres ne donne pas accès au contenu des conversations.",
+      "period": "La période commence le {{since}} (inclus) et se termine le {{until}} (exclu), en temps universel UTC. Les journées des graphiques et des filtres suivent également ce fuseau. La durée maximale est de 366 jours.",
       "denied": "Accès aux analytiques refusé ou espace non accessible. Un rôle direct Responsable ou Analyste est requis.",
       "unavailable": "Les analytiques sont indisponibles. Aucun chiffre ne peut être présenté pour cette lecture.",
       "tooLarge": "Période ou volume non pris en charge. Réduisez la période (366 jours maximum) et réessayez.",
-      "observed": "Activité observée du runtime natif uniquement ; les pods externes sans enregistrement natif ne sont pas couverts. La collecte peut être incomplète. Les comparaisons utilisent la période précédente de même durée.",
+      "observed": "Les onglets « Usage observé » et « Agents et skills » présentent l'activité enregistrée par Fred. L'activité des agents exécutés par un service externe n'y figure que si elle est enregistrée par Fred. Ces chiffres peuvent donc être incomplets. Les comparaisons portent sur la période immédiatement précédente, de même durée.",
       "completed_turns": "Tours terminés observés",
       "completed_turnsHint": "Un événement de fin de tour compte une fois, même en erreur. Une reprise HITL peut compter un tour supplémentaire. Les titres générés ne sont pas des tours.",
       "agents_used": "Agents utilisés",
@@ -2178,7 +2184,7 @@
       "energy_kwh": "Énergie estimée (kWh)",
       "exclude_weekends": "Exclure les weekends (UTC)",
       "exclude_holidays": "Exclure les jours fériés nationaux français (UTC)",
-      "calendarHint": "Calendrier national français : 11 fêtes légales, hors spécificités locales. Mêmes exclusions pour les mesures de période, comparaisons et exports ; les stocks actuels restent indépendants.",
+      "calendarHint": "Les filtres retirent les samedis et dimanches, ou les 11 jours fériés du calendrier national français, sans les jours fériés locaux. Ils s'appliquent aux chiffres de l'équipe ou du projet, à leurs comparaisons et à leurs exports. Ils ne modifient ni les indicateurs de l'état actuel, comme le nombre d'agents activés, ni la section de consommation personnelle.",
       "measure": "Mesure",
       "currentValue": "Période sélectionnée / stock actuel",
       "previousValue": "Période précédente",
@@ -2284,7 +2290,7 @@
       "capability_rankingHint": "Appels d’outils terminés par capacité, hors attentes de validation humaine.",
       "skills_totalTitle": "Tous les chargements de skills réussis",
       "skills_totalHint": "Inclut les skills privés et hors périmètre sans divulguer leur nom.",
-      "retainedScope": "Les utilisateurs/agents distincts, la fréquence et la profondeur des échanges portent sur les conversations conservées. Les totaux collectifs incluent aussi l’activité purgée."
+      "retainedScope": "Le nombre d'utilisateurs et d'agents distincts, la fréquence d'utilisation et le nombre d'échanges par conversation sont calculés sur les conversations encore conservées. Les totaux d'activité de l'équipe ou du projet incluent aussi les contributions conservées sous forme de compteurs après la suppression des conversations."
     },
     "weaverPrompts": {
       "retry": "Réessayer",
@@ -4528,7 +4534,7 @@
       "yourTeams": "Vos équipes",
       "sort": {
         "aria": "Trier les équipes",
-        "recent": "Récemment consultées",
+        "recent": "Récemment consultés",
         "alpha": "Ordre alphabétique"
       },
       "pageTitle": "Accueil",
@@ -4704,6 +4710,12 @@
         "deleteAllMessage": "Elles seront supprimées définitivement, avec leurs messages. Pour en garder certaines, utilisez « Voir tout ».",
         "deleteAllConfirm": "Supprimer",
         "deleteAllCancel": "Annuler"
+      },
+      "spaces": {
+        "choose": "Choisir un espace",
+        "switch": "Changer d’espace de travail : {{name}}",
+        "empty": "Aucun espace accessible dans cette organisation.",
+        "discover": "À découvrir"
       }
     },
     "mainNav": {
@@ -4766,11 +4778,10 @@
         "page": "Page {{page}}"
       },
       "workspaceTitle": "Fichiers",
-      "pageTitle": "Documents de l'équipe",
-      "pageSubtitle": "Gérer les documents locaux, manuellement ajoutés à l'équipe",
+      "pageTitle": "Documents",
       "storageQuota": "Stockage",
       "roots": {
-        "resources": "Corpus d'équipe",
+        "resources": "Documents",
         "indexed": "corpus indexé",
         "private": "privé · dans {{team}}",
         "privatePersonal": "privé · personnel",
@@ -4790,7 +4801,7 @@
       },
       "menu": {
         "addFile": "Ajouter un fichier",
-        "newFolder": "Nouveau dossier"
+        "newFolder": "Créer un dossier"
       },
       "columns": {
         "name": "Nom",
@@ -4819,7 +4830,7 @@
         "includeInSearch": "Inclure à la recherche",
         "manageLabels": "Gérer les labels",
         "more": "Plus d'actions",
-        "newFolder": "Nouveau dossier",
+        "newFolder": "Créer un dossier",
         "newSubfolder": "Nouveau sous-dossier dans « {{name}} »",
         "preview": "Aperçu",
         "email": {
@@ -4882,7 +4893,9 @@
       "empty": {
         "agentFiles": "Cet agent n'a encore créé aucun fichier pour vous. Les fichiers qu'il génère pour vous apparaîtront ici.",
         "agents": "Aucun fichier d'agent pour l'instant. Les fichiers créés pour vous par vos agents apparaîtront ici, regroupés par agent.",
-        "createLibrary": "Créez une bibliothèque (dossier) pour commencer à ajouter des documents.",
+        "documents": "Aucun document dans cet espace.",
+        "search": "Aucun document ni dossier ne correspond à la recherche.",
+        "createLibrary": "Créez un dossier pour y ajouter des documents.",
         "folder": "Ce dossier est vide.",
         "loadError": "Impossible de charger ce dossier. Rafraîchissez la vue pour réessayer."
       },
@@ -5021,8 +5034,6 @@
         "relaunchStarted_one": "Ingestion relancée",
         "relaunchStarted_other": "Ingestion relancée pour {{count}} documents"
       },
-      "pageTitlePersonal": "Vos documents personnels",
-      "pageSubtitlePersonal": "Gérez vos documents locaux, manuellement ajoutés à votre espace personnel.",
       "relaunchProfileHelp": "Choisissez un profil pour les documents dont le profil d’ingestion initial est inconnu. Les autres conservent leur profil initial.",
       "relaunchProfileLabel": "Profil d’ingestion",
       "managerCreate": {
@@ -5773,7 +5784,7 @@
         "create": "Créer {{agentsNicknameSingular}}",
         "firstCreate": "Créer",
         "loading": "Chargement des {{agentsNicknamePlural}}...",
-        "noAgent": "Créez votre premier {{agentsNicknameSingular}} pour commencer.",
+        "noAgent": "Aucun {{agentsNicknameSingular}} disponible dans cet espace.",
         "noAgentProject": "Créez un agent pour ce projet ou ajoutez un agent de l'équipe.",
         "addTeamAgent": "Ajouter un agent de l'équipe",
         "addMenu": "Autres options d'ajout",
@@ -5814,6 +5825,7 @@
         "title": "Agents",
         "titlePersonal": "Vos agents personnels",
         "subtitle": "Les {{agentsNicknamePlural}} utilisables par l'équipe.",
+        "subtitleOrganization": "Les {{agentsNicknamePlural}} utilisables dans l'organisation.",
         "subtitleProject": "Les {{agentsNicknamePlural}} utilisables dans le projet.",
         "subtitlePersonal": "Vos {{agentsNicknamePlural}}, pour votre seul usage.",
         "searchPlaceholder": "Nom, description...",
@@ -5965,7 +5977,6 @@
           },
           "capabilitiesHeading": "Capacités recommandées",
           "noCapabilities": "Aucune capacité recommandée : l'agent répondra avec ses seules instructions.",
-          "selectHint": "Sélectionnez les propositions de l'assistant que vous souhaitez appliquer.",
           "applyHint": "Appliquer remplit uniquement les éléments cochés ; les capacités cochées remplacent la sélection actuelle. Rien n'est enregistré tant que vous n'enregistrez pas l'agent.",
           "overwrite": {
             "title": "Remplacer ce qui est déjà rempli ?",
@@ -6067,7 +6078,7 @@
         "loading": "Chargement des prompts...",
         "modalCreate": "Nouveau prompt",
         "modalEdit": "Modifier le prompt",
-        "noPrompt": "Créez votre premier prompt pour commencer.",
+        "noPrompt": "Aucun prompt disponible dans cet espace.",
         "searchPlaceholder": "Rechercher des prompts...",
         "toasts": {
           "created": "Prompt créé",
@@ -6082,7 +6093,7 @@
           "confirm": "Supprimer"
         },
         "missingTeam": "Identifiant d'équipe manquant dans l'URL.",
-        "title": "Prompts de l'espace",
+        "title": "Prompts",
         "view": {
           "closeAria": "Fermer",
           "copiedToast": "Copié dans le presse-papier",
@@ -6221,19 +6232,19 @@
       "unknownAuthor": "un administrateur",
       "home": {
         "title": "Page d'accueil",
-        "layoutLabel": "Accueil proposé aux utilisateurs",
+        "layoutLabel": "Contenu complémentaire de l'accueil",
         "layouts": {
-          "classic": "Accueil simple",
-          "advanced": "Accueil avancé"
+          "classic": "Sans la rubrique À découvrir",
+          "advanced": "Avec la rubrique À découvrir"
         },
         "layoutHints": {
-          "classic": "Message d'accueil, recherche et agents proposés.",
-          "advanced": "Ajoute la bannière « À la une » et un champ de question adressé à l'agent de votre choix."
+          "classic": "L’accueil présente les espaces accessibles.",
+          "advanced": "Ajoute l’entrée « À découvrir » avec les agents à la une et le champ de question."
         },
         "featuredLabel": "Agents à la une",
         "featuredHint": "Agents des équipes et projets de cette organisation auxquels vous avez accès, dans l’ordre d’affichage. {{max}} au maximum. Chaque utilisateur ne voit que les agents qu’il peut utiliser.",
         "askLabel": "Agent du champ question",
-        "askHint": "Reçoit les questions posées depuis l'accueil avancé. Sans agent, le champ est masqué.",
+        "askHint": "Reçoit les questions posées dans « À découvrir ». Sans agent, le champ est masqué.",
         "askNone": "Aucun (champ masqué)",
         "empty": "Aucun agent à la une.",
         "unavailable": "Masqué",
@@ -6259,7 +6270,7 @@
         "saved": "Page d'accueil enregistrée",
         "saveFailed": "La page d'accueil n'a pas été enregistrée",
         "loadFailed": "Impossible de charger les réglages de la page d'accueil. Rechargez la page.",
-        "subtitle": "Choisissez l’accueil et les agents mis en avant dans cette organisation. Les droits d’accès aux agents restent inchangés.",
+        "subtitle": "L’accueil reste centré sur les espaces. Configurez les contenus complémentaires proposés dans cette organisation ; les droits d’accès aux agents restent inchangés.",
         "unavailableHint": "Indisponible : agent désactivé, retiré, en préparation ou devenu inaccessible.",
         "unsaved": "Modifications non enregistrées",
         "showTrends": "Afficher les tendances",
@@ -6378,11 +6389,22 @@
       "title": "Wiki",
       "resizeRail": "Redimensionner la liste des pages",
       "newPage": "Nouvelle page",
-      "missingTeam": "Identifiant d'équipe manquant dans l'URL.",
+      "import": {
+        "title": "Importer des pages",
+        "description": "Sélectionnez un fichier ZIP contenant des pages Wiki. Vous pourrez vérifier leur organisation avant de les ajouter à ce Wiki.",
+        "choose": "Choisir un fichier ZIP",
+        "confirm": "Importer les pages",
+        "loading": "Préparation des pages",
+        "tooLarge": "Ce fichier dépasse la taille maximale de 4 Mio.",
+        "preview": "{{name}} · {{count}} pages à ajouter :",
+        "conflict": "Une page porte déjà ce titre dans le Wiki. Aucune page n'a été ajoutée. Donnez un autre titre à la page à importer, puis réessayez.",
+        "checkAfterFailure": "Si la connexion a été interrompue, actualisez le Wiki pour vérifier si l'import a abouti avant de réessayer."
+      },
+      "missingTeam": "Identifiant d'espace manquant dans l'URL.",
       "notFound": "Cette page n'existe pas.",
       "empty": {
-        "editor": "Le wiki de votre équipe est vide. Créez la première page pour commencer à consigner ce que l'équipe sait.",
-        "member": "Le wiki de votre équipe est vide. Un éditeur peut créer la première page."
+        "editor": "Ce Wiki est vide. Créez une page ou importez des pages pour commencer à partager des connaissances.",
+        "member": "Ce Wiki est vide. Un éditeur peut créer ou importer des pages."
       },
       "tree": {
         "ariaLabel": "Pages du wiki",
@@ -7185,6 +7207,7 @@
       "failed": "L'import ne s'est pas terminé avec succès.",
       "unsupported": "Ce format de bundle n'est pas encore pris en charge.",
       "networkError": "Le résultat n'a pas pu être reçu.",
+      "rejected": "Rien n'a été écrit. Corrigez la cause, puis importez le bundle à nouveau.",
       "replay": "Certaines modifications peuvent déjà être appliquées. Corrigez la cause, puis importez explicitement le même bundle à nouveau.",
       "completed": "Import terminé",
       "additive": "Réimporter préserve les identités, les espaces, les rôles et les skills existants, et ajoute les déclarations du bundle. Les mots de passe existants et les skills déjà présents ne sont pas modifiés.",
@@ -7428,7 +7451,6 @@
       "ceiling": "Les modèles doivent être autorisés par l'organisation. Le raisonnement est disponible sur les modèles compatibles. Les restrictions de l'équipe s'appliquent aussi à ses projets. Ces réglages ne donnent aucun droit sur les espaces ou leurs contenus.",
       "effects": "Un modèle désactivé ne peut plus être utilisé aux prochains tours. Les recommandations des agents sont conservées et doivent être corrigées ; le chat peut abandonner un ancien choix avec une notification. Les tours déjà admis peuvent se terminer.",
       "noDefault": "Aucun modèle par défaut",
-      "currentDefault": "Modèle par défaut effectif : {{model}}",
       "defaultUnavailable": "Le modèle par défaut est indisponible ou interdit. Choisissez un autre défaut ou rétablissez son autorisation.",
       "followParent": "Suivre le défaut du parent",
       "empty": "Aucun modèle autorisé par l'organisation. Contactez son responsable.",
@@ -7448,23 +7470,25 @@
     },
     "toolGovernance": {
       "title": "Outils et applications",
-      "ceiling": "Les autorisations de l'organisation et de l'équipe sont des plafonds. Une restriction locale ne donne aucun droit dans un autre espace.",
-      "restrict": "Restreindre les offres dans cet espace",
-      "inherit": "Sans restriction locale, cet espace suit les autorisations de ses parents.",
-      "denyAll": "Ne rien autoriser dans cet espace",
-      "offer": "Offre",
-      "parent": "Plafond parent",
-      "local": "Choix local",
-      "effective": "Décision effective",
+      "followParent": "Suivre les autorisations du parent",
+      "allowLabel": "Autoriser {{name}}",
+      "empty": "Aucun outil ou application disponible dans cet espace.",
+      "unavailable": "Indisponible",
+      "loadFailed": "Impossible de charger les outils et applications. Actualisez la page pour réessayer.",
+      "inheritFailed": "Toutes les autorisations du parent n'ont pas pu être rétablies. Vérifiez la liste puis réessayez.",
+      "help": {
+        "title": "Autorisations des outils et applications",
+        "organization": "Le catalogue des outils et applications est géré dans l'administration de l'organisation. Dans les paramètres de l'organisation, une personne ayant le rôle « Responsable » choisit les outils et applications autorisés pour l'organisation, ses équipes et leurs projets.",
+        "spaces": "Le responsable d'une équipe peut restreindre les autorisations accordées par l'organisation. Le responsable d'un projet peut restreindre celles de son équipe. Aucun ne peut autoriser un outil ou une application interdit au niveau supérieur.",
+        "inheritance": "Les restrictions sont enregistrées pour l'équipe ou le projet, et non pour la personne qui les modifie. « Suivre les autorisations du parent » permet au responsable de supprimer les restrictions de cet espace. L'équipe suit alors les autorisations de l'organisation ; le projet suit celles de son équipe, y compris leurs modifications futures.",
+        "effects": "Les modifications s'appliquent aux prochaines utilisations. Les agents qui dépendent d'un outil désactivé peuvent ne plus fonctionner. La mention « Indisponible » indique qu'un outil ou une application n'est actuellement pas disponible ; elle ne modifie pas l'autorisation enregistrée.",
+        "confirm": "J'ai compris"
+      },
+      "offer": "Outil ou application",
       "allowed": "Autorisé",
       "denied": "Refusé",
-      "withdrawn": "Retiré de la source",
       "conflict": "La configuration a changé. Les choix actuels ont été rechargés ; vérifiez-les avant de réessayer.",
-      "failed": "La modification n'a pas été enregistrée.",
-      "source": {
-        "disabled": "La source est désactivée.",
-        "unavailable": "La source est indisponible ; les choix enregistrés sont conservés."
-      }
+      "failed": "La modification n'a pas pu être confirmée. Vérifiez la liste avant de réessayer."
     },
     "inheritedResourcesUnavailable": "Certaines bibliothèques des espaces parents sont indisponibles.",
     "inheritedResource": "Hérité de {{space}} · Lecture seule",
@@ -7925,12 +7949,12 @@
           "body": "{{site}} est votre plateforme d'assistants IA. Chaque agent est spécialisé : il s'appuie sur les documents de votre équipe, utilise des outils (recherche, lecture de fichiers, production de documents...) et montre comment il est arrivé à sa réponse. En une minute, voyons où trouver vos équipes, vos agents et de l'aide."
         },
         "panel": {
-          "title": "Vos équipes et leur contenu",
-          "body": "Tout est organisé par équipe. Sur l'accueil, ce panneau liste vos équipes et votre espace personnel. Ouvrez une équipe pour accéder à ses agents, ses prompts partagés, ses bases documentaires et son wiki, ainsi qu'à ses membres et ses réglages si vous l'administrez."
+          "title": "Travailler dans un espace",
+          "body": "L’espace ouvert est indiqué en haut du panneau de navigation. Cliquez sur son nom pour changer d’espace. Les cinq rubriques donnent accès à ses agents, skills, prompts, documents et wiki. Les bases de connaissances et les applications apparaissent lorsqu’au moins un élément est accessible. Les responsables autorisés peuvent créer la première base dans les paramètres."
         },
         "home": {
-          "title": "Accueil",
-          "body": "Votre point de départ : les agents que vous avez utilisés récemment et une recherche pour retrouver rapidement un agent ou une équipe."
+          "title": "Changer d’espace",
+          "body": "Ce sélecteur ouvre la liste des espaces accessibles dans l’organisation sélectionnée. Recherchez un espace par son nom, puis sélectionnez-le. À la connexion, Fred reprend le dernier espace encore accessible ; sans historique, il propose de choisir un espace."
         },
         "marketplace": {
           "title": "Marketplace",
@@ -7942,7 +7966,7 @@
         },
         "profile": {
           "title": "Votre profil",
-          "body": "Retrouvez vos réglages (langue, thème, photo), les nouveautés et le menu Découvrir dans votre profil. Ouvrez ensuite un agent depuis l'accueil ou une équipe pour découvrir les conversations."
+          "body": "Retrouvez votre activité personnelle, vos réglages (langue, thème, photo), les nouveautés et les parcours de découverte dans votre profil. Pour commencer une conversation, ouvrez un agent dans un espace."
         },
         "label": "Découvrir la plateforme",
         "summary": "Équipes, accueil, marketplace et aide : se repérer en une minute."
@@ -8079,12 +8103,12 @@
           "body": "Voyez qui fait partie de l'équipe et le rôle de chacun. Les Admins y invitent des membres et règlent la politique de l'équipe."
         },
         "goHome": {
-          "title": "Direction l'accueil",
-          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+          "title": "Choisir un espace",
+          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
         },
         "openTeam": {
           "title": "Ouvrir une équipe",
-          "body": "Cliquez sur l'une de vos équipes pour y entrer."
+          "body": "Dans le sélecteur en haut à gauche, choisissez une équipe."
         },
         "conversationSearch": {
           "title": "Rechercher dans les conversations",
@@ -8115,12 +8139,12 @@
           "body": "Votre consommation de tokens par agent et par modèle, avec son empreinte et son coût estimé, ainsi que les skills que vous utilisez."
         },
         "goHome": {
-          "title": "Direction l'accueil",
-          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+          "title": "Choisir un espace",
+          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Cliquez sur Espace personnel pour y entrer."
+          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel."
         }
       },
       "create-agent": {
@@ -8161,12 +8185,12 @@
           "body": "Activez seulement ce dont l'agent a besoin : Pièces jointes pour lire les fichiers de la conversation, Documents de l'espace pour chercher dans ses documents... Une capacité grisée n'est pas activée pour votre espace. Vous ne trouvez pas une capacité ? Le mode \"Avancé\" les liste toutes. Cliquez ensuite sur Suivant ou ouvrez l'onglet Engagement."
         },
         "goHome": {
-          "title": "Direction l'accueil",
-          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+          "title": "Choisir un espace",
+          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Cliquez sur Espace personnel : un espace rien qu'à vous, idéal pour essayer. Vous arriverez sur vos agents."
+          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : un espace rien qu'à vous, idéal pour essayer. Vous arriverez sur vos agents."
         },
         "openPage": {
           "title": "Vos agents",
@@ -8213,12 +8237,12 @@
           "body": "Un prompt est une demande toute prête que vous enregistrez pour la réutiliser : \"Relis ce texte et corrige les fautes\", \"Résume en 5 points\"... Avec une commande, vous le lancez en tapant / ou $ dans une conversation. Un skill, lui, est une marche à suivre fournie par la plateforme à certains agents. Avant de commencer, vérifiez que vous pouvez lancer une conversation depuis votre espace personnel. Créez ensuite votre premier prompt."
         },
         "goHome": {
-          "title": "Direction l'accueil",
-          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+          "title": "Choisir un espace",
+          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Cliquez sur Espace personnel : vos prompts personnels vous suivent dans toutes vos conversations."
+          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : vos prompts personnels vous suivent dans toutes vos conversations."
         },
         "openPage": {
           "title": "Vos prompts",
@@ -8326,12 +8350,12 @@
           }
         },
         "goHome": {
-          "title": "Direction l'accueil",
-          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+          "title": "Choisir un espace",
+          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Cliquez sur Espace personnel : votre wiki s'y trouve."
+          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : votre wiki s'y trouve."
         },
         "openPage": {
           "title": "Ouvrir le wiki",
@@ -8354,12 +8378,12 @@
           "body": "Le journal des découvertes d'une station de recherche imaginaire (un vaccin, une comète, un nouveau minéral...), en anglais. Tout y est inventé : l'agent ne peut répondre qu'en cherchant dans le document. Téléchargez-le : vous l'importerez dans un instant."
         },
         "goHome": {
-          "title": "Direction l'accueil",
-          "body": "Utilisez les liens vers l'espace parent en haut du panneau pour revenir à votre organisation. Son panneau d'accueil contient votre espace personnel et vos équipes."
+          "title": "Choisir un espace",
+          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Cliquez sur Espace personnel : vos documents y restent privés."
+          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : vos documents y restent privés."
         },
         "openPage": {
           "title": "Vos documents",
@@ -8474,7 +8498,7 @@
         },
         "sources": {
           "title": "Les sources",
-          "body": "Chaque carte est un passage du document sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour lire le passage exact et vérifier la réponse."
+          "body": "Chaque carte identifie un document consulté ou un passage retrouvé. Après le parcours, cliquez sur une carte pour ouvrir le document et consulter l'extrait disponible."
         },
         "trace": {
           "title": "La recherche de l'agent",

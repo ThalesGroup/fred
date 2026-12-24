@@ -23,9 +23,8 @@ oracle cannot:
 
 - the fixed frame composition order and the reserved capability-block
   insertion slot (RFC AGENT-CAPABILITY-RFC.md §5.3)
-- `max_tool_calls_per_turn` enforcement via the prebuilt
-  `ToolCallLimitMiddleware` (new capability — the legacy runtime raised
-  NotImplementedError)
+- `max_tool_calls_per_turn` enforcement and final synthesis when retrieval
+  stops making progress
 - hygiene being request-scoped: sanitize/trim/reasoning-strip must transform
   the model input WITHOUT rewriting the persisted checkpoint state
 - small HITL gate variants: a bare `"cancel"` string resume, and a disabled
@@ -34,6 +33,7 @@ oracle cannot:
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -52,6 +52,7 @@ from fred_runtime.react.middleware import (
 from fred_runtime.react.middleware.tool_call_recovery import (
     ToolCallTextRecoveryMiddleware,
 )
+from fred_runtime.react.middleware.tool_progress import ToolProgressLimitMiddleware
 from fred_runtime.react.react_tool_loop import build_tool_loop_compiled_react_agent
 from fred_runtime.runtime_support.turn_steering import TurnSteeringMiddleware
 from fred_runtime.support.thinking import RECALLED_REASONING_PREFIX
@@ -62,7 +63,8 @@ from fred_sdk.contracts.context import (
     RuntimeContext,
 )
 from fred_sdk.contracts.models import ReActAgentDefinition, ToolApprovalPolicy
-from langchain.agents.middleware import AgentMiddleware, ToolCallLimitMiddleware
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentMiddleware
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -373,10 +375,71 @@ async def test_max_tool_calls_per_turn_is_enforced() -> None:
         agent.ainvoke({"messages": [HumanMessage("loop!")]}, _cfg("t-limit")),
     )
 
-    # Exactly one real execution; the second request was blocked by
-    # ToolCallLimitMiddleware, and the run still terminated cleanly.
+    # This model ignores the tool-free synthesis request. Its second call is
+    # paired but never executed, and the turn ends without another model retry.
     assert EXECUTED_TOOLS == [("get_weather", {"city": "city-0"})]
-    assert str(res["messages"][-1].content) == "stopped by limit"
+    assert str(res["messages"][-1].content).startswith("I stopped searching")
+    assert len([m for m in res["messages"] if isinstance(m, ToolMessage)]) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ignores_stop", [False, True])
+async def test_repeated_search_evidence_ends_with_one_final_model_call(
+    ignores_stop,
+) -> None:
+    executed: list[str] = []
+
+    @tool
+    def search_documents(question: str) -> str:
+        """Search documents."""
+        executed.append(question)
+        return json.dumps(
+            {
+                "query": question,
+                "hits": [
+                    {
+                        "uid": "doc",
+                        "content": "Only this passage is available.",
+                        "score": len(executed) / 10,
+                    },
+                ],
+            }
+        )
+
+    calls = [
+        AIMessage(
+            content="",
+            tool_calls=[
+                _tool_call(
+                    "search_documents",
+                    {"question": f"reworded-{i}"},
+                    f"search-{i}",
+                )
+            ],
+        )
+        for i in range(6)
+    ]
+    final = (
+        calls[-1]
+        if ignores_stop
+        else AIMessage(content="The missing records could not be established.")
+    )
+    model = ScriptedModel(script=[*calls[:5], final])
+    agent = create_agent(
+        model=model,
+        tools=[search_documents],
+        middleware=[ToolProgressLimitMiddleware(run_limit=100)],
+    )
+    result = await agent.ainvoke({"messages": [HumanMessage("Find the records")]})
+    assert len(executed) == 5  # first passage, then four rounds without new evidence
+    assert len(model.calls) == 6
+    assert "Give your final answer now" in str(model.calls[-1][0].content)
+    assert not result["messages"][-1].tool_calls
+    if ignores_stop:
+        assert result["messages"][-1].content.startswith("I stopped searching")
+        assert result["messages"][-2].tool_call_id == "search-5"
+    else:
+        assert result["messages"][-1].content == final.content
 
 
 # ---------------------------------------------------------------------------
@@ -452,7 +515,7 @@ def test_frame_appends_tool_call_limit_after_hitl() -> None:
     assert [type(m) for m in frame[-3:]] == [
         ToolObservabilityMiddleware,
         FredHitlMiddleware,
-        ToolCallLimitMiddleware,
+        ToolProgressLimitMiddleware,
     ]
     assert isinstance(frame[4], ToolCallTextRecoveryMiddleware)
     assert isinstance(frame[5], CurrentDateMiddleware)

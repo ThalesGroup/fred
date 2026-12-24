@@ -26,7 +26,7 @@ personal spaces. Technical MCP activation remains separate from usage permission
 
 ## Upgrade
 
-Normal fresh initialization applies migration `0024_resource_activation.sql`.
+Normal fresh initialization applies migration `0025_resource_activation.sql`.
 It replaces the four previous activation/permission stores with typed common
 activation records and team selections. No permission backfill is provided.
 The retired permission endpoints and model-access matrix are removed; deploy

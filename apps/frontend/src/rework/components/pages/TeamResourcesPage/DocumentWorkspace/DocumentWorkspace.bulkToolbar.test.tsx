@@ -132,18 +132,21 @@ function rowCheckbox(): HTMLInputElement {
   return box as HTMLInputElement;
 }
 
+const creationButton = (key: string) =>
+  Array.from(container.querySelectorAll("button")).find((button) => button.textContent?.endsWith(key)) ?? null;
+
 describe("DocumentWorkspace toolbar — bulk actions replace new-folder/add-file while selecting", () => {
   it("hides new-folder/add-file and shows bulk actions once a row is selected", () => {
-    expect(container.querySelector('button[aria-label="rework.resources.menu.newFolder"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="rework.resources.action.addFile"]')).not.toBeNull();
+    expect(creationButton("rework.resources.menu.newFolder")).not.toBeNull();
+    expect(creationButton("rework.resources.action.addFile")).not.toBeNull();
     expect(container.querySelector('button[aria-label="rework.resources.bulkActions.delete"]')).toBeNull();
 
     act(() => {
       rowCheckbox().click();
     });
 
-    expect(container.querySelector('button[aria-label="rework.resources.menu.newFolder"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="rework.resources.action.addFile"]')).toBeNull();
+    expect(creationButton("rework.resources.menu.newFolder")).toBeNull();
+    expect(creationButton("rework.resources.action.addFile")).toBeNull();
     expect(container.querySelector('button[aria-label="rework.resources.bulkActions.delete"]')).not.toBeNull();
     expect(
       container.querySelector('button[aria-label="rework.resources.bulkActions.excludeFromSearch"]'),
@@ -161,7 +164,7 @@ describe("DocumentWorkspace toolbar — bulk actions replace new-folder/add-file
     });
 
     expect(container.querySelector('button[aria-label="rework.resources.bulkActions.delete"]')).toBeNull();
-    expect(container.querySelector('button[aria-label="rework.resources.menu.newFolder"]')).not.toBeNull();
-    expect(container.querySelector('button[aria-label="rework.resources.action.addFile"]')).not.toBeNull();
+    expect(creationButton("rework.resources.menu.newFolder")).not.toBeNull();
+    expect(creationButton("rework.resources.action.addFile")).not.toBeNull();
   });
 });

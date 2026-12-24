@@ -10,6 +10,7 @@ import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import KpiStatCard from "@shared/molecules/KpiStatCard/LocalizedKpiStatCard";
 import TimeSeriesLineChart from "@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart";
 import TokenUsageImpact, { formatImpactEstimate } from "@shared/molecules/TokenUsageImpact/TokenUsageImpact";
+import InfoButton from "@shared/molecules/InfoButton/InfoButton";
 import { chartRows, dimension } from "./personalUsage";
 import styles from "./TeamUsagePage.module.css";
 
@@ -36,7 +37,15 @@ export default function ConsumptionUsage({
   const results = usage.isError || usage.isFetching ? undefined : usage.currentData?.results;
   const loading = usage.isLoading || usage.isFetching;
   return (
-    <Disclosure title={title} defaultOpen>
+    <Disclosure
+      title={title}
+      defaultOpen
+      titleAction={
+        <InfoButton title={title}>
+          <p>{t("rework.consumption.recorded")}</p>
+        </InfoButton>
+      }
+    >
       <div className={styles.kpiRow}>
         {(["total_tokens", "input_tokens", "output_tokens", "cache_read_tokens", "cache_creation_tokens"] as const).map(
           (key) => {
@@ -60,7 +69,6 @@ export default function ConsumptionUsage({
           },
         )}
       </div>
-      {results && <p>{t("rework.consumption.recorded")}</p>}
       {detailed && results?.previous_impact && (
         <p>
           {t("rework.teamAnalytics.previous", {

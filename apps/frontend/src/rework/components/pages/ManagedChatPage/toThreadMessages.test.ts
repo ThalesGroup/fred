@@ -1190,3 +1190,54 @@ describe("canonical message attachments", () => {
     expect(result.documentUid).toBeUndefined();
   });
 });
+
+it("uses tool sources during streaming and the same final collection after reload", () => {
+  const source = { uid: "doc", title: "Guide", content: "Repeated wording", score: 0.8 };
+  const hits = [1, 2].map((page) => ({ ...source, page }));
+  const tool = msg({
+    rank: 0,
+    role: "tool",
+    channel: "tool_result",
+    metadata: { sources: hits },
+    parts: [{ type: "tool_result", call_id: "search", content: "results" }],
+  });
+  const final = msg({ rank: 1, metadata: { sources: hits }, parts: [{ type: "text", text: "Answer" }] });
+  for (const [messages, streaming] of [
+    [[tool], true],
+    [[tool, final], false],
+    [[final], false],
+  ] as const) {
+    const turn = toThreadMessages([...messages], streaming).find((row) => row.role === "assistant")!;
+    expect(turn.sources).toEqual(hits);
+  }
+});
+
+it("includes new search passages when streaming resumes after a human pause", () => {
+  const first = { uid: "first", title: "First", content: "First passage", score: 0.8 };
+  const second = { uid: "second", title: "Second", content: "Second passage", score: 0.9 };
+  const pause = msg({
+    rank: 0,
+    role: "system",
+    channel: "system_note",
+    metadata: {
+      sources: [first],
+      extras: { pause_metadata: true },
+    },
+  });
+  const tool = msg({
+    rank: 1,
+    role: "tool",
+    channel: "tool_result",
+    metadata: { sources: [first, second] },
+    parts: [{ type: "tool_result", call_id: "search-again", content: "More evidence" }],
+  });
+  const final = msg({ rank: 2, metadata: { sources: [first, second] }, parts: [{ type: "text", text: "Answer" }] });
+  for (const [messages, streaming] of [
+    [[pause, tool], true],
+    [[pause, tool, final], false],
+    [[pause, final], false],
+  ] as const) {
+    const turn = toThreadMessages([...messages], streaming).find((row) => row.role === "assistant")!;
+    expect(turn.sources).toEqual([first, second]);
+  }
+});

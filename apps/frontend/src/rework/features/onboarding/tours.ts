@@ -186,7 +186,6 @@ type PageCheck = (onScreen: OnScreen) => boolean;
 const inPersonalSpace: PageCheck = (onScreen) =>
   onScreen(TOUR_ANCHORS.personalHeader) && onScreen(TOUR_ANCHORS.navAgents);
 const inTeam: PageCheck = (onScreen) => onScreen(TOUR_ANCHORS.teamHeader);
-const onHome: PageCheck = (onScreen) => onScreen(TOUR_ANCHORS.personalSpaceEntry);
 
 /**
  * Steps leading, from anywhere, into the personal space, then to its `page` (reached by
@@ -195,18 +194,12 @@ const onHome: PageCheck = (onScreen) => onScreen(TOUR_ANCHORS.personalSpaceEntry
 function toPersonalSpace(target?: { page: TourAnchor; nav: TourAnchor }): TourStep[] {
   const steps: TourStep[] = [
     {
-      key: "goHome",
-      anchor: TOUR_ANCHORS.navHome,
-      side: "right",
-      continueWhenShown: TOUR_ANCHORS.homeTeamList,
-      when: (onScreen) => !onHome(onScreen) && !inPersonalSpace(onScreen),
-    },
-    {
       key: "openPersonal",
-      anchor: TOUR_ANCHORS.personalSpaceEntry,
+      anchor: TOUR_ANCHORS.navHome,
+      allowedAnchors: [TOUR_ANCHORS.spaceMenu],
       side: "right",
       waitFor: true,
-      clickToContinue: true,
+      continueWhenShown: TOUR_ANCHORS.personalHeader,
       when: (onScreen) => !inPersonalSpace(onScreen),
     },
   ];
@@ -234,15 +227,9 @@ export const TEAM_TOUR: TourDefinition = {
   spansPages: true,
   steps: [
     {
-      key: "goHome",
-      anchor: TOUR_ANCHORS.navHome,
-      side: "right",
-      continueWhenShown: TOUR_ANCHORS.homeTeamList,
-      when: (onScreen) => !onHome(onScreen) && !inTeam(onScreen),
-    },
-    {
       key: "openTeam",
-      anchor: TOUR_ANCHORS.homeTeamList,
+      anchor: TOUR_ANCHORS.navHome,
+      allowedAnchors: [TOUR_ANCHORS.spaceMenu],
       side: "right",
       waitFor: true,
       continueWhenShown: TOUR_ANCHORS.teamHeader,

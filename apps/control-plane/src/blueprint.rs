@@ -484,10 +484,10 @@ mod tests {
     fn files() -> BTreeMap<String, Vec<u8>> {
         [
             ("manifest.json", r#"{"format_version":2,"users_schema_version":2,"source_platform":"swift"}"#),
-            ("users.json", r#"[{"username":"alice","platform_roles":["platform_admin","platform_observer","feature_manager","prompt_editor"]}]"#),
-            ("organizations.json", r#"[{"ref":"org","name":"Org","roles":{"alice":["owner","member","member"]}}]"#),
-            ("teams.json", r#"[{"ref":"team","name":"Team","organization":"org","roles":{"alice":["owner","analyst"]}}]"#),
-            ("projects.json", r#"[{"ref":"project","name":"Project","team":"team","roles":{"alice":["owner"]}}]"#),
+            ("users.json", r#"[{"username":"test-user","platform_roles":["platform_admin","platform_observer","feature_manager","prompt_editor"]}]"#),
+            ("organizations.json", r#"[{"ref":"org","name":"Org","roles":{"test-user":["owner","member","member"]}}]"#),
+            ("teams.json", r#"[{"ref":"team","name":"Team","organization":"org","roles":{"test-user":["owner","analyst"]}}]"#),
+            ("projects.json", r#"[{"ref":"project","name":"Project","team":"team","roles":{"test-user":["owner"]}}]"#),
         ].into_iter().map(|(k,v)| (k.into(),v.as_bytes().to_vec())).collect()
     }
     fn pack(files: &BTreeMap<String, Vec<u8>>, method: zip::CompressionMethod) -> Vec<u8> {
@@ -511,9 +511,9 @@ mod tests {
         ] {
             let b = Bundle::parse(&pack(&files(), method)).unwrap();
             assert_eq!(b.users[0].platform.len(), 4);
-            assert_eq!(b.spaces[0].roles["alice"], [Role::Owner, Role::Member]);
-            assert_eq!(b.spaces[1].roles["alice"], [Role::Owner, Role::Analyst]);
-            assert_eq!(b.spaces[2].roles["alice"], [Role::Owner]);
+            assert_eq!(b.spaces[0].roles["test-user"], [Role::Owner, Role::Member]);
+            assert_eq!(b.spaces[1].roles["test-user"], [Role::Owner, Role::Analyst]);
+            assert_eq!(b.spaces[2].roles["test-user"], [Role::Owner]);
             assert_eq!(b.spaces[1].parent, Some(0));
             assert_eq!(b.spaces[2].parent, Some(1));
         }
@@ -695,33 +695,33 @@ mod tests {
         for (file, data) in [
             (
                 "users.json",
-                r#"[{"username":"alice","username":"private-password"}]"#,
+                r#"[{"username":"test-user","username":"private-password"}]"#,
             ),
             (
                 "users.json",
-                r#"[{"username":"alice"},{"username":"alice"}]"#,
+                r#"[{"username":"test-user"},{"username":"test-user"}]"#,
             ),
-            ("users.json", r#"[{"username":"Alice"}]"#),
-            ("users.json", r#"[{"username":" alice"}]"#),
-            ("users.json", r#"[{"username":"alice "}]"#),
+            ("users.json", r#"[{"username":"Test-user"}]"#),
+            ("users.json", r#"[{"username":" test-user"}]"#),
+            ("users.json", r#"[{"username":"test-user "}]"#),
             ("users.json", r#"[{"username":"al\nice"}]"#),
-            ("users.json", r#"[{"username":"alice","teams":[]}]"#),
+            ("users.json", r#"[{"username":"test-user","teams":[]}]"#),
             (
                 "users.json",
-                r#"[{"username":"alice","platform_roles":["owner"]}]"#,
+                r#"[{"username":"test-user","platform_roles":["owner"]}]"#,
             ),
             (
                 "users.json",
-                r#"[{"username":"alice","platform_roles":["observer"]}]"#,
+                r#"[{"username":"test-user","platform_roles":["observer"]}]"#,
             ),
             (
                 "users.json",
-                r#"[{"username":"alice","platform_roles":["private-password"]}]"#,
+                r#"[{"username":"test-user","platform_roles":["private-password"]}]"#,
             ),
             ("organizations.json", "[]"),
             (
                 "organizations.json",
-                r#"[{"ref":"org","name":"Org","roles":{"alice":["owner"],"alice":["member"]}}]"#,
+                r#"[{"ref":"org","name":"Org","roles":{"test-user":["owner"],"test-user":["member"]}}]"#,
             ),
             (
                 "organizations.json",
@@ -729,7 +729,7 @@ mod tests {
             ),
             (
                 "organizations.json",
-                r#"[{"ref":"org","name":"Org","roles":{"alice":["admin"]}}]"#,
+                r#"[{"ref":"org","name":"Org","roles":{"test-user":["admin"]}}]"#,
             ),
             (
                 "teams.json",
@@ -749,7 +749,7 @@ mod tests {
             ),
             (
                 "projects.json",
-                r#"[{"ref":"p","name":"P","team":"team","roles":{"alice":["private-password"]}}]"#,
+                r#"[{"ref":"p","name":"P","team":"team","roles":{"test-user":["private-password"]}}]"#,
             ),
             ("projects.json", "["),
         ] {
@@ -845,116 +845,88 @@ mod tests {
         assert!(Bundle::parse(b"not a zip").is_err());
     }
     #[test]
-    fn nova_fixture_satisfies_parent_membership() {
-        let files = FILES
-            .into_iter()
-            .map(|name| {
-                let bytes = std::fs::read(format!(
-                    "tests/fixtures/import_export/nova_migration/{name}"
-                ))
-                .unwrap();
-                (name.to_owned(), bytes)
-            })
-            .collect();
-        let bundle = Bundle::parse(&pack(&files, zip::CompressionMethod::Deflated)).unwrap();
-        for child in &bundle.spaces {
-            let Some(parent) = child.parent else {
-                continue;
-            };
-            for (username, roles) in &child.roles {
-                if !roles.is_empty() {
-                    assert!(
-                        !bundle.spaces[parent].roles[username].is_empty(),
-                        "{username} needs a direct parent role, which implies membership"
-                    );
-                }
-            }
+    fn packager_selects_resources_for_the_declared_spaces() {
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path();
+        for (name, data) in files() {
+            std::fs::write(source.join(name), data).unwrap();
         }
-    }
-
-    #[test]
-    fn demo_bundle_provisions_one_language_pack_per_organization() {
-        let output = std::env::temp_dir().join(format!("demo {}.zip", uuid::Uuid::new_v4()));
-        let status = std::process::Command::new("make")
-            .arg("bundle-demo")
-            .env("DEMO_BUNDLE_FILE", &output)
+        // Two tiny packs distinguish resource ownership without any demo content.
+        for (space, text) in [
+            ("org", "Organization instructions"),
+            ("team", "Team instructions"),
+        ] {
+            let skill = source.join(space).join("fixture-skill");
+            std::fs::create_dir_all(skill.join("references")).unwrap();
+            std::fs::write(
+                skill.join("SKILL.md"),
+                format!("---\nname: fixture-skill\ndescription: Test package\n---\n{text}\n"),
+            )
+            .unwrap();
+            std::fs::write(skill.join("references/note.txt"), text).unwrap();
+            let prompt = serde_json::json!({"category":"Test", "prompt":{
+                "logical_name":"fixture-prompt", "display_name":"Test prompt", "text":text
+            }});
+            std::fs::write(source.join(space).join("selected.json"), prompt.to_string()).unwrap();
+            std::fs::write(source.join(space).join("unselected.json"), b"not JSON").unwrap();
+        }
+        std::fs::write(
+            source.join("skill_packs.json"),
+            r#"[
+            {"space":"org","pack":"org","skills":["fixture-skill"]},
+            {"space":"team","pack":"team","skills":["fixture-skill"]}
+        ]"#,
+        )
+        .unwrap();
+        std::fs::write(
+            source.join("prompt_packs.json"),
+            r#"[
+            {"space":"org","pack":"org","prompts":["selected"]},
+            {"space":"team","pack":"team","prompts":["selected"]}
+        ]"#,
+        )
+        .unwrap();
+        let output = source.join("bundle.zip");
+        let status = std::process::Command::new("python3")
+            .arg("tools/build_provisioning_bundle.py")
+            .arg(source)
+            .arg(&output)
             .status()
             .unwrap();
         assert!(status.success());
-        let b = Bundle::parse(&std::fs::read(&output).unwrap()).unwrap();
-        std::fs::remove_file(output).unwrap();
-        let declared: Vec<_> = b
-            .skills
-            .iter()
-            .map(|s| (b.spaces[s.space].name.as_str(), s.name.as_str()))
-            .collect();
-        let expected: Vec<_> = ["Acme", "Globex"]
-            .into_iter()
-            .flat_map(|org| {
-                [
-                    "analyze-data",
-                    "compare-options",
-                    "graph",
-                    "grill-me",
-                    "grounded-research",
-                    "handoff",
-                    "meeting-minutes",
-                    "summarize-document",
-                ]
-                .map(|name| (org, name))
-            })
-            .collect();
-        assert_eq!(declared, expected);
-        assert_eq!(b.prompts.len(), 8);
-        for org in ["Acme", "Globex"] {
-            let names: Vec<_> = b
-                .prompts
-                .iter()
-                .filter(|p| b.spaces[p.space].name == org)
-                .map(|p| (p.prompt.display_name.as_str(), p.category.as_str()))
-                .collect();
+        let b = Bundle::parse(&std::fs::read(output).unwrap()).unwrap();
+        assert_eq!(b.skills.len(), 2);
+        assert_eq!(b.prompts.len(), 2);
+        for (index, text) in [(0, "Organization instructions"), (1, "Team instructions")] {
+            assert_eq!(b.skills[index].space, index);
+            assert_eq!(b.skills[index].name, "fixture-skill");
+            assert_eq!(b.skills[index].files.len(), 2);
+            assert_eq!(b.skills[index].files["references/note.txt"], text);
             assert_eq!(
-                names,
-                [
-                    ("Vulgarisation Technique", "Analyse et synthèse"),
-                    ("Brainstorming Inversé", "Stratégie et idéation"),
-                    ("Approche Diplomate", "Communication"),
-                    ("Agent : synthèse de document", "Création agent"),
-                ]
+                b.skills[index].files["SKILL.md"],
+                format!("---\nname: fixture-skill\ndescription: Test package\n---\n{text}\n")
             );
-        }
-        for skill in &b.skills {
-            let pack = if b.spaces[skill.space].name == "Acme" {
-                "en"
-            } else {
-                "fr"
-            };
-            let expected = crate::skills::package::tests::read_pack(
-                &std::path::Path::new("skill-packs")
-                    .join(pack)
-                    .join(&skill.name),
-            );
-            assert_eq!(skill.files, expected, "{pack}/{}", skill.name);
+            assert_eq!(b.prompts[index].space, index);
+            assert_eq!(b.prompts[index].category, "Test");
+            assert_eq!(b.prompts[index].prompt.logical_name, "fixture-prompt");
+            assert_eq!(b.prompts[index].prompt.text, text);
         }
     }
 
-    // Offline packaging regression for the checked-in demo, not arbitrary bundles.
-    // Keep roster assertions aligned with tests/fixtures/import_export/demo_provisioning/README.md.
     #[test]
     fn real_make_target_supports_space_paths_and_replaces_previous_entries() {
-        let temp = std::env::temp_dir().join(format!("manager bundle {}", uuid::Uuid::new_v4()));
-        let source = temp.join("fixture directory");
+        let temp = tempfile::tempdir().unwrap();
+        let source = temp.path().join("fixture directory");
         std::fs::create_dir_all(&source).unwrap();
-        for name in FILES {
-            std::fs::copy(
-                format!("tests/fixtures/import_export/demo_provisioning/{name}"),
-                source.join(name),
-            )
-            .unwrap();
+        let input = files();
+        for (name, data) in &input {
+            std::fs::write(source.join(name), data).unwrap();
         }
-        let output = temp.join("output directory/demo.zip");
+        let output = temp.path().join("output directory/bundle.zip");
         std::fs::create_dir_all(output.parent().unwrap()).unwrap();
-        std::fs::write(&output, b"old invalid content").unwrap();
+        let mut old = input.clone();
+        old.insert("obsolete.txt".into(), b"must disappear".to_vec());
+        std::fs::write(&output, pack(&old, zip::CompressionMethod::Stored)).unwrap();
         let status = std::process::Command::new("make")
             .arg("bundle-demo")
             .env("DEMO_PROVISIONING_FIXTURE_DIR", &source)
@@ -963,25 +935,20 @@ mod tests {
             .unwrap();
         assert!(status.success());
         let bytes = std::fs::read(&output).unwrap();
-        let b = Bundle::parse(&bytes).unwrap();
-        assert_eq!(b.users.len(), 11);
-        // Only the undocumented `boss` convenience account carries platform roles.
-        assert!(
-            b.users
-                .iter()
-                .all(|entry| entry.platform.is_empty() == (entry.identity.username != "boss"))
-        );
-        assert!(
-            b.users
-                .iter()
-                .all(|entry| entry.identity.username != "owner")
-        );
-        assert_eq!(b.spaces.len(), 5);
-        let archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
-        assert_eq!(archive.len(), 5);
+        Bundle::parse(&bytes).unwrap();
+        let mut archive = zip::ZipArchive::new(Cursor::new(&bytes)).unwrap();
+        assert_eq!(archive.len(), input.len());
+        for (name, data) in &input {
+            let mut actual = Vec::new();
+            archive
+                .by_name(name)
+                .unwrap()
+                .read_to_end(&mut actual)
+                .unwrap();
+            assert_eq!(&actual, data, "{name}");
+        }
         // A missing source file cannot replace a previously valid artifact.
         std::fs::remove_file(source.join("projects.json")).unwrap();
-        let before = std::fs::read(&output).unwrap();
         let failed = std::process::Command::new("make")
             .arg("bundle-demo")
             .env("DEMO_PROVISIONING_FIXTURE_DIR", &source)
@@ -989,7 +956,6 @@ mod tests {
             .output()
             .unwrap();
         assert!(!failed.status.success());
-        assert_eq!(before, std::fs::read(&output).unwrap());
-        std::fs::remove_dir_all(temp).unwrap();
+        assert_eq!(bytes, std::fs::read(output).unwrap());
     }
 }

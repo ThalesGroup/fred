@@ -40,15 +40,11 @@ export default function TeamAgentEmptyState({
   return (
     <PageEmptyState
       icon={agentIconName as IconType}
-      message={
-        onAddTeamAgent
-          ? t("rework.teams.agents.noAgentProject")
-          : t("rework.teams.agents.noAgent", { agentsNicknameSingular })
-      }
+      message={t("rework.teams.agents.noAgent", { agentsNicknameSingular })}
       action={
         canManageAgents
           ? {
-              label: t("rework.teams.agents.firstCreate", { agentsNicknameSingular }),
+              label: t("rework.teams.agents.create", { agentsNicknameSingular }),
               onClick: onCreateAgent,
               disabled: templatesUnavailable,
               disabledReason,

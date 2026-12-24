@@ -322,7 +322,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /organizations/{organization_id}/agents",
         "get /organizations/{organization_id}/capabilities",
         "post /organizations/{organization_id}/capabilities/{source_id}/refresh",
-        "put /organizations/{organization_id}/capabilities/{source_id}/{capability_id}/default-on",
+        "put /organizations/{organization_id}/capabilities/{source_id}/{capability_id}/auto-add",
         "get /organizations/{organization_id}/capabilities/{source_id}/{capability_id}/revoke-impact",
         "get /organizations/{organization_id}/models",
         "get /organizations/{organization_id}/model-policy",
@@ -331,8 +331,10 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "put /organizations/{organization_id}/model-sources/{source_id}",
         "delete /organizations/{organization_id}/model-sources/{source_id}",
         "put /organizations/{organization_id}/model-sources/{source_id}/metadata",
-        "get /organizations/{organization_id}/model-sources/{source_id}/access",
-        "put /organizations/{organization_id}/model-sources/{source_id}/access",
+        "get /organizations/{organization_id}/resource-activations",
+        "get /organizations/{organization_id}/resource-activation",
+        "put /organizations/{organization_id}/resource-activation",
+        "get /organizations/{organization_id}/resource-activation/teams",
         "get /organizations/{organization_id}/vector-reindex",
         "post /organizations/{organization_id}/vector-reindex",
         "post /organizations/{organization_id}/model-sources/{source_id}/refresh",
@@ -453,6 +455,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "get /spaces/{space_id}/wiki/availability",
         "get /spaces/{space_id}/wiki/search",
         "post /spaces/{space_id}/wiki/format",
+        "post /spaces/{space_id}/wiki/import",
         "get /spaces/{space_id}/wiki/pages",
         "post /spaces/{space_id}/wiki/pages",
         "get /spaces/{space_id}/wiki/pages/{page_id}",
@@ -474,7 +477,6 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "put /spaces/{space_id}/wiki/rules",
         "get /organizations/{organization_id}/supervision",
         "get /organizations/{organization_id}/supervision/teams/{team_id}",
-        "put /organizations/{organization_id}/agents/{agent_id}/default-on",
         "get /organizations/{organization_id}/knowledge-base-services",
         "post /organizations/{organization_id}/knowledge-base-services",
         "put /organizations/{organization_id}/knowledge-base-services/{runtime_id}",
@@ -1616,22 +1618,21 @@ fn catalogue_tokens_are_write_only_and_metadata_edits_have_a_revision() {
         );
     }
     for field in [
+        "target",
         "expected_revision",
-        "upstream_model_id",
-        "team_id",
-        "choice",
+        "enabled",
+        "team_scope",
+        "personal_enabled",
+        "team_ids",
     ] {
         assert!(
-            components["SetModelAccess"]["required"]
+            components["ReplaceResourceActivation"]["required"]
                 .as_array()
                 .unwrap()
                 .contains(&json!(field))
         );
     }
-    assert_eq!(
-        components["ModelScopeChoice"]["enum"],
-        json!(["disabled", "default", "enabled"])
-    );
+    assert_eq!(components["TeamScope"]["enum"], json!(["all", "selected"]));
 }
 
 #[test]

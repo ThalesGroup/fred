@@ -73,6 +73,16 @@ code-quality-fix: format-fix ## Auto-fix what code-quality flags (prettier forma
 test: ## Run offline producer unit tests
 	npm test
 
+.PHONY: test-integration-standalone
+test-integration-standalone: ## Prepare local packages and exercise isolated consumers, the host and browsers
+	$(MAKE) build
+	$(MAKE) consumer-provision
+	$(MAKE) isolated-consumer
+	$(MAKE) -C ../../apps/frontend node_modules
+	$(MAKE) host-integration
+	PLAYWRIGHT_BROWSERS_PATH=target/playwright npx --no-install playwright install chromium
+	$(MAKE) browser-smoke
+
 pack: ## Build and create all package tarballs
 	npm run pack
 

@@ -243,6 +243,12 @@ languages; agents created at an application are drafted in it too. Follow-up
 lines are dated in the Europe/Paris time zone, whoever reads the page, so one
 page shows one calendar.
 
+The project process capability can stay configured on a team or organization
+agent. Its tools and instructions apply only when the conversation is in a
+project with an associated process and the person can read it, regardless of
+the agent's owning space. The separate process authoring capability still edits
+team drafts from Processes.
+
 The project MCP offers `read_process_state`, the light view with numbers,
 statuses, `after` orders, inputs and deliverables, and `read_process_element`:
 one phase, activity, checkpoint (between phases or activities) or role in full,

@@ -18,7 +18,7 @@ and role-mutation ownership. Docker builds use the repository root as context.
 cp config/.env.template config/.env   # once: the four secrets
 make run                              # http://localhost:8222/control-plane/v1
 make test                             # offline unit tests
-make test-integration                 # throwaway Postgres and Keycloak containers
+make test-integration                 # throwaway dependencies; includes ignored library/SQL tests
 make test-lifecycle-temporal          # disposable SQL/Temporal worker recovery
 make code-quality                     # model parity + clippy + rustfmt
 make -C ../../docs/architecture check # the dossier still matches the code
@@ -581,10 +581,13 @@ the observation becomes `not_observed` at the new revision.
 The single adapter requires HTTP 200 and `{ "data": [{ "id": "exact-id" }] }`.
 IDs are unique, nonblank, without outer whitespace/control characters, at most
 256 UTF-8 bytes, and are never normalized. Requests take at most five seconds,
-read at most one MiB and never follow redirects. The only supported envelope keys
-besides `data` are `object: "list"`, `complete: true`, and
-`has_more`/`partial`/`truncated: false`. Unknown envelope fields, pagination links,
-ranges, truncation and unsupported pagination markers cannot replace a snapshot.
+read at most one MiB and never follow redirects. The adapter ignores additional
+envelope metadata and validates the fields that signal completeness. It accepts
+`object: "list"`, `complete: true`, and `has_more`/`partial`/`truncated: false`.
+OpenAI's `first_id` and `last_id` require `has_more: false`. OpenRouter's
+`links: { "next": null }` requires a `total_count` equal to the number of returned
+models. A continuation, unverified pagination, range or truncation prevents
+publication and preserves the previous snapshot.
 Non-identity content encodings are refused. A 200 response alone does not prove
 completeness: `complete_inventory_guaranteed: false` always yields `incomplete`.
 Silent provider truncation remains undetectable; platform approval must establish
@@ -1334,7 +1337,7 @@ make bundle-demo
 make bundle-demo DEMO_PROVISIONING_FIXTURE_DIR="/path/to/fixtures" DEMO_BUNDLE_FILE="/path/to/demo.zip"
 ```
 
-The default output is `apps/control-plane/target/demo-provisioning-bundle.zip`
+The default output is `apps/control-plane/target/acme.zip`
 (path from the repository root). Both entry points delegate to the same packager.
 
 The ZIP contains exactly `manifest.json`, `users.json`, `organizations.json`,
@@ -1346,22 +1349,23 @@ its package must satisfy the [space skills](#space-skills) contract, once per sp
 and name. A Control Plane without this support rejects the file as `not_yet_supported`.
 The packager builds it from an optional `skill_packs.json` in the fixture directory,
 `[{"space": "<ref>", "pack": "<directory relative to the fixture>", "skills": ["<name>"]}]`;
-the demo installs `en` in Acme and `fr` in Globex.
+the demo installs the English skills in Acme.
 
 `prompts.json` entries use `{"space": "<ref>", "category": "<name>", "prompt": {...}}`.
 The nested `prompt` follows `CreatePromptRequest` (logical name, display name,
 description, text and optional tags); `category_id` must be omitted or null.
 Categories are resolved by name in the destination space. The packager reads
 `prompt_packs.json` with the same `space` and `pack` fields and a `prompts` list;
-each name selects `<pack>/<name>.json`. The demo installs the four French Swift
-starter prompts and their categories in both organizations from `prompt-packs/fr`.
-The texts are copied unchanged from Swift `a773325202ee6ea55d9b19824884b68b0dfd66f3`,
-`apps/control-plane-backend/control_plane_backend/product/prompt_starter_kit.py`.
+each name selects `<pack>/<name>.json`. The Acme demo installs the four English
+starter prompts and their categories from `prompt-packs/en`. They are English
+adaptations of the French Swift starter kit retained in `prompt-packs/fr`
+(original source: Swift `a773325202ee6ea55d9b19824884b68b0dfd66f3`,
+`apps/control-plane-backend/control_plane_backend/product/prompt_starter_kit.py`).
 They are bundle data, never seeded by the binary or ordinary space creation.
 
 The demo's people, spaces and roles are listed once in
 [Example people and spaces](../../docs/architecture/02-journeys.md#example-people-and-spaces);
-the [fixture README](tests/fixtures/import_export/demo_provisioning/README.md) gives
+the [fixture README](demos/acme/README.md) gives
 its counts and test password. `make bundle-demo` is the only demo build target.
 The [declaration contract](../../docs/architecture/A2-manager-contracts.md#provisioning-declarations)
 defines explicit parent references and roles, including projects. Old JSON and
@@ -1371,7 +1375,7 @@ After compatible initialization, root bootstrap and personal CGU acceptance, sav
 access token in a private file and run:
 
 ```sh
-make import-provisioning BUNDLE=target/demo-provisioning-bundle.zip TOKEN_FILE=/path/to/operator-token
+make import-provisioning BUNDLE=target/acme.zip TOKEN_FILE=/path/to/operator-token
 # Equivalent binary command:
 control-plane import-provisioning /path/to/bundle.zip --token-file /path/to/operator-token
 ```
@@ -1401,9 +1405,11 @@ Success returns JSON counts only after completion. A failed run reports a safe
 phase and acknowledgment counts; correct the cause and replay with a valid token.
 There is no cross-system rollback, so failure does not prove absence of effects.
 
-`make test-integration` imports the actual Make artifact over HTTP with disposable
-Keycloak, PostgreSQL, verifies replay and identity preservation, and
-imports a variant with a project.
+Integration tests package their own `tests/fixtures/provisioning` input and
+import it over HTTP into disposable Keycloak and PostgreSQL. They verify replay,
+identity preservation and a project variant without reading `demos/` or a demo ZIP.
+See [validation boundaries](../../validation/README.md) for the distinction between
+unit tests, integration tests, browser journeys and manual demo reception.
 
 ### Nova coexistence bundle
 
@@ -1417,7 +1423,7 @@ administrator; `nova.responsable` owns Nova and Pilote and explicitly holds
 Nova and `editor` on Pilote, allowing the document exercise while the responsible
 person reads Pilote as its owner without writing to it.
 
-Follow the [Nova fixture and Chrome walkthrough](tests/fixtures/import_export/nova_migration/README.md)
+Follow the [Nova fixture and Chrome walkthrough](demos/nova/README.md)
 for credentials, shared-SSO collision checks and the manual import steps. This
 is fresh provisioning in Weaver, not a transfer of Swift data. The browser
 journey remains an operator validation step.
@@ -1441,14 +1447,14 @@ make test-provisioning-browser
 The test needs Docker, Node/npm and the Rust/protoc prerequisites above. It starts
 throwaway PostgreSQL and Keycloak plus the real manager governance router
 and Vite frontend, then removes its services. Starting with no root or consent,
-it bootstraps through the UI, accepts CGU, imports the actual Make ZIP, replays it,
+it bootstraps through the UI, accepts CGU, imports its synthetic test ZIP, replays it,
 imports a project variant, then switches accounts in the same browser. It checks
 consent isolation, empty root memberships, persisted hierarchy/roles, reports,
 refusals, unsupported direct URLs and keyboard logout through the existing account
 menu. Control Plane is real; unavailable Knowledge Flow and external runtime
 requests receive explicit failures. Screenshots are
 written under the frontend's ignored `target/` directory. The manager's
-`make test-browser` invokes the same journey and integration suite when frontend
+`make test-browser` invokes only the same browser journey when frontend
 dependencies and Chromium are already installed.
 
 From `apps/control-plane`, `make test-prompts-browser` reuses this fixture for prompt management in four spaces,

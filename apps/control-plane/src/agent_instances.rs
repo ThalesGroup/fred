@@ -96,19 +96,6 @@ pub enum TuningValue {
     Object(BTreeMap<String, TuningScalar>),
 }
 
-pub(crate) fn require_instance_space(kind: SpaceKind) -> AppResult<()> {
-    if matches!(
-        kind,
-        SpaceKind::Team | SpaceKind::Project | SpaceKind::Personal
-    ) {
-        Ok(())
-    } else {
-        Err(AppError::BadRequest(
-            "agent instances require a team, project or personal space".into(),
-        ))
-    }
-}
-
 /// Shared creation preflight: no SQL transaction survives discovery or capability calls.
 pub(crate) async fn prepare_create(
     s: &AppState,
@@ -118,7 +105,6 @@ pub(crate) async fn prepare_create(
     body: &mut CreateAgentInstanceRequest,
 ) -> AppResult<(NewAgentInstance, agents::AgentTemplateSummary)> {
     let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Write).await?;
-    require_instance_space(space.kind)?;
     if !authorization::can_use_agent(&s.pool, body.template_id, &space).await? {
         return Err(AppError::NotFound);
     }
@@ -218,7 +204,6 @@ pub(crate) async fn save_created(
             return Err(agents::enablement::not_enabled(&id));
         }
     }
-    require_instance_space(space.kind)?;
     if !authorization::can_use_agent(&mut **tx, instance.template_id, space).await? {
         return Err(AppError::NotFound);
     }
@@ -450,7 +435,7 @@ async fn find_callable(
     // reading the organization itself: it holds no content there. Its conversations
     // open only through their own route, so a new session or a delegated call
     // (`lock`) never reaches it.
-    if platform && lock {
+    if platform && (lock || caller.kind == SpaceKind::Organization) {
         return Err(AppError::NotFound);
     }
     let platform = platform
@@ -473,9 +458,6 @@ async fn find_callable(
                 other => other,
             })?
     };
-    if !platform {
-        require_instance_space(space.kind)?;
-    }
     let instance = get_for_space(&mut *conn, space.id, agent_instance_id)
         .await?
         .ok_or(AppError::NotFound)?;
@@ -875,7 +857,7 @@ pub async fn delete<'e>(
 ) -> sqlx::Result<bool> {
     let result =
         // The database also retires PowerPoint files and marks agent preparations obsolete.
-        sqlx::query("delete from agent_instance where space_id = $1 and agent_instance_id = $2")
+        sqlx::query("delete from agent_instance where space_id = $1 and agent_instance_id = $2 and platform_role is null")
             .bind(space_id)
             .bind(agent_instance_id)
             .execute(ex)

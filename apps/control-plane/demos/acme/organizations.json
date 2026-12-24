@@ -1,0 +1,23 @@
+[
+  {
+    "ref": "acme",
+    "name": "Acme",
+    "roles": {
+      "alice.watson": [
+        "organization_admin",
+        "owner",
+        "editor",
+        "analyst"
+      ],
+      "lea.morel": [
+        "member"
+      ],
+      "elena.rossi": [
+        "member"
+      ],
+      "marta.silva": [
+        "member"
+      ]
+    }
+  }
+]

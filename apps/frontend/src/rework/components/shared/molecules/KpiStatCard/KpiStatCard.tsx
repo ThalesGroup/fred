@@ -13,14 +13,16 @@
 // limitations under the License.
 
 import type { StatusBadgeTone } from "../../atoms/StatusBadge/StatusBadge.tsx";
+import type { ReactNode } from "react";
 import { MaterialIcon } from "../../atoms/Icon/Icon.tsx";
 import { Tooltip } from "../../atoms/Tooltip/Tooltip.tsx";
 import styles from "./KpiStatCard.module.scss";
 
 export interface KpiStatCardProps {
   label: string;
-  /** Short definition shown in an info bubble beside the label. */
+  /** Short definition shown beside the label. */
   hint?: string;
+  labelAction?: ReactNode;
   /** Decimals for number values, e.g. 4 for a cost; bigint counters remain integers. */
   fractionDigits?: number;
   tone?: StatusBadgeTone;
@@ -39,6 +41,7 @@ export interface KpiStatCardProps {
 export default function KpiStatCard({
   label,
   hint,
+  labelAction,
   fractionDigits,
   tone = "neutral",
   value,
@@ -67,16 +70,17 @@ export default function KpiStatCard({
 
   return (
     <section className={styles.card} data-tone={tone}>
-      <span className={styles.label}>
+      <div className={styles.label}>
         {label}
-        {hint && (
-          <Tooltip text={hint}>
-            <span className={styles.hint} tabIndex={0} aria-label={hint}>
-              <MaterialIcon type="info" />
-            </span>
-          </Tooltip>
-        )}
-      </span>
+        {labelAction ??
+          (hint && (
+            <Tooltip text={hint}>
+              <span className={styles.hint} tabIndex={0} aria-label={hint}>
+                <MaterialIcon type="info" />
+              </span>
+            </Tooltip>
+          ))}
+      </div>
       {isLoading && <span className={styles.state}>{loadingLabel}</span>}
       {isError && <span className={styles.stateError}>{errorLabel}</span>}
       {isUnavailable && <span className={styles.state}>{noDataLabel}</span>}

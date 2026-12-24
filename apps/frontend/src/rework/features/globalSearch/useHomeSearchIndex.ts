@@ -76,21 +76,19 @@ export function useHomeSearchIndex(active: boolean) {
     const worker = async () => {
       while (!cancelled && nextSpace < spaces.length) {
         const space = spaces[nextSpace++];
-        // Prompt catalogs support all spaces; agent routes retain their own scope.
-        const hasAgents = space.kind === "team" || space.kind === "personal" || space.kind === "project";
         // A request another screen already runs for the same arguments would be joined, not
         // replaced, and its cancellation would read as a failed index: let it settle first.
         await Promise.all([
-          hasAgents ? dispatch(api.util.getRunningQueryThunk("listAgentInstances", { spaceId: space.id })) : undefined,
+          dispatch(api.util.getRunningQueryThunk("listAgentInstances", { spaceId: space.id })),
           dispatch(api.util.getRunningQueryThunk("listPrompts", { spaceId: space.id })),
         ]);
         if (cancelled) break;
-        const agents = hasAgents
-          ? dispatch(api.endpoints.listAgentInstances.initiate({ spaceId: space.id }, { forceRefetch: true }))
-          : undefined;
-        if (agents) sources.teams.push({ id: space.id, name: space.name });
+        const agents = dispatch(
+          api.endpoints.listAgentInstances.initiate({ spaceId: space.id }, { forceRefetch: true }),
+        );
+        sources.teams.push({ id: space.id, name: space.name });
         const prompts = dispatch(api.endpoints.listPrompts.initiate({ spaceId: space.id }, { forceRefetch: true }));
-        if (agents) pending.add(agents);
+        pending.add(agents);
         pending.add(prompts);
         const results = await Promise.all([agents, prompts]);
         for (const result of results) {
@@ -116,9 +114,9 @@ export function useHomeSearchIndex(active: boolean) {
             setSnapshot({ scope, sources: EMPTY, failed: true });
           }
         }
-        agents?.unsubscribe();
+        agents.unsubscribe();
         prompts.unsubscribe();
-        if (agents) pending.delete(agents);
+        pending.delete(agents);
         pending.delete(prompts);
       }
     };

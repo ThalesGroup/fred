@@ -103,9 +103,9 @@ vi.mock("@shared/organisms/ImportPanel/ImportPanel.tsx", () => ({
   ImportPanel: () => <aside data-testid="import-panel" />,
 }));
 vi.mock("./DocumentWorkspace/DocumentWorkspace.tsx", () => ({
-  default: (props: { onDocumentsChanged?: () => void }) => {
+  default: (props: { onDocumentsChanged?: () => void; isPersonalTeam?: boolean }) => {
     probe.onDocumentsChanged = props.onDocumentsChanged;
-    return <div data-testid="panel-resources" />;
+    return <div data-testid="panel-resources" data-personal={props.isPersonalTeam} />;
   },
 }));
 vi.mock("./ResourceStatsCards/ResourceStatsCards.tsx", () => ({ default: () => <div data-testid="stats-cards" /> }));
@@ -299,6 +299,6 @@ describe("TeamResourcesPage health gate", () => {
 it("uses manager personal-space metadata even when the local display subject differs", () => {
   probe.isPersonalTeam = true;
   render();
-  expect(container.textContent).toContain("rework.resources.pageTitlePersonal");
-  expect(container.textContent).toContain("rework.resources.pageSubtitlePersonal");
+  expect(container.querySelector("h1")?.textContent).toBe("rework.resources.pageTitle");
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-personal")).toBe("true");
 });

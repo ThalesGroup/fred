@@ -27,7 +27,7 @@ describe("RouteError", () => {
     const router = createMemoryRouter(
       [
         { path: "/broken", element: <BrokenPage />, errorElement: <RouteError /> },
-        { path: "/", element: <p>Home ready</p> },
+        { path: "/home", element: <p>Home ready</p> },
       ],
       { initialEntries: ["/broken"] },
     );

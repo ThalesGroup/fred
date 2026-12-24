@@ -257,7 +257,12 @@ const click = async (element: Element | null) => {
 };
 const namedFolder = (name: string) =>
   [...container.querySelectorAll("[data-row-activation]")].find((b) => b.textContent?.endsWith(name))!;
-const action = (name: string) => container.querySelector(`button[aria-label="rework.resources.${name}"]`);
+const action = (name: string) =>
+  container.querySelector(`button[aria-label="rework.resources.${name}"]`) ??
+  Array.from(container.querySelectorAll("button")).find((button) =>
+    button.textContent?.endsWith(`rework.resources.${name}`),
+  ) ??
+  null;
 function setName(name: string) {
   const input = document.querySelector('[role="dialog"] input') as HTMLInputElement;
   act(() => {
@@ -340,8 +345,7 @@ afterEach(() => {
 
 it("restores both original controls from manager authority, navigates by id and keeps uploads outside KF", async () => {
   expect(action("menu.newFolder")).not.toBeNull();
-  expect(action("action.addFile")).not.toBeNull();
-  expect((action("action.addFile") as HTMLButtonElement).disabled).toBe(true);
+  expect(action("action.addFile")).toBeNull();
   await click(namedFolder("Library"));
   expect(probe.query.parentId).toBe("root-id");
   expect(namedFolder("Child")).toBeDefined();

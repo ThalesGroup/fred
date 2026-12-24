@@ -24,7 +24,9 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: h.allowed, settled: true }) }));
-vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
+vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useMySpacesQuery: () => ({ currentData: [{ id: "project", kind: "project" }] }),
+  useOrganizationCapabilitiesQuery: () => ({}),
   useSpaceCapabilityPoliciesQuery: (args: unknown, options: unknown) => {
     h.query(args, options);
     return { currentData: h.policies, refetch: h.refresh };
@@ -108,18 +110,17 @@ it("starts a local restriction from the effective parent ceiling and current rev
     {
       spaceId: "project",
       sourceId: "pod",
-      replaceSpaceCapabilityPolicy: { expected_revision: 4, restricted: true, permitted_ids: ["tool"] },
+      replaceSpaceCapabilityPolicy: { expected_revision: 4, restricted: true, permitted_ids: [] },
     },
   ]);
   expect(h.refresh).toHaveBeenCalledOnce();
 });
 it("saves explicit empty separately from inheritance and reports a stale edit", async () => {
   h.policies[0].restricted = true;
-  h.policies[0].permitted_ids = ["restricted-tool"];
+  h.policies[0].permitted_ids = ["tool"];
   h.fail = true;
   render();
-  const button = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("denyAll"))!;
-  await act(async () => button.click());
+  await act(async () => container.querySelector<HTMLInputElement>("input")!.click());
   expect(h.calls[0].replaceSpaceCapabilityPolicy).toEqual({
     expected_revision: 4,
     restricted: true,
@@ -128,24 +129,24 @@ it("saves explicit empty separately from inheritance and reports a stale edit", 
   expect(container.querySelector('[role="alert"]')?.textContent).toContain("conflict");
   expect(h.refresh).toHaveBeenCalledOnce();
 });
-it("distinguishes unavailable source from a saved refusal", () => {
+it("keeps a saved permission visible when unavailable and omits parent-denied tools", () => {
   h.policies[0].reachable = false;
   h.policies[0].restricted = true;
   render();
-  expect(container.textContent).toContain("source.unavailable");
-  expect(container.textContent).toContain("rework.toolGovernance.denied");
-  expect(container.textContent).toContain("graph");
+  expect(container.textContent).toContain("rework.toolGovernance.unavailable");
+  expect(container.querySelector<HTMLInputElement>("input")!.checked).toBe(true);
+  expect(container.textContent).not.toContain("graph");
 });
 
 it("restricts applications with the same parent ceiling and revision as other offers", async () => {
   h.policies[0].source_id = "$applications";
   h.policies[0].origin = "application";
   render();
-  expect(container.textContent).toContain("teamAppsPage.title");
+  expect(container.textContent).toContain("Tool");
   await act(async () => container.querySelector<HTMLInputElement>("input")!.click());
   expect(h.calls[0]).toEqual({
     spaceId: "project",
     sourceId: "$applications",
-    replaceSpaceCapabilityPolicy: { expected_revision: 4, restricted: true, permitted_ids: ["tool"] },
+    replaceSpaceCapabilityPolicy: { expected_revision: 4, restricted: true, permitted_ids: [] },
   });
 });

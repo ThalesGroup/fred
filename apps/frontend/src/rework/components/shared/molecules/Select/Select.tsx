@@ -55,6 +55,8 @@ export interface SelectProps<T> {
   value?: T;
   onChange: (value: T) => void;
   size: ComponentSize;
+  /** Text presentation for compact navigation pickers; forms keep their outline. */
+  variant?: "outlined" | "text";
   placeholder?: string;
   label?: string;
   help?: string;
@@ -77,6 +79,8 @@ export interface SelectProps<T> {
   /** Repeats the selected label in a tooltip. Off by default: tooltips belong
    *  on icon buttons, not on values; opt in only where a label may be cut. */
   valueTooltip?: boolean;
+  /** Guided-tour anchor on the portaled menu, outside the trigger's wrapper. */
+  menuTourAnchor?: string;
 }
 
 /** Case- and accent-insensitive, so "eleve" finds "Élève". */
@@ -99,9 +103,11 @@ export default function Select<T>({
   onChange,
   compact = false,
   size,
+  variant = "outlined",
   emptyMessage,
   search,
   valueTooltip = false,
+  menuTourAnchor,
 }: SelectProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -317,6 +323,7 @@ export default function Select<T>({
       data-state={isOpen ? "open" : "closed"}
       data-compact={compact}
       data-size={size}
+      data-variant={variant}
     >
       {label && (
         <div className={styles["label-row"]}>
@@ -354,7 +361,11 @@ export default function Select<T>({
           data-error={error !== undefined}
         >
           <div className={styles["state-layer"]}>
-            {selectedOption?.icon && <Icon {...selectedOption.icon} />}
+            {selectedOption?.icon && (
+              <span className={styles["icon"]} aria-hidden="true">
+                <Icon {...selectedOption.icon} />
+              </span>
+            )}
             {/* One line; with `valueTooltip`, a tooltip exposes the full label on hover or focus. */}
             <span className={styles["value"]}>{selectedOption ? selectedOption.label : placeholder}</span>
             <span className={styles["icon"]} aria-hidden="true">
@@ -373,6 +384,8 @@ export default function Select<T>({
             role="presentation"
             style={popoverStyle}
             data-searchable={search ? "true" : undefined}
+            data-variant={variant}
+            data-tour={menuTourAnchor}
           >
             {search && (
               <div className={styles["menu-search"]}>

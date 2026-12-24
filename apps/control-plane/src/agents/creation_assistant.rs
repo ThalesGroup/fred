@@ -15,10 +15,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    agent_instances::{
-        require_instance_space,
-        tuning::{pod_request, read_limited},
-    },
+    agent_instances::tuning::{pod_request, read_limited},
     agents::{self, AgentTemplateSummary, enablement},
     api::AppState,
     authorization::{self, Delegation, RuntimeCaller},
@@ -186,7 +183,6 @@ async fn target(
     template_id: Uuid,
 ) -> AppResult<(Space, AgentTemplateSummary)> {
     let space = authorization::authorize(&s.pool, subject, space_id, Permission::Write).await?;
-    require_instance_space(space.kind)?;
     if !authorization::can_use_agent(&s.pool, template_id, &space).await? {
         return Err(AppError::NotFound);
     }
@@ -535,7 +531,6 @@ async fn admit(
         .await?;
     onboarding::require_accepted(&mut *tx, s.onboarding.gcu_version.as_deref(), subject).await?;
     let space = authorization::authorize(&mut *tx, subject, space_id, Permission::Write).await?;
-    require_instance_space(space.kind)?;
     if !authorization::can_use_agent(&mut *tx, template_id, &space).await? {
         return Err(AppError::NotFound);
     }

@@ -17,44 +17,46 @@ or use of external tools.
 
 ## Example people and spaces
 
-These fictional people and spaces are the only cast used by the examples and by the
-demo provisioning bundle. Each person illustrates one rule; their rights come only
-from the roles listed here. The [roles annex](A11-roles.md) defines each role.
+The demo uses four business accounts in `firstname.lastname` format. A person
+may hold several roles: the demo keeps the people simple while the
+[roles annex](A11-roles.md) keeps each permission and responsibility explicit.
 
 ```mermaid
 flowchart TB
-    acme["Acme (organization)<br/>Oscar: admin · Alice: owner · Léa: editor<br/>Carl, Bob, Elena, Carol: member"]
-    research["Research (team)<br/>Carl: owner · Bob: editor<br/>Elena: analyst · Carol: member"]
-    atlas["Atlas (project)<br/>Bob: owner, editor · Carol: editor"]
-    globex["Globex (organization)<br/>Olivia: admin · Grace: owner, member<br/>Zoe: member"]
-    support["Support (team)<br/>Grace: owner · Zoe: editor"]
-    acme --> research --> atlas
-    globex --> support
+    acme["Acme<br/>Alice: admin and owner"]
+    bid["Bid<br/>Léa: owner<br/>Elena and Marta: editors"]
+    cyber["Cybersecurity<br/>Marta: owner and sole member"]
+    acme --> bid
+    acme --> cyber
 
     classDef default fill:#F1F5F9,stroke:#64748B,color:#0F172A
 ```
 
-| Person | Acme | Research | Atlas | What the example shows | Spaces they see |
-| --- | --- | --- | --- | --- | --- |
-| **Oscar** (`oscar`) | `organization_admin` | - | - | Technical admin: names Acme's owners. A member of Acme through that role. | Acme |
-| **Alice** (`alice`) | `owner` | - | - | Acme's owner: manages models and created Research, naming Carl its owner. Every role includes membership, so she reads Acme. | Acme |
-| **Léa** (`lea`) | `editor` | - | - | Maintains Acme's common resources but does not see Research: a role stays on its space. | Acme |
-| **Carl** (`carl`) | `member` | `owner` | - | Research's owner: manages its members and created Atlas, naming Bob its owner. A member of Research through that role. | Acme, Research |
-| **Bob** (`bob`) | `member` | `editor` | `owner`, `editor` | Contributes to Research. Holds two roles on Atlas. | Acme, Research, Atlas |
-| **Elena** (`elena`) | `member` | `analyst` | - | Evaluates Research and does not see Atlas: a team role does not reach its projects. | Acme, Research |
-| **Carol** (`carol`) | `member` | `member` | `editor` | Reader in Research, editor in Atlas: roles at different levels are independent. | Acme, Research, Atlas |
+| Person and username | Acme | Bid | Cybersecurity |
+| --- | --- | --- | --- |
+| **Alice Watson** (`alice.watson`) | `organization_admin`, `owner`, `editor`, `analyst` | - | - |
+| **Léa Morel** (`lea.morel`) | `member` | `owner`, `editor`, `analyst` | - |
+| **Elena Rossi** (`elena.rossi`) | `member` | `editor` | - |
+| **Marta Silva** (`marta.silva`) | `member` | `editor` | `owner`, `editor`, `analyst` |
 
-| Person | Globex | Support | What the example shows | Spaces they see |
-| --- | --- | --- | --- | --- |
-| **Olivia** (`olivia`) | `organization_admin` | - | The same technical admin role in another organization. | Globex |
-| **Grace** (`grace`) | `owner`, `member` | `owner` | One person holding roles at two levels. | Globex, Support |
-| **Zoe** (`zoe`) | `member` | `editor` | Globex content, invisible from Acme and the reverse. | Globex, Support |
+**Alice configures Acme's models, agents, capabilities and MCP connections.** Her
+Owner role governs the available means; Editor permits content and agent
+authoring where supported, and Analyst supplies the evaluation permissions.
+Deployment credentials and service availability remain prerequisites, not rights
+created by these grants.
 
-Every role includes membership of its space. Every team or project role above
-rests on membership of the parent: Carl, Bob, Elena and Carol are members of
-Acme, Grace and Zoe of Globex. That prerequisite grants nothing on the child.
-Everyone may open a personal space. None of these people
-holds a platform role; the platform account is bootstrapped separately. Model
-connections in chapter 2.3 are deployment prerequisites, not another persona or
-Fred role. The demo bundle creates these accounts, spaces and roles, and no
-personal space.
+Léa is the main account for the Bid journey. Elena and Marta collaborate on its
+technical and security work. Marta also manages Cybersecurity, with explicit
+Editor and Analyst grants there. No additional person or permission role is needed.
+
+Every space role includes membership of that space. Team roles require Acme
+membership but grant nothing in a sibling team. Alice's organization roles do
+not give her access to Bid or Cybersecurity. The role distinctions and denied
+operations can be checked with isolated test data, without extra demo personas.
+
+The existing `admin` account bootstraps the platform and imports `acme.zip`.
+It is not included in the ZIP and has no implicit business-content access. None
+of the four business accounts has a platform role. The bundle creates Acme, Bid
+and Cybersecurity, with English starter prompts and skills, but no documents,
+projects or personal spaces. NOVA-DOC 2027 is created explicitly under Bid when
+the tender journey reaches that step; personal spaces are created on demand.

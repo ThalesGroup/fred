@@ -118,6 +118,17 @@ export default function UserProfile({
                         navigate("/settings");
                       }}
                     />,
+                    !platformOnly && working?.organizationId && (
+                      <MenuPopoverItem
+                        key="activity"
+                        icon={{ category: "outlined", type: "show_chart" }}
+                        label={t("rework.home.tabs.activity")}
+                        onClick={() => {
+                          setOpen(false);
+                          navigate("/home/activity");
+                        }}
+                      />
+                    ),
                     ...(!platformArea && patchNotes.length > 0
                       ? [
                           <MenuPopoverItem

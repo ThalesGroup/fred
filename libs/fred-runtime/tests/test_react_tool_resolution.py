@@ -1330,3 +1330,67 @@ async def test_project_process_tools_come_from_the_conversation_space(
     assert call["server_id"] == "project_process"
     assert call["space_id"] == "project-1"
     assert call["session_id"] == "session-1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("agent_space", ["team", "organization"])
+async def test_project_process_inventory_is_scoped_to_each_turn(
+    monkeypatch: pytest.MonkeyPatch, enabled: bool, agent_space: str
+) -> None:
+    from fred_runtime.common import native_service_mcp
+    from fred_runtime.common.outbound_credentials import static_person_provider
+    from fred_runtime.integrations.v2_runtime.adapters import FredMcpToolProvider
+
+    async def read_process_state() -> str:
+        """Read the conversation's project process."""
+        return "ok"
+
+    process_tool = StructuredTool.from_function(coroutine=read_process_state)
+    calls: list[tuple[str, str]] = []
+    with_process = False
+
+    async def load(**kwargs: Any) -> tuple[StructuredTool, ...]:
+        assert kwargs["service"] == "project-process"
+        calls.append((kwargs["space_id"], kwargs["session_id"]))
+        return (process_tool,) if with_process else ()
+
+    monkeypatch.setattr(native_service_mcp, "load_native_service_tools", load)
+    settings = _AgentSettings()
+    settings.team_id = agent_space
+    provider = FredMcpToolProvider(
+        binding=_binding(),
+        settings=settings,
+        credentials=static_person_provider("test"),
+        project_process=enabled,
+        control_plane_url="http://control-plane-backend:8222/control-plane/v1",
+    )
+    contexts = [
+        ("organization", "org-chat", False),
+        ("personal", "personal-chat", False),
+        ("team", "team-chat", False),
+        ("project", "project-chat", False),
+        ("project", "project-chat", True),
+        ("other-project", "new-chat", True),
+        ("team", "team-chat", False),
+    ]
+    for space, session, with_process in contexts:
+        provider.bind(
+            _binding().model_copy(
+                update={
+                    "runtime_context": RuntimeContext(
+                        space_id=space, session_id=session
+                    )
+                }
+            )
+        )
+        await provider.activate()
+        assert [tool.name for tool in provider.get_tools()] == (
+            ["read_process_state"] if enabled and with_process else []
+        )
+        # Repeated model calls in this turn do not rediscover or reauthorize.
+        await provider.activate()
+    assert calls == (
+        [(space, session) for space, session, _ in contexts] if enabled else []
+    )
+    await provider.aclose()

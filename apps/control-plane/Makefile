@@ -47,21 +47,21 @@ import-provisioning: dev ## Import a bundle as platform owner (BUNDLE=<zip path>
 	@test -n "$$BUNDLE" && test -n "$$TOKEN_FILE" || { echo 'Usage: make import-provisioning BUNDLE=<path> TOKEN_FILE=<path>'; exit 1; }
 	$(CARGO) run -- import-provisioning "$$BUNDLE" --token-file "$$TOKEN_FILE"
 
-DEMO_PROVISIONING_FIXTURE_DIR ?= tests/fixtures/import_export/demo_provisioning
-DEMO_BUNDLE_FILE ?= target/demo-provisioning-bundle.zip
+DEMO_PROVISIONING_FIXTURE_DIR ?= demos/acme
+DEMO_BUNDLE_FILE ?= target/acme.zip
 export DEMO_PROVISIONING_FIXTURE_DIR DEMO_BUNDLE_FILE
 .PHONY: bundle-demo
-bundle-demo: ## Build the Acme/Globex demo provisioning ZIP without running services
+bundle-demo: ## Build the Acme demo provisioning ZIP without running services
 	python3 tools/build_provisioning_bundle.py "$$DEMO_PROVISIONING_FIXTURE_DIR" "$$DEMO_BUNDLE_FILE"
 
 MIGRATION_BUNDLE_FILE ?= target/nova-migration-bundle.zip
 export MIGRATION_BUNDLE_FILE
 .PHONY: bundle-migration
 bundle-migration: ## Build only the Nova coexistence provisioning ZIP; no services or import
-	python3 tools/build_provisioning_bundle.py tests/fixtures/import_export/nova_migration "$$MIGRATION_BUNDLE_FILE"
+	python3 tools/build_provisioning_bundle.py demos/nova "$$MIGRATION_BUNDLE_FILE"
 
 .PHONY: test-browser
-test-browser: ## Run the real provisioning browser journey and integration regressions (frontend dependencies and Chromium required)
+test-browser: ## Run only the real provisioning browser journey (frontend dependencies and Chromium required)
 	$(MAKE) test-integration CARGO_TEST_OPTS="--test browser_provisioning"
 
 .PHONY: test-prompts-browser
@@ -72,8 +72,10 @@ test-prompts-browser: ## Receive prompt journeys and roles in four spaces using 
 test-integration: export CONTROL_PLANE_TEST_BOOTSTRAP_TOKEN := integration-bootstrap-secret
 test-integration: export FRED_TEST_INFERENCE_CREDENTIAL := synthetic-inference-key
 test-integration: export MODEL_CATALOG_ENCRYPTION_KEY := AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
-# Added to the shared recipe's `--test integration`; a command-line value replaces this list.
-test-integration: CARGO_TEST_OPTS = --test schema_constraints --test resource_schema --test resource_activation_schema --test marketplace_schema --test storage_budget_schema --test conversation_files_schema --test document_replacement_schema --test trigger_contracts
+test-integration: export MCP_OAUTH_ENCRYPTION_KEY := AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
+test-integration: export MCP_OAUTH_TEST_SECRET := synthetic-oauth-client-secret
+# Include database-backed tests embedded in the library; CLI selectors replace this list.
+test-integration: CARGO_TEST_OPTS = --lib --test integration --test schema_constraints --test resource_schema --test resource_activation_schema --test marketplace_schema --test storage_budget_schema --test conversation_files_schema --test document_replacement_schema --test trigger_contracts
 
 LIFECYCLE_TEMPORAL_IMAGE ?= mirror.gcr.io/temporalio/admin-tools:1.28
 .PHONY: test-lifecycle-temporal

@@ -1,0 +1,25 @@
+[
+  {
+    "ref": "team",
+    "name": "Test Team",
+    "organization": "org",
+    "roles": {
+      "test.team-owner": [
+        "owner"
+      ],
+      "test.editor": [
+        "editor"
+      ]
+    }
+  },
+  {
+    "ref": "other",
+    "name": "Other Team",
+    "organization": "org",
+    "roles": {
+      "test.team-owner": [
+        "owner"
+      ]
+    }
+  }
+]

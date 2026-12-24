@@ -24,15 +24,6 @@
   min-height: 0;
 }
 
-/* Team avatar: custom image or initials tile, fixed 28×28, 4px corners. */
-.teamPanelAvatar {
-  flex-shrink: 0;
-  border-radius: var(--radius-xs);
-  width: 28px;
-  height: 28px;
-  object-fit: cover;
-}
-
 .navigationContainer {
   display: flex;
   flex-direction: column;

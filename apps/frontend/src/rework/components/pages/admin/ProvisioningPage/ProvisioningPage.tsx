@@ -77,7 +77,13 @@ export default function ProvisioningPage() {
                     ? error.detail
                     : t("rework.provisioning.networkError")}
               </p>
-              <p>{t("rework.provisioning.replay")}</p>
+              <p>
+                {t(
+                  error.code === "provisioning_rejected"
+                    ? "rework.provisioning.rejected"
+                    : "rework.provisioning.replay",
+                )}
+              </p>
             </div>
           )}
           {result.isSuccess && result.data && (

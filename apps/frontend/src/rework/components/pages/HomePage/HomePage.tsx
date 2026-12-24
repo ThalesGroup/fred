@@ -14,14 +14,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import Button from "@shared/atoms/Button/Button";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
-import {
-  canUseWelcomeName,
-  localWelcomeTime,
-  rememberWelcomeName,
-  setHomeGreetingUsedTime,
-} from "@rework/utils/welcomeContext";
+import { canUseWelcomeName, rememberWelcomeName, setHomeGreetingUsedTime } from "@rework/utils/welcomeContext";
 import { useFrontendProperties } from "../../../../hooks/useFrontendProperties";
 import { KeyCloakService } from "../../../../security/KeycloakService";
 import { skipToken } from "@reduxjs/toolkit/query";
@@ -36,18 +31,22 @@ import {
 import { chartRows, unavailableReason } from "../TeamUsagePage/personalUsage";
 import { homePeriodRange } from "./homePeriod";
 import {
-  useOrganizationHomeProjectsQuery,
   useOrganizationHomeQuery,
+  useOrganizationHomeProjectsQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import SearchLauncher from "@rework/features/globalSearch/SearchLauncher";
+import PageHeader from "@shared/molecules/PageHeader/PageHeader";
+import RecentAgents from "./RecentAgents/RecentAgents";
+import ProjectProgress from "./ProjectProgress/ProjectProgress";
+import ActivityCard from "./ActivityCard/ActivityCard";
+import EcoCard from "./EcoCard/EcoCard";
+import WhatsNewTile from "./WhatsNewTile/WhatsNewTile";
+import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import Button from "@shared/atoms/Button/Button";
 import AdvancedQuickAccess from "./AdvancedQuickAccess/AdvancedQuickAccess";
 import ActivityKpis from "./ActivityKpis/ActivityKpis.tsx";
-import RecentAgents from "./RecentAgents/RecentAgents.tsx";
 import ResponsibleAiSection from "./ResponsibleAiSection/ResponsibleAiSection.tsx";
-import ProjectProgress from "./ProjectProgress/ProjectProgress.tsx";
-import WhatsNewTile from "./WhatsNewTile/WhatsNewTile.tsx";
-import ActivityCard from "./ActivityCard/ActivityCard.tsx";
-import EcoCard from "./EcoCard/EcoCard.tsx";
 import TopAgents from "./TopAgents/TopAgents.tsx";
 import TopTeams from "./TopTeams/TopTeams.tsx";
 import MarketplaceTopPrompts from "./MarketplaceTopPrompts/MarketplaceTopPrompts.tsx";
@@ -60,9 +59,12 @@ import styles from "./HomePage.module.scss";
 export type HomePeriod = 7 | 30 | 90;
 const PERIODS: HomePeriod[] = [7, 30, 90];
 
-/** Organization-scoped launchers, project progress, personal activity and community publications. */
+/** Home reuses its summary blocks; activity and marketplace discovery remain explicit destinations. */
 export default function HomePage() {
   const { t } = useTranslation();
+  const location = useLocation();
+  const tab = location.pathname.split("/")[2] || "overview";
+  const navigate = useNavigate();
   const context = useWorkingOrganization();
   const home = useOrganizationHomeQuery(
     context.loading || context.error || !context.organizationId
@@ -72,129 +74,105 @@ export default function HomePage() {
   );
   const showcase = home.isError ? undefined : home.currentData;
   const advanced = showcase?.layout === "advanced";
-  // Only the classic page shows project progress; skipped until the layout is known.
   const projects = useOrganizationHomeProjectsQuery(
-    !showcase || advanced || !context.organizationId
+    tab !== "overview" || !showcase || advanced || !context.organizationId
       ? skipToken
       : sessionQueryArgs({ organizationId: context.organizationId }),
     { refetchOnMountOrArgChange: true, refetchOnFocus: true },
   );
   const { siteDisplayName } = useFrontendProperties();
   const firstName = canUseWelcomeName("home") ? KeyCloakService.GetUserGivenName()?.trim() : undefined;
-  const [{ date, timeZone, moment, salutationKey }] = useState(() => {
-    const time = localWelcomeTime();
-    const draw = Math.random();
-    const salutationKey =
-      draw < 2 / 3
-        ? "weekday"
-        : draw >= 5 / 6 && time.moment !== "lunch" && time.moment !== "night"
-          ? time.moment
-          : time.weekday === 1 && time.moment === "morning"
-            ? "weekStart"
-            : time.weekday === 5 && time.moment === "afternoon"
-              ? "weekEnd"
-              : time.weekday === 0 || time.weekday === 6
-                ? "weekend"
-                : "welcome";
-    return { ...time, salutationKey };
+  const greeting = t(firstName ? "rework.home.advanced.welcomeNamed" : "rework.home.advanced.welcome", {
+    name: firstName,
+    siteDisplayName,
   });
-  const salutation = t(`rework.home.salutations.${salutationKey}`, { date, formatParams: { date: { timeZone } } });
-  const greetingKey = firstName ? "rework.home.greetingNamed" : "rework.home.greeting";
-  const greeting = t(greetingKey, { name: firstName, salutation });
-  const advancedGreetingKey = firstName ? "rework.home.advanced.welcomeNamed" : "rework.home.advanced.welcome";
-  const advancedGreeting = t(advancedGreetingKey, { name: firstName, siteDisplayName });
-  const greetingUsesName = Boolean(firstName) && greeting !== t(greetingKey, { name: "", salutation });
-  const advancedUsesName =
-    Boolean(firstName) && advancedGreeting !== t(advancedGreetingKey, { name: "", siteDisplayName });
-  const greetingUsesTime = salutationKey === moment && greeting !== t(greetingKey, { name: firstName, salutation: "" });
   const [periodIndex, setPeriodIndex] = useState(1);
   const period = PERIODS[periodIndex];
-  const [selectedTab, setSelectedTab] = useState("quickAccess");
   const showTrends = showcase?.show_trends ?? true;
   const showResponsibleAi = showcase?.show_responsible_ai ?? true;
-  const tabs = ["quickAccess", "activity", ...(showTrends ? ["trending"] : [])];
-  const tab = tabs.includes(selectedTab) ? selectedTab : "quickAccess";
+  const showDiscovery = showcase?.layout === "advanced";
   useEffect(() => {
-    if (tab !== "quickAccess" || home.isLoading) return;
-    setHomeGreetingUsedTime(!advanced && greetingUsesTime);
-    if (advanced ? advancedUsesName : greetingUsesName) rememberWelcomeName("home");
-  }, [tab, home.isLoading, advanced, greetingUsesTime, advancedUsesName, greetingUsesName]);
-  const periodControl = (
-    <ButtonGroup
-      size="small"
-      color="secondary"
-      variant="radio"
-      aria-label={t("rework.home.period.label")}
-      selectedIndex={periodIndex}
-      onSelectedIndexChange={setPeriodIndex}
-      items={PERIODS.map((days) => ({
-        label: t("rework.home.period.days", { count: days }),
-        title: t(`rework.home.period.d${days}`),
-      }))}
-    />
-  );
-  const showActivity = () => setSelectedTab("activity");
-  const showTrending = showTrends ? () => setSelectedTab("trending") : undefined;
+    setHomeGreetingUsedTime(false);
+    if ((tab === "discovery" || (tab === "overview" && advanced)) && firstName) rememberWelcomeName("home");
+  }, [tab, firstName, advanced]);
+  if (showcase && ((tab === "discovery" && !showDiscovery) || (tab === "trending" && !showTrends))) {
+    return <Navigate to="/marketplace" replace />;
+  }
   return (
-    <div className={styles.scroller} data-shell-inset="none" data-shell-scroll="none">
-      <div className={styles.page} data-layout={advanced ? "advanced" : "classic"}>
-        {tab !== "quickAccess" && (
-          <header className={styles.header}>
-            <Button
-              size="small"
-              color="on-surface-retreat"
-              variant="text"
-              icon={{ category: "outlined", type: "arrow_back" }}
-              onClick={() => setSelectedTab("quickAccess")}
-            >
-              {t("rework.mainNav.home")}
-            </Button>
-            {tab === "activity" && periodControl}
-          </header>
-        )}
-        {home.isError && (
-          <span role="alert" className={styles.alert}>
-            {t("rework.uiSettings.home.loadFailed")}
-          </span>
-        )}
-        {tab === "quickAccess" &&
-          !home.isLoading &&
-          (advanced ? (
-            <AdvancedQuickAccess
-              key={context.organizationId}
-              greeting={advancedGreeting}
-              featured={showcase?.featured ?? []}
-              agents={showcase?.recent_agents}
-              askAgent={showcase?.ask_agent}
-              period={period}
-              showResponsibleAi={showResponsibleAi}
-              onShowActivity={showActivity}
-              onShowTrends={showTrending}
+    <div key={tab} className={styles.scroller} data-shell-inset="none" data-shell-scroll="none">
+      <div className={styles.page}>
+        <PageHeader
+          title={t(
+            tab === "overview"
+              ? "rework.home.title"
+              : tab === "discovery"
+                ? "rework.home.spaces.discover"
+                : `rework.home.tabs.${tab}`,
+          )}
+          actions={
+            tab === "activity" ? (
+              <ButtonGroup
+                size="small"
+                color="secondary"
+                variant="radio"
+                aria-label={t("rework.home.period.label")}
+                selectedIndex={periodIndex}
+                onSelectedIndexChange={setPeriodIndex}
+                items={PERIODS.map((days) => ({
+                  label: t("rework.home.period.days", { count: days }),
+                  title: t(`rework.home.period.d${days}`),
+                }))}
+              />
+            ) : (
+              <SearchLauncher />
+            )
+          }
+        />
+        {(tab === "overview" || tab === "discovery") &&
+          (home.isError ? (
+            <ServiceNotice
+              title={t("rework.manager.unavailable")}
+              action={
+                <Button size="small" color="primary" variant="text" onClick={() => void home.refetch()}>
+                  {t("common.retry")}
+                </Button>
+              }
             />
+          ) : !showcase ? (
+            <Spinner size={20} />
           ) : (
-            <div className={styles.home}>
-              <div className={styles.titleRow}>
-                <div className={styles.headerText}>
-                  <h1 className={styles.title}>{greeting}</h1>
-                  <span className={styles.subtitle}>{t("rework.home.subtitle")}</span>
+            tab === "overview" &&
+            !advanced && (
+              <div className={styles.overview}>
+                <div className={styles.main}>
+                  <RecentAgents agents={showcase.recent_agents} />
+                  <ProjectProgress
+                    projects={projects.currentData}
+                    isLoading={projects.isLoading}
+                    isError={projects.isError}
+                  />
                 </div>
-                <SearchLauncher />
+                <aside className={styles.side} aria-label={t("rework.home.sideAria")}>
+                  <WhatsNewTile />
+                  <ActivityCard onShowActivity={() => navigate("/home/activity")} />
+                  {showResponsibleAi && <EcoCard key={context.organizationId} />}
+                </aside>
               </div>
-              <div className={styles.main}>
-                <RecentAgents agents={showcase?.recent_agents} />
-                <ProjectProgress
-                  projects={projects.currentData}
-                  isLoading={projects.isLoading}
-                  isError={projects.isError}
-                />
-              </div>
-              <aside className={styles.side} aria-label={t("rework.home.sideAria")}>
-                <WhatsNewTile />
-                <ActivityCard onShowActivity={showActivity} />
-                {showResponsibleAi && <EcoCard key={context.organizationId} />}
-              </aside>
-            </div>
+            )
           ))}
+        {showcase && (tab === "discovery" || (tab === "overview" && advanced)) && (
+          <AdvancedQuickAccess
+            key={context.organizationId}
+            greeting={greeting}
+            featured={showcase.featured}
+            agents={showcase.recent_agents}
+            askAgent={showcase.ask_agent}
+            period={period}
+            showResponsibleAi={showResponsibleAi}
+            onShowActivity={() => navigate("/home/activity")}
+            onShowTrends={showTrends ? () => navigate("/marketplace/trending") : undefined}
+          />
+        )}
         {tab === "activity" && <ActivityTab period={period} showResponsibleAi={showResponsibleAi} />}
         {tab === "trending" && <MarketplaceTopPrompts />}
       </div>

@@ -535,7 +535,7 @@ token in a private file:
 
 ```sh
 make bundle-demo
-make import-provisioning BUNDLE=target/demo-provisioning-bundle.zip TOKEN_FILE=/path/to/platform-admin-token
+make import-provisioning BUNDLE=target/acme.zip TOKEN_FILE=/path/to/platform-admin-token
 ```
 
 `bundle-demo` packages the five checked-in JSON files with Python's standard
@@ -543,15 +543,20 @@ ZIP library and atomically replaces its output. `DEMO_PROVISIONING_FIXTURE_DIR`
 and `DEMO_BUNDLE_FILE` override source/output paths, including paths with spaces;
 no running service is needed. The bundle's current account roster is maintained
 in the [component README](../../apps/control-plane/README.md#import-a-provisioning-bundle).
-The demo fixture also includes the Atlas project and the privileged `boss` account;
-its full roster is described in the
-[fixture README](../../apps/control-plane/tests/fixtures/import_export/demo_provisioning/README.md).
+It contains Acme, Bid, Cybersecurity, four accounts and no precreated projects or
+platform-role grants; its contents are described in the
+[fixture README](../../apps/control-plane/demos/acme/README.md).
 The `admin` account is bootstrapped separately and is absent from the bundle.
+Sign in as `alice.watson` to configure Acme, `lea.morel` to lead Bid, or
+`marta.silva` to manage Cybersecurity; `elena.rossi` contributes to Bid.
+Demo declarations live under `apps/control-plane/demos/`, separately from test
+fixtures. Adding another organization ZIP reuses the same packager and changes
+no automated-test roster; see [validation boundaries](../../validation/README.md).
 The manifest retains `source_platform: "swift"`, the value required by the current
 version-2 import format.
 
 For an isolated coexistence exercise, `make bundle-migration` packages the separate
-[Nova fixture](../../apps/control-plane/tests/fixtures/import_export/nova_migration/README.md)
+[Nova fixture](../../apps/control-plane/demos/nova/README.md)
 through the same atomic ZIP builder. It declares three accounts, one organization,
 one team and no project or platform grant. This is synthetic provisioning input,
 not a Swift data migration. The separate `nova.editeur` account holds Member on

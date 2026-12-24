@@ -3,7 +3,6 @@
 
 import { useTranslation } from "react-i18next";
 import AgentCard from "@shared/organisms/AgentCard/AgentCard";
-import SearchLauncher from "@rework/features/globalSearch/SearchLauncher";
 import type { HomeAgent } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import CompactAgentCard from "./CompactAgentCard";
 import SectionMarker from "../SectionMarker/SectionMarker";
@@ -40,12 +39,9 @@ export default function RecentAgents({
   const title = t("rework.home.recentAgents.suggestedTitle");
   return (
     <section className={styles.section} data-variant={variant} aria-label={title}>
-      <div className={styles.head}>
-        <div className={styles.heading}>
-          <SectionMarker />
-          <h2 className={styles.title}>{title}</h2>
-        </div>
-        <SearchLauncher />
+      <div className={styles.heading}>
+        <SectionMarker />
+        <h2 className={styles.title}>{title}</h2>
       </div>
       <div className={styles.grid}>
         {agents.slice(0, 6).map((agent) => (

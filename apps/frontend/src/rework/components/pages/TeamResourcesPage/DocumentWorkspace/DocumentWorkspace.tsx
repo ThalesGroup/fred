@@ -20,6 +20,8 @@ import { useDispatch, useSelector } from "react-redux";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select";
 import ResourceExplorer from "@shared/organisms/ResourceExplorer/ResourceExplorer.tsx";
+import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
+import Button from "@shared/atoms/Button/Button";
 import ResourceTreeDrawer, { type TreeAction } from "./ResourceTreeDrawer/ResourceTreeDrawer.tsx";
 import type { DataTableColumn, SortState } from "@shared/molecules/DataTable/DataTable.tsx";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
@@ -262,6 +264,7 @@ function DocumentWorkspace({
   readOnly = false,
 }: DocumentWorkspaceProps) {
   const { t } = useTranslation();
+  const corpusLabel = t("rework.resources.roots.resources");
   const dispatch = useDispatch();
   // One place the sortable columns get their label, shared by the column
   // definitions and by the sort-state translation both ways.
@@ -2250,7 +2253,7 @@ function DocumentWorkspace({
   // The tree's top node: the space's resources, or the Knowledge Base folder this view is rooted at.
   const managerRootName = rootFolderId
     ? (directory?.ancestors.find((folder) => folder.id === rootFolderId)?.name ?? "")
-    : t("rework.resources.roots.resources");
+    : corpusLabel;
   const managerTreeRoot = useMemo<TagNode>(
     () => ({ name: managerRootName, full: rootFolderId ?? "", children: new Map(), tagsHere: [] }),
     [managerRootName, rootFolderId],
@@ -2262,7 +2265,7 @@ function DocumentWorkspace({
         ...(!rootFolderId
           ? [
               {
-                label: t("rework.resources.roots.resources"),
+                label: corpusLabel,
                 onClick: currentFull ? () => navigateTo(null) : undefined,
               },
             ]
@@ -2276,7 +2279,7 @@ function DocumentWorkspace({
       ];
     // Rooted inside a library, the trail starts at the library itself: the
     // corpus above it is not somewhere this workspace can go.
-    const rootLabel = baseFull ? baseFull.split("/").pop()! : t("rework.resources.roots.resources");
+    const rootLabel = baseFull ? baseFull.split("/").pop()! : corpusLabel;
     if (currentFull === baseFull) return [{ label: rootLabel }];
     const relative = baseFull ? currentFull!.slice(baseFull.length + 1) : currentFull!;
     const parts = relative.split("/");
@@ -2294,7 +2297,7 @@ function DocumentWorkspace({
       segments.push({ label: part, onClick: isLast ? undefined : () => navigateTo(stepPath) });
     });
     return segments;
-  }, [currentFull, baseFull, t, navigateTo, managerSpaceId, rootFolderId, directory]);
+  }, [currentFull, baseFull, corpusLabel, navigateTo, managerSpaceId, rootFolderId, directory]);
 
   const failedInitialLoad = managerSpaceId
     ? failedManagerRead.current
@@ -2304,12 +2307,13 @@ function DocumentWorkspace({
     : !tagsLoading &&
       childFolders.length === 0 &&
       (failedInitialLoad || (currentTag ? page?.loaded && page.docs.length === 0 : true));
-  // "Create a library" belongs to the corpus root alone.
   const emptyMessage = failedInitialLoad
     ? t("rework.resources.empty.loadError")
-    : currentFull === baseFull && !baseFull
-      ? t("rework.resources.empty.createLibrary")
-      : t("rework.resources.empty.folder");
+    : search.trim()
+      ? t("rework.resources.empty.search")
+      : currentFull === baseFull && !baseFull
+        ? t("rework.resources.empty.documents")
+        : t("rework.resources.empty.folder");
 
   // The upload drawer targets whichever folder triggered it: a drop target
   // (dropTargetNode) when opened by dragging files onto a folder row, or the
@@ -2374,6 +2378,13 @@ function DocumentWorkspace({
   // FOLDERS are accepted there — each one becomes a library mirroring its
   // structure (openDrawerWithDroppedFiles filters loose files out).
   const atRoot = currentFull === baseFull;
+  const canUpload = canCreateFolder && Boolean(managerSpaceId ? currentFull && directory : currentTag);
+  const emptyRoot =
+    atRoot &&
+    !search.trim() &&
+    !failedInitialLoad &&
+    isEmpty &&
+    (managerSpaceId ? directory?.total === 0 : !tagsLoading);
   const pageDroppable = canCreateFolder && (!!managerSpaceId || !!currentTag || atRoot);
   const pageDropProps = pageDroppable
     ? {
@@ -2432,36 +2443,32 @@ function DocumentWorkspace({
         </div>
       )}
       <div className={styles.explorerLayout} data-tour={TOUR_ANCHORS.resourcesExplorer}>
-        <ResourceTreeDrawer
-          root={managerSpaceId ? managerTreeRoot : baseFull ? findNode(tree, baseFull) : tree}
-          rootLabel={
-            managerSpaceId
-              ? managerTreeRoot.name
-              : baseFull
-                ? baseFull.split("/").pop()!
-                : t("rework.resources.roots.resources")
-          }
-          rootFull={managerSpaceId ? (rootFolderId ?? null) : baseFull}
-          manager={
-            managerSpaceId
-              ? {
-                  spaceId: managerSpaceId,
-                  rootFolderId,
-                  // The folders above the current one, so the tree opens down to it.
-                  currentAncestorIds: (directory?.ancestors ?? []).slice(0, -1).map((folder) => folder.id),
-                }
-              : undefined
-          }
-          currentFull={currentFull}
-          onNavigate={navigateTo}
-          folderOptions={moreOptionsForFolder}
-          // A Control Plane drop needs the folder itself: the tree root of a Knowledge
-          // Base view is only an id, and dropping there would upload to the space root.
-          getFolderDropProps={(node) =>
-            node.full && (!managerSpaceId || node.managerFolder) ? folderDropProps(node, canCreateFolder, "tree") : {}
-          }
-          onFolderAction={handleFolderAction}
-        />
+        {!emptyRoot && (
+          <ResourceTreeDrawer
+            root={managerSpaceId ? managerTreeRoot : baseFull ? findNode(tree, baseFull) : tree}
+            rootLabel={managerSpaceId ? managerTreeRoot.name : baseFull ? baseFull.split("/").pop()! : corpusLabel}
+            rootFull={managerSpaceId ? (rootFolderId ?? null) : baseFull}
+            manager={
+              managerSpaceId
+                ? {
+                    spaceId: managerSpaceId,
+                    rootFolderId,
+                    // The folders above the current one, so the tree opens down to it.
+                    currentAncestorIds: (directory?.ancestors ?? []).slice(0, -1).map((folder) => folder.id),
+                  }
+                : undefined
+            }
+            currentFull={currentFull}
+            onNavigate={navigateTo}
+            folderOptions={moreOptionsForFolder}
+            // A Control Plane drop needs the folder itself: the tree root of a Knowledge
+            // Base view is only an id, and dropping there would upload to the space root.
+            getFolderDropProps={(node) =>
+              node.full && (!managerSpaceId || node.managerFolder) ? folderDropProps(node, canCreateFolder, "tree") : {}
+            }
+            onFolderAction={handleFolderAction}
+          />
+        )}
         <ResourceExplorer<Row>
           resizableColumns
           onRowContextMenu={(row, event) => {
@@ -2547,6 +2554,33 @@ function DocumentWorkspace({
               />
             ) : (
               <>
+                {canCreateFolder && (
+                  <>
+                    <Button
+                      color="primary"
+                      variant={canUpload ? "outlined" : "filled"}
+                      size="small"
+                      icon={{ category: "outlined", type: "create_new_folder" }}
+                      onClick={() => setCreateOpen(true)}
+                      data-tour={TOUR_ANCHORS.resourcesNewFolder}
+                    >
+                      {t("rework.resources.menu.newFolder")}
+                    </Button>
+                    {canUpload && (
+                      <Button
+                        color="primary"
+                        variant="filled"
+                        size="small"
+                        icon={{ category: "outlined", type: "upload_file" }}
+                        onClick={() => setUploadOpen(true)}
+                        // Anchored only once usable: a tour waits for it to know a folder is open.
+                        data-tour={currentTag ? TOUR_ANCHORS.resourcesUpload : undefined}
+                      >
+                        {t("rework.resources.action.addFile")}
+                      </Button>
+                    )}
+                  </>
+                )}
                 {/* Outside the write gate on purpose: refreshing the view is not
                   a mutation, and a read-only member needs it as much as anyone. */}
                 <Tooltip text={t("rework.resources.action.refresh")}>
@@ -2559,40 +2593,6 @@ function DocumentWorkspace({
                     onClick={() => void refreshView()}
                   />
                 </Tooltip>
-                {canCreateFolder && (
-                  <>
-                    <Tooltip text={t("rework.resources.menu.newFolder")}>
-                      <IconButton
-                        color="primary"
-                        variant="icon"
-                        size="medium"
-                        icon={{ category: "outlined", type: "create_new_folder" }}
-                        aria-label={t("rework.resources.menu.newFolder")}
-                        onClick={() => setCreateOpen(true)}
-                        data-tour={TOUR_ANCHORS.resourcesNewFolder}
-                      />
-                    </Tooltip>
-                    <Tooltip
-                      text={
-                        (managerSpaceId ? currentFull : currentTag)
-                          ? t("rework.resources.action.addFile")
-                          : t("rework.resources.action.addFileHint")
-                      }
-                    >
-                      <IconButton
-                        color="primary"
-                        variant="icon"
-                        size="medium"
-                        icon={{ category: "outlined", type: "upload_file" }}
-                        aria-label={t("rework.resources.action.addFile")}
-                        disabled={managerSpaceId ? !currentFull || !directory : !currentTag}
-                        onClick={() => setUploadOpen(true)}
-                        // Anchored only once usable: a tour waits for it to know a folder is open.
-                        data-tour={currentTag ? TOUR_ANCHORS.resourcesUpload : undefined}
-                      />
-                    </Tooltip>
-                  </>
-                )}
               </>
             )
           }
@@ -2603,7 +2603,35 @@ function DocumentWorkspace({
           }
           loadingMessage={t("rework.resources.loading")}
           empty={isEmpty}
-          emptyMessage={emptyMessage}
+          emptyMessage={
+            failedInitialLoad ? (
+              <span role="alert">{emptyMessage}</span>
+            ) : (
+              <PageEmptyState
+                icon={search.trim() ? "search" : "folder"}
+                message={emptyMessage}
+                description={
+                  !search.trim() && atRoot && !baseFull && canCreateFolder
+                    ? t("rework.resources.empty.createLibrary")
+                    : undefined
+                }
+                action={
+                  search.trim() || !canCreateFolder
+                    ? undefined
+                    : canUpload
+                      ? {
+                          label: t("rework.resources.action.addFile"),
+                          icon: "upload_file",
+                          onClick: () => setUploadOpen(true),
+                        }
+                      : {
+                          label: t("rework.resources.menu.newFolder"),
+                          onClick: () => setCreateOpen(true),
+                        }
+                }
+              />
+            )
+          }
           columns={columns}
           rows={filteredRows}
           rowKey={rowKey}

@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import type { ChatMessage } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { CodeBlock } from "../../CodeBlock/CodeBlock";
+import { hitToSource } from "@rework/utils/conversationUtils";
 import { SourcesPanel } from "../../SourcesPanel/SourcesPanel";
 import { InlineDrawer } from "../../InlineDrawer/InlineDrawer";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
@@ -225,7 +226,7 @@ function RagToolDetail({ data, localLinksAsText }: { data: RagSearchResult; loca
     <div className={styles.detail}>
       <p className={styles.detailTitle}>{data.query}</p>
       {data.hits.length ? (
-        <SourcesPanel sources={data.hits} readOnly={localLinksAsText} />
+        <SourcesPanel sources={data.hits.map(hitToSource)} readOnly={localLinksAsText} />
       ) : (
         <ToolNotice message="emptyResult" />
       )}

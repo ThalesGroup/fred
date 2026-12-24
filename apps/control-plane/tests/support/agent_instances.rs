@@ -3179,6 +3179,140 @@ async fn organization_home_recents_count_project_conversations_with_a_team_agent
 
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
+async fn organization_home_includes_ordinary_organization_agents_with_direct_access() {
+    let e = env().await;
+    let (org, team) = org_and_team(&e).await;
+    grant(&e, org.id, Role::Editor, "alice").await;
+    let identity = support::IdentityServer::start().await;
+    let catalog = Catalog::start().await;
+    let app = app(&e, &identity, &catalog).await;
+    let template = enable(&e, org.id, "custom", true).await;
+    let ordinary = create(&app, &identity, org.id, creation(template, "Shared")).await;
+    let internal = create(&app, &identity, org.id, creation(template, "Internal")).await;
+    let id = Uuid::parse_str(ordinary["agent_instance_id"].as_str().unwrap()).unwrap();
+    let internal_id = Uuid::parse_str(internal["agent_instance_id"].as_str().unwrap()).unwrap();
+    sqlx::query(
+        "update agent_instance set platform_role='process_assistant' where agent_instance_id=$1",
+    )
+    .bind(internal_id)
+    .execute(&e.pool)
+    .await
+    .unwrap();
+    let (personal, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
+        .await
+        .unwrap();
+    let private = create(&app, &identity, personal.id, creation(template, "Private")).await;
+    let private_id = Uuid::parse_str(private["agent_instance_id"].as_str().unwrap()).unwrap();
+    let home = format!("/spaces/{}/home", org.id);
+    let candidates = format!("/spaces/{}/home-candidates", org.id);
+    let settings = format!("/spaces/{}/home-settings", org.id);
+    let (status, page) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &candidates,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 1, "{page}");
+    assert_eq!(page["items"][0]["agent_instance_id"], json!(id));
+    let body = json!({"layout":"advanced", "featured":[{"agent_instance_id":id,"badge":null,"highlights":[]}], "ask_agent_instance_id":id});
+    let saved = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "PUT",
+        &settings,
+        body.clone(),
+    )
+    .await;
+    assert_eq!(saved.0, 204, "{saved:?}");
+    let (status, saved) = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "GET",
+        &settings,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 200, "{saved}");
+    assert_eq!(
+        saved["featured"][0]["agent"]["agent_instance_id"],
+        json!(id)
+    );
+    assert_eq!(saved["ask_agent"]["agent"]["agent_instance_id"], json!(id));
+    let (_, own) = request(&app, &identity, Some("alice"), "GET", &home, Value::Null).await;
+    let recent: Vec<_> = own["recent_agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|agent| agent["agent_instance_id"].clone())
+        .collect();
+    assert_eq!(recent.len(), 2, "{own}");
+    assert!(recent.contains(&json!(id)));
+    assert!(recent.contains(&json!(private_id)));
+
+    // Home membership through a team never grants access to organization content.
+    authorization::write_role(
+        &mut e.pool.acquire().await.unwrap(),
+        None,
+        "bob",
+        Role::Member,
+        team.id,
+        true,
+    )
+    .await
+    .unwrap();
+    let (status, hidden) = request(&app, &identity, Some("bob"), "GET", &home, Value::Null).await;
+    assert_eq!(status, 200, "{hidden}");
+    assert_eq!(hidden["featured"], json!([]));
+    assert_eq!(hidden["recent_agents"], json!([]));
+    assert!(hidden["ask_agent"].is_null());
+    grant(&e, org.id, Role::Member, "bob").await;
+    let (_, visible) = request(&app, &identity, Some("bob"), "GET", &home, Value::Null).await;
+    assert_eq!(
+        visible["featured"][0]["agent"]["agent_instance_id"],
+        json!(id)
+    );
+    assert_eq!(visible["ask_agent"]["agent_instance_id"], json!(id));
+    assert_eq!(visible["recent_agents"].as_array().unwrap().len(), 1);
+    assert_eq!(visible["recent_agents"][0]["agent_instance_id"], json!(id));
+
+    // Both admission and storage reject personal, platform and foreign selections.
+    for excluded in [private_id, internal_id] {
+        let mut invalid = body.clone();
+        invalid["featured"][0]["agent_instance_id"] = json!(excluded);
+        assert_eq!(
+            request(&app, &identity, Some("alice"), "PUT", &settings, invalid)
+                .await
+                .0,
+            404
+        );
+    }
+    let foreign = support::member_organization(&e.pool, "Other", "bob")
+        .await
+        .unwrap();
+    sqlx::query("insert into organization_home_settings(organization_id,layout,updated_by) values($1,'advanced','bob')")
+        .bind(foreign.id).execute(&e.pool).await.unwrap();
+    for (organization, agent) in [
+        (org.id, private_id),
+        (org.id, internal_id),
+        (foreign.id, id),
+    ] {
+        let error = sqlx::query("insert into organization_home_agent(organization_id,position,agent_instance_id) values($1,9,$2)")
+            .bind(organization).bind(agent).execute(&e.pool).await.unwrap_err();
+        assert_eq!(
+            error.as_database_error().unwrap().constraint(),
+            Some("organization_home_agent_placement")
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
 async fn organization_home_keeps_selection_and_viewer_permissions_separate() {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;

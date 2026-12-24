@@ -36,6 +36,7 @@ import TeamActivity from "./TeamActivity";
 import { SpaceOffers } from "./SpaceOffers";
 import { SpaceModels } from "./SpaceModels";
 import { ProjectProcessSettings } from "./ProjectProcessSettings";
+import TeamKnowledgeBasesPage from "../TeamKnowledgeBasesPage/TeamKnowledgeBasesPage";
 
 const userLabel = ({ user }: SpaceMember) => memberLabel(user);
 // Named by platform and organization governance, never by the organization's owners.
@@ -47,7 +48,8 @@ export default function TeamSettingsPage() {
   if (!teamId) return null;
   if (section === "parameters") return <TeamSettingsParameters key={teamId} spaceId={teamId} />;
   if (section === "context") return <SpaceContextSettings key={teamId} spaceId={teamId} />;
-  if (section === "models") return <SpaceModels key={teamId} spaceId={teamId} />;
+  if (section === "knowledge-bases") return <TeamKnowledgeBasesPage key={teamId} />;
+  if (section === "models") return <SpaceModelSettings key={teamId} spaceId={teamId} />;
 
   if (section === "activity") return <TeamActivity key={teamId} spaceId={teamId} />;
   if (section === "offers") return <SpaceOffers key={teamId} spaceId={teamId} />;
@@ -59,6 +61,29 @@ export default function TeamSettingsPage() {
 export function OrganizationObserversPage() {
   const { organizationId } = useConversationTraceAccess();
   return <TeamMembers key={organizationId} spaceId={organizationId} observers />;
+}
+
+function SpaceModelSettings({ spaceId }: { spaceId: string }) {
+  const { t } = useTranslation();
+  const memberships = useMySpacesQuery();
+  const space = memberships.currentData?.find((item) => item.id === spaceId);
+  // SpaceModels owns access checks; unmounting it during revalidation would
+  // restart its check on every mount and keep the page loading indefinitely.
+  if (!memberships.isError && (space?.kind === "organization" || space?.kind === "team" || space?.kind === "project")) {
+    return <SpaceModels spaceId={spaceId} organization={space.kind === "organization"} />;
+  }
+  return (
+    <div className={styles.teamSettingsPage} data-shell-scroll="none">
+      <PageHeader title={t("rework.spaceModels.title")} />
+      {memberships.isError ? (
+        <p role="alert">{t("rework.manager.unavailable")}</p>
+      ) : !memberships.currentData ? (
+        <p role="status">{t("common.loading")}</p>
+      ) : (
+        <p role="alert">{t("rework.spaceMembers.forbidden")}</p>
+      )}
+    </div>
+  );
 }
 
 function TeamMembers({ spaceId, observers = false }: { spaceId: string; observers?: boolean }) {
@@ -356,7 +381,7 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
                   ...(!observers && access.allowed
                     ? [
                         {
-                          label: t("rework.spaceMembers.actions"),
+                          label: "",
                           size: "3rem",
                           cellRenderer: (member: SpaceMember) => (
                             <IconButton

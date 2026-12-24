@@ -38,7 +38,8 @@ agent-authoring routes require Editor, as recorded in the permission table.
 | `analyst` | Analyst | Analyste | Content read and evaluation |
 | `member` | Member | Membre | Content read |
 
-The [example people](02-journeys.md#example-people-and-spaces) illustrate each role.
+The [example people](02-journeys.md#example-people-and-spaces) combine these roles
+so a small demo does not need a different account for each responsibility.
 The [Nova owner-only management path](A8-organizations.md#owner-only-team-management)
 exercises owner management: organization owner, team owner, each a member through
 the role. Adding editor to that team would be an explicit cumulative grant,
@@ -135,7 +136,7 @@ organizational decisions; it does not change the permission model.
 
 | Boundary | Current implementation | Assessment against the agreed responsibilities |
 | --- | --- | --- |
-| Model choices | Model inventory, policy changes and source refresh require organization `Manage`, supplied by `owner`, not `organization_admin`. | Aligned: Alice manages Acme's models; Oscar's admin role alone does not. |
+| Model choices | Model inventory, policy changes and source refresh require organization `Manage`, supplied by `owner`, not `organization_admin`. | Aligned: Alice manages Acme's models through her Owner grant; her Organization Admin grant alone would not permit it. |
 | Team creation | `create_space` requires `Manage` on the parent organization. An organization admin alone cannot create a team. | Aligned: the direct organization owner creates teams and the direct team owner creates projects, naming their initial members with at least one owner. The organization admin does not create teams. |
 | Organization access allowlist | Membership derives from committed roles; any person known to the directory can receive a role in any organization from an authorized grantor. The inspected contracts have no admin-operated allowlist. | Gap: the agreed access-allowlist action is not available. |
 | Steering committee mandate | The inspected mutation paths check the caller's roles and lifecycle constraints; they do not require a committee decision or approval reference. | Process boundary: the mandate is an organizational rule. No application approval workflow is implemented or implied by this vocabulary. |

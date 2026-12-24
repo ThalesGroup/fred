@@ -7,6 +7,7 @@ import KpiStatCard from "@shared/molecules/KpiStatCard/LocalizedKpiStatCard";
 import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import TimeSeriesLineChart from "@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart";
 import SkillUsageTable from "@shared/molecules/SkillUsageTable/SkillUsageTable";
+import InfoButton from "@shared/molecules/InfoButton/InfoButton";
 import type { ConsumptionQuery } from "./ConsumptionUsage";
 import { chartInteger, dimension, unavailableReason } from "./personalUsage";
 import { analyticsErrorKey } from "./teamAnalytics";
@@ -40,10 +41,6 @@ export default function TeamAnalytics({
   const skillUnavailable = unavailableReason(skills);
   return (
     <>
-      <p>{t("rework.teamAnalytics.observed")}</p>
-      {Object.values(results ?? {}).some((result) =>
-        Object.values(result.availability ?? {}).includes("retained_conversations"),
-      ) && <p>{t("rework.teamAnalytics.retainedScope")}</p>}
       {Object.values(results ?? {}).some((result) =>
         Object.values(result.availability ?? {}).includes("unavailable_after_purge"),
       ) && <p role="status">{t("rework.teamAnalytics.availability.unavailable_after_purge")}</p>}
@@ -180,6 +177,7 @@ export default function TeamAnalytics({
             <p role="status">{t(`rework.teamAnalytics.availability.${skillUnavailable}`)}</p>
           ) : (
             <SkillUsageTable
+              help={<p>{t("rework.teamAnalytics.skillsHint")}</p>}
               agentLabel={t("rework.personalAnalytics.agent")}
               data={
                 skills
@@ -204,7 +202,6 @@ export default function TeamAnalytics({
               isError={false}
             />
           )}
-          <p>{t("rework.teamAnalytics.skillsHint")}</p>
         </>
       )}
     </>
@@ -252,8 +249,12 @@ function MetricTable({ query, name }: { query: ConsumptionQuery; name: string })
     ) ?? [];
   return (
     <>
-      <h2>{t(`rework.teamAnalytics.${name}Title`)}</h2>
-      <p>{t(`rework.teamAnalytics.${name}Hint`)}</p>
+      <div className={styles.withInfo}>
+        <h2>{t(`rework.teamAnalytics.${name}Title`)}</h2>
+        <InfoButton title={t(`rework.teamAnalytics.${name}Title`)}>
+          <p>{t(`rework.teamAnalytics.${name}Hint`)}</p>
+        </InfoButton>
+      </div>
       <DataTable
         data={rows}
         rowKey={(row) => row.id}
@@ -262,12 +263,15 @@ function MetricTable({ query, name }: { query: ConsumptionQuery; name: string })
           {
             label: t("rework.teamAnalytics.measure"),
             cellRenderer: (row) => (
-              <Tooltip content={row.hint} asChild>
-                <span tabIndex={0}>
+              <div className={styles.withInfo}>
+                <span>
                   {row.tool ? `${row.tool} · ` : ""}
                   {row.label}
                 </span>
-              </Tooltip>
+                <InfoButton title={row.label}>
+                  <p>{row.hint}</p>
+                </InfoButton>
+              </div>
             ),
           },
           {

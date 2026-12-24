@@ -746,7 +746,7 @@ test("CI transfers one same-run fixture set from release to application tooling"
     "frontend-package-release-readiness",
   ]);
   const artifactName =
-    "frontend-packages-fixture-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}";
+    "frontend-packages-fixture-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}";
   const createIndex = producer.steps.findIndex(
     (step) =>
       step.run === "make fixture-transfer-create" &&
@@ -789,7 +789,7 @@ test("CI transfers one same-run fixture set from release to application tooling"
     (step) =>
       step.uses === "actions/upload-artifact@v4" &&
       step.with.name ===
-        "frontend-packages-fixture-validation-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}" &&
+        "frontend-packages-fixture-validation-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}" &&
       step.with.path ===
         "libs/frontend/target/fixture-validation/final-evidence.json" &&
       step.with["if-no-files-found"] === "error" &&

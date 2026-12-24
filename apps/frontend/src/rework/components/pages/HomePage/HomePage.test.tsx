@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -12,6 +13,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { act, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -32,7 +36,9 @@ vi.mock("@shared/atoms/ButtonGroup/ButtonGroup.tsx", () => ({
   default: ({ items }: { items: { label: string }[] }) => items.map((item) => item.label).join(" "),
 }));
 vi.mock("@shared/atoms/Button/Button", () => ({
-  default: ({ children }: { children: string }) => `button:${children}`,
+  default: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => (
+    <button onClick={onClick}>{children}</button>
+  ),
 }));
 vi.mock("@rework/features/globalSearch/SearchLauncher", () => ({ default: () => "search-launcher" }));
 vi.mock("./RecentAgents/RecentAgents.tsx", () => ({
@@ -51,9 +57,16 @@ vi.mock("./AdvancedQuickAccess/AdvancedQuickAccess.tsx", () => ({
   default: ({ featured, askAgent }: { featured: unknown[]; askAgent?: { display_name: string } | null }) =>
     `advanced:${featured.length}:${askAgent?.display_name ?? "none"}`,
 }));
-const homeQuery = vi.hoisted(() => ({ current: { currentData: undefined as unknown, isLoading: false } }));
+const homeQuery = vi.hoisted(() => ({
+  current: { currentData: undefined, isLoading: false } as {
+    currentData: unknown;
+    isLoading: boolean;
+    isError?: boolean;
+  },
+  refetch: vi.fn(),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useOrganizationHomeQuery: () => homeQuery.current,
+  useOrganizationHomeQuery: () => ({ ...homeQuery.current, refetch: homeQuery.refetch }),
   useOrganizationHomeProjectsQuery: () => ({ currentData: [], isLoading: false, isError: false }),
 }));
 
@@ -66,47 +79,43 @@ vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
 }));
 import HomePage from "./HomePage";
 
-describe("HomePage greeting", () => {
-  beforeEach(() => {
-    givenName = null;
-    homeQuery.current = { currentData: { layout: "classic", featured: [] }, isLoading: false };
-  });
-
-  it("greets with the token given name, like the chat welcome does", () => {
-    givenName = "Ada";
-    expect(renderToStaticMarkup(<HomePage />)).toContain("rework.home.greetingNamed:Ada");
-  });
-
-  it("falls back to the unnamed greeting rather than showing an identifier", () => {
-    const html = renderToStaticMarkup(<HomePage />);
-    expect(html).toContain("rework.home.greeting<");
-    expect(html).not.toContain("greetingNamed");
-  });
-});
-
 describe("HomePage mode", () => {
   beforeEach(() => {
     givenName = null;
   });
 
-  it("shows the advanced quick access with the featured and question agents", () => {
+  it.each(["/home", "/marketplace/discovery"])("shows the featured and question agents on %s", (path) => {
     homeQuery.current = {
       currentData: { layout: "advanced", featured: [{}, {}], ask_agent: { display_name: "Juriste" } },
       isLoading: false,
     };
-    const html = renderToStaticMarkup(<HomePage />);
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={[path]}>
+        <HomePage />
+      </MemoryRouter>,
+    );
     expect(html).toContain("advanced:2:Juriste");
     expect(html).not.toContain("rework.home.subtitle");
   });
 
-  it("keeps the classic home when the mode cannot be read", () => {
+  it("does not invent a layout before the configuration is available", () => {
     homeQuery.current = { currentData: undefined, isLoading: false };
-    expect(renderToStaticMarkup(<HomePage />)).toContain("rework.home.subtitle");
+    expect(
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={["/home"]}>
+          <HomePage />
+        </MemoryRouter>,
+      ),
+    ).not.toContain("project-progress");
   });
 
   it("renders neither home while the mode loads", () => {
     homeQuery.current = { currentData: undefined, isLoading: true };
-    const html = renderToStaticMarkup(<HomePage />);
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/home"]}>
+        <HomePage />
+      </MemoryRouter>,
+    );
     expect(html).not.toContain("rework.home.subtitle");
     expect(html).not.toContain("advanced:");
   });
@@ -117,11 +126,15 @@ describe("HomePage classic layout", () => {
     givenName = null;
   });
 
-  it("titles the page with the greeting, its subtitle and the search launcher", () => {
+  it("titles the dashboard Home and keeps search and the existing summary blocks", () => {
     homeQuery.current = { currentData: { layout: "classic", featured: [], recent_agents: [{}, {}] }, isLoading: false };
-    const html = renderToStaticMarkup(<HomePage />);
-    expect(html).toMatch(/<h1[^>]*>rework.home.greeting<\/h1>/);
-    expect(html).toContain("rework.home.subtitle");
+    const html = renderToStaticMarkup(
+      <MemoryRouter initialEntries={["/home"]}>
+        <HomePage />
+      </MemoryRouter>,
+    );
+    expect(html).toMatch(/<h1[^>]*>rework.home.title<\/h1>/);
+    expect(html).not.toContain("rework.home.subtitle");
     expect(html).toContain("search-launcher");
     // Main column: recent agents, then project progress; side column: news, activity, footprint.
     expect(html.indexOf("recent-agents:2")).toBeLessThan(html.indexOf("project-progress"));
@@ -139,9 +152,55 @@ it("hides the eco card from saved settings and shows it when the setting is omit
     currentData: { layout: "classic", featured: [], show_trends: false, show_responsible_ai: false },
     isLoading: false,
   };
-  let html = renderToStaticMarkup(<HomePage />);
+  let html = renderToStaticMarkup(
+    <MemoryRouter initialEntries={["/home"]}>
+      <HomePage />
+    </MemoryRouter>,
+  );
   expect(html).not.toContain("eco-card");
   homeQuery.current = { currentData: { layout: "classic", featured: [] }, isLoading: false };
-  html = renderToStaticMarkup(<HomePage />);
+  html = renderToStaticMarkup(
+    <MemoryRouter initialEntries={["/home"]}>
+      <HomePage />
+    </MemoryRouter>,
+  );
   expect(html).toContain("eco-card");
+});
+
+it.each(["/home", "/marketplace/discovery"])("handles loading, errors and retry on %s", async (path) => {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const render = () =>
+    act(async () =>
+      root.render(
+        <MemoryRouter initialEntries={[path]}>
+          <HomePage />
+        </MemoryRouter>,
+      ),
+    );
+  homeQuery.refetch.mockClear();
+  try {
+    homeQuery.current = { currentData: undefined, isLoading: true };
+    await render();
+    expect(host.querySelector('[role="status"]')).not.toBeNull();
+    expect(host.textContent).not.toContain("advanced:");
+    homeQuery.current = {
+      currentData: { layout: "advanced", featured: [{}, {}] },
+      isLoading: false,
+      isError: true,
+    };
+    await render();
+    expect(host.textContent).toContain("rework.manager.unavailable");
+    expect(host.textContent).not.toContain("advanced:");
+    expect(host.querySelector("button")?.textContent).toBe("common.retry");
+    await act(async () => host.querySelector("button")!.click());
+    expect(homeQuery.refetch).toHaveBeenCalledOnce();
+    homeQuery.current.isError = false;
+    await render();
+    expect(host.textContent).toContain("advanced:2:none");
+    expect(host.textContent).not.toContain("rework.manager.unavailable");
+  } finally {
+    act(() => root.unmount());
+  }
 });

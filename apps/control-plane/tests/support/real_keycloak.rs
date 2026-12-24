@@ -194,6 +194,9 @@ impl Keycloak {
         client["standardFlowEnabled"] = json!(true);
         client["redirectUris"] = json!([format!("{origin}/*")]);
         client["webOrigins"] = json!([origin]);
+        // Multi-user browser journeys also make API assertions with captured tokens.
+        // Their lifetime must cover the bounded journey, not the machine's page-load speed.
+        client["attributes"]["access.token.lifespan"] = json!("1800");
         self.http
             .put(format!(
                 "{}/admin/realms/app/clients/{}",

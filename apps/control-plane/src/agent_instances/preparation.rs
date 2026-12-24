@@ -238,7 +238,6 @@ async fn prepare_execution(
     nesting: Result<NestedPath, axum::extract::rejection::NestedPathRejection>,
 ) -> AppResult<impl IntoResponse> {
     let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
-    super::require_instance_space(space.kind)?;
     // An agent of this space or of a readable ancestor, run here (see `callable_instance`).
     let (_, initial) = {
         let mut conn = s.pool.acquire().await?;

@@ -1,0 +1,17 @@
+/* Copyright Thales 2026
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+/* Same text and icon metrics as the small Button it stands in for. */
+.defaultLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+  padding-inline: var(--spacing-xs) var(--spacing-s);
+  color: var(--primary);
+  font: var(--font-title-small);
+}
+
+.defaultLabel > :first-child {
+  font-size: 1.25rem;
+}

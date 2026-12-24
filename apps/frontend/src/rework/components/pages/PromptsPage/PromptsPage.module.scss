@@ -23,19 +23,12 @@
   min-height: 0;
 }
 
-/* Search field + category-management button, grouped at the far right of the
-   title row. */
-.titleActions {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-s);
-}
-
 /* ── Category filter chips ──────────────────────────────────────────────────── */
 
 /* The favorites toggle leads; the category chips wrap beside it. */
 .filterRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--spacing-xs);
 }
@@ -44,6 +37,7 @@
    width here resolves after that sizing and can push the toolbar onto two lines. */
 .searchBar {
   width: 224px;
+  max-width: 100%;
 }
 
 /* ── Prompt grid ────────────────────────────────────────────────────────────── */
@@ -58,8 +52,7 @@
   overflow: auto;
 }
 
-.loadingState,
-.emptyState {
+.loadingState {
   display: flex;
   flex: 1;
   justify-content: center;

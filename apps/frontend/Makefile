@@ -191,6 +191,22 @@ install-test-browser: check-node node_modules ## Install Chromium for automated 
 test-provisioning-browser: check-node node_modules ## Test provisioning through the UI with disposable real manager dependencies
 	$(MAKE) -C ../control-plane test-browser
 
+.PHONY: test-integration-standalone
+test-integration-standalone: install-test-browser ## Run provisioning, prompt and document journeys with disposable services
+	@failed_suites=""; \
+	for journey in provisioning prompts documents; do \
+		printf '\n>>> Browser journey: %s\n' "$$journey"; \
+		if CONTROL_PLANE_BROWSER_PROMPTS_ONLY=$$([ "$$journey" = prompts ] && echo 1 || echo 0) \
+		   CONTROL_PLANE_BROWSER_DOCUMENTS_ONLY=$$([ "$$journey" = documents ] && echo 1 || echo 0) \
+		   $(MAKE) -C ../control-plane test-browser; then \
+			printf 'PASS: %s\n' "$$journey"; \
+		else journey_status=$$?; \
+			case $$journey_status in 130|143) exit $$journey_status ;; esac; \
+			failed_suites="$$failed_suites $$journey"; \
+		fi; \
+	done; \
+	if [ -n "$$failed_suites" ]; then printf 'Failed browser journeys:%s\n' "$$failed_suites"; exit 1; fi
+
 ##@ API client generation
 
 # The frontend RTK Query client and TypeScript types are GENERATED from each

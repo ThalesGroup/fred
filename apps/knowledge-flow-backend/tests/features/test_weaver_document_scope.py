@@ -31,7 +31,7 @@ SCOPE = DocumentScope.from_ids([str(FOLDER)]).intersect(DocumentScope.from_ids(d
 @pytest.mark.parametrize("scope", [DocumentScope(), DocumentScope.from_ids([], []), SCOPE])
 def test_markdown_get_transports_scope_and_delegated_person(monkeypatch, scope):
     person = object()
-    reader = AsyncMock(return_value="selected content")
+    reader = AsyncMock(return_value=markdown_module.MarkdownResponse(content="selected content", file_name="handbook.md"))
     monkeypatch.setattr(markdown_module, "published_markdown", reader)
     app, router = FastAPI(), APIRouter()
     markdown_module.MarkdownController(router)
@@ -42,6 +42,7 @@ def test_markdown_get_transports_scope_and_delegated_person(monkeypatch, scope):
             f"/documents/{DOC}/markdown", headers={DOCUMENT_CONTEXT_HEADER: DocumentAccessContext(space_id=SPACE, authorized_space_ids=(SPACE,), document_scope=scope).model_dump_json()}
         )
     assert response.status_code == 200
+    assert response.json() == {"content": "selected content", "file_name": "handbook.md"}
     reader.assert_awaited_once_with(person, str(DOC), DocumentAccessContext(space_id=SPACE, authorized_space_ids=(SPACE,), document_scope=scope))
 
 
@@ -77,6 +78,31 @@ async def test_summary_and_extraction_cannot_bypass_the_published_scope(monkeypa
         await call(person, str(DOC), request, DocumentAccessContext(space_id=SPACE, authorized_space_ids=(SPACE,), document_scope=SCOPE, conversation_id=CONVERSATION, attachment_ids=(DOC,)))
     assert failure.value.status_code == 404
     reader.assert_awaited_once_with(person, str(DOC), DocumentAccessContext(space_id=SPACE, authorized_space_ids=(SPACE,), document_scope=SCOPE, conversation_id=CONVERSATION, attachment_ids=(DOC,)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operation", ["summarize", "extract"])
+async def test_summary_and_extraction_consume_only_text_from_named_markdown(monkeypatch, operation):
+    context = DocumentAccessContext(space_id=SPACE, authorized_space_ids=(SPACE,), document_scope=SCOPE)
+    module = summarize_module if operation == "summarize" else extract_module
+    reader = AsyncMock(return_value=markdown_module.MarkdownResponse(content="Published evidence", file_name="handbook.md"))
+    monkeypatch.setattr(module, "published_markdown", reader)
+    if operation == "summarize":
+        service = summarize_module.SummarizeService.__new__(summarize_module.SummarizeService)
+        worker = MagicMock()
+        worker.summarize_document.return_value = ("Summary", [])
+        monkeypatch.setattr(service, "_build_summarizer", AsyncMock(return_value=worker))
+        response = await service.summarize_document(PERSON, str(DOC), summarize_module.SummarizeDocumentRequest(), context)
+        assert worker.summarize_document.call_args.args[0].page_content == "Published evidence"
+        assert response.summary == "Summary"
+    else:
+        service = extract_module.ExtractService()
+        worker = SimpleNamespace(extract=AsyncMock(return_value=SimpleNamespace(text="- Evidence", item_count=1, chunks_processed=1, truncated=False)))
+        monkeypatch.setattr(service, "_build_extractor", AsyncMock(return_value=worker))
+        response = await service.extract_document(PERSON, str(DOC), extract_module.ExtractDocumentRequest(instruction="all"), context)
+        worker.extract.assert_awaited_once_with(text="Published evidence", instruction="all")
+        assert response.extraction == "- Evidence"
+    reader.assert_awaited_once_with(PERSON, str(DOC), context)
 
 
 def test_index_filters_preserve_union_intersection_and_direct_folder_semantics():

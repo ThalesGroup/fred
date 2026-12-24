@@ -338,7 +338,7 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     rows = [];
     await mount();
     expect(host.textContent).toContain("rework.teams.agents.noAgent");
-    expect(button("rework.teams.agents.firstCreate").disabled).toBe(false);
+    expect(button("rework.teams.agents.create").disabled).toBe(false);
   });
   it("keeps the list available when the management catalog is refused", async () => {
     failure = { target: "catalog", status: 403 };
@@ -492,7 +492,7 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
   it("creates with the canonical template then rereads the saved instance", async () => {
     rows = [];
     await mount();
-    await click("rework.teams.agents.firstCreate");
+    await click("rework.teams.agents.create");
     expect(document.querySelector('[aria-label="rework.weaverAgents.logicalName"]')).toBeNull();
     await input("rework.teams.formAgent.fields.name.label", "Équipe 東京");
     expect(button("rework.teams.formAgent.creationAssistant.open").disabled).toBe(true);
@@ -540,7 +540,7 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     if (mode === "create") rows = [];
     await mount();
     if (mode === "create") {
-      await click("rework.teams.agents.firstCreate");
+      await click("rework.teams.agents.create");
       await click("rework.teams.formAgent.sections.commitments");
       await input("rework.teams.formAgent.fields.usageStatement.label", "My use");
       await click("rework.teams.formAgent.sections.general");
@@ -701,7 +701,19 @@ describe("Agents inherited from readable ancestor spaces", () => {
     await mount(PROJECT);
     expect(host.textContent).toContain("Saved Agent");
     expect(host.textContent).not.toContain("rework.teams.agents.noAgent");
+    expect(host.textContent).toContain("rework.teams.agents.originKind.team");
     expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(1);
+  });
+
+  it("labels the sole organization agent inherited by an empty team", async () => {
+    spaces = spaces.map((space) => ({
+      ...space,
+      kind: space.id === SPACE_A ? "organization" : space.id === PROJECT ? "team" : space.kind,
+    }));
+    rows = [structuredClone(INSTANCE)];
+    await mount(PROJECT);
+    expect(host.textContent).toContain("rework.teams.agents.originKind.organization");
+    expect(button("rework.teams.agents.originFilter.all")).toBeUndefined();
   });
 
   it("removes a team agent from the project without deleting it", async () => {
@@ -723,7 +735,7 @@ describe("Agents inherited from readable ancestor spaces", () => {
   it("points an empty project to creating an agent and to adding a team agent", async () => {
     rows = [];
     await mount(PROJECT);
-    expect(host.textContent).toContain("rework.teams.agents.noAgentProject");
+    expect(host.textContent).toContain("rework.teams.agents.noAgent");
     await click("rework.teams.agents.addTeamAgent");
     expect(calls.some((call) => call.path.endsWith("/agent-instances/inherited/candidates"))).toBe(true);
     expect(document.body.textContent).toContain("rework.teams.agents.addTeamAgentDialog.empty");

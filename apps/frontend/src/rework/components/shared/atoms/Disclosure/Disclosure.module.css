@@ -20,6 +20,15 @@
   background: var(--surface-container);
 }
 
+.header {
+  display: flex;
+  align-items: center;
+}
+
+.header:has(> :nth-child(2)) {
+  padding-right: var(--spacing-m);
+}
+
 .summary {
   display: flex;
   justify-content: space-between;
@@ -29,6 +38,7 @@
   background: transparent;
   padding: var(--spacing-s) var(--spacing-m);
   width: 100%;
+  min-width: 0;
   color: var(--on-surface);
 }
 

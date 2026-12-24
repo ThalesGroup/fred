@@ -7,6 +7,7 @@ import { useMySpacesQuery, useMarketplacesQuery } from "../../../slices/controlP
 import { sessionQueryArgs } from "../../../slices/controlPlane/controlPlaneApi";
 import { KeyCloakService } from "../../../security/KeycloakService";
 import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
+import { getTeamRecency } from "@shared/utils/teamRecency";
 
 /** One navigation preference per identity and tab. Memberships remain server-owned. */
 function useSelection() {
@@ -46,10 +47,19 @@ function useSelection() {
   }, [memberships.currentData, memberships.isError, marketplaces.currentData, marketplaces.isError, t]);
   const loading = memberships.isLoading || marketplaces.isLoading;
   const error = memberships.error;
+  // A new tab resumes the last visited organization's context when no explicit
+  // tab preference exists. History can only select a current membership.
+  const recentOrganizationId = useMemo(() => {
+    const recency = getTeamRecency();
+    return memberships.currentData
+      ?.filter((space) => space.roles.length > 0 && recency[space.id] > 0)
+      .sort((a, b) => recency[b.id] - recency[a.id])[0]?.organization_id;
+  }, [memberships.currentData]);
   // A revoked preference never silently changes the organization of subsequent writes.
   const organization =
     !loading && !error
-      ? (organizations.find((item) => item.id === selectedId) ?? (selectedId ? undefined : organizations[0]))
+      ? (organizations.find((item) => item.id === selectedId) ??
+        (selectedId ? undefined : (organizations.find((item) => item.id === recentOrganizationId) ?? organizations[0])))
       : undefined;
   const organizationId = organization?.id;
   useEffect(() => {

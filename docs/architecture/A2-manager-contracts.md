@@ -163,7 +163,7 @@ malformed comment and a stale table.
 | 2. Cross-row consistency | `kb_service` | `kb_service_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | collector owner is an organization |
 | 2. Cross-row consistency | `kb_source_document` | `kb_source_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | source identity, placement and published version |
 | 2. Cross-row consistency | `marketplace_proposal` | `marketplace_proposal_document` / `protect_marketplace_document` | BEFORE INSERT OR UPDATE / ROW | marketplace file descriptors refer to a verified immutable copy in the catalogue organization |
-| 2. Cross-row consistency | `organization_home_agent` | `organization_home_agent_placement` / `protect_organization_home_agent` | BEFORE INSERT OR UPDATE / ROW | home agents belong to teams or projects of the same organization |
+| 2. Cross-row consistency | `organization_home_agent` | `organization_home_agent_placement` / `protect_organization_home_agent` | BEFORE INSERT OR UPDATE / ROW | home agents are ordinary agents in shared spaces of the same organization |
 | 2. Cross-row consistency | `organization_home_settings` | `home_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | home settings belong to an organization |
 | 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_credential` / `require_model_credential` | AFTER INSERT OR UPDATE / ROW | an active catalogue has its credential, a deleted one none |
 | 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | a catalogue belongs to an organization |
@@ -273,6 +273,17 @@ usable offers. Local restrictions narrow the organization ceiling. Permission
 changes affect new admissions, not an already admitted turn. See the
 [capability journey](02.3-agent-administration.md#which-capabilities-can-an-assistant-use)
 and [catalogue implementation](../../apps/control-plane/src/agents/catalog.rs).
+
+The shared [space settings page](../../apps/frontend/src/rework/components/pages/TeamSettingsPage/SpaceOffers.tsx)
+shows names and authorization switches, with scope explained in a help dialog.
+Organization writes reuse the existing offer authorization operation; team and
+project writes retain the source's local policy revision. A first restriction
+captures currently permitted, advertised offers. Subsequent edits preserve saved
+references, including those hidden by a parent restriction. Following the parent
+clears local restrictions source by source, stopping and reloading on a conflict;
+it is not an atomic multi-source replacement. Catalogue management remains in
+the organization's administration area. These UI contracts do not establish
+deployed acceptance.
 
 The [agent catalogue](../../apps/control-plane/src/agents.rs) keeps healthy sources
 in UI lists and logs omitted sources. Operations with saved runtime/template

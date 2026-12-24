@@ -32,6 +32,7 @@ import DocumentViewerPage from "@components/pages/DocumentViewerPage/DocumentVie
 import { GcuPageContent } from "@components/pages/GcuPage/GcuPage.tsx";
 import GdprPage from "@components/pages/GdprPage/GdprPage.tsx";
 import HomePage from "@components/pages/HomePage/HomePage.tsx";
+import SpaceLanding from "@components/pages/HomePage/SpaceLanding";
 import ManagedChatPage from "@components/pages/ManagedChatPage/ManagedChatPage.tsx";
 import MarketplaceTeams from "@components/pages/marketplace/MarketplaceTeams/MarketplaceTeams.tsx";
 import MarketplacePage from "@components/pages/marketplace/MarketplacePage";
@@ -176,18 +177,17 @@ const applicationRoutes: RouteObject[] = [
     element: <MainLayout />,
     children: [
       {
-        // Bare `/` lands on the Home dashboard (#2298). The team switcher lives
-        // in the organization nav panel; the personal-space agents page is reached from
-        // there rather than being the app's landing route.
+        // The default login return resumes work; explicit Home navigation never does.
         index: true,
-        element: <Navigate to="/home" replace />,
+        element: <SpaceLanding />,
       },
-      {
-        // The organization's landing: its panel (Sidebar ORGANIZATION mode) holds the
-        // team list; this is the content-area page.
-        path: "home",
+      { path: "home", element: <HomePage /> },
+      ...["home/activity", "marketplace/discovery", "marketplace/trending"].map((path) => ({
+        path,
         element: <HomePage />,
-      },
+      })),
+      { path: "home/discovery", element: <Navigate to="/marketplace/discovery" replace /> },
+      { path: "home/trending", element: <Navigate to="/marketplace/trending" replace /> },
       {
         path: "team/:teamId/agents",
         element: <TeamAgentsPage />,
@@ -489,7 +489,7 @@ const applicationRoutes: RouteObject[] = [
   },
   {
     path: "/bootstrap",
-    element: <Navigate to="/" replace />,
+    element: <Navigate to="/home" replace />,
   },
   {
     path: "/documents/:uid",

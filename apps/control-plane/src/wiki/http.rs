@@ -19,7 +19,10 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
-use utoipa_axum::{router::OpenApiRouter, routes};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
+};
 use uuid::Uuid;
 
 pub fn routes() -> OpenApiRouter<AppState> {
@@ -47,7 +50,88 @@ pub fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(submit_wiki_proposal))
         .routes(routes!(accept_wiki_proposal))
         .layer(DefaultBodyLimit::max(1024 * 1024))
+        .routes(
+            routes!(import_wiki).layer(DefaultBodyLimit::max(format::MAX_IMPORT_BYTES + 64 * 1024)),
+        )
         .route_layer(axum::middleware::from_fn(crate::documents::http::no_store))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportQuery {
+    preview: Option<bool>,
+}
+
+#[utoipa::path(post,path="/spaces/{space_id}/wiki/import",operation_id="import_wiki",
+    params(("space_id"=Uuid,Path),("preview"=Option<bool>,Query,description="Defaults to true: validate without writing. Send false to publish the complete branch.")),
+    request_body(content=crate::documents::http::FileUpload,content_type="multipart/form-data"),
+    responses((status=200,body=format::WikiImportReport),(status=401,body=crate::error::ErrorBody),
+        (status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),
+        (status=409,body=crate::error::ErrorBody),(status=413,body=crate::error::ErrorBody),
+        (status=422,body=crate::error::ErrorBody)))]
+async fn import_wiki(
+    State(s): State<AppState>,
+    person: crate::authorization::HumanActor,
+    ApiPath(space): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<ImportQuery>,
+    request: axum::extract::Request,
+) -> Result<Json<format::WikiImportReport>> {
+    use axum::extract::{FromRequest, Multipart};
+    let q = Query {
+        delegation: crate::authorization::Delegation {
+            person: None,
+            run: None,
+            agent: None,
+        },
+        session_id: None,
+        cursor: None,
+    };
+    // Admission before receiving/parsing untrusted bytes; no SQL lock during upload.
+    open(&s, person.token(), &q, space, Permission::Write, false)
+        .await?
+        .tx
+        .commit()
+        .await?;
+    let upload_error = |status| {
+        Error::from(AppError::problem(
+            status,
+            "invalid_wiki_bundle",
+            "Expected one ZIP file, at most 4 MiB",
+        ))
+    };
+    let mut multipart = Multipart::from_request(request, &s)
+        .await
+        .map_err(|e| upload_error(e.status()))?;
+    let field = multipart
+        .next_field()
+        .await
+        .map_err(|e| upload_error(e.status()))?
+        .ok_or_else(|| upload_error(StatusCode::UNPROCESSABLE_ENTITY))?;
+    if field.name() != Some("file") {
+        return Err(upload_error(StatusCode::UNPROCESSABLE_ENTITY));
+    }
+    let bytes = field.bytes().await.map_err(|e| upload_error(e.status()))?;
+    if bytes.len() > format::MAX_IMPORT_BYTES {
+        return Err(upload_error(StatusCode::PAYLOAD_TOO_LARGE));
+    }
+    if multipart
+        .next_field()
+        .await
+        .map_err(|e| upload_error(e.status()))?
+        .is_some()
+    {
+        return Err(upload_error(StatusCode::UNPROCESSABLE_ENTITY));
+    }
+    let mut prepared = tokio::task::spawn_blocking(move || format::prepare_import(&bytes, space))
+        .await
+        .map_err(|error| AppError::Internal(error.into()))??;
+    if !query.preview.unwrap_or(true) {
+        // Recheck authority/enablement and acquire the existing space writer lock.
+        let mut access = open(&s, person.token(), &q, space, Permission::Write, true).await?;
+        let outcome = access.import_pages(prepared.pages).await;
+        prepared.report.root_slug = Some(finish(access, outcome).await?);
+    }
+    Ok(Json(prepared.report))
 }
 
 async fn open(

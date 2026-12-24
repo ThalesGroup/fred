@@ -402,10 +402,29 @@ def merge_sources(
 
     merged = list(existing)
     seen = {
-        (source.uid, source.rank, source.content, source.title) for source in existing
+        (
+            source.uid,
+            source.rank,
+            source.content,
+            source.title,
+            source.page,
+            source.section,
+            source.chunk_index,
+            source.citation_url,
+        )
+        for source in existing
     }
     for source in new_sources:
-        key = (source.uid, source.rank, source.content, source.title)
+        key = (
+            source.uid,
+            source.rank,
+            source.content,
+            source.title,
+            source.page,
+            source.section,
+            source.chunk_index,
+            source.citation_url,
+        )
         # A citation without content (a delegated agent's source) only names a
         # document: one per uid, and none once a passage of it is cited.
         if key in seen or (

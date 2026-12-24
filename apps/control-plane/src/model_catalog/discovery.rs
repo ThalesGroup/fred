@@ -318,15 +318,28 @@ fn parse(
     if data.len() > 4096 {
         return Err(DiscoveryFailure::TooLarge);
     }
-    // This adapter has no pagination. Unknown envelope fields fail closed rather
-    // than silently ignoring a provider-specific cursor, count or partial marker.
+    // Validate completeness signals before replacing the inventory. Other
+    // envelope metadata can evolve independently of the model list.
     for (key, value) in object {
         let supported = match key.as_str() {
             "data" => true,
             "object" => value.as_str() == Some("list"),
             "complete" => value.as_bool() == Some(true),
             "has_more" | "partial" | "truncated" => value.as_bool() == Some(false),
-            _ => false,
+            "first_id" | "last_id" => {
+                object.get("has_more").and_then(Value::as_bool) == Some(false)
+            }
+            "next" | "next_cursor" | "next_page" | "next_page_token" | "continuation_token"
+            | "pagination" | "paging" | "error" => value.is_null(),
+            "links" => {
+                value.as_object().is_some_and(|links| {
+                    links.len() == 1 && links.get("next") == Some(&Value::Null)
+                }) && object.contains_key("total_count")
+            }
+            "total_count" => {
+                value.as_u64() == Some(data.len() as u64) && object.contains_key("links")
+            }
+            _ => true,
         };
         if !supported {
             return Err(DiscoveryFailure::Incomplete);
@@ -544,6 +557,53 @@ async fn inventory(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_complete_openai_inventory_with_extra_metadata() {
+        let payload = br#"{
+            "object":"list",
+            "first_id":"model-a",
+            "last_id":"model-b",
+            "has_more":false,
+            "metadata":{"revision":2},
+            "data":[{"id":"model-a"},{"id":"model-b"}]
+        }"#;
+
+        let offers = parse(payload, Qualification::MixedCapabilitiesV1, true).unwrap();
+
+        assert_eq!(offers[0].upstream_model_id, "model-a");
+        assert_eq!(offers[1].upstream_model_id, "model-b");
+    }
+
+    #[test]
+    fn accepts_complete_inventory_with_pagination_metadata() {
+        let payload = br#"{"data":[{"id":"vendor/model"}],"links":{"next":null},"total_count":1}"#;
+
+        let offers = parse(payload, Qualification::MixedCapabilitiesV1, true).unwrap();
+
+        assert_eq!(offers[0].upstream_model_id, "vendor/model");
+    }
+
+    #[test]
+    fn rejects_unverified_inventory_with_pagination_metadata() {
+        let payloads = [
+            r#"{"data":[{"id":"model-a"}],"last_id":"model-a","has_more":true}"#,
+            r#"{"data":[{"id":"model-a"}],"last_id":"model-a"}"#,
+            r#"{"data":[],"has_more":false,"next_cursor":"page-2"}"#,
+            r#"{"data":[],"pagination":{"has_more":true}}"#,
+            r#"{"data":[{"id":"vendor/model"}],"links":{"next":"/models?offset=1"},"total_count":1}"#,
+            r#"{"data":[{"id":"vendor/model"}],"links":{"next":null},"total_count":2}"#,
+            r#"{"data":[{"id":"vendor/model"}],"links":{"next":null}}"#,
+            r#"{"data":[{"id":"vendor/model"}],"total_count":1}"#,
+        ];
+
+        for payload in payloads {
+            assert!(matches!(
+                parse(payload.as_bytes(), Qualification::MixedCapabilitiesV1, true),
+                Err(DiscoveryFailure::Incomplete)
+            ));
+        }
+    }
 
     #[test]
     fn file_transcription_is_eligible_without_chat_or_embedding() {

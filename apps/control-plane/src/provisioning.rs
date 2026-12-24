@@ -38,12 +38,19 @@ use crate::error::AppError;
 #[error("{message}")]
 pub struct Failure {
     pub status: axum::http::StatusCode,
+    /// `provisioning_rejected`: preflight refused, nothing was written.
+    /// `provisioning_incomplete`: a later phase failed; earlier phases may be committed.
+    pub code: &'static str,
     message: String,
 }
 impl Failure {
-    fn at(phase: &str, error: anyhow::Error, report: &Report) -> Self {
+    fn at(phase: &'static str, error: anyhow::Error, report: &Report) -> Self {
         use axum::http::StatusCode as S;
-        let status = if let Some(e) = error.downcast_ref::<AppError>() {
+        // A refusal raised by this module carries a fixed reason, never a supplied value.
+        let refusal = error.downcast_ref::<Refusal>();
+        let status = if let Some(r) = refusal {
+            r.status
+        } else if let Some(e) = error.downcast_ref::<AppError>() {
             match e {
                 AppError::Forbidden | AppError::Denied(_) => S::FORBIDDEN,
                 AppError::BadRequest(_) | AppError::Unprocessable(_) => S::UNPROCESSABLE_ENTITY,
@@ -69,26 +76,74 @@ impl Failure {
             S::SERVICE_UNAVAILABLE
         };
         // Never retain the dependency error chain or interpolate supplied values.
-        let reason = match status {
-            S::FORBIDDEN => "forbidden",
-            S::UNPROCESSABLE_ENTITY => "invalid identity or space declaration",
-            S::CONFLICT => "state or authorization conflict",
-            S::INTERNAL_SERVER_ERROR => "internal failure",
-            _ => "dependency unavailable",
+        let reason = refusal.map_or(
+            match status {
+                S::FORBIDDEN => "forbidden",
+                S::UNPROCESSABLE_ENTITY => "invalid identity or space declaration",
+                S::CONFLICT => "state or authorization conflict",
+                S::INTERNAL_SERVER_ERROR => "internal failure",
+                _ => "dependency unavailable",
+            },
+            |r| r.reason,
+        );
+        let (code, message) = if phase == "preflight" {
+            (
+                "provisioning_rejected",
+                format!(
+                    "provisioning preflight refused: {reason}; nothing was written; correct the cause and import again"
+                ),
+            )
+        } else {
+            (
+                "provisioning_incomplete",
+                format!(
+                    "provisioning {phase} failed: {reason}; {report}; correct the cause and replay (acknowledgments may be incomplete)"
+                ),
+            )
         };
+        if status.is_server_error() {
+            tracing::error!(
+                stage = phase,
+                error_code = code,
+                reason,
+                "Provisioning import failed"
+            );
+        } else {
+            tracing::warn!(
+                stage = phase,
+                error_code = code,
+                reason,
+                "Provisioning import refused"
+            );
+        }
         Self {
             status,
-            message: format!(
-                "provisioning {phase} failed: {reason}; {report}; correct the cause and replay (acknowledgments may be incomplete)"
-            ),
+            code,
+            message,
         }
     }
 }
-fn invalid(message: &str) -> anyhow::Error {
-    AppError::Unprocessable(message.into()).into()
+
+/// A provisioning refusal whose reason is a fixed text, safe for the operator and logs.
+#[derive(Debug, thiserror::Error)]
+#[error("{reason}")]
+struct Refusal {
+    status: axum::http::StatusCode,
+    reason: &'static str,
 }
-fn conflict(message: &str) -> anyhow::Error {
-    AppError::Conflict(message.into()).into()
+fn invalid(reason: &'static str) -> anyhow::Error {
+    Refusal {
+        status: axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+        reason,
+    }
+    .into()
+}
+fn conflict(reason: &'static str) -> anyhow::Error {
+    Refusal {
+        status: axum::http::StatusCode::CONFLICT,
+        reason,
+    }
+    .into()
 }
 
 #[derive(Debug, Default, Serialize, utoipa::ToSchema)]

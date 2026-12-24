@@ -29,7 +29,7 @@ from fred_core.kpi import BaseKPIWriter
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.models import ToolApprovalPolicy
 from fred_sdk.contracts.runtime import TracerPort
-from langchain.agents.middleware import AgentMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware import AgentMiddleware
 
 from fred_runtime.runtime_support.run_scope import in_nested_run
 from fred_runtime.runtime_support.tool_approval import CapabilityHitlBinding
@@ -42,6 +42,7 @@ from .hitl import DeepChildHitlMiddleware, FredHitlMiddleware
 from .rate_limit_retry import RateLimitRetryMiddleware
 from .tool_call_recovery import ToolCallTextRecoveryMiddleware
 from .tool_observability import ToolObservabilityMiddleware
+from .tool_progress import ToolProgressLimitMiddleware
 from .tracing_kpi import TracingKpiMiddleware
 from .user_identity import UserIdentityMiddleware
 from .vision import VisionMiddleware, turn_images
@@ -160,9 +161,9 @@ def build_react_platform_middleware_frame(
         frame.append(
             cast(
                 AgentMiddleware,
-                ToolCallLimitMiddleware(
+                ToolProgressLimitMiddleware(
                     run_limit=max_tool_calls_per_turn,
-                    exit_behavior="continue",
+                    language=binding.runtime_context.language,
                 ),
             )
         )

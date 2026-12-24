@@ -65,6 +65,10 @@ const h = vi.hoisted(() => ({
 vi.mock("@core/hooks/useWorkingOrganization", () => ({ useWorkingOrganization: () => h.working }));
 
 vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useSpaceKnowledgeBasesQuery: (args: unknown, options: unknown) => {
+    h.knowledgeBasesQuery(args, options);
+    return { ...h.knowledgeBases, refetch: h.refetchKnowledgeBases };
+  },
   useMarketplaceProposalSpacesQuery: () => ({ currentData: { items: [], next_cursor: null }, isError: false }),
   useGetTeamAvatarQuery: () => ({ currentData: h.teamAvatarImageUrl }),
   useGetMyAvatarQuery: (_arg: undefined, { skip }: { skip: boolean }) => {
@@ -148,6 +152,14 @@ vi.mock("../../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhanc
     return { ...h.knowledgeBases, refetch: h.refetchKnowledgeBases };
   },
 }));
+vi.mock("@shared/molecules/SpaceSwitcher/SpaceSwitcher", () => ({
+  default: ({ identity }: { identity?: { title: string; action?: ReactNode } }) => (
+    <header data-space-switcher>
+      {identity?.title}
+      {identity?.action}
+    </header>
+  ),
+}));
 vi.mock("@shared/organisms/ChatList/ChatList.tsx", () => ({ default: () => <div data-chat-list /> }));
 
 import TeamContentNavbar from "./TeamContentNavbar.tsx";
@@ -159,7 +171,9 @@ beforeEach(() => {
   h.relations = ["team_member"];
   h.canManage = false;
   h.pathname = "/team/team-1/resources";
-  h.memberships = [];
+  h.memberships = [{ id: "team-1", kind: "team", name: "Team One", organization_id: "org", roles: ["member"] }];
+  h.knowledgeBases = { currentData: [], isError: false };
+  h.result = { data: undefined, isError: false };
   h.canRead = true;
   h.accessPending = false;
   h.accessError = undefined;
@@ -179,9 +193,10 @@ const application = {
   ui_prefix: "/apps/example",
 };
 
-it("keeps navigation and the mounted chat list through an access recheck, then respects a refusal", () => {
-  h.memberships = [{ id: "team-1", kind: "team", name: "Research", roles: ["editor"] }];
+it.each(["team", "organization"])("keeps %s chat history until access is refused", (kind) => {
+  h.memberships = [{ id: "team-1", kind, name: "Research", roles: ["editor"] }];
   h.canManage = true;
+  h.knowledgeBases.currentData = [{ definition_id: "source", name: "Source", description: "" }];
   h.wikiEnabled = true;
   const container = document.createElement("div");
   const root = createRoot(container);
@@ -261,6 +276,7 @@ describe("TeamContentNavbar applications entry", () => {
 
   it("never shows Apps for a personal space", () => {
     h.isPersonalTeam = true;
+    h.memberships[0].kind = "personal";
     h.result = { data: [application], isError: false };
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/apps"');
   });
@@ -305,14 +321,14 @@ describe("TeamContentNavbar — the wiki entry", () => {
     }
   });
 
-  it.each(["personal", "project"])("keeps the wiki available for an authorized %s space", (kind) => {
+  it.each(["personal", "project", "organization"])("keeps the wiki available for an authorized %s space", (kind) => {
     h.memberships = [{ id: "team-1", kind, name: "Workspace", roles: ["member"] }];
     h.wikiEnabled = true;
     expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain('href="/team/team-1/wiki"');
     expect(h.wiki).toHaveBeenLastCalledWith({ spaceId: "team-1" }, { skip: false, refetchOnMountOrArgChange: true });
   });
 
-  it.each([undefined, "organization"])("skips availability for unsupported space kind %s", (kind) => {
+  it.each([undefined])("skips availability for unsupported space kind %s", (kind) => {
     h.memberships = kind ? [{ id: "team-1", kind, name: "Unsupported", roles: ["member"] }] : [];
     h.wikiEnabled = true;
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/wiki"');
@@ -342,57 +358,14 @@ describe("TeamContentNavbar — the wiki entry", () => {
   });
 });
 
-describe("TeamContentNavbar — the team avatar", () => {
-  beforeEach(() => {
-    h.isPersonalTeam = false;
-    h.defaultTeamAvatarFile = "";
-    h.teamAvatarImageUrl = undefined;
-    h.userPictureUrl = undefined;
-  });
-
-  it("falls back to the deployment default when the team has no image of its own", () => {
-    h.defaultTeamAvatarFile = "acme-team-avatar.svg";
-    const html = renderToStaticMarkup(<TeamContentNavbar />);
-    expect(html).toContain('src="/images/acme-team-avatar.svg"');
-  });
-
-  it("keeps the team's own image ahead of the deployment default", () => {
-    h.defaultTeamAvatarFile = "acme-team-avatar.svg";
-    h.teamAvatarImageUrl = "https://store.example/team-1.png";
-    const html = renderToStaticMarkup(<TeamContentNavbar />);
-    expect(html).toContain('src="https://store.example/team-1.png"');
-    expect(html).not.toContain("acme-team-avatar.svg");
-  });
-
-  it("renders initials when no default is configured", () => {
-    const html = renderToStaticMarkup(<TeamContentNavbar />);
-    expect(html).not.toContain("/images/");
-    expect(html).toContain("TO");
-  });
-
-  // The personal space says "this is you" with the user's own avatar; a team
-  // default there would erase that signal.
-  it("leaves the personal space on the user avatar", () => {
-    h.isPersonalTeam = true;
-    h.defaultTeamAvatarFile = "acme-team-avatar.svg";
-    expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("acme-team-avatar.svg");
-  });
-
-  it("shows the user's profile picture in the personal space", () => {
-    h.isPersonalTeam = true;
-    h.userPictureUrl = "https://store.example/me.webp";
-    expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain('src="https://store.example/me.webp"');
-  });
-});
-
 describe("TeamContentNavbar — knowledge bases and beta badges", () => {
   beforeEach(() => {
-    h.canUseKnowledgeBases = true;
+    h.canManage = true;
     h.knowledgeBases = { currentData: undefined, isError: false };
     h.wikiEnabled = true;
   });
 
-  it("shows enabled definitions even before any instance is created, with no beta badge", () => {
+  it("shows existing space knowledge bases without a beta badge", () => {
     h.memberships = [{ id: "team-1", kind: "team", name: "Team One", roles: ["member"] }];
     h.knowledgeBases.currentData = [{ definition_id: "source", name: "Source", description: "" }];
     const html = renderToStaticMarkup(<TeamContentNavbar />);
@@ -409,34 +382,37 @@ describe("TeamContentNavbar — knowledge bases and beta badges", () => {
     { currentData: undefined, isError: false },
     { currentData: undefined, isError: true },
     { currentData: [], isError: false },
-  ])("keeps the porting entry when the old catalog is unavailable: %j", (result) => {
+  ])("hides knowledge bases when the space list is empty or unavailable: %j", (result) => {
     h.knowledgeBases = result;
-    expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain("/team/team-1/knowledge-bases");
+    expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("/team/team-1/knowledge-bases");
   });
 
-  it("keeps the last known definitions when a refresh fails", () => {
+  it("hides cached knowledge bases when a refresh fails", () => {
     h.knowledgeBases = {
       currentData: [{ definition_id: "source", name: "Source", description: "" }],
       isError: true,
     };
-    expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain("/team/team-1/knowledge-bases");
+    expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("/team/team-1/knowledge-bases");
   });
 
   it("requires team permission even with cached enabled definitions", () => {
-    h.canUseKnowledgeBases = false;
+    h.canManage = false;
     h.knowledgeBases.currentData = [{ definition_id: "source", name: "Source", description: "" }];
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("/team/team-1/knowledge-bases");
   });
 });
 
 describe("TeamContentNavbar — pending knowledge base entry", () => {
-  it("does not poll the removed Swift catalog", () => {
+  it("skips the space knowledge-base list without Manage", () => {
     h.knowledgeBasesQuery.mockClear();
     h.refetchKnowledgeBases.mockClear();
     h.canUseKnowledgeBases = true;
     const html = renderToStaticMarkup(<TeamContentNavbar />);
     expect(html).not.toContain("/weaver/features");
-    expect(h.knowledgeBasesQuery).not.toHaveBeenCalled();
+    expect(h.knowledgeBasesQuery).toHaveBeenLastCalledWith(
+      { spaceId: "team-1" },
+      expect.objectContaining({ skip: true, pollingInterval: 0 }),
+    );
     expect(h.refetchKnowledgeBases).not.toHaveBeenCalled();
   });
 });
@@ -446,27 +422,15 @@ it("skips legacy sidebar reads and shows the Weaver chat list on agent managemen
   h.memberships = [{ id: "team-1", kind: "team", name: "Team One", roles: ["member"] }];
   const html = renderToStaticMarkup(<TeamContentNavbar />);
   expect(h.selectedTeam).toHaveBeenLastCalledWith(true);
-  expect(h.avatarQuery).toHaveBeenLastCalledWith(true);
+  expect(h.avatarQuery).not.toHaveBeenCalled();
   expect(h.applications).toHaveBeenLastCalledWith("team-1", false);
   expect(h.wiki).toHaveBeenLastCalledWith({ spaceId: "team-1" }, { skip: false, refetchOnMountOrArgChange: true });
-  expect(h.knowledgeBasesQuery).not.toHaveBeenCalled();
+  expect(h.knowledgeBasesQuery).toHaveBeenLastCalledWith(
+    { spaceId: "team-1" },
+    expect.objectContaining({ skip: true, pollingInterval: 0 }),
+  );
   expect(html).toContain("data-chat-list");
   expect(html).not.toContain("rework.weaverAgents.chatUnavailable");
-});
-
-// The owner-only Nova exercise must render the same role as the Home team list.
-it("captions roles beyond plain membership under the header", () => {
-  h.pathname = "/team/team-1/agents";
-  try {
-    h.memberships = [{ id: "team-1", kind: "team", name: "Pilote", roles: ["member", "owner", "editor"] }];
-    const html = renderToStaticMarkup(<TeamContentNavbar />);
-    expect(html).toContain("rework.teamRoles.team_owner · rework.teamRoles.team_editor");
-    expect(html).not.toContain("rework.teamRoles.team_member");
-    h.memberships = [{ id: "team-1", kind: "team", name: "Pilote", roles: ["member"] }];
-    expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("rework.teamRoles");
-  } finally {
-    h.memberships = [];
-  }
 });
 
 it("offers a team's settings to its members only, never to someone the server denies reading", () => {
@@ -496,56 +460,22 @@ it.each(["organization", "team", "project"])("offers the same prompts entry for 
   h.canRead = true;
   const html = renderToStaticMarkup(<TeamContentNavbar />);
   expect(html).toContain('href="/team/team-1/prompts"');
-  if (kind === "organization") {
-    expect(html).not.toContain('href="/team/team-1/agents"');
-    expect(html).not.toContain("data-chat-list");
-  }
+  expect(html).toContain('href="/team/team-1/agents"');
+  expect(html).toContain("data-chat-list");
   h.canRead = false;
   expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain('href="/team/team-1/prompts"');
 });
 
-it("goes back from a project to its team, and to the organization once the team is out of reach", () => {
-  h.memberships = [
-    { id: "org", kind: "organization", name: "Acme", roles: ["member"] },
-    { id: "research", kind: "team", name: "Research", organization_id: "org", roles: ["member"] },
-    { id: "team-1", kind: "project", name: "Atlas", organization_id: "org", parent_id: "research", roles: ["member"] },
-  ];
-  const html = renderToStaticMarkup(<TeamContentNavbar />);
-  expect(html).toContain("rework.backTo:Research");
-  expect(html).toContain("rework.userSettings.spaceKinds.project");
-  h.memberships = h.memberships.filter((space) => space.id !== "research");
-  expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain("rework.backTo:Acme");
-});
-
-it("puts a home button left of the link up, straight to the organization home", () => {
-  h.memberships = [
-    { id: "org", kind: "organization", name: "Acme", roles: ["member"] },
-    { id: "research", kind: "team", name: "Research", organization_id: "org", roles: ["member"] },
-    { id: "team-1", kind: "project", name: "Atlas", organization_id: "org", parent_id: "research", roles: ["member"] },
-  ];
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  try {
-    flushSync(() => root.render(<TeamContentNavbar />));
-    const home = container.querySelector<HTMLButtonElement>('button[aria-label="rework.mainNav.home"]')!;
-    expect(home.nextElementSibling?.getAttribute("aria-label")).toBe("rework.backTo:Research");
-    home.click();
-    expect(h.navigate).toHaveBeenLastCalledWith("/home");
-  } finally {
-    root.unmount();
-  }
-});
-
-it("goes back from a team to its organization, and from settings to the space they configure", () => {
+it("keeps the selector above the action that closes space settings", () => {
   h.memberships = [
     { id: "org", kind: "organization", name: "Acme", roles: ["member"] },
     { id: "team-1", kind: "team", name: "Research", organization_id: "org", roles: ["owner"] },
   ];
-  expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain("rework.backTo:Acme");
+  expect(renderToStaticMarkup(<TeamContentNavbar />)).toContain("data-space-switcher");
   h.pathname = "/team/team-1/settings/members";
   const settings = renderToStaticMarkup(<TeamContentNavbar />);
-  // The quiet link up stays on top; leaving settings comes after the header.
-  expect(settings.indexOf("rework.backTo:Acme")).toBeGreaterThan(-1);
+  // Leaving settings stays below the space selector.
+  expect(settings).not.toContain("rework.backTo:");
   expect(settings.indexOf("rework.teamSettings.navigation.closeSettings")).toBeGreaterThan(
     settings.indexOf("Research"),
   );
@@ -568,13 +498,13 @@ describe("TeamContentNavbar — the projects entry", () => {
     h.canManage = false;
   });
 
-  it("opens the team's projects page as its first entry, instead of listing projects in the panel", () => {
+  it("keeps projects after primary resources without listing individual projects", () => {
     h.memberships = [research, atlas];
     const html = renderToStaticMarkup(<TeamContentNavbar />);
     const agents = html.indexOf('href="/team/team-1/agents"');
     const projects = html.indexOf('href="/team/team-1/projects"');
     expect(projects).toBeGreaterThan(-1);
-    expect(projects).toBeLessThan(agents);
+    expect(projects).toBeGreaterThan(agents);
     expect(html).not.toContain('href="/team/atlas"');
   });
 

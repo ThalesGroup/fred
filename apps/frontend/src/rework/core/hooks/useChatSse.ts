@@ -766,7 +766,10 @@ export function useChatSse(
             role: "tool",
             channel: "tool_result",
             parts: toolResultParts,
-            ...(event.image_reference ? { metadata: { extras: { image_reference: event.image_reference } } } : {}),
+            metadata: {
+              sources: event.sources ?? [],
+              ...(event.image_reference ? { extras: { image_reference: event.image_reference } } : {}),
+            },
           });
           break;
         }

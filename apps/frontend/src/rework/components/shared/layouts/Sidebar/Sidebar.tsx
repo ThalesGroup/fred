@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useTranslation } from "react-i18next";
+import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
+import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu";
 import WorkingOrganizationRoute from "@core/guards/WorkingOrganizationRoute";
 import { useUserCapabilities } from "@hooks/useUserCapabilities.ts";
 import { skipsBusinessBootstrap } from "@core/utils/adminRoutes";
@@ -19,8 +22,6 @@ import OrganizationNavPanel from "./OrganizationNavPanel/OrganizationNavPanel.ts
 import TeamContentNavbar from "./TeamContentNavbar/TeamContentNavbar.tsx";
 import { isChatRoute, useChatNavPanel } from "@core/hooks/useChatNavPanel";
 import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
-import { isOrganizationRoute, isSpaceSettingsRoute } from "@core/utils/organizationRoute";
-import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import styles from "./Sidebar.module.scss";
 import UserProfile from "@shared/molecules/UserProfile/UserProfile.tsx";
 import { useLocation, useMatches } from "react-router-dom";
@@ -87,12 +88,13 @@ type SidebarMode = "ORGANIZATION" | "TEAM" | "MARKETPLACE" | "ADMIN";
 
 // Reads the working organization here, not in Sidebar: onboarding renders the sidebar before its provider.
 function NavPanel({ platformArea }: { platformArea: boolean }) {
-  const { pathname } = useLocation();
+  const { t } = useTranslation();
   const { organizationId } = useWorkingOrganization();
+  const { pathname } = useLocation();
   const getSidebarMode = (): SidebarMode => {
     if (platformArea) return "ADMIN";
-    // The organization's settings keep the space settings menu of TeamContentNavbar.
-    if (isOrganizationRoute(pathname, organizationId) && !isSpaceSettingsRoute(pathname)) return "ORGANIZATION";
+    // Every opened space, including the organization, shares the same navigation.
+    if (pathname === "/" || /^\/home(\/|$)/.test(pathname)) return "ORGANIZATION";
     if (pathname.startsWith("/marketplace")) return "MARKETPLACE";
     if (pathname.startsWith("/admin")) return "ADMIN";
     return "TEAM";
@@ -100,10 +102,33 @@ function NavPanel({ platformArea }: { platformArea: boolean }) {
   const sidebarMode = getSidebarMode();
   return (
     <>
-      {sidebarMode === "ORGANIZATION" && <OrganizationNavPanel />}
-      {sidebarMode === "TEAM" && <TeamContentNavbar />}
-      {sidebarMode === "MARKETPLACE" && <MarketplaceNavbar />}
-      {sidebarMode === "ADMIN" && <AdminNavbar platformArea={platformArea} />}
+      <div className={styles["section-navigation"]}>
+        {sidebarMode === "ORGANIZATION" && <OrganizationNavPanel />}
+        {sidebarMode === "TEAM" && <TeamContentNavbar />}
+        {sidebarMode === "MARKETPLACE" && <MarketplaceNavbar />}
+        {sidebarMode === "ADMIN" && <AdminNavbar platformArea={platformArea} />}
+      </div>
+      {organizationId && (
+        <div className={styles["global-navigation"]}>
+          <NavigationMenu
+            items={[
+              {
+                type: "link",
+                label: t("rework.mainNav.home"),
+                icon: { category: "outlined", type: "home" },
+                linkProps: { to: "/home" },
+              },
+              {
+                type: "link",
+                label: t("rework.mainNav.marketplace"),
+                icon: { category: "outlined", type: "storefront" },
+                linkProps: { to: "/marketplace" },
+                tourAnchor: TOUR_ANCHORS.navMarketplace,
+              },
+            ]}
+          />
+        </div>
+      )}
     </>
   );
 }

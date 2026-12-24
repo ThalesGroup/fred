@@ -14,18 +14,21 @@ model and capability configuration and how a team is divided into projects.
 
 ```mermaid
 flowchart TB
-    platform["Platform admin"] -->|"creates, naming its admin<br/>and initial owner"| organization["Organization<br/>admin: Oscar · owner: Alice"]
+    platform["Platform admin"] -->|"creates, naming its admin<br/>and initial owner"| organization["Organization<br/>admin and owner: Alice"]
     organization -->|"organization admin names<br/>and replaces owners"| organization
-    organization -->|"organization owner creates,<br/>naming the team owner"| team["Team Research<br/>owner: Carl"]
-    team -->|"team owner creates,<br/>naming the project owner"| project["Project Atlas<br/>owner: Bob"]
+    organization -->|"organization owner creates,<br/>naming the team owner"| team["Team Bid<br/>owner: Léa"]
+    team -->|"team owner creates,<br/>naming the project owner"| project["Project NOVA-DOC 2027<br/>owner: Léa"]
 
     classDef default fill:#F1F5F9,stroke:#64748B,color:#0F172A
 ```
 
+NOVA-DOC 2027 illustrates a later manual project creation; the demo bundle
+precreates no project.
+
 The organization owner manages the community and common resources, such as an
 organization corpus or assistant, with analysts, editors and members. A team or
 project owner does the same for their space. The creator of a space receives no
-role there: Alice created Research but holds no role in it. The organization
+role there: Alice created Bid but holds no role in it. The organization
 admin names and replaces the organization's owners and reads supervision
 aggregates, without business-structure authority. Like every space role, owner
 and admin make their holder a member of that space. The
@@ -73,6 +76,22 @@ The profile menu selects the working organization when several are available.
 Home and organization-scoped pages use that shared context to show accessible
 spaces and the corresponding personal-space entry. Choosing an organization
 changes navigation, not permissions.
+
+The sidebar's compact dropdown lists Home first, then personal, team, project and
+organization spaces from a consistent location. Home is selected on `/home` and
+its activity page; it is a dashboard destination, not a space. Team creation belongs
+to the marketplace's Teams page for authorized users. The default login return
+resumes the last accessible space in the working organization, or opens Home
+without eligible history. Direct resource links keep their destination. Home and
+Marketplace have fixed links at the bottom of the sidebar; opening Home explicitly
+shows its summary without resuming a space.
+Within an open space, Agents, Skills, Prompts,
+Documents and Wiki form the primary navigation, subject to access and feature
+availability. Knowledge bases and applications appear directly below when at
+least one is accessible. Authorized space managers can create the first knowledge
+base from settings. The profile opens personal activity; the marketplace contains
+discovery and trends when configured. The same resource navigation applies to
+every kind of space.
 
 ## Personal spaces
 

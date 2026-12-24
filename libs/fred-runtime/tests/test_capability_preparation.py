@@ -202,6 +202,7 @@ async def test_obsolete_work_never_starts_calculation(preparation):
 
 
 @pytest.mark.integration
+@pytest.mark.integration_standalone
 @pytest.mark.skipif(
     os.environ.get("FRED_PREPARATION_TEMPORAL_TEST") != "1",
     reason="explicit disposable Docker Temporal test",

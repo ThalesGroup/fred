@@ -617,6 +617,18 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       extraOptions: { retryUnauthorized: false },
     },
     wikiPages: { providesTags: wikiTags },
+    importWiki(endpoint) {
+      endpoint.extraOptions = { retryUnauthorized: false };
+      endpoint.invalidatesTags = (_result, _error, args) =>
+        args.preview === false ? wikiTags(_result, _error, args) : [];
+      const query = endpoint.query!;
+      endpoint.query = (args) => {
+        const request = query(args);
+        const body = new FormData();
+        body.append("file", args.fileUpload.file);
+        return { ...(typeof request === "string" ? { url: request } : request), body, timeout: 120_000 };
+      };
+    },
     proposeWikiFile: { invalidatesTags: wikiTags, extraOptions: { retryUnauthorized: false } },
     wikiPage: { providesTags: wikiTags },
     wikiRules: { providesTags: wikiTags },
@@ -1097,7 +1109,10 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     },
     replaceOrganizationModelPolicy: {
       extraOptions: { retryUnauthorized: false },
-      invalidatesTags: (_result, _error, { organizationId }) => [{ type: "OrganizationModels", id: organizationId }],
+      invalidatesTags: (_result, _error, { organizationId }) => [
+        { type: "OrganizationModels", id: organizationId },
+        "SpaceModels",
+      ],
     },
     refreshModelSource: {
       extraOptions: { retryUnauthorized: false },
@@ -1340,6 +1355,7 @@ export const {
   useSetOrganizationHomeMutation,
   useWikiAvailabilityQuery,
   useWikiPagesQuery,
+  useImportWikiMutation,
   useProposeWikiFileMutation,
   useWikiPageQuery,
   useLazyWikiPageQuery,
@@ -1424,6 +1440,10 @@ export const {
   usePrepareExecutionMutation,
   useTranscribeAgentAudioMutation,
   useListAgentInstancesQuery,
+  useSpaceModelsQuery,
+  useReplaceSpaceModelPolicyMutation,
+  useSpaceCapabilityPoliciesQuery,
+  useReplaceSpaceCapabilityPolicyMutation,
   useListCallableAgentsQuery,
   useListInheritedAgentInstancesQuery,
   useListTeamAgentCandidatesQuery,

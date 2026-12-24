@@ -103,6 +103,7 @@ cache_dir = "/tmp/.pytest"
 
 markers = [
   "integration: mark integration tests",
+  "integration_standalone: integration test that owns its local dependencies and data",
   "integration_postgres: integration tests that specifically need a real PostgreSQL",
   "metadata_storage_type(type): mark test to select a metadata store backend",
   "vector_storage_type(type): mark test to select a vector store backend",

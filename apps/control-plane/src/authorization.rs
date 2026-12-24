@@ -539,12 +539,6 @@ pub async fn can_use_agent<'e>(
     template: Uuid,
     space: &Space,
 ) -> sqlx::Result<bool> {
-    if !matches!(
-        space.kind,
-        SpaceKind::Team | SpaceKind::Project | SpaceKind::Personal
-    ) {
-        return Ok(false);
-    }
     let rows: Vec<(String,String)> = sqlx::query_as(concat!("select policy.template_runtime_id,policy.template_source_agent_id
         from organization_resource_activation policy where policy.organization_id=$1 and policy.template_runtime_id is not null and ",crate::activation_audience_sql!("$2")))
         .bind(space.organization).bind(space.id).fetch_all(ex).await?;

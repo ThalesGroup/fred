@@ -34,67 +34,18 @@
   max-width: 1160px;
 }
 
-/* Advanced home: room above the content and at the bottom of the page. */
-.page[data-layout="advanced"] {
-  padding: var(--spacing-l) 0 var(--spacing-2xl);
-
-  .header {
-    margin: 0 auto;
-    width: 100%;
-    max-width: 828px;
-  }
+.cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  gap: var(--spacing-m);
 }
 
-/* Back to the home from its activity or trends, with the period on the right. */
-.header {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-s);
-}
-
-.alert {
-  color: var(--error);
-  font: var(--font-body-medium);
-}
-
-/* The home: a title row over two columns, the side one stacking under the main
- * one when the page narrows. */
-.home {
+.overview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
-  grid-template-areas:
-    "title title"
-    "main side";
   align-items: start;
-  gap: var(--spacing-l) var(--spacing-m);
-  padding-top: var(--spacing-l);
-}
-
-@media (max-width: 1000px) {
-  .home {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "title"
-      "main"
-      "side";
-  }
-}
-
-.titleRow {
-  display: flex;
-  grid-area: title;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-s) var(--spacing-l);
-}
-
-.headerText {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
+  gap: var(--spacing-m);
 }
 
 .main,
@@ -105,36 +56,14 @@
   min-width: 0;
 }
 
-.main {
-  grid-area: main;
-}
-
-.side {
-  grid-area: side;
-}
-
-.cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: start;
-  gap: var(--spacing-m);
+@media (max-width: 1000px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 900px) {
   .cols {
     grid-template-columns: 1fr;
   }
-}
-
-.title {
-  margin: 0;
-  color: var(--on-surface);
-  font: var(--font-title-large-emphasized);
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-}
-
-.subtitle {
-  color: var(--on-surface-retreat);
-  font: var(--font-body-medium);
 }

@@ -1,0 +1,32 @@
+[
+  {
+    "ref": "bid",
+    "name": "Bid",
+    "organization": "acme",
+    "roles": {
+      "lea.morel": [
+        "owner",
+        "editor",
+        "analyst"
+      ],
+      "elena.rossi": [
+        "editor"
+      ],
+      "marta.silva": [
+        "editor"
+      ]
+    }
+  },
+  {
+    "ref": "cybersecurity",
+    "name": "Cybersecurity",
+    "organization": "acme",
+    "roles": {
+      "marta.silva": [
+        "owner",
+        "editor",
+        "analyst"
+      ]
+    }
+  }
+]

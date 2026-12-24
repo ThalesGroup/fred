@@ -1,0 +1,12 @@
+[
+  {
+    "space": "acme",
+    "pack": "../../prompt-packs/en",
+    "prompts": [
+      "explain-technical-concept",
+      "reverse-brainstorming",
+      "diplomatic-message",
+      "document-summary"
+    ]
+  }
+]

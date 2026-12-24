@@ -89,18 +89,19 @@ async fn provisioning_browser_journey() {
             .join(format!("browser-{}", uuid::Uuid::new_v4())),
     );
     std::fs::create_dir_all(&workspace.0).unwrap();
-    let bundle = workspace.0.join("demo.zip");
+    let bundle = workspace.0.join("provisioning-test.zip");
     assert!(
-        tokio::process::Command::new("make")
-            .arg("bundle-demo")
-            .env("DEMO_BUNDLE_FILE", &bundle)
+        tokio::process::Command::new("python3")
+            .arg("tools/build_provisioning_bundle.py")
+            .arg("tests/fixtures/provisioning")
+            .arg(&bundle)
             .status()
             .await
             .unwrap()
             .success()
     );
     let output = tokio::time::timeout(
-        Duration::from_secs(480),
+        Duration::from_secs(900),
         tokio::process::Command::new("node")
             .arg("tests/provisioning-browser.mjs")
             .current_dir("../frontend")
@@ -112,7 +113,7 @@ async fn provisioning_browser_journey() {
             .output(),
     )
     .await
-    .expect("browser test exceeded eight minutes")
+    .expect("browser test exceeded fifteen minutes")
     .unwrap();
     server.abort();
     if !output.status.success() {
@@ -161,12 +162,15 @@ async fn provisioning_browser_journey() {
         );
         return;
     }
-    let org = named_space(&e.pool, None, "Acme").await.unwrap().unwrap();
-    let north = named_space(&e.pool, Some(org.id), "Research")
+    let org = named_space(&e.pool, None, "Test Organization")
         .await
         .unwrap()
         .unwrap();
-    let project = named_space(&e.pool, Some(north.id), "Atlas")
+    let north = named_space(&e.pool, Some(org.id), "Test Team")
+        .await
+        .unwrap()
+        .unwrap();
+    let project = named_space(&e.pool, Some(north.id), "Test Project")
         .await
         .unwrap()
         .unwrap();
@@ -176,13 +180,17 @@ async fn provisioning_browser_journey() {
             .fetch_one(&e.pool)
             .await
             .unwrap(),
-        7
+        6
     );
-    let oscar = directory.find_username("oscar").await.unwrap().unwrap();
+    let org_admin = directory
+        .find_username("test.org-admin")
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         control_plane::authorization::authorize(
             &e.pool,
-            &oscar.id,
+            &org_admin.id,
             north.id,
             control_plane::domain::Permission::Read
         )

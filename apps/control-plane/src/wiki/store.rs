@@ -297,6 +297,7 @@ impl Access {
     ) -> Result<Uuid> {
         insert_page(
             &mut self.tx,
+            Uuid::new_v4(),
             self.space.id,
             &self.person,
             title,
@@ -310,6 +311,46 @@ impl Access {
 
     pub async fn create(&mut self, body: CreateWikiPageRequest) -> Result<WikiPageDetail> {
         create_page(&mut self.tx, self.index, self.space.id, &self.person, body).await
+    }
+
+    /// The caller holds the ordinary Wiki writer lock. All revisions and search
+    /// projections commit together; a conflict leaves no imported pages behind.
+    pub async fn import_pages(
+        &mut self,
+        pages: Vec<(Uuid, CreateWikiPageRequest)>,
+    ) -> Result<String> {
+        let root = pages
+            .first()
+            .ok_or_else(|| invalid("An import needs a root page."))?
+            .0;
+        for (id, body) in &pages {
+            let name = title(&body.title)?;
+            placement(&mut self.tx, self.space.id, None, body.parent_page_id).await?;
+            self.free_name(body.parent_page_id, &name).await?;
+            insert_page(
+                &mut self.tx,
+                *id,
+                self.space.id,
+                &self.person,
+                &name,
+                body.parent_page_id,
+                body.position,
+                "page",
+                None,
+            )
+            .await?;
+        }
+        for (id, body) in pages {
+            self.write(
+                id,
+                UpdateWikiContentRequest {
+                    content_md: body.content_md,
+                    base_revision_id: None,
+                },
+            )
+            .await?;
+        }
+        Ok(root.simple().to_string())
     }
 
     pub async fn write_rules(&mut self, body: UpdateWikiContentRequest) -> Result<WikiPageDetail> {
@@ -833,6 +874,7 @@ impl Access {
 #[allow(clippy::too_many_arguments)]
 async fn insert_page(
     conn: &mut PgConnection,
+    id: Uuid,
     space: Uuid,
     person: &str,
     title: &str,
@@ -841,7 +883,6 @@ async fn insert_page(
     kind: &str,
     current: Option<Uuid>,
 ) -> Result<Uuid> {
-    let id = Uuid::new_v4();
     let slug = if kind == "rules" {
         RULES.into()
     } else {
@@ -918,6 +959,7 @@ async fn create_page(
     placement(conn, space, None, body.parent_page_id).await?;
     let id = insert_page(
         conn,
+        Uuid::new_v4(),
         space,
         person,
         &title,

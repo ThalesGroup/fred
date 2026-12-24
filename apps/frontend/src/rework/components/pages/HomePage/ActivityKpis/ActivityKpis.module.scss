@@ -20,18 +20,6 @@
   gap: var(--spacing-s);
 }
 
-.head {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-  color: var(--on-surface);
-}
-
-.title {
-  margin: 0;
-  font: var(--font-title-medium-emphasized);
-}
-
 .grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

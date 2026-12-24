@@ -1,0 +1,16 @@
+[
+  {
+    "space": "acme",
+    "pack": "../../skill-packs/en",
+    "skills": [
+      "analyze-data",
+      "compare-options",
+      "graph",
+      "grill-me",
+      "grounded-research",
+      "handoff",
+      "meeting-minutes",
+      "summarize-document"
+    ]
+  }
+]

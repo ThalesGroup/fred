@@ -1639,6 +1639,8 @@
     "renderError": "The diagram could not be rendered."
   },
   "common": {
+    "about": "About: {{subject}}",
+    "gotIt": "Got it",
     "cancel": "Cancel",
     "close": "Close",
     "copied": "Copied",
@@ -2117,6 +2119,10 @@
       "saveFailed": "Unable to save the settings. Check your access and try again."
     },
     "teamAnalytics": {
+      "help": {
+        "scope": "Understanding this space's figures",
+        "period": "Period and included days"
+      },
       "unavailableValue": "Unavailable",
       "export": "Export this tab (Excel)",
       "exportSheet": "Aggregates",
@@ -2156,13 +2162,13 @@
       "consumption": "Consumption",
       "usage": "Observed usage",
       "agents": "Agents and skills",
-      "teamScope": "Team and its projects, including retired or deleted projects. Aggregates cover actions in these spaces, including former members’ actions. They do not grant conversation access.",
-      "projectScope": "This project only, excluding sibling projects and its parent team. Aggregates do not grant conversation access.",
-      "period": "From {{since}} inclusive to {{until}} exclusive. UTC days and series. Maximum: 366 days.",
+      "teamScope": "The team's figures combine its activity and that of its projects, including retired or deleted projects and former members' activity. Access to these figures does not grant access to conversation content.",
+      "projectScope": "These figures cover only this project. They exclude other projects and the team it belongs to. Access to these figures does not grant access to conversation content.",
+      "period": "The period starts on {{since}} (inclusive) and ends on {{until}} (exclusive), in Coordinated Universal Time (UTC). Chart days and filters also use this time zone. The maximum duration is 366 days.",
       "denied": "Analytics access denied or space inaccessible. A direct Owner or Analyst role is required.",
       "unavailable": "Analytics are unavailable. No figures can be presented for this read.",
       "tooLarge": "Unsupported period or volume. Shorten the period (maximum 366 days) and retry.",
-      "observed": "Observed native runtime activity only; external pods without native recording are not covered. Collection may be incomplete. Comparisons use the preceding period of equal duration.",
+      "observed": "The Observed usage and Agents and skills tabs show activity recorded by Fred. Activity from agents run by an external service is included only when Fred records it. These figures may therefore be incomplete. Comparisons use the immediately preceding period of the same duration.",
       "completed_turns": "Observed completed turns",
       "completed_turnsHint": "Each completion event counts once, including errors. HITL resumes may count another turn. Generated titles are not turns.",
       "agents_used": "Agents used",
@@ -2178,7 +2184,7 @@
       "energy_kwh": "Estimated energy (kWh)",
       "exclude_weekends": "Exclude weekends (UTC)",
       "exclude_holidays": "Exclude French national holidays (UTC)",
-      "calendarHint": "French national calendar: 11 public holidays, excluding local additions. The same exclusions apply to period measures, comparisons and exports; current stocks remain independent.",
+      "calendarHint": "The filters exclude Saturdays and Sundays, or the 11 French national public holidays, without local holidays. They apply to team or project figures, their comparisons and exports. They do not change current-state indicators, such as the number of enabled agents, or the personal consumption section.",
       "measure": "Measure",
       "currentValue": "Selected period / current stock",
       "previousValue": "Previous period",
@@ -2284,7 +2290,7 @@
       "capability_rankingHint": "Terminal tool calls by capability, excluding human approval waits.",
       "skills_totalTitle": "All successful skill loads",
       "skills_totalHint": "Includes private and out-of-scope skills without disclosing their names.",
-      "retainedScope": "Distinct users/agents and conversation frequency/depth use retained conversations. Collective totals also include purged activity."
+      "retainedScope": "Distinct user and agent counts, usage frequency and exchanges per conversation are calculated from conversations that are still retained. Team or project activity totals also include contributions kept as counters after conversations are deleted."
     },
     "weaverPrompts": {
       "retry": "Retry",
@@ -4528,7 +4534,7 @@
       "yourTeams": "Your teams",
       "sort": {
         "aria": "Sort teams",
-        "recent": "Recently viewed",
+        "recent": "Recently visited",
         "alpha": "Alphabetical"
       },
       "pageTitle": "Home",
@@ -4704,6 +4710,12 @@
         "deleteAllMessage": "They will be permanently deleted, with their messages. To keep some of them, use “See all”.",
         "deleteAllConfirm": "Delete",
         "deleteAllCancel": "Cancel"
+      },
+      "spaces": {
+        "choose": "Choose a space",
+        "switch": "Switch workspace: {{name}}",
+        "empty": "No accessible spaces in this organization.",
+        "discover": "Discover"
       }
     },
     "mainNav": {
@@ -4766,11 +4778,10 @@
         "page": "Page {{page}}"
       },
       "workspaceTitle": "Files",
-      "pageTitle": "Team documents",
-      "pageSubtitle": "Manage local documents, manually added to the team",
+      "pageTitle": "Documents",
       "storageQuota": "Storage",
       "roots": {
-        "resources": "Team corpus",
+        "resources": "Documents",
         "indexed": "indexed corpus",
         "private": "private · in {{team}}",
         "privatePersonal": "private · personal",
@@ -4790,7 +4801,7 @@
       },
       "menu": {
         "addFile": "Add a file",
-        "newFolder": "New folder"
+        "newFolder": "Create folder"
       },
       "columns": {
         "name": "Name",
@@ -4819,7 +4830,7 @@
         "includeInSearch": "Include in search",
         "manageLabels": "Manage labels",
         "more": "More actions",
-        "newFolder": "New folder",
+        "newFolder": "Create folder",
         "newSubfolder": "New subfolder in \"{{name}}\"",
         "preview": "Preview",
         "email": {
@@ -4882,7 +4893,9 @@
       "empty": {
         "agentFiles": "This agent hasn't created any files for you yet. Files it generates for you will appear here.",
         "agents": "No agent files yet. Files your agents create for you will appear here, grouped by agent.",
-        "createLibrary": "Create a library (folder) to start adding documents.",
+        "documents": "No documents in this space.",
+        "search": "No documents or folders match the search.",
+        "createLibrary": "Create a folder to add documents.",
         "folder": "This folder is empty.",
         "loadError": "Could not load this folder. Use Refresh to try again."
       },
@@ -5021,8 +5034,6 @@
         "relaunchStarted_one": "Ingestion relaunched",
         "relaunchStarted_other": "Ingestion relaunched for {{count}} documents"
       },
-      "pageTitlePersonal": "Your personal documents",
-      "pageSubtitlePersonal": "Manage your local documents, manually added to your personal space.",
       "relaunchProfileHelp": "Choose a profile for documents whose original ingestion profile is unknown. Other documents keep their original profile.",
       "relaunchProfileLabel": "Ingestion profile",
       "managerCreate": {
@@ -5773,7 +5784,7 @@
         "create": "Create {{agentsNicknameSingular}}",
         "firstCreate": "Create",
         "loading": "Loading {{agentsNicknamePlural}}...",
-        "noAgent": "Create your first team {{agentsNicknameSingular}} to get started.",
+        "noAgent": "No {{agentsNicknameSingular}} available in this space.",
         "noAgentProject": "Create an agent for this project or add one of the team's agents.",
         "addTeamAgent": "Add a team agent",
         "addMenu": "More ways to add",
@@ -5814,6 +5825,7 @@
         "title": "Agents",
         "titlePersonal": "Your personal agents",
         "subtitle": "The {{agentsNicknamePlural}} available to the team.",
+        "subtitleOrganization": "The {{agentsNicknamePlural}} available in the organization.",
         "subtitleProject": "The {{agentsNicknamePlural}} available in the project.",
         "subtitlePersonal": "Your {{agentsNicknamePlural}}, for your own use.",
         "searchPlaceholder": "Name, description...",
@@ -5965,7 +5977,6 @@
           },
           "capabilitiesHeading": "Recommended capabilities",
           "noCapabilities": "No capability recommended: the agent will answer from its instructions alone.",
-          "selectHint": "Select the assistant's proposals you want to apply.",
           "applyHint": "Apply fills in only the ticked items; ticked capabilities replace the current selection. Nothing is saved until you save the agent.",
           "overwrite": {
             "title": "Replace what is already filled in?",
@@ -6067,7 +6078,7 @@
         "loading": "Loading prompts...",
         "modalCreate": "New prompt",
         "modalEdit": "Edit prompt",
-        "noPrompt": "Create your first prompt to get started.",
+        "noPrompt": "No prompts available in this space.",
         "searchPlaceholder": "Search prompts...",
         "toasts": {
           "created": "Prompt created",
@@ -6082,7 +6093,7 @@
           "confirm": "Delete"
         },
         "missingTeam": "Missing team id in route.",
-        "title": "Space prompts",
+        "title": "Prompts",
         "view": {
           "closeAria": "Close",
           "copiedToast": "Copied to clipboard",
@@ -6221,19 +6232,19 @@
       "unknownAuthor": "an administrator",
       "home": {
         "title": "Home page",
-        "layoutLabel": "Home page offered to users",
+        "layoutLabel": "Additional Home content",
         "layouts": {
-          "classic": "Simple home",
-          "advanced": "Advanced home"
+          "classic": "Without Discover",
+          "advanced": "With Discover"
         },
         "layoutHints": {
-          "classic": "Welcome message, search and suggested agents.",
-          "advanced": "Adds the \"Featured\" banner and a question field sent to the agent of your choice."
+          "classic": "Home shows accessible spaces.",
+          "advanced": "Adds the Discover entry with featured agents and the question field."
         },
         "featuredLabel": "Featured agents",
         "featuredHint": "Agents you can access in this organization’s teams and projects, in display order. {{max}} at most. Each user only sees agents they can use.",
         "askLabel": "Question field agent",
-        "askHint": "Receives the questions asked from the advanced home. With no agent, the field is hidden.",
+        "askHint": "Receives questions asked in Discover. Without an agent, the field is hidden.",
         "askNone": "None (field hidden)",
         "empty": "No featured agent.",
         "unavailable": "Hidden",
@@ -6259,7 +6270,7 @@
         "saved": "Home page saved",
         "saveFailed": "The home page was not saved",
         "loadFailed": "Could not load the home page settings. Reload the page.",
-        "subtitle": "Choose this organization’s home page and featured agents. Existing agent access rights remain unchanged.",
+        "subtitle": "Home stays focused on spaces. Configure the additional content offered in this organization; agent access rights remain unchanged.",
         "unavailableHint": "Unavailable: agent disabled, withdrawn, being prepared or no longer accessible.",
         "unsaved": "Unsaved changes",
         "showTrends": "Show trends",
@@ -6378,11 +6389,22 @@
       "title": "Wiki",
       "resizeRail": "Resize the page list",
       "newPage": "New page",
-      "missingTeam": "Missing team id in route.",
+      "import": {
+        "title": "Import pages",
+        "description": "Select a ZIP file containing Wiki pages. You can review how they will be organized before adding them to this Wiki.",
+        "choose": "Choose a ZIP file",
+        "confirm": "Import pages",
+        "loading": "Preparing pages",
+        "tooLarge": "This file exceeds the maximum size of 4 MiB.",
+        "preview": "{{name}} · {{count}} pages to add:",
+        "conflict": "A page with this title already exists in the Wiki. No pages were added. Choose a different title for the page you are importing, then try again.",
+        "checkAfterFailure": "If the connection was interrupted, refresh the Wiki to check whether the import completed before trying again."
+      },
+      "missingTeam": "Missing space id in route.",
       "notFound": "This page does not exist.",
       "empty": {
-        "editor": "Your team's wiki is empty. Create the first page to start writing down what the team knows.",
-        "member": "Your team's wiki is empty. An editor can create the first page."
+        "editor": "This Wiki is empty. Create a page or import pages to start sharing knowledge.",
+        "member": "This Wiki is empty. An editor can create or import pages."
       },
       "tree": {
         "ariaLabel": "Wiki pages",
@@ -7185,6 +7207,7 @@
       "failed": "The import did not complete successfully.",
       "unsupported": "This bundle format is not yet supported.",
       "networkError": "The result could not be received.",
+      "rejected": "Nothing was written. Correct the cause, then import the bundle again.",
       "replay": "Some changes may already be applied. Correct the cause, then explicitly import the same bundle again.",
       "completed": "Import completed",
       "additive": "Re-importing preserves existing identities, spaces, roles and skills, and adds the declarations in the bundle. Existing passwords and skills already present remain unchanged.",
@@ -7428,7 +7451,6 @@
       "ceiling": "Models require organization permission. Reasoning is available on compatible models. Team restrictions also apply to its projects. These settings grant no access to spaces or their contents.",
       "effects": "A disabled model cannot be used on subsequent turns. Agent recommendations are retained and must be corrected; chat may drop an old choice with a notification. Already admitted turns may finish.",
       "noDefault": "No default model",
-      "currentDefault": "Effective default model: {{model}}",
       "defaultUnavailable": "The default model is unavailable or forbidden. Choose another default or restore its permission.",
       "followParent": "Follow the parent default",
       "empty": "No models permitted by the organization. Contact its owner.",
@@ -7448,23 +7470,25 @@
     },
     "toolGovernance": {
       "title": "Tools and applications",
-      "ceiling": "Organization and team permissions are ceilings. A local restriction grants no access to another space.",
-      "restrict": "Restrict offers in this space",
-      "inherit": "Without a local restriction, this space follows its parent permissions.",
-      "denyAll": "Allow no offers in this space",
-      "offer": "Offer",
-      "parent": "Parent ceiling",
-      "local": "Local choice",
-      "effective": "Effective decision",
+      "followParent": "Follow parent permissions",
+      "allowLabel": "Allow {{name}}",
+      "empty": "No tools or applications are available in this space.",
+      "unavailable": "Unavailable",
+      "loadFailed": "Unable to load tools and applications. Reload this page to try again.",
+      "inheritFailed": "Not all parent permissions could be restored. Review the list and try again.",
+      "help": {
+        "title": "Tool and application permissions",
+        "organization": "The tools and applications catalogue is managed in the organization's administration area. In the organization's settings, a person with the Owner role chooses which tools and applications are allowed for the organization, its teams and their projects.",
+        "spaces": "A team's owner can restrict the permissions granted by the organization. A project's owner can restrict those granted by its team. Neither can allow a tool or application forbidden at the level above.",
+        "inheritance": "Restrictions are saved for the team or project, not for the person changing them. Follow parent permissions lets the owner remove that space's restrictions. The team then follows the organization's permissions; the project follows its team's permissions, including future changes.",
+        "effects": "Changes apply to subsequent uses. Agents that depend on a disabled tool may stop working. Unavailable means a tool or application is not currently available; it does not change the saved permission.",
+        "confirm": "Got it"
+      },
+      "offer": "Tool or application",
       "allowed": "Allowed",
       "denied": "Denied",
-      "withdrawn": "Withdrawn from source",
       "conflict": "The configuration changed. Current choices were reloaded; review them before retrying.",
-      "failed": "The change was not saved.",
-      "source": {
-        "disabled": "The source is disabled.",
-        "unavailable": "The source is unavailable; saved choices are retained."
-      }
+      "failed": "The change could not be confirmed. Review the list before trying again."
     },
     "inheritedResourcesUnavailable": "Some parent libraries are unavailable.",
     "inheritedResource": "Inherited from {{space}} · Read only",
@@ -7925,12 +7949,12 @@
           "body": "{{site}} is your AI assistant platform. Each agent is specialized: it draws on your team's documents, uses tools (search, file reading, document generation...) and shows how it reached its answer. In one minute, let's see where to find your teams, your agents and help."
         },
         "panel": {
-          "title": "Your teams and their content",
-          "body": "Everything is organized by team. On the home page, this panel lists your teams and your personal space. Open a team to reach its agents, shared prompts, knowledge bases and wiki, plus its members and settings if you administer it."
+          "title": "Work in a space",
+          "body": "The open space is identified at the top of the navigation panel. Click its name to switch spaces. The five entries open its agents, skills, prompts, documents and wiki. Knowledge bases and applications appear when at least one item is accessible. Authorized space managers can create the first knowledge base from settings."
         },
         "home": {
-          "title": "Home",
-          "body": "Your starting point: the agents you used recently and a search to quickly find an agent or a team."
+          "title": "Switch spaces",
+          "body": "This picker lists the accessible spaces in the selected organization. Search for a space by name, then select it. On entry, Fred resumes the last accessible space; without visit history, it offers a choice of spaces."
         },
         "marketplace": {
           "title": "Marketplace",
@@ -7942,7 +7966,7 @@
         },
         "profile": {
           "title": "Your profile",
-          "body": "Open your profile for settings (language, theme, picture), news and the platform guide. Next, open an agent from the home page or a team to explore conversations."
+          "body": "Open your profile for your activity, settings (language, theme, picture), news and the platform guide. Next, open an agent in a space to explore conversations."
         },
         "label": "Discover the platform",
         "summary": "Teams, home, marketplace and help: find your way in one minute."
@@ -8079,12 +8103,12 @@
           "body": "See who is in the team and each person's role. Admins invite members and set the team policy there."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openTeam": {
           "title": "Open a team",
-          "body": "Click one of your teams to enter it."
+          "body": "Use the selector at the top left and choose a team."
         },
         "conversationSearch": {
           "title": "Search conversations",
@@ -8115,12 +8139,12 @@
           "body": "Your token usage per agent and per model, with its footprint and estimated cost, plus the skills you use."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space to enter it."
+          "body": "Use the selector at the top left and choose My personal space."
         }
       },
       "create-agent": {
@@ -8161,12 +8185,12 @@
           "body": "Turn on only what the agent needs: Attachments to read the conversation's files, Space documents to search its documents... A greyed-out capability is not enabled for your space. Can't find a capability? \"Advanced\" lists them all. Then click Next or open the Commitments tab."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: a space just for you, ideal to try things. You will land on your agents."
+          "body": "In the selector at the top left, choose My personal space: a space just for you, ideal to try things. You will land on your agents."
         },
         "openPage": {
           "title": "Your agents",
@@ -8213,12 +8237,12 @@
           "body": "A prompt is a ready-made request you save to reuse: \"Proofread this text\", \"Summarize in 5 points\"... With a command, you start it by typing / or $ in a conversation. A skill is a procedure the platform gives some agents. Before starting, make sure you can open a conversation from your personal space. Then create your first prompt."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: your personal prompts follow you in all your conversations."
+          "body": "In the selector at the top left, choose My personal space: your personal prompts follow you in all your conversations."
         },
         "openPage": {
           "title": "Your prompts",
@@ -8326,12 +8350,12 @@
           }
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: your wiki is there."
+          "body": "In the selector at the top left, choose My personal space: your wiki is there."
         },
         "openPage": {
           "title": "Open the wiki",
@@ -8354,12 +8378,12 @@
           "body": "The discovery log of an imaginary research station (a vaccine, a comet, a new mineral...). Everything in it is invented: the agent can only answer by searching the document. Download it: you will upload it in a moment."
         },
         "goHome": {
-          "title": "Head home",
-          "body": "Use the parent-space links at the top of the panel to return to your organization. Its home panel contains your personal space and teams."
+          "title": "Choose a space",
+          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Click Personal space: your documents stay private there."
+          "body": "In the selector at the top left, choose My personal space: your documents stay private there."
         },
         "openPage": {
           "title": "Your documents",
@@ -8474,7 +8498,7 @@
         },
         "sources": {
           "title": "The sources",
-          "body": "Each card is a passage of the document the answer relies on. After the tour, click a card to read the exact passage and check the answer."
+          "body": "Each card identifies a consulted document or a retrieved passage. After the tour, click a card to open the document and inspect any available excerpt."
         },
         "trace": {
           "title": "The agent's search",

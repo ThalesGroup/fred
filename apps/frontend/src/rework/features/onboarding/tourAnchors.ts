@@ -17,6 +17,7 @@
 export const TOUR_ANCHORS = {
   navPanel: "nav-panel",
   navHome: "nav-home",
+  spaceMenu: "space-menu",
   navMarketplace: "nav-marketplace",
   navHelp: "nav-help",
   profileMenu: "profile-menu",
@@ -41,7 +42,6 @@ export const TOUR_ANCHORS = {
   chatSelectedPrompt: "chat-selected-prompt",
   chatPromptPreview: "chat-prompt-preview",
   chatSkills: "chat-skills",
-  homeTeamList: "home-team-list",
   teamHeader: "team-header",
   personalHeader: "personal-header",
   navAgents: "nav-agents",
@@ -60,7 +60,6 @@ export const TOUR_ANCHORS = {
   wikiTree: "wiki-tree",
   wikiNewPage: "wiki-new-page",
   wikiRules: "wiki-rules",
-  personalSpaceEntry: "personal-space-entry",
   agentFormBody: "agent-form-body",
   agentModal: "agent-modal",
   agentGeneral: "agent-general",

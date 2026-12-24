@@ -1,5 +1,6 @@
 CODE_QUALITY_DIRS := libs/fred-pod libs/fred-core libs/fred-knowledge libs/fred-sdk libs/fred-runtime libs/capabilities/fred-capability-agent-delegation libs/capabilities/fred-capability-business-process libs/capabilities/fred-capability-writable-document libs/capabilities/fred-capability-word-template libs/capabilities/fred-capability-ppt-filler libs/capabilities/fred-capability-html-artifact libs/capabilities/fred-capability-spreadsheet libs/capabilities/fred-capability-technical-diagram libs/capabilities/fred-capability-team-wiki libs/capabilities/fred-capability-memory libs/capabilities/fred-capability-documents libs/capabilities/fred-capability-document-access libs/capabilities/fred-capability-web-research libs/frontend apps/fred-agents apps/control-plane apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
 TEST_DIRS := libs/fred-wiki libs/fred-business-process libs/fred-pod libs/fred-core libs/fred-knowledge libs/fred-sdk libs/fred-runtime libs/capabilities/fred-capability-agent-delegation libs/capabilities/fred-capability-business-process libs/capabilities/fred-capability-writable-document libs/capabilities/fred-capability-word-template libs/capabilities/fred-capability-ppt-filler libs/capabilities/fred-capability-html-artifact libs/capabilities/fred-capability-spreadsheet libs/capabilities/fred-capability-technical-diagram libs/capabilities/fred-capability-team-wiki libs/capabilities/fred-capability-memory libs/capabilities/fred-capability-documents libs/capabilities/fred-capability-document-access libs/capabilities/fred-capability-web-research libs/frontend apps/fred-agents apps/control-plane apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
+TEST_DIRS += libs/fred-rust-sdk apps/monitor
 DOCKER_BUILD_DIRS := apps/fred-agents apps/knowledge-flow-backend apps/knowledge-flow-worker apps/control-plane apps/frontend
 RUN_DIRS := apps/control-plane apps/fred-agents apps/knowledge-flow-backend apps/knowledge-flow-worker apps/frontend
 ENV_APPS := apps/control-plane apps/fred-agents apps/knowledge-flow-backend apps/knowledge-flow-worker
@@ -9,7 +10,7 @@ ENV_APPS := apps/control-plane apps/fred-agents apps/knowledge-flow-backend apps
 ##@ Provisioning
 
 .PHONY: bundle-demo
-bundle-demo: ## Generate the Acme/Globex demo bundle offline, without importing it
+bundle-demo: ## Generate the Acme demo bundle offline, without importing it
 	$(MAKE) -C apps/control-plane bundle-demo
 
 .PHONY: bundle-migration
@@ -57,8 +58,8 @@ clean: ## Clean all submodules
 
 ##@ Tests
 
-.PHONY: test
-test: k3d-tests pod-chart-tests libs-version-tests publish-libs-tests ## Run non-integration test suites in all submodules and print coverage summary
+.PHONY: test-unit
+test-unit: k3d-tests pod-chart-tests libs-version-tests publish-libs-tests migration-tests ## Run all unit suites without deployed services or demo data
 	@set -e; \
 	for dir in $(TEST_DIRS); do \
 		echo "************ Running tests in $$dir ************"; \
@@ -78,6 +79,37 @@ test: k3d-tests pod-chart-tests libs-version-tests publish-libs-tests ## Run non
 		fi; \
 	done
 	@echo "  ───────────────────────────────────────────────────────────────"
+
+# Each suite owns its local dependencies and synthetic data. Tests that require
+# an operator-supplied database, deployment or account are deliberately separate.
+# Keep the steps sequential, including with make -j, and report every failure.
+.PHONY: test-integration-standalone
+test-integration-standalone: export ENV_FILE := /dev/null
+test-integration-standalone: ## Run all self-contained integration suites; no factory or demo import
+	@failed_suites=""; \
+	trap 'exit 130' INT; trap 'exit 143' TERM; \
+	run_suite() { \
+		suite_name="$$1"; shift; \
+		printf '\n>>> %s\n' "$$suite_name"; \
+		if "$$@"; then printf '\nPASS: %s\n' "$$suite_name"; \
+		else suite_status=$$?; \
+			case $$suite_status in 130|143) exit $$suite_status ;; esac; \
+			printf '\nFAIL: %s (exit %s)\n' "$$suite_name" "$$suite_status"; \
+			failed_suites="$$failed_suites $$suite_name"; \
+		fi; \
+	}; \
+	run_suite control-plane $(MAKE) -C apps/control-plane test-integration CONTROL_PLANE_IT_PROCESSING=1; \
+	run_suite control-plane-temporal $(MAKE) -C apps/control-plane test-lifecycle-temporal; \
+	for dir in libs/fred-core libs/fred-runtime apps/knowledge-flow-worker; do \
+		run_suite "$$dir" env -u VIRTUAL_ENV $(MAKE) -C "$$dir" test-integration-standalone; \
+	done; \
+	run_suite knowledge-flow-contracts $(MAKE) test-knowledge-flow-contracts; \
+	run_suite frontend-journeys $(MAKE) -C apps/frontend test-integration-standalone; \
+	run_suite frontend-packages $(MAKE) -C libs/frontend test-integration-standalone; \
+	if [ -n "$$failed_suites" ]; then \
+		printf '\nFailed suites:%s\n' "$$failed_suites"; exit 1; \
+	fi; \
+	printf '\nAll standalone suites completed successfully. Check individual reports for skipped tests.\n'
 
 ##@ Setup
 

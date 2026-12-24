@@ -22,6 +22,7 @@ export default function WorkingOrganizationRoute({
   const catalogue = pathname.startsWith("/marketplace/") ? new URLSearchParams(search).get("catalogue") : null;
   // Admin pages follow their own administered organization; trace pages read the working one.
   const scoped =
+    pathname === "/" ||
     /^\/(home|team|marketplace)(\/|$)/.test(pathname) ||
     /^\/admin\/(conversation-traces|observers)(\/|$)/.test(pathname);
   if (!scoped) return children;

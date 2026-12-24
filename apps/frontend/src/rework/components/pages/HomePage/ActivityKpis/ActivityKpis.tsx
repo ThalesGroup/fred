@@ -14,7 +14,6 @@
 
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { useTranslation } from "react-i18next";
-import Icon from "@shared/atoms/Icon/Icon.tsx";
 import type { AnalyticsResponse } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import type { HomePeriod } from "../HomePage";
 import styles from "./ActivityKpis.module.scss";
@@ -48,10 +47,6 @@ export default function ActivityKpis({
   ];
   return (
     <section className={styles.section} aria-label={t("rework.home.activity.title")}>
-      <div className={styles.head}>
-        <Icon category="outlined" type="show_chart" />
-        <h2 className={styles.title}>{t("rework.home.activity.title")}</h2>
-      </div>
       <div className={styles.grid}>
         {kpis.map(({ key, measure, data, status }) => {
           const raw = status ? undefined : data?.current?.rows[0]?.values[measure];

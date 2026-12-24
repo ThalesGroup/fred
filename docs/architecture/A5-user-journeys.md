@@ -84,7 +84,7 @@ prompts retain their [own evidence map](A2-manager-contracts.md#prompt-implement
 | 2. Accept terms | The person reads the displayed CGU and accepts the current version. | Fred continues admission. If terms cannot load, the protected journey remains closed. | `terms_acceptance` records this subject, version and acceptance time. No space or role is created. |
 | 3. Bootstrap | On an unclaimed platform, that person supplies the deployment bootstrap token. | The first platform admin reaches Organizations. A wrong token does not grant ownership. | `platform_bootstrap` records the claimant and completion; the actual platform-admin role is in PostgreSQL. |
 | 4. Provision | The platform admin imports a provisioning ZIP defining accounts, an organization, teams and their explicit roles. | The report shows acknowledged creations and grants, or the failed phase. | Account identities, `space` rows and permission roles/placement. Import does not accept terms for anyone. |
-| 5. Change account | The platform admin signs out. A provisioned business user signs in and accepts their own CGU. | Home displays that person's accessible spaces. The organization name appears in Profile. | No automatic team, folder or personal space is created by login. |
+| 5. Change account | The platform admin signs out. A provisioned business user signs in and accepts their own CGU. | Default login resumes an accessible space or opens Home; the header lists that person's accessible spaces. The organization name appears in Profile. | No automatic team, folder or personal space is created by login. |
 | 6. Choose a space | The user selects an accessible team, or opens their entitled personal space. | The existing space navigation opens. | Personal-space creation, when requested and allowed, creates a `space` row and its roles. Reopening reuses it. |
 | 7. Open Resources | The user opens Resources in that space. | The current directory lists its folders/documents, with loading, empty and error states. | Browsing creates nothing. |
 | 8. Create a folder | A user with write permission enters a folder name and confirms. | The dialog closes after success and the directory refreshes. | One `folder` row, in the selected space and optional parent folder. No object, vector or document-processing job is created. |
@@ -163,7 +163,7 @@ can leave remote effects already completed; it does not promise rollback. Correc
 the reported cause before replaying. Replay preserves committed space identities
 and does not remove grants absent from the bundle.
 
-## Carl opens his personal space
+## Marta opens her personal space
 
 Any member of an active organization, team or project can open Personal space;
 every space role implies that membership, organization admin included, while a
@@ -175,14 +175,30 @@ agent turn; the existing policy for already admitted turns is unchanged.
 
 The personal space belongs to the organization for governance but inherits no
 organization or team content rights. Opening it does not repair revoked roles.
-The existing space sidebar provides Resources. A business user may instead choose
-an ordinary team on Home if their roles allow it.
+The sidebar identifies the current space above its five primary resources. Its
+header contains a compact dropdown with Home first, then spaces with each project's accessible
+parent name. Each row has an icon and a name on one line; space kinds have no
+text subtitle. It has no search, sorting or creation controls. Home and personal
+activity display Home in this selector; other global views retain it in the same
+location without pretending that a space is open. The default login return resumes the last accessible
+space in the working organization, or opens Home when there is no eligible history.
+The Home link stays above Marketplace at the bottom of the sidebar on every page.
+Opening it explicitly shows the existing summary and never resumes a space.
+Direct links are preserved. Opening the selector or Home never creates a personal
+space; its first opening remains an explicit action.
+Personal activity is reached through the profile; discovery and trends belong to
+the marketplace. Resource navigation keeps its order across space kinds.
+Resource page titles do not repeat the space name already shown in navigation.
 
-## Bob opens Resources
+## Elena opens Documents
 
-Resources displays the selected space's current directory. The breadcrumb identifies
+Documents displays the selected space's current directory. The breadcrumb identifies
 the destination; opening a folder changes that destination. The existing creation
 controls open the folder-name dialog, at the root or inside the current folder.
+Agents, Documents and Prompts share `PageHeader`, `SearchInput` and
+`PageEmptyState` across organization, team, project and personal spaces. Creation
+actions follow existing write permissions; an empty directory and an unsuccessful
+search remain distinct from a loading or authorization failure.
 
 | Rule | Observable behavior |
 | --- | --- |
