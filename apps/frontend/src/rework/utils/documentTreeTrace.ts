@@ -25,7 +25,6 @@ export interface TreeDocument {
   language?: string;
   pageCount?: number;
   rowCount?: number;
-  labels: string[];
   source?: string;
 }
 
@@ -81,9 +80,6 @@ function documentRecord(value: unknown): TreeDocument | null {
     language: optionalText(value.language),
     pageCount: count(value.page_count),
     rowCount: count(value.row_count),
-    labels: Array.isArray(value.labels)
-      ? value.labels.filter((label): label is string => typeof label === "string")
-      : [],
     source: optionalText(value.source),
   };
 }
@@ -183,7 +179,6 @@ export function parseDocumentTreeTrace(text: string): DocumentTreeTrace | null {
           created: null,
           modified: null,
           legacyUploaded: legacy[3],
-          labels: [],
         };
       }
     }

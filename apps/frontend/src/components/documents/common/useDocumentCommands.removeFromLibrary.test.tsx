@@ -55,7 +55,6 @@ vi.mock("../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi", () => ({
   useRenameDocumentKnowledgeFlowV1DocumentMetadataDocumentUidNamePutMutation: () => [vi.fn()],
   useSearchDocumentMetadataKnowledgeFlowV1DocumentsMetadataSearchPostMutation: () => [vi.fn()],
   useUpdateDocumentMetadataRetrievableKnowledgeFlowV1DocumentMetadataDocumentUidPutMutation: () => [vi.fn()],
-  useMutateDocumentLabelsMutation: () => [vi.fn()],
 }));
 
 import { useDocumentCommands } from "./useDocumentCommands";

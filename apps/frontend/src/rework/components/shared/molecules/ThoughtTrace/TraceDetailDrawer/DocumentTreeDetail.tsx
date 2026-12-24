@@ -92,18 +92,6 @@ export function DocumentTreeDetail({ data }: { data: DocumentTreeTrace }) {
                     <dd>{value}</dd>
                   </div>
                 ))}
-                {document.labels.length > 0 && (
-                  <div className={styles.field}>
-                    <dt>{label("labels")}</dt>
-                    <dd className={styles.labels}>
-                      {document.labels.map((value, index) => (
-                        <span className={styles.label} key={index}>
-                          {value}
-                        </span>
-                      ))}
-                    </dd>
-                  </div>
-                )}
               </dl>
             </div>
           }

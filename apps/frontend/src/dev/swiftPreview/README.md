@@ -28,7 +28,7 @@ The separate origin isolates local storage and Redux caches from the regular UI.
 | Global activity    | Pending/running/failed/succeeded tasks and acknowledgement       | Map scoped Weaver operations, then cancellation               |
 | Knowledge Bases    | One source, instance cards, configuration form                   | Actual source catalog, then save/configuration                |
 | KB documents       | Read-only fictional library                                      | Bind the instance to a Control Plane folder                   |
-| Documents          | Folder browsing, failed/ready rows, rename and labels            | Port each action independently, then ZIP/replacement/rollups  |
+| Documents          | Folder browsing, failed/ready rows, rename                       | Port each action independently, then ZIP/replacement/rollups  |
 | Diagnostics        | Original families and controls                                   | Use Platform Administration for real Weaver runs              |
 | Platform migration | Fictional counters and original import/export controls           | Define scope; import/export/reset are not simulated           |
 | Dictation          | Original composer, local microphone, constant fake transcription | Actual transcription contract; audio is never sent in preview |

@@ -36,8 +36,7 @@ export type TreeAction =
   | "download"
   | "searchable"
   | "relaunch"
-  | "delete"
-  | "labels";
+  | "delete";
 
 export interface ResourceTreeDrawerProps {
   root: TagNode;

@@ -121,18 +121,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.labels {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-2xs);
-}
-.label {
-  border-radius: var(--radius-xs);
-  background: var(--surface-container-high);
-  padding: var(--spacing-3xs) var(--spacing-xs);
-  color: var(--on-surface);
-  font: var(--font-label-small);
-}
 @media (max-width: 480px) {
   .branch {
     margin-left: var(--spacing-xs);

@@ -21,7 +21,6 @@ const documents: DocumentMetadata[] = [
     source: { source_type: "push", retrievable: true, date_added_to_kb: timestamp },
     file: { file_type: "pdf", file_size_bytes: 2048 },
     tags: { tag_ids: ["preview-library"] },
-    labels: ["Exemple"],
     processing: { stages: { raw: "done", preview: "done", vector: "done" } },
   },
   {
@@ -165,24 +164,12 @@ export function previewQuery(args: string | FetchArgs): Result {
     return data({ sizes: { "preview-library": 3072 } });
   if (read && path === "/knowledge-flow/v1/tags/stats")
     return data({ total_documents: 2, total_bytes: 3072, entries: [{ bucket: "pdf", count: 2, size_bytes: 3072 }] });
-  if (read && path === "/knowledge-flow/v1/documents/labels") return data(["Exemple", "À relire"]);
-  const documentPath = path.match(
-    /^\/knowledge-flow\/v1\/(?:document\/metadata|documents)\/(preview-(?:failed-)?document)\/(name|labels)$/,
-  );
+  const documentPath = path.match(/^\/knowledge-flow\/v1\/document\/metadata\/(preview-(?:failed-)?document)\/name$/);
   if (documentPath) {
     const document = documents.find((item) => item.identity.document_uid === documentPath[1]);
-    if (document && method === "PUT" && documentPath[2] === "name") {
+    if (document && method === "PUT") {
       document.identity.document_name = body.name;
       return data(document);
-    }
-    if (document && method === "PATCH" && documentPath[2] === "labels") {
-      document.labels = [
-        ...new Set([
-          ...(document.labels ?? []).filter((label) => !(body.remove ?? []).includes(label)),
-          ...(body.add ?? []),
-        ]),
-      ];
-      return data(document.labels);
     }
   }
   return {

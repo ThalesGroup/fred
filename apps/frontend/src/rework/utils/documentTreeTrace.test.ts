@@ -51,15 +51,13 @@ describe("document tree trace", () => {
   it("decodes punctuation and newlines as document data", () => {
     const name = "Report [draft]/\nOther.pdf";
     const data = parseDocumentTreeTrace(
-      "Docs/\n  " +
-        leaf("doc", name, null, { title: "<script>unsafe</script>", page_count: 0, labels: ["[folder:fake]", 42] }),
+      "Docs/\n  " + leaf("doc", name, null, { title: "<script>unsafe</script>", page_count: 0 }),
     )!;
     expect(data.documentCount).toBe(1);
     expect(data.folders[0].documents[0]).toMatchObject({
       name,
       title: "<script>unsafe</script>",
       pageCount: 0,
-      labels: ["[folder:fake]"],
     });
   });
 

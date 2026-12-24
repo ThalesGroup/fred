@@ -17,7 +17,6 @@ def test_processing_profile_and_stages_round_trip_in_metadata_json(profile):
         source=SourceInfo(
             source_type=SourceType.PUSH, source_tag="uploads", pull_location=None
         ),
-        labels=["DAT"],
     )
     metadata.processing.profile = IngestionProcessingProfile(profile)
     metadata.processing.mark_done(ProcessingStage.SQL_INDEXED)
@@ -30,5 +29,4 @@ def test_processing_profile_and_stages_round_trip_in_metadata_json(profile):
     assert (
         restored.processing.stages[ProcessingStage.SQL_INDEXED] is ProcessingStatus.DONE
     )
-    assert restored.labels == ["DAT"]
     assert restored == metadata

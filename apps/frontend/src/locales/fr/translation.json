@@ -4117,7 +4117,6 @@
         "rows_one": "{{count}} ligne",
         "rows_other": "{{count}} lignes",
         "source": "Source",
-        "labels": "Labels",
         "legacyUploaded": "Date d'envoi historique"
       },
       "ariaLabel": "Trace de raisonnement de l'agent",
@@ -4849,7 +4848,6 @@
         "moveDisabledWhileProcessing": "Indisponible tant que le document est en cours de traitement ou d'entrée ou de sortie de la recherche",
         "download": "Télécharger",
         "includeInSearch": "Inclure à la recherche",
-        "manageLabels": "Gérer les labels",
         "more": "Plus d'actions",
         "newFolder": "Créer un dossier",
         "newSubfolder": "Nouveau sous-dossier dans « {{name}} »",
@@ -4954,16 +4952,6 @@
         "title": "Renommer",
         "nameLabel": "Nom",
         "save": "Enregistrer"
-      },
-      "labelsModal": {
-        "title": "Gérer les labels",
-        "currentEmpty": "Aucun label pour l'instant",
-        "addPlaceholder": "Ajouter un label…",
-        "add": "Ajouter",
-        "createNew": "Créer le label",
-        "addFieldLabel": "Ajouter un label",
-        "removeAriaLabel": "Retirer le label « {{label}} »",
-        "close": "Fermer"
       },
       "loading": "Chargement des documents...",
       "preview": {
@@ -7341,7 +7329,7 @@
       "previewTitle": "Aperçu Swift — données fictives",
       "previewStart": "En local, lancez make swift-preview dans apps/frontend, puis ouvrez un aperçu.",
       "openPreview": "Ouvrir l’écran Swift (développement local)",
-      "previewDisclaimer": "Aucune donnée réelle. Audit, renommage, étiquettes et acquittement sont simulés en mémoire. Les interactions non simulées renvoient une erreur explicite. Recharger réinitialise les exemples.",
+      "previewDisclaimer": "Aucune donnée réelle. Audit, renommage et acquittement sont simulés en mémoire. Les interactions non simulées renvoient une erreur explicite. Recharger réinitialise les exemples.",
       "dictationHint": "Le micro est local ; la transcription renvoie toujours une phrase fictive, sans envoyer le son.",
       "dictatedText": "Ceci est une transcription fictive pour revisiter la dictée.",
       "choose": "Choisissez une fonctionnalité ci-dessus.",
@@ -7368,7 +7356,7 @@
         },
         "documents": {
           "title": "Actions avancées sur les documents",
-          "next": "Lots séparés : renommage, étiquettes, ZIP, remplacement à l’import, agrégats des dossiers. Navigation et imports Control Plane restent actifs hors aperçu."
+          "next": "Lots séparés : renommage, ZIP, remplacement à l’import, agrégats des dossiers. Navigation et imports Control Plane restent actifs hors aperçu."
         },
         "dictation": {
           "title": "Dictée",

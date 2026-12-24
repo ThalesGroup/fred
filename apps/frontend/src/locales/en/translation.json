@@ -4117,7 +4117,6 @@
         "rows_one": "{{count}} row",
         "rows_other": "{{count}} rows",
         "source": "Source",
-        "labels": "Labels",
         "legacyUploaded": "Historical upload date"
       },
       "ariaLabel": "Agent reasoning trace",
@@ -4849,7 +4848,6 @@
         "moveDisabledWhileProcessing": "Unavailable while the document is being processed or entering or leaving search",
         "download": "Download",
         "includeInSearch": "Include in search",
-        "manageLabels": "Manage labels",
         "more": "More actions",
         "newFolder": "Create folder",
         "newSubfolder": "New subfolder in \"{{name}}\"",
@@ -4954,16 +4952,6 @@
         "title": "Rename",
         "nameLabel": "Name",
         "save": "Save"
-      },
-      "labelsModal": {
-        "title": "Manage labels",
-        "currentEmpty": "No labels yet",
-        "addPlaceholder": "Add a label…",
-        "add": "Add",
-        "createNew": "Create label",
-        "addFieldLabel": "Add a label",
-        "removeAriaLabel": "Remove label \"{{label}}\"",
-        "close": "Close"
       },
       "loading": "Loading documents...",
       "preview": {
@@ -7341,7 +7329,7 @@
       "previewTitle": "Swift preview — fictional data",
       "previewStart": "Locally, run make swift-preview in apps/frontend, then open a preview.",
       "openPreview": "Open Swift screen (local development)",
-      "previewDisclaimer": "No real data. Audit, renaming, labels and acknowledgement use in-memory fixtures. Unmodelled interactions return an explicit error. Reload resets the examples.",
+      "previewDisclaimer": "No real data. Audit, renaming and acknowledgement use in-memory fixtures. Unmodelled interactions return an explicit error. Reload resets the examples.",
       "dictationHint": "The microphone stays local; transcription always returns a fictional sentence without sending audio.",
       "dictatedText": "This is a fictional transcription for revisiting dictation.",
       "choose": "Choose a feature above.",
@@ -7368,7 +7356,7 @@
         },
         "documents": {
           "title": "Advanced document actions",
-          "next": "Separate increments: renaming, labels, ZIP, import replacement and folder totals. Control Plane browsing and imports stay active outside preview."
+          "next": "Separate increments: renaming, ZIP, import replacement and folder totals. Control Plane browsing and imports stay active outside preview."
         },
         "dictation": {
           "title": "Dictation",

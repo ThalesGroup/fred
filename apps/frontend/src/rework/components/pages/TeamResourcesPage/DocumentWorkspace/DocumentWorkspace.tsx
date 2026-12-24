@@ -85,7 +85,6 @@ import { useTeamCapabilities } from "@hooks/useTeamCapabilities.ts";
 import { formatBytes } from "@shared/utils/formatBytes.ts";
 import { formatDateTime } from "../../../../utils/formatDateTime.ts";
 import CreateFolderModal from "../CreateFolderModal/CreateFolderModal.tsx";
-import ManageLabelsModal from "../ManageLabelsModal/ManageLabelsModal.tsx";
 import RenameModal from "../RenameModal/RenameModal.tsx";
 import { DocumentVersionsDialog } from "../DocumentVersionsDialog/DocumentVersionsDialog";
 import { FolderChoiceDialog, type FolderDestination } from "@shared/organisms/FolderChoiceDialog/FolderChoiceDialog";
@@ -453,11 +452,6 @@ function DocumentWorkspace({
   const [renameTarget, setRenameTarget] = useState<
     { kind: "folder"; node: TagNode } | { kind: "document"; doc: ResourceDocument; tagId?: string } | null
   >(null);
-  // Document whose per-stage ingestion errors are being shown (#2315).
-  // The vocabulary query itself lives inside ManageLabelsModal — it only
-  // needs to be fetched while that dialog is open, which is exactly this
-  // component's own mount lifetime (see the conditional render below).
-  const [labelsTarget, setLabelsTarget] = useState<DocumentMetadata | null>(null);
   const [copyTarget, setCopyTarget] = useState<ResourceDocument | null>(null);
   const [moveTarget, setMoveTarget] = useState<
     { kind: "folder"; folder: Folder } | { kind: "document"; document: ManagerDocument; name: string } | null
@@ -1539,22 +1533,6 @@ function DocumentWorkspace({
     if (next !== undefined) patchDocRetrievable(doc.identity.document_uid, next);
   };
 
-  // Same rationale as patchDocRetrievable above: a label add/remove never
-  // changes tag membership or counts, so patch every loaded page holding this
-  // doc instead of a list-wide refetch.
-  const patchDocLabels = (documentUid: string, labels: string[]) => {
-    setPerTag((prev) => {
-      const next: typeof prev = {};
-      for (const [tagId, page] of Object.entries(prev)) {
-        next[tagId] = {
-          ...page,
-          docs: page.docs.map((d) => (d.identity.document_uid === documentUid ? { ...d, labels } : d)),
-        };
-      }
-      return next;
-    });
-  };
-
   const bulkToggleSearchable = async () => {
     // The selection is uniform: all included or all excluded, including tables.
     await Promise.all(selectedDocs.map((doc) => toggleSearchable(doc)));
@@ -1784,15 +1762,6 @@ function DocumentWorkspace({
       });
     }
     if (canCreateFolder) {
-      // Labels are descriptive metadata, not resource management — only
-      // checks the document's own UPDATE access server-side, same gate as
-      // rename, so it's offered under this same condition.
-      options.push({
-        value: "labels",
-        key: "labels",
-        label: t("rework.resources.action.manageLabels"),
-        icon: { category: "outlined", type: "category" },
-      });
       const excludedFromSearch = doc.source.retrievable === false;
       options.push(
         {
@@ -1949,7 +1918,6 @@ function DocumentWorkspace({
         );
       else void commands.download(doc);
     }
-    if (value === "labels") setLabelsTarget(doc);
     if (value === "searchable") void toggleSearchable(doc);
     if (value === "relaunch" && (doc.managerDocument || tagId)) void relaunchIngestion([doc], tagId ?? "");
     if (value === "delete" && doc.managerDocument) {
@@ -2824,18 +2792,6 @@ function DocumentWorkspace({
             } else {
               await commands.renameDocument(renameTarget.doc, newName, renameTarget.tagId);
             }
-          }}
-        />
-      )}
-      {labelsTarget && (
-        <ManageLabelsModal
-          open={!!labelsTarget}
-          onClose={() => setLabelsTarget(null)}
-          doc={labelsTarget}
-          onMutate={async (patch) => {
-            const next = await commands.mutateLabels(labelsTarget, patch);
-            if (next) patchDocLabels(labelsTarget.identity.document_uid, next);
-            return next;
           }}
         />
       )}

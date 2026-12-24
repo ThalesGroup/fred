@@ -72,7 +72,6 @@ it("shows nested filesystem rows without dates and reveals metadata on the info 
         file_type: "pdf",
         language: "fr",
         page_count: 24,
-        labels: ["Architecture"],
         source: "webdav",
       }) +
       "\n    " +
@@ -101,7 +100,7 @@ it("shows nested filesystem rows without dates and reveals metadata on the info 
 it("places a discreet truncation marker at the end and keeps missing optional fields out of metadata", () => {
   render(
     "Listing incomplete: omitted documents may be more recent.\nDocs/\n  " +
-      leaf("private", "Report.pdf", null, { labels: ["<script>alert(1)</script>"], page_count: 0 }),
+      leaf("private", "Report.pdf", null, { source: "<script>alert(1)</script>", page_count: 0 }),
   );
   expect(container.firstElementChild?.lastElementChild?.textContent).toBe("Truncated");
   expect(container.textContent).not.toContain("Partial listing");
