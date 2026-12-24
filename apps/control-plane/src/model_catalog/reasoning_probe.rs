@@ -1,7 +1,7 @@
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
-//! A short-lived admission for the administrator's unsaved reasoning settings.
+//! A short-lived admission for a chat connection or reasoning test.
 
 use axum::{Json, extract::State, http::header};
 use fred_rust_sdk::inference::{
@@ -30,6 +30,8 @@ pub(super) struct ReasoningProbeRequest {
     source_revision: i64,
     snapshot_revision: i64,
     metadata_revision: i64,
+    #[serde(default)]
+    connection_only: bool,
     values: std::collections::BTreeMap<String, Value>,
 }
 
@@ -86,38 +88,56 @@ pub(super) async fn admit_reasoning_probe(
     {
         return Err(AppError::Conflict("Reload the current model offer.".into()));
     }
-    if input.values.keys().any(|key| {
-        key != "request_parameters" && key != "reasoning" && !key.starts_with("reasoning_")
-    }) {
-        return Err(AppError::Unprocessable(
-            "Expected only reasoning settings and request parameters.".into(),
-        ));
-    }
-    // Preserve all other effective facts, especially the approved output ceilings.
-    let mut values = stored.metadata_complements.clone();
-    if let Some(fields) = values.as_object_mut() {
-        fields.retain(|key, _| key != "reasoning" && !key.starts_with("reasoning_"));
-        fields.extend(input.values);
-    }
-    let detected =
-        serde_json::to_value(&stored.detected_metadata.0).map_err(anyhow::Error::from)?;
-    let metadata = metadata::project(&detected, &values)?;
+    let metadata = if input.connection_only {
+        if !input.values.is_empty() {
+            return Err(AppError::Unprocessable(
+                "Connection tests use saved settings.".into(),
+            ));
+        }
+        stored.metadata.0.clone()
+    } else {
+        if input.values.keys().any(|key| {
+            key != "request_parameters" && key != "reasoning" && !key.starts_with("reasoning_")
+        }) {
+            return Err(AppError::Unprocessable(
+                "Expected only reasoning settings and request parameters.".into(),
+            ));
+        }
+        // Preserve all other effective facts, especially the approved output ceilings.
+        let mut values = stored.metadata_complements.clone();
+        if let Some(fields) = values.as_object_mut() {
+            fields.retain(|key, _| key != "reasoning" && !key.starts_with("reasoning_"));
+            fields.extend(input.values);
+        }
+        let detected =
+            serde_json::to_value(&stored.detected_metadata.0).map_err(anyhow::Error::from)?;
+        metadata::project(&detected, &values)?
+    };
     offer.metadata = Some(metadata.clone());
-    let levels = offer.reasoning_efforts();
-    let effort = ReasoningEffort::LEVELS
-        .into_iter()
-        .find(|(name, level)| {
-            metadata.reasoning_default.as_deref() == Some(*name) && levels.contains(level)
-        })
-        .map(|(_, level)| level)
-        .or_else(|| levels.first().copied())
-        .ok_or_else(|| AppError::Unprocessable("No supported reasoning effort.".into()))?;
+    let reasoning_effort = if input.connection_only && metadata.reasoning_required != Some(true) {
+        None
+    } else {
+        let levels = offer.reasoning_efforts();
+        let effort = ReasoningEffort::LEVELS
+            .into_iter()
+            .find(|(name, level)| {
+                metadata.reasoning_default.as_deref() == Some(*name) && levels.contains(level)
+            })
+            .map(|(_, level)| level)
+            .or_else(|| levels.first().copied());
+        if effort.is_none() && !input.connection_only {
+            return Err(AppError::Unprocessable(
+                "No supported reasoning effort.".into(),
+            ));
+        }
+        effort
+    };
     // Explicit choice only. A withdrawn model must never cause a test on a fallback.
     let selection = InferenceSelection {
         key: offer.key,
         source: ModelSelectionSource::UserChoice,
         options: EffectiveModelOptions {
-            reasoning_effort: Some(effort),
+            reasoning_effort,
             ..instance::ModelOptions {
                 max_tokens: Some(1024),
                 ..Default::default()

@@ -4,6 +4,7 @@
 import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
+import Disclosure from "@shared/atoms/Disclosure/Disclosure";
 import { MaterialIcon } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import StatusBadge from "@shared/atoms/StatusBadge/StatusBadge";
@@ -26,7 +27,7 @@ import { normalizeApiError } from "../../../../core/errors/normalizeApiError";
 import { safeHttpUrl } from "../../../../utils/externalUrl";
 import styles from "./ModelCatalog.module.css";
 import { ModelParameters, parseParameters } from "./ModelParameters";
-import { ModelReasoningTest } from "./ModelReasoningTest";
+import { ModelReasoningTest, probeTarget, thinkingPath, useReasoningPreview } from "./ModelReasoningTest";
 
 const fields = {
   display_name: "text",
@@ -48,6 +49,7 @@ const fields = {
   max_output_tokens: "number",
 } as const;
 type Field = keyof typeof fields;
+type Draft = Record<string, unknown> & { reasoning_origins?: Partial<Record<Field, "detected" | "automatic">> };
 const fieldNames = Object.keys(fields) as Field[];
 const modelFields = fieldNames.filter((field) => field !== "display_name" && !field.startsWith("reasoning"));
 const effortLevels: readonly ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
@@ -120,7 +122,7 @@ export function ModelMetadataDialog({
   const [save, { isLoading }] = useReplaceModelComplementsMutation();
   const [tab, setTab] = useState(0);
   const [yaml, setYaml] = useState<string>();
-  const [values, setValues] = useState<Record<string, unknown>>(offer.metadata_complements ?? {});
+  const [values, setValues] = useState<Draft>(offer.metadata_complements ?? {});
   const [resetResult, setResetResult] = useState<{ metadata: ModelMetadata; revision: number }>();
   const key = "rework.admin.capabilities.organizationModels.metadata";
   const catalogKey = "rework.admin.capabilities.organizationModels.catalogs";
@@ -128,7 +130,7 @@ export function ModelMetadataDialog({
   const metadata = resetResult?.metadata ?? offer.metadata;
   const detected = resetResult?.metadata ?? offer.detected_metadata ?? {};
   const provenance = detected.provenance ?? {};
-  const defaults = offer.detected_metadata?.request_parameters ?? { temperature: 0 };
+  const defaults = offer.detected_metadata?.request_parameters ?? {};
   const configured = (values.request_parameters ?? defaults) as Record<string, unknown>;
   const showEmptyTemplate = !("chat_template_kwargs" in configured);
   const text = yaml ?? stringify(showEmptyTemplate ? { ...configured, chat_template_kwargs: {} } : configured);
@@ -146,12 +148,24 @@ export function ModelMetadataDialog({
   const licenseDescription = [licenseLabel, licenseName, licenseOrigin && t(`${key}.origins.${licenseOrigin}`)]
     .filter(Boolean)
     .join(" · ");
-  const update = (field: string, value: unknown) => setValues((previous) => ({ ...previous, [field]: value }));
-  const clear = (field: string) =>
+  const update = (field: Field | "request_parameters", value?: unknown) =>
     setValues((previous) => {
       const next = { ...previous };
-      delete next[field];
+      if (value === undefined) delete next[field];
+      else next[field] = value;
+      if (field !== "request_parameters" && previous.reasoning_origins?.[field]) {
+        next.reasoning_origins = { ...previous.reasoning_origins };
+        delete next.reasoning_origins[field];
+        if (!Object.keys(next.reasoning_origins).length) delete next.reasoning_origins;
+      }
       return next;
+    });
+  const applyFormats = (patch: Record<string, string>, fromDetection: boolean) =>
+    setValues((previous) => {
+      const origins = { ...previous.reasoning_origins };
+      if (patch.reasoning_transport) origins.reasoning_transport = fromDetection ? "detected" : "automatic";
+      if (patch.reasoning_replay) origins.reasoning_replay = "automatic";
+      return { ...previous, ...patch, reasoning_origins: origins };
     });
   const fieldState = (field: Field) => {
     const provider = field !== "display_name" && provenance[field] === "provider";
@@ -191,55 +205,110 @@ export function ModelMetadataDialog({
   const defaultMismatch =
     !usageOnly && typeof defaultLevel === "string" && Array.isArray(declared) && !levels.includes(defaultLevel);
   const effortLabel = (level: string) => t(`chatbot.composerSettings.reasoningEffort.${level}`);
-  const invalidParameters =
+  const invalidParameters = !usageOnly && !!parameters.error;
+  const invalidThinking =
     !usageOnly &&
-    (!!parameters.error ||
-      exchangeFields.some((field) => {
-        const value = values[field];
-        return (
-          typeof value === "string" &&
-          !(value !== "custom" && enumChoices[field].includes(value)) &&
-          !(field !== "reasoning_replay" && validCustom(value))
-        );
-      }));
+    exchangeFields.some((field) => {
+      const value = values[field];
+      return (
+        typeof value === "string" &&
+        !(value !== "custom" && enumChoices[field].includes(value)) &&
+        !(field !== "reasoning_replay" && validCustom(value))
+      );
+    });
   const invalidIdentity =
     !usageOnly &&
     (defaultMismatch ||
-      (draftChat && draftEmbedding) ||
       (fieldState("reasoning_required").value === true && fieldState("reasoning").value === false) ||
+      (draftChat && draftEmbedding) ||
       Object.entries(values).some(
         ([field, value]) =>
           value != null &&
           ((fields[field as Field] === "number" && (!Number.isSafeInteger(value) || Number(value) <= 0)) ||
             (field === "display_name" && !String(value).trim())),
       ));
-  const invalid = invalidParameters || invalidIdentity;
-  const replayHint = () => {
-    const mode = fieldState("reasoning_replay").value;
-    if (fieldState("reasoning").value === false) return t(`${key}.disabledReplay`);
-    if (mode && mode !== "auto") return t(`${key}.optionHints.${mode}`);
-    const format = fieldState("reasoning_write_transport").value ?? fieldState("reasoning_transport").value;
-    if (mode === "auto") {
-      if (responses && (!format || format === "responses")) return t(`${key}.optionHints.opaque_items`);
-      if (
-        !responses &&
-        (["reasoning", "reasoning_content", "content_blocks"].includes(String(format)) || validCustom(String(format)))
-      )
-        return t(`${key}.optionHints.assistant_message`);
-      if (!format && source?.dialect === "mistral") return t(`${key}.optionHints.assistant_message`);
-      return t(`${key}.noFormat`);
+  const invalid = invalidParameters || invalidIdentity || invalidThinking;
+  const formats = {
+    reasoning: fieldState("reasoning").value as boolean | null,
+    reasoning_transport: fieldState("reasoning_transport").value as string | null,
+    reasoning_write_transport: fieldState("reasoning_write_transport").value as string | null,
+    reasoning_replay: fieldState("reasoning_replay").value as string | null,
+  };
+  const previewUrl = tab === 2 && !invalidThinking ? testUrl : null;
+  const hasOverrides = exchangeFields.some((field) => fieldState(field).customized);
+  const { currentData: defaultsPreview } = useReasoningPreview(
+    hasOverrides && !responses ? previewUrl : null,
+    source,
+    offer,
+    {
+      reasoning: formats.reasoning,
+      reasoning_transport: detected.reasoning_transport,
+      reasoning_write_transport: detected.reasoning_write_transport,
+      reasoning_replay: detected.reasoning_replay,
+    },
+  );
+  const {
+    currentData: effective,
+    isError: previewFailed,
+    isFetching: resolving,
+  } = useReasoningPreview(previewUrl, source, offer, formats);
+  const matchesDefaults =
+    hasOverrides &&
+    effective?.read_transport &&
+    effective.target &&
+    defaultsPreview?.read_transport === effective.read_transport &&
+    defaultsPreview.target === effective.target &&
+    defaultsPreview.requires_tools === effective.requires_tools;
+  const readFormat = effective ? effective.read_transport : formats.reasoning_transport;
+  const writeFormat = formats.reasoning_write_transport ?? readFormat;
+  const replay = formats.reasoning_replay;
+  const readPath = responses ? undefined : thinkingPath(readFormat);
+  const incompatibleFormat = responses && !!writeFormat && writeFormat !== "responses";
+  const configuredTarget =
+    replay && replay !== "none" && formats.reasoning !== false && !incompatibleFormat
+      ? responses
+        ? replay === "auto"
+          ? "opaque_items"
+          : replay
+        : writeFormat
+      : null;
+  const writePath = thinkingPath(effective ? effective.target : configuredTarget, true);
+  const defaultFormatLabel = (field: Field) => {
+    if (field === "reasoning_write_transport") {
+      const target = !responses && effective?.target;
+      if (!target || formats.reasoning_write_transport) return t(`${key}.sameAsRead`);
+      return t(`${key}.inheritedWrite`, {
+        format: target.startsWith("field:") ? target.slice(6) : t(`${key}.options.${target}`),
+      });
     }
+    if (field === "reasoning_replay" && (responses || (effective && !effective.target && !replay)))
+      return t(`${key}.responsesDefaultLabel`);
+    if (field === "reasoning_transport" && effective && !readFormat && !responses) return t(`${key}.autoRead`);
+    return t(`${key}.connectorDefault`);
+  };
+  const replayHint = () => {
+    if (formats.reasoning === false) return t(`${key}.disabledReplay`);
+    if (effective?.requires_tools) return t(`${key}.requiresTools`);
+    if (effective?.target) return t(`${key}.optionHints.${responses ? effective.target : "assistant_message"}`);
+    if (effective && !replay) return t(`${key}.noReplay`);
+    if (responses && !replay) return t(`${key}.responsesDefault`);
+    if (incompatibleFormat && replay !== "none") return t(`${key}.noFormat`);
+    if (replay && replay !== "auto") return t(`${key}.optionHints.${replay}`);
+    if (replay === "auto")
+      return writePath
+        ? t(`${key}.optionHints.${responses ? "opaque_items" : "assistant_message"}`)
+        : t(`${key}.noFormat`);
     return t(`${key}.hints.reasoning_replay`);
   };
   const testBody = source && {
-    organization_id: organizationId,
-    key: { source_id: offer.source_id, upstream_model_id: offer.upstream_model_id },
-    source_revision: source.observation.source_revision,
-    snapshot_revision: source.observation.snapshot_revision,
+    ...probeTarget(organizationId, source, offer),
     metadata_revision: expectedRevision,
     values: {
       ...Object.fromEntries(
-        Object.entries(draft).filter(([field]) => field.startsWith("reasoning") || field === "request_parameters"),
+        Object.entries(draft).filter(
+          ([field]) =>
+            field !== "reasoning_origins" && (field.startsWith("reasoning") || field === "request_parameters"),
+        ),
       ),
       ...(offer.metadata_complements?.request_parameters && !("request_parameters" in draft)
         ? { request_parameters: defaults }
@@ -272,7 +341,8 @@ export function ModelMetadataDialog({
   return (
     <Dialog
       open
-      className={styles.metadataDialog}
+      className={usageOnly ? styles.metadataDialog : `${styles.metadataDialog} ${styles.propertiesDialog}`}
+      scrollMode={usageOnly ? "body" : "children"}
       title={`${t(usageOnly ? `${usageKey}.edit` : `${key}.details`)} - ${metadata.display_name ?? offer.upstream_model_id}`}
       titleAddon={
         <>
@@ -338,23 +408,27 @@ export function ModelMetadataDialog({
           items={[
             { label: t(`${key}.identity`), hasError: invalidIdentity },
             { label: t(`${key}.sending`), hasError: invalidParameters },
+            { label: t(`${key}.reasoningTitle`), hasError: invalidThinking },
           ]}
         />
       )}
-      {tab === 0 && <p className={styles.metadataHint}>{t(usageOnly ? `${usageKey}.editHint` : `${key}.hint`)}</p>}
-      {!usageOnly && tab === 0 && !!Object.keys(metadata.provider_capabilities ?? {}).length && (
-        <p className={styles.metadataHint}>
-          {t(`${key}.providerCapabilities`)}{" "}
-          {Object.entries(metadata.provider_capabilities ?? {})
-            .filter(([, value]) => value)
-            .map(([capability]) => capability)
-            .join(", ") || t(`${key}.noneReported`)}
-        </p>
-      )}
       {usageOnly ? (
-        renderFields(usageFields)
+        <>
+          <p className={styles.metadataHint}>{t(`${usageKey}.editHint`)}</p>
+          {renderFields(usageFields)}
+        </>
       ) : tab === 0 ? (
-        <div className={styles.defaults} role="tabpanel" aria-label={t(`${key}.identity`)}>
+        <div key="identity" className={styles.defaults} role="tabpanel" aria-label={t(`${key}.identity`)} tabIndex={0}>
+          <p className={styles.metadataHint}>{t(`${key}.hint`)}</p>
+          {!!Object.keys(metadata.provider_capabilities ?? {}).length && (
+            <p className={styles.metadataHint}>
+              {t(`${key}.providerCapabilities`)}{" "}
+              {Object.entries(metadata.provider_capabilities ?? {})
+                .filter(([, value]) => value)
+                .map(([capability]) => capability)
+                .join(", ") || t(`${key}.noneReported`)}
+            </p>
+          )}
           <div className={styles.defaultSection}>{renderFields(["display_name"])}</div>
           <section className={styles.defaultSection} aria-labelledby={`${inputId}-capabilities`}>
             <h3 id={`${inputId}-capabilities`}>
@@ -378,48 +452,85 @@ export function ModelMetadataDialog({
           <section className={styles.defaultSection} aria-labelledby={`${inputId}-reasoning`}>
             <h3 id={`${inputId}-reasoning`}>
               <MaterialIcon type="neurology" />
-              {t(`${key}.reasoningTitle`)}
+              {t(`${key}.generation`)}
             </h3>
             {renderFields(reasoningFields)}
           </section>
         </div>
-      ) : (
-        <div className={styles.defaults} role="tabpanel" aria-label={t(`${key}.sending`)}>
+      ) : tab === 1 ? (
+        <div key="sending" className={styles.defaults} role="tabpanel" aria-label={t(`${key}.sending`)} tabIndex={0}>
           <ModelParameters
             text={text}
             parsed={parameters}
             onChange={setYaml}
             disabled={isLoading}
             onReset={() => {
-              clear("request_parameters");
+              update("request_parameters");
               setYaml(undefined);
             }}
           />
+        </div>
+      ) : (
+        <div
+          key="reasoningTitle"
+          className={styles.defaults}
+          role="tabpanel"
+          aria-label={t(`${key}.reasoningTitle`)}
+          tabIndex={0}
+        >
           <section className={styles.defaultSection} aria-labelledby={`${inputId}-exchange`}>
             <h3 id={`${inputId}-exchange`}>
-              <MaterialIcon type="neurology" />
+              <MaterialIcon type="sync" />
               {t(`${key}.exchange`)}
             </h3>
-            <span className={styles.hint}>{t(`${key}.reasoningHint`)}</span>
-            {renderFields(exchangeFields, styles.reasoningExchange)}
-            {source && testBody && (
+            {previewFailed && (
+              <span role="status" className={styles.hint}>
+                {t(`${key}.previewUnavailable`)}
+              </span>
+            )}
+            {responses && (
+              <>
+                <span>
+                  {t(`${key}.responsesHint`)} <code>output[]</code>
+                </span>
+                {renderFields(["reasoning_replay"], styles.defaultSection)}
+                <Disclosure title={t(`${key}.responseFormats`)} defaultOpen={invalidThinking || incompatibleFormat}>
+                  {renderFields(["reasoning_transport", "reasoning_write_transport"])}
+                </Disclosure>
+              </>
+            )}
+            {source && testBody ? (
               <ModelReasoningTest
-                key={JSON.stringify([testUrl, testBody, offer.wire, permitted, offer.selectable])}
+                key={JSON.stringify([testUrl, testBody, offer.wire, permitted, offer.selectable, invalid])}
                 source={source}
                 offer={offer}
                 url={testUrl}
                 body={testBody}
+                effective={effective}
+                resolving={resolving}
                 enabled={fieldState("reasoning").value === true}
                 canTest={
                   !!permitted &&
                   offer.selectable &&
                   !!offer.uses?.chat &&
                   !invalid &&
+                  !resolving &&
                   !isLoading &&
                   effortLevels.some((level) => levels.includes(level))
                 }
-                apply={(patch) => setValues((previous) => ({ ...patch, ...previous }))}
+                apply={applyFormats}
               />
+            ) : (
+              <span className={styles.hint}>{t(`${key}.probe.unavailable`)}</span>
+            )}
+            {!responses && (
+              <>
+                <h3>{t(`${key}.manualFormats`)}</h3>
+                <span className={styles.hint}>
+                  {t(`${key}.${matchesDefaults ? "matchesDefaults" : "reasoningHint"}`)}
+                </span>
+                {renderFields(exchangeFields, styles.reasoningExchange)}
+              </>
             )}
           </section>
         </div>
@@ -451,7 +562,14 @@ export function ModelMetadataDialog({
         {visibleFields.map((field) => {
           const kind = fields[field];
           const hintId = field.startsWith("reasoning") ? `${inputId}-${field}-hint` : undefined;
-          const { provider, locked, customized, savedComplement, value } = fieldState(field);
+          const { provider, locked, customized, savedComplement, value: configuredValue } = fieldState(field);
+          const value =
+            configuredValue ??
+            (field === "reasoning_transport"
+              ? readFormat
+              : field === "reasoning_replay" && effective?.target
+                ? "auto"
+                : configuredValue);
           const origin =
             field === "display_name"
               ? "platform"
@@ -462,8 +580,9 @@ export function ModelMetadataDialog({
                   : provenance[field] === "provider_hint"
                     ? "provider"
                     : provenance[field];
-          const sourceLabel =
-            usageOnly && origin === "manual"
+          const sourceLabel = enumChoices[field]
+            ? t(`${key}.origins.${customized ? (values.reasoning_origins?.[field] ?? "manual") : "automatic"}`)
+            : usageOnly && origin === "manual"
               ? t(`${usageKey}.manual`)
               : origin && origin !== "unknown"
                 ? t(`${key}.origins.${origin}`)
@@ -532,7 +651,7 @@ export function ModelMetadataDialog({
                     disabled={isLoading || locked || !!usageHint || (checked && !customized)}
                     onChange={(event) => {
                       if (event.currentTarget.checked) update(field, true);
-                      else clear(field);
+                      else update(field);
                     }}
                   />
                 ) : boolean ? (
@@ -621,16 +740,25 @@ export function ModelMetadataDialog({
                       {
                         key: "unknown",
                         value: "",
-                        label: t(
-                          `${key}.${field === "reasoning_write_transport" ? "sameAsRead" : field === "reasoning_replay" ? "connectorDefault" : "unknown"}`,
-                        ),
+                        label: defaultFormatLabel(field),
                       },
-                      ...choices.map((value) => ({
-                        key: value,
-                        value,
-                        label: t(`${key}.options.${value}`),
-                        description: t(`${key}.optionHints.${value}`),
-                      })),
+                      ...choices.map((value) => {
+                        const option =
+                          value === "auto"
+                            ? responses
+                              ? "opaque_items"
+                              : effective?.target
+                                ? "assistant_message"
+                                : "auto"
+                            : value;
+                        const needsTools = option === "assistant_message" && effective?.requires_tools;
+                        return {
+                          key: value,
+                          value,
+                          label: t(`${key}.${needsTools ? "withTools" : `options.${option}`}`),
+                          description: t(`${key}.${needsTools ? "requiresTools" : `optionHints.${option}`}`),
+                        };
+                      }),
                     ]}
                     onChange={(value) => {
                       update(field, value === "custom" ? "field:" : value || null);
@@ -674,9 +802,9 @@ export function ModelMetadataDialog({
                     size="small"
                     variant="icon"
                     icon={{ category: "outlined", type: "refresh" }}
-                    title={`${label} - ${t(`${key}.resetField`)}`}
+                    title={`${label} - ${t(`${key}.${choices ? "resetFormat" : "resetField"}`)}`}
                     disabled={isLoading}
-                    onClick={() => clear(field)}
+                    onClick={() => update(field)}
                   />
                 )}
               </div>
@@ -696,7 +824,17 @@ export function ModelMetadataDialog({
               )}
               {hintId && (
                 <span id={hintId} className={styles.hint}>
-                  {field === "reasoning_replay" ? replayHint() : t(`${key}.hints.${field}`)}
+                  {field === "reasoning_transport" && readPath && (
+                    <code className={styles.thinkingPath}>{readPath}</code>
+                  )}
+                  {field === (responses ? "reasoning_replay" : "reasoning_write_transport") && writePath && (
+                    <code className={styles.thinkingPath}>{writePath}</code>
+                  )}
+                  {field === "reasoning_replay"
+                    ? replayHint()
+                    : responses && choices
+                      ? t(`${key}.responseHints.${field}`)
+                      : t(`${key}.hints.${field}`)}
                   {kind === "levels" &&
                     unsupported.length > 0 &&
                     " " + t(`${key}.unsupportedLevels`, { levels: unsupported.join(", ") })}

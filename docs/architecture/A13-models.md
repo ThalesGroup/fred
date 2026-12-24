@@ -123,8 +123,10 @@ selection.
 The model properties dialog separates identity and chat capabilities from request
 parameters. The YAML editor saves a JSON object in the organization's existing
 `request_parameters` complement. The catalog suggests keys and also accepts
-manual entries. A missing object uses the catalog defaults, including temperature
-zero and the template options for the configured NVIDIA Qwen and Nemotron offers.
+manual entries. A missing object uses the catalog defaults. The OpenAI dialect
+leaves temperature unset because some reasoning models reject it. Other dialects
+default to zero. The configured NVIDIA Qwen and Nemotron offers also receive
+their template options.
 An explicit empty object suppresses these defaults. Control Plane validates the
 object, reserves routing, credentials, history and tools, and resolves typed
 generation options at admission. Instance temperature and top-p take priority.
@@ -178,11 +180,27 @@ keeps connector defaults, including native Mistral blocks and the OpenRouter
 DeepSeek tool-specific handling. An unknown write format, `none` or a model
 marked as lacking reasoning support leaves reasoning out of the request.
 
+The model dialog previews the effective fields through the same
+[format resolver](../../libs/fred-runtime/fred_runtime/support/reasoning_replay.py)
+as the admitted model. The preview evaluates public draft values only. It
+does not authorize inference, open a provider connection or store settings.
+Provider suggestions can therefore differ from the active connector defaults.
+For Chat Completions, a single synthetic request can identify a known field,
+a configured custom field or readable content blocks. A match with both
+effective fields requires no change. Applying a different observation updates
+the draft. An explicit write format or replay mode takes precedence.
+On save, `reasoning_origins` in the organization's existing complements records
+which choices were generated or detected. Editing or resetting a field clears
+its attribution. These labels carry no authority and do not certify replay.
+The response alone cannot establish what the server expects in history.
+
 The [configuration test](../../libs/fred-runtime/fred_runtime/app/reasoning_probe.py)
 distinguishes transport from recall. For readable reasoning, it places a unique
 marker only in a copy of the prior assistant's reasoning and compares the answer
 with a control that omits it. Encrypted Responses items allow a transport check
-only. A successful recall demonstrates use on that attempt, without guaranteeing
+only. Fred checks that the original encrypted content or stored response ID was
+sent and the provider returned a public reply. The follow-up need not contain
+another reasoning item. A successful recall demonstrates use on that attempt, without guaranteeing
 the same behavior on every turn or model.
 
 The Python [`RuntimeContext`](../../libs/fred-sdk/fred_sdk/contracts/context.py)

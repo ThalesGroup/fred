@@ -4,11 +4,15 @@ vi.mock("./ResourceAvailability", () => ({
     organizationId: string;
     canEnable?: boolean;
     canDisable?: boolean;
-  }) => (
-    <button data-availability={JSON.stringify(props)} disabled={props.canEnable === false}>
-      availability
-    </button>
-  ),
+    modelSwitch?: boolean;
+  }) =>
+    props.modelSwitch ? (
+      <input type="checkbox" role="switch" aria-label={props.target.resource_id} disabled={!props.canDisable} />
+    ) : (
+      <button data-availability={JSON.stringify(props)} disabled={props.canEnable === false}>
+        availability
+      </button>
+    ),
 }));
 // @vitest-environment happy-dom
 // Copyright Thales 2026
@@ -64,6 +68,7 @@ const h = vi.hoisted(() => ({
     max_output_tokens: number;
   },
   access: vi.fn(),
+  connect: vi.fn(),
   remove: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   updateCatalog: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   rebuild: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
@@ -73,6 +78,20 @@ const h = vi.hoisted(() => ({
   refetch: vi.fn(() => ({ unwrap: () => Promise.resolve({ sources: [] }) })),
   refresh: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
 }));
+vi.mock("../../../../../slices/runtime/runtimeOpenApi", async () => {
+  const { useState } = await import("react");
+  return {
+    runtimeApi: {
+      injectEndpoints: () => ({
+        usePreviewModelReasoningQuery: () => ({}),
+        useTestModelReasoningMutation() {
+          const [data, setData] = useState();
+          return [(request: unknown) => setData(h.connect(request)), { data, isLoading: false }];
+        },
+      }),
+    },
+  };
+});
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: { value?: string; count?: number; name?: string }) => {
@@ -122,6 +141,7 @@ vi.mock("@shared/molecules/Select/Select.tsx", () => ({
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useOrganizationModelsQuery: () => ({
     currentData: {
+      reasoning_test_url: "/pod/agents/reasoning-test",
       policy: {
         revision: 4,
         permitted: [
@@ -720,7 +740,7 @@ it("assigns a use from the table and removes it while preserving other complemen
   root = createRoot(container);
   await act(async () => root.render(<OrganizationModels organizationId="org" />));
 
-  const usageCell = () => modelRows().find((row) => modelName(row) === "unclassified")!.children[1];
+  const usageCell = () => modelRows().find((row) => modelName(row) === "unclassified")!.children[2];
   const edit = () => usageCell().querySelector<HTMLButtonElement>('button[aria-label*="usages.editForModel"]')!;
   const checkbox = (field: string) => {
     const label = [...catalogDialog().querySelectorAll("label")].find((item) =>
@@ -775,7 +795,7 @@ it("labels file and live transcription separately and finds both by STT", async 
   const usage = (name: string) =>
     modelRows()
       .find((row) => modelName(row) === name)
-      ?.children[1]?.querySelector("span")?.textContent;
+      ?.children[2]?.querySelector("span")?.textContent;
   expect(usage("recorder")).toBe(transcriptionLabel);
   expect(usage("live-caption")).toBe(realtimeTranscriptionLabel);
   expect(usage("audio-chat")).toContain("usages.chat");
@@ -835,7 +855,7 @@ it("connects each model to common availability, preserving the corpus disable lo
   expect(h.save).not.toHaveBeenCalled();
 });
 
-it("shows the model name once and keeps properties and access in separate columns", async () => {
+it("puts activation first, followed by the model name, with properties and audiences on the right", async () => {
   container = document.createElement("div");
   container.className = "fred-ui";
   document.body.append(container);
@@ -845,6 +865,7 @@ it("shows the model name once and keeps properties and access in separate column
     (element) => element.textContent,
   );
   expect(headers).toEqual([
+    "rework.admin.capabilities.organizationModels.permitted",
     "rework.admin.capabilities.col.capability",
     "rework.admin.capabilities.organizationModels.usages.label",
     "rework.admin.capabilities.organizationModels.catalogs.wire",
@@ -852,17 +873,60 @@ it("shows the model name once and keeps properties and access in separate column
     "rework.admin.capabilities.availability.title",
   ]);
   const cells = modelRows()[0].children;
-  expect(cells[0].textContent).toBe("chat");
-  expect(cells[2].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[2].textContent).toContain("Chat Completions");
+  expect(cells[0].querySelector('[role="switch"]')?.getAttribute("aria-label")).toBe("chat");
+  expect(cells[1].textContent).toBe("chat");
+  expect(cells[5].querySelector('[role="switch"]')).toBeNull();
   expect(cells[3].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[3].textContent).toContain("metadata.details");
-  expect(cells[4].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[4].textContent).toContain("availability");
-  await act(async () => cells[3].querySelector<HTMLButtonElement>("button")!.click());
+  expect(cells[3].textContent).toContain("Chat Completions");
+  expect(cells[4].querySelectorAll("button")).toHaveLength(2);
+  expect(cells[4].textContent).toContain("metadata.details");
+  expect(cells[5].querySelectorAll("button")).toHaveLength(1);
+  expect(cells[5].textContent).toContain("availability");
+  await act(async () => cells[4].querySelector<HTMLButtonElement>("button")!.click());
   expect(catalogDialog().querySelector('a[href="https://models-a.invalid/terms"]')?.textContent).toMatch(
     /catalogs\.platformTermsBadge$/,
   );
+});
+
+it("tests only the chosen chat row and clears the check when the saved settings change", async () => {
+  container = document.createElement("div");
+  container.className = "fred-ui";
+  document.body.append(container);
+  root = createRoot(container);
+  const render = () => act(async () => root.render(<OrganizationModels organizationId="org" />));
+  await render();
+  const button = (name: string) =>
+    modelRows()
+      .find((row) => modelName(row) === name)!
+      .querySelector<HTMLButtonElement>('button[aria-label*="probe.connect"]');
+  expect(button("embed")).toBeNull();
+  expect(button("ranker")).toBeNull();
+  expect(button("A named model")?.disabled).toBe(true);
+  expect(h.connect).not.toHaveBeenCalled();
+  h.connect.mockReturnValueOnce({ status: "pong" }).mockReturnValueOnce({ status: "empty_message" });
+  await act(async () => button("chat")!.click());
+  expect(h.connect).toHaveBeenCalledExactlyOnceWith({
+    url: "/pod/agents/reasoning-test",
+    body: {
+      organization_id: "org",
+      key: { source_id: "a", upstream_model_id: "chat" },
+      source_revision: 1,
+      snapshot_revision: 1,
+      metadata_revision: 0,
+      connection_only: true,
+      values: {},
+    },
+  });
+  expect(button("chat")?.textContent).toBe("check_circle");
+  expect(button("chat")?.className).toContain("btn-success");
+  expect(button("A named model")?.textContent).toBe("send");
+  h.metadataRevision++;
+  await render();
+  expect(button("chat")?.textContent).toBe("send");
+  await act(async () => button("chat")!.click());
+  expect(button("chat")?.textContent).toBe("error");
+  expect(button("chat")?.getAttribute("aria-label")).toContain("status.empty_message");
+  expect(h.saveMetadata).not.toHaveBeenCalled();
 });
 
 it.each([
@@ -918,7 +982,7 @@ function modelRows() {
 }
 
 function modelName(row: HTMLElement) {
-  return row.children[0].querySelector("span")!.textContent;
+  return row.children[1].querySelector("span")!.textContent;
 }
 
 async function openDefaults() {

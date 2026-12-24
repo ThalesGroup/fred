@@ -1,6 +1,6 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
-"""Synthetic replay checks. Only categorical evidence leaves the invocation scope."""
+"""Synthetic chat and replay checks. Never return provider content or credentials."""
 
 from __future__ import annotations
 
@@ -68,14 +68,51 @@ _RECALL_PROMPT = (
 Recall = Literal["exact", "absent", "other", "no_answer"]
 
 
-class ReasoningTestSettings(ResolverFact):
+class ReasoningFormats(ResolverFact):
     reasoning: bool | None = None
-    reasoning_required: bool | None = None
-    reasoning_efforts: list[str] | None = Field(default=None, max_length=16)
-    reasoning_default: str | None = Field(default=None, max_length=64)
     reasoning_transport: str | None = Field(default=None, max_length=32)
     reasoning_write_transport: str | None = Field(default=None, max_length=32)
     reasoning_replay: str | None = Field(default=None, max_length=32)
+
+
+class ReasoningPreview(ReasoningFormats):
+    """Public format inputs only. Never used to create a connection or grant access."""
+
+    wire: Literal["openai_chat", "openai_responses"]
+    dialect: Literal["openai", "openai_compatible", "mistral"]
+    hostname: str = Field(max_length=255)
+    upstream_model_id: str = Field(max_length=512)
+
+    def resolve(self) -> ReasoningFormatResult:
+        policy = ReasoningReplay.resolve(
+            {
+                "wire": self.wire,
+                "dialect": self.dialect,
+                "upstream_model_id": self.upstream_model_id,
+            },
+            hostname=self.hostname,
+            enabled=self.reasoning is not False,
+            read_transport=self.reasoning_transport,
+            write_transport=self.reasoning_write_transport,
+            replay=self.reasoning_replay,
+        )
+        return ReasoningFormatResult(
+            read_transport=policy.read_transport,
+            target=policy.target,
+            requires_tools=policy.requires_tools and policy.target is not None,
+        )
+
+
+class ReasoningFormatResult(BaseModel):
+    read_transport: str | None
+    target: str | None
+    requires_tools: bool
+
+
+class ReasoningTestSettings(ReasoningFormats):
+    reasoning_required: bool | None = None
+    reasoning_efforts: list[str] | None = Field(default=None, max_length=16)
+    reasoning_default: str | None = Field(default=None, max_length=64)
     request_parameters: dict[str, Any] | None = None
 
 
@@ -85,6 +122,8 @@ class ReasoningTestRequest(ResolverFact):
     source_revision: int = Field(gt=0)
     snapshot_revision: int = Field(gt=0)
     metadata_revision: int = Field(ge=0)
+    connection_only: bool = False
+    detect_only: bool = False
     values: ReasoningTestSettings
 
 
@@ -113,6 +152,11 @@ class ReasoningObservation(BaseModel):
 
 class ReasoningTestResult(BaseModel):
     status: Literal[
+        "pong",
+        "message_received",
+        "empty_message",
+        "detected",
+        "received",
         "verified",
         "disabled",
         "unsupported",
@@ -122,10 +166,14 @@ class ReasoningTestResult(BaseModel):
         "control_failed",
         "timeout",
         "error",
+        "temperature_rejected",
+        "access_denied",
+        "model_not_found",
         "rejected",
     ] = "error"
     turns: list[ReasoningObservation] = Field(default_factory=list)
     sent: bool = False
+    sent_path: str | None = None
     accepted: bool | None = None
     recall_with_thinking: Recall | None = None
     recall_without_thinking: Recall | None = None
@@ -188,7 +236,15 @@ class _Probe:
             raise RuntimeError("Reasoning test call limit reached")
         self.attempts += 1
         if self.attempts == 2 and self.first is not None:
-            self.result.sent = _replayed(self.first, self.policy.target, payload)
+            target = self.policy.target
+            self.result.sent = _replayed(self.first, target, payload)
+            if self.result.sent:
+                # Only expose the location verified in the outgoing request.
+                self.result.sent_path = {
+                    "server_reference": "previous_response_id",
+                    "opaque_items": "input[].encrypted_content",
+                    "content_blocks": "messages[].content[]",
+                }.get(target or "", f"messages[].{reasoning_field(target)}")
         if self.marker and self.attempts >= 2:
             messages = payload.get("messages", [])
             public = [
@@ -213,20 +269,16 @@ class _Probe:
             if isinstance(d, dict)
         ):
             self.turn.received = "structured"
-        elif self.policy.read_transport and self.policy.read_transport.startswith(
-            "field:"
-        ):
-            custom = reasoning_field(self.policy.read_transport)
-            if custom and isinstance(fields.get(custom), str) and fields[custom]:
-                self.turn.received = "custom"
-        elif fields.get("reasoning_content") and (
-            self.policy.read_transport == "reasoning_content"
-            or not fields.get("reasoning")
-        ):
-            self.turn.received = "reasoning_content"
-        elif fields.get("reasoning"):
-            self.turn.received = "reasoning"
-        elif _blocks(fields.get("content")):
+            return
+        # A previous guess can be wrong. Prefer it only when present on the wire.
+        preferred = reasoning_field(self.policy.read_transport)
+        for name in (preferred, "reasoning", "reasoning_content"):
+            if name and isinstance(fields.get(name), str) and fields[name].strip():
+                self.turn.received = (
+                    name if name in ("reasoning", "reasoning_content") else "custom"
+                )
+                return
+        if _blocks(fields.get("content")):
             self.turn.received = "content_blocks"
 
     async def answer(
@@ -265,16 +317,43 @@ class _Probe:
         return answer
 
     async def exercise(
-        self, model: OpenAICompatibleReasoningChat, metadata: ModelMetadata
+        self,
+        model: OpenAICompatibleReasoningChat,
+        metadata: ModelMetadata,
+        request: ReasoningTestRequest,
     ) -> None:
         object.__setattr__(model, "_observe_reasoning_delta", self.delta)
+        if request.connection_only:
+            answer = await self.answer(
+                model, [HumanMessage("Reply with exactly PONG.")]
+            )
+            # Only public assistant text counts. A successful HTTP exchange or
+            # a stream containing only reasoning is insufficient.
+            text = answer.text.strip()
+            if text == "PONG":
+                self.result.status = "pong"
+            else:
+                self.result.status = "message_received" if text else "empty_message"
+            return
         question = HumanMessage(
             "What is 37 times 43 minus 19? Reply with the integer only."
         )
         self.first = await self.answer(model, [question])
-        if not content_to_text(self.first.content).strip():
-            return
+        received = self.turn.received
         if self.policy.origin["wire"] == "openai_responses":
+            if not self.policy.target:
+                if metadata.reasoning_replay not in (None, "none"):
+                    self.result.status = "unsupported"
+                else:
+                    self.result.status = (
+                        "received" if received in ("responses", "opaque") else "missing"
+                    )
+                return
+            if self.policy.target == "opaque_items" and received != "opaque":
+                self.result.status = "missing"
+                return
+            if not content_to_text(self.first.content).strip():
+                return
             answer = await self.answer(
                 model,
                 [
@@ -285,12 +364,19 @@ class _Probe:
                     ),
                 ],
             )
-            self.result.accepted = True if self.result.sent else None
-            if content_to_text(answer.content).strip():
-                self.classify_transport(metadata)
+            # The follow-up need not produce another reasoning item. Check
+            # the original item/reference in the request and a public reply.
+            if not self.result.sent:
+                self.result.status = "mismatch"
+            else:
+                self.result.accepted = True
+                self.result.status = (
+                    "verified"
+                    if content_to_text(answer.content).strip()
+                    else "empty_message"
+                )
             return
 
-        received = self.result.turns[0].received
         blocks = _blocks(self.first.content)
         fragments: list[str] = []
         public = content_to_text(self.first.content, out_fragments=fragments)
@@ -301,6 +387,14 @@ class _Probe:
             for b in blocks
         ):
             self.result.status = "unsupported"
+            return
+        if request.detect_only:
+            identified = received in ("custom", "reasoning", "reasoning_content") or (
+                received == "content_blocks" and any(part.strip() for part in fragments)
+            )
+            self.result.status = "detected" if identified else "missing"
+            return
+        if not public.strip():
             return
         if not fragments:
             self.result.status = (
@@ -367,32 +461,14 @@ class _Probe:
             else "other"
         )
 
-    def classify_transport(self, metadata: ModelMetadata) -> None:
-        read = self.policy.read_transport
-        received = [t.received for t in self.result.turns]
-        if metadata.reasoning_replay == "none":
-            self.result.status = "disabled"
-        elif (
-            not self.policy.target
-            or read in (None, "text_tags")
-            or "structured" in received
-        ):
-            self.result.status = "unsupported"
-        elif any(value in ("none", "tokens_only") for value in received):
-            self.result.status = "missing"
-        elif not self.result.sent or any(
-            ("responses" if value == "opaque" else value) != read for value in received
-        ):
-            self.result.status = "mismatch"
-        else:
-            self.result.status = "verified"
-
 
 async def run(
     body: ReasoningTestRequest,
     person: str,
     credentials: OutboundCredentialProvider | None,
 ) -> ReasoningTestResult:
+    if body.detect_only and body.connection_only:
+        raise HTTPException(422, "Choose one model test")
     config = get_runtime_context().config
     probe = None
     try:
@@ -406,7 +482,10 @@ async def run(
                     f"/organizations/{body.organization_id}/models/reasoning-test/runtime",
                     _Admission,
                     body=body.model_dump(
-                        mode="json", exclude={"organization_id"}, exclude_unset=True
+                        # Detection uses the same reasoning admission and stops after one call.
+                        mode="json",
+                        exclude={"organization_id", "detect_only"},
+                        exclude_unset=True,
                     ),
                 )
                 inference = admission.inference
@@ -419,9 +498,14 @@ async def run(
                     or selection.source != "user_choice"
                     or not selection.options.max_tokens
                     or selection.options.max_tokens > 1024
-                    or not selection.options.reasoning_effort
+                    or (
+                        not body.connection_only
+                        and not selection.options.reasoning_effort
+                    )
                 ):
                     raise HTTPException(403, "Reasoning test admission mismatch")
+                if body.detect_only and inference.connection.wire != "openai_chat":
+                    raise HTTPException(422, "Detection requires Chat Completions")
                 factory = config.chat_model_factory
                 if not isinstance(factory, RoutedChatModelFactory):
                     raise HTTPException(
@@ -442,7 +526,7 @@ async def run(
                         )
                         if not isinstance(model, OpenAICompatibleReasoningChat):
                             return ReasoningTestResult(status="unsupported")
-                        await probe.exercise(model, admission.metadata)
+                        await probe.exercise(model, admission.metadata, body)
                     finally:
                         authority.close()
     except HTTPException:
@@ -453,8 +537,16 @@ async def run(
         return result
     except APIStatusError as exc:
         result = probe.result if probe else ReasoningTestResult()
-        if exc.status_code in (400, 403, 404, 422):
-            result.status = "rejected"
+        # Provider messages and arbitrary parameter names may contain request data.
+        if exc.status_code in (400, 401, 403, 404, 422):
+            if exc.status_code in (401, 403):
+                result.status = "access_denied"
+            elif exc.status_code == 404:
+                result.status = "model_not_found"
+            elif exc.param == "temperature":
+                result.status = "temperature_rejected"
+            else:
+                result.status = "rejected"
             if result.sent and result.accepted is None:
                 result.accepted = False
         return result

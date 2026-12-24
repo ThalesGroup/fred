@@ -12,12 +12,14 @@ import type {
   ModelMetadata,
   StoredModelOffer,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
-import type { TestReasoningApiResponse } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { ReasoningFormatResult, TestReasoningApiResponse } from "../../../../../slices/runtime/runtimeOpenApi";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const h = vi.hoisted(() => ({
   test: vi.fn(),
   testResult: undefined as TestReasoningApiResponse | undefined,
+  effective: undefined as ReasoningFormatResult | undefined,
+  preview: vi.fn(),
   create: vi.fn(() => ({ unwrap: () => Promise.resolve("new-source") })),
   update: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   metadata: vi.fn(() => ({ unwrap: () => Promise.resolve<ModelMetadata>({}) })),
@@ -26,6 +28,10 @@ const h = vi.hoisted(() => ({
 vi.mock("../../../../../slices/runtime/runtimeOpenApi", () => ({
   runtimeApi: {
     injectEndpoints: () => ({
+      usePreviewModelReasoningQuery: (request: unknown) => {
+        h.preview(request);
+        return { currentData: h.effective };
+      },
       useTestModelReasoningMutation: () => [h.test, { data: h.testResult, isLoading: false }],
     }),
   },
@@ -115,6 +121,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   h.testResult = undefined;
+  h.effective = undefined;
   vi.clearAllMocks();
 });
 async function input(suffix: string, value: string) {
@@ -589,9 +596,9 @@ it("shows automatic and saved manual values in their fields and restores detecti
   await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
   const value = metadataValue;
   expect(value("context_window_tokens")?.value).toBe("64000");
-  expect(value("reasoning")?.value).toBe("false");
   expect(value("vision")?.value).toBe("false");
   expect(value("vision")?.disabled).toBe(true);
+  expect(value("reasoning")?.value).toBe("false");
   expect(effortBox("low").checked).toBe(true);
   expect(effortBox("medium").checked).toBe(true);
   expect(effortBox("high").checked).toBe(true);
@@ -620,7 +627,7 @@ it("shows automatic and saved manual values in their fields and restores detecti
   });
 });
 
-it("groups reasoning controls and saves the read format, write format and replay mode independently", async () => {
+it("keeps generation in identity and reads and writes independently in the Thinking tab", async () => {
   const detected: ModelMetadata = { reasoning_transport: "reasoning_content", reasoning_replay: "none" };
   const offer: StoredModelOffer = {
     source_id: "s",
@@ -636,8 +643,17 @@ it("groups reasoning controls and saves the read format, write format and replay
     metadata_revision: 2,
   };
   await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
+  expect([...host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent?.split(".").pop())).toEqual([
+    "identity",
+    "sending",
+    "reasoningTitle",
+  ]);
+  const dialog = host.querySelector('[role="dialog"]')!;
+  expect(dialog.className).toContain("propertiesDialog");
+  expect(dialog.querySelector('[data-scroll-mode="children"]')).not.toBeNull();
+  expect(metadataValue("reasoning_transport")).toBeNull();
   const section = host.querySelector('section[aria-labelledby$="-reasoning"]')!;
-  expect(section.querySelector("h3")?.textContent).toContain("metadata.reasoningTitle");
+  expect(section.querySelector("h3")?.textContent).toContain("metadata.generation");
   function checkHints(parent: Element, fields: string[]) {
     const groups = [...parent.querySelectorAll('[role="group"]')];
     expect(groups).toHaveLength(fields.length);
@@ -652,6 +668,12 @@ it("groups reasoning controls and saves the read format, write format and replay
   }
   checkHints(section, ["reasoning", "reasoning_required", "reasoning_efforts", "reasoning_default"]);
   await openTab(1);
+  expect(metadataValue("reasoning")).toBeNull();
+  expect(metadataValue("reasoning_transport")).toBeNull();
+  await openTab(2);
+  expect(host.querySelector('[role="dialog"]')).toBe(dialog);
+  expect(metadataValue("reasoning")).toBeNull();
+  expect(metadataValue("reasoning_default")).toBeNull();
   checkHints(host.querySelector('section[aria-labelledby$="-exchange"]')!, [
     "reasoning_transport",
     "reasoning_write_transport",
@@ -673,6 +695,8 @@ it("groups reasoning controls and saves the read format, write format and replay
     "none",
   ]);
   await selectMetadata("reasoning_replay", "auto");
+  expect(host.textContent).toContain("choices[0].delta.content[]");
+  expect(host.textContent).toContain("messages[].reasoning");
   const save = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "common.save",
   )!;
@@ -726,7 +750,7 @@ it("edits a single control per property, validates numeric limits and persists c
   expect(save.disabled).toBe(false);
   await selectMetadata("tool_calling", "false");
   await selectMetadata("audio_transcription", "true");
-  await openTab(1);
+  await openTab(2);
   await selectMetadata("reasoning_transport", "reasoning");
   await openTab(0);
   await act(async () => effortBox("high").click());
@@ -761,7 +785,7 @@ it("edits a single control per property, validates numeric limits and persists c
   });
   await selectMetadata("tool_calling", "");
   await selectMetadata("audio_transcription", "");
-  await openTab(1);
+  await openTab(2);
   await selectMetadata("reasoning_transport", "");
   await openTab(0);
   await selectMetadata("reasoning_default", "");
@@ -788,15 +812,19 @@ it("edits a single control per property, validates numeric limits and persists c
 });
 
 it("validates the YAML draft, adds nested keys and saves custom fields with automatic replay", async () => {
-  const offer = {
+  const offer: StoredModelOffer = {
     source_id: "s",
     wire: "openai_chat",
     upstream_model_id: "demo",
+    advertised: true,
+    selectable: true,
+    first_seen_at: "2026-01-01",
+    last_seen_at: "2026-01-01",
     metadata: { chat: true },
-    detected_metadata: { chat: true },
+    detected_metadata: { chat: true, request_parameters: { temperature: 0 } },
     metadata_complements: {},
     metadata_revision: 0,
-  } as StoredModelOffer;
+  };
   await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
   await openTab(1);
   const yamlEditor = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label$=".parameters.title"]')!;
@@ -822,10 +850,16 @@ it("validates the YAML draft, adds nested keys and saves custom fields with auto
   expect(add.textContent).toContain("preserve_thinking");
   await act(async () => add.click());
   expect(editor.value).toContain("preserve_thinking: true");
+  await openTab(2);
   await selectMetadata("reasoning_transport", "custom");
   await input("customField", "tool_calls");
   expect(save.disabled).toBe(true);
   await input("customField", "analysis_text");
+  expect(host.textContent).toContain("choices[0].delta.analysis_text");
+  expect(host.textContent).toContain("messages[].analysis_text");
+  await selectMetadata("reasoning_write_transport", "reasoning_content");
+  expect(host.textContent).toContain("choices[0].delta.analysis_text");
+  expect(host.textContent).toContain("messages[].reasoning_content");
   expect(metadataValue("reasoning_replay").value).toBe("auto");
   expect(save.disabled).toBe(false);
   await openTab(0);
@@ -836,6 +870,7 @@ it("validates the YAML draft, adds nested keys and saves custom fields with auto
         values: {
           request_parameters: { temperature: 0, extra: 5, chat_template_kwargs: { preserve_thinking: true } },
           reasoning_transport: "field:analysis_text",
+          reasoning_write_transport: "reasoning_content",
           reasoning_replay: "auto",
         },
       }),
@@ -855,11 +890,29 @@ it("limits server references to Responses and explains unknown chat formats", as
   } as StoredModelOffer;
   await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
   await openTab(1);
+  const yaml = host.querySelector<HTMLTextAreaElement>('textarea[aria-label$=".parameters.title"]')!;
+  expect(yaml.value.trim()).toBe("chat_template_kwargs: {}");
+  await act(async () =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent?.endsWith("parameters.preview"))!.click(),
+  );
+  expect(JSON.parse(host.querySelector("pre")!.textContent!)).toEqual({});
+  await openTab(2);
   const choices = (field: string) => [...(metadataValue(field) as HTMLSelectElement).options].map((o) => o.value);
-  expect(choices("reasoning_transport")).toEqual(["", "responses"]);
+  expect(host.textContent).toContain("output[]");
+  expect(host.textContent).toContain("metadata.responsesDefault");
+  expect(metadataValue("reasoning_transport")).toBeNull();
+  expect(metadataValue("reasoning_write_transport")).toBeNull();
   expect(choices("reasoning_replay")).toEqual(["", "auto", "server_reference", "none"]);
   await selectMetadata("reasoning_replay", "auto");
   expect(host.textContent).toContain("metadata.optionHints.opaque_items");
+  expect(host.textContent).toContain("input[].encrypted_content");
+  await selectMetadata("reasoning_replay", "server_reference");
+  expect(host.textContent).toContain("previous_response_id");
+  expect(host.textContent).not.toContain("input[].encrypted_content");
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click());
+  expect(choices("reasoning_transport")).toEqual(["", "responses"]);
+  expect(choices("reasoning_write_transport")).toEqual(["", "responses"]);
+  expect(metadataValue("reasoning_replay").value).toBe("server_reference");
   await act(async () =>
     root.render(
       <ModelMetadataDialog
@@ -870,7 +923,9 @@ it("limits server references to Responses and explains unknown chat formats", as
       />,
     ),
   );
-  await openTab(1);
+  await openTab(2);
+  expect(metadataValue("reasoning_transport")).not.toBeNull();
+  expect(metadataValue("reasoning_write_transport")).not.toBeNull();
   await selectMetadata("reasoning_replay", "auto");
   expect(host.textContent).toContain("metadata.noFormat");
 });
@@ -930,6 +985,218 @@ it("keeps provider effort limits read-only and restricts the default to allowed 
   expect([...levels.options].map((o) => o.value)).toEqual(["", "low", "medium", "max"]);
 });
 
+const probeAction = (name: string) =>
+  [...host.querySelectorAll("button")].find((b) => b.textContent?.endsWith(`probe.${name}`));
+
+async function openProbe(
+  wire: "openai_chat" | "openai_responses",
+  settings: ModelMetadata & { reasoning_origins?: Record<string, string> } = {},
+) {
+  const source = {
+    api_root: "https://openrouter.ai/api/v1",
+    dialect: "openai_compatible",
+    observation: { source_id: "s", source_revision: 2, snapshot_revision: 3 },
+  } as ModelInventory;
+  const offer = {
+    source_id: "s",
+    upstream_model_id: "test",
+    wire,
+    uses: { chat: true },
+    selectable: true,
+    metadata: { reasoning: true, ...settings },
+    detected_metadata: { reasoning: true },
+    metadata_revision: 4,
+    metadata_complements: settings,
+  } as StoredModelOffer;
+  await render(
+    <ModelMetadataDialog
+      organizationId="org"
+      source={source}
+      offer={offer}
+      testUrl="/pod/agents/reasoning-test"
+      permitted
+      onClose={() => {}}
+    />,
+  );
+  await openTab(2);
+}
+
+it("detects on demand, applies the observed Chat field to the draft and keeps both formats editable", async () => {
+  await openProbe("openai_chat");
+  expect(h.test).not.toHaveBeenCalled();
+  await act(async () => probeAction("detect")!.click());
+  expect(h.test).toHaveBeenCalledTimes(1);
+  expect(h.test.mock.calls[0][0].body).toMatchObject({ detect_only: true, values: {} });
+  h.testResult = { status: "detected", turns: [{ received: "reasoning_content" }] };
+  await openTab(0);
+  await openTab(2);
+  expect(host.textContent).toContain("choices[0].delta.reasoning_content");
+  expect(host.textContent).toContain("messages[].reasoning_content");
+  expect(host.textContent).toContain("probe.unverified");
+  expect(metadataValue("reasoning_transport").value).toBe("");
+  expect(probeAction("apply")).toBeUndefined();
+  await act(async () => probeAction("applyDetected")!.click());
+  expect(metadataValue("reasoning_transport").value).toBe("reasoning_content");
+  expect(metadataValue("reasoning_replay").value).toBe("auto");
+  expect(metadataValue("reasoning_transport").closest('[role="group"]')?.textContent).toContain("origins.detected");
+  expect(metadataValue("reasoning_replay").closest('[role="group"]')?.textContent).toContain("origins.automatic");
+  await selectMetadata("reasoning_write_transport", "reasoning");
+  expect(metadataValue("reasoning_write_transport").value).toBe("reasoning");
+  expect(metadataValue("reasoning_write_transport").closest('[role="group"]')?.textContent).toContain("origins.manual");
+  expect(h.metadata).not.toHaveBeenCalled();
+});
+
+it("shows native tool-dependent formats and confirms an identical observation without creating overrides", async () => {
+  h.effective = { read_transport: "reasoning", target: "reasoning", requires_tools: true };
+  h.testResult = { status: "detected", turns: [{ received: "reasoning" }] };
+  await openProbe("openai_chat");
+  expect(h.preview).toHaveBeenLastCalledWith({
+    url: "/pod/agents/reasoning-test",
+    body: expect.objectContaining({ hostname: "openrouter.ai", upstream_model_id: "test", wire: "openai_chat" }),
+  });
+  expect(metadataValue("reasoning_transport").value).toBe("reasoning");
+  expect(metadataValue("reasoning_replay").value).toBe("auto");
+  expect(host.textContent).toContain("metadata.requiresTools");
+  expect(host.textContent).toContain("metadata.withTools");
+  expect(host.textContent).not.toContain("metadata.matchesDefaults");
+  expect(host.textContent).toContain("probe.status.alreadyUsed");
+  expect(host.textContent).toContain("probe.unchanged");
+  expect(host.textContent).not.toContain("probe.proposedWrite");
+  expect(host.textContent?.match(/origins\.automatic/g)).toHaveLength(3);
+  expect(probeAction("applyDetected")).toBeUndefined();
+  expect(probeAction("apply")).toBeUndefined();
+  expect(h.test).not.toHaveBeenCalled();
+  expect(h.metadata).not.toHaveBeenCalled();
+});
+
+it("reports an equivalent override on opening without reclassifying it or saving the native default", async () => {
+  h.effective = { read_transport: "reasoning", target: "reasoning", requires_tools: true };
+  await openProbe("openai_chat", { reasoning_transport: "reasoning", reasoning_replay: "auto" });
+  expect(host.textContent).toContain("metadata.matchesDefaults");
+  expect(host.textContent).toContain("metadata.withTools");
+  expect(metadataValue("reasoning_transport").closest('[role="group"]')?.textContent).toContain("origins.manual");
+  expect(probeAction("apply")).toBeUndefined();
+  expect(h.test).not.toHaveBeenCalled();
+  expect(h.metadata).not.toHaveBeenCalled();
+});
+
+it("restores a saved detection and resets its attribution per field", async () => {
+  await openProbe("openai_chat", {
+    reasoning_transport: "reasoning_content",
+    reasoning_replay: "auto",
+    reasoning_origins: { reasoning_transport: "detected", reasoning_replay: "automatic" },
+  });
+  const readGroup = () => metadataValue("reasoning_transport").closest('[role="group"]')!;
+  expect(readGroup().textContent).toContain("origins.detected");
+  await act(async () => readGroup().querySelector<HTMLButtonElement>('button[aria-label$=".resetFormat"]')!.click());
+  expect(readGroup().textContent).toContain("origins.automatic");
+  expect(metadataValue("reasoning_transport").value).toBe("");
+  expect(metadataValue("reasoning_replay").value).toBe("auto");
+  expect(h.metadata).not.toHaveBeenCalled();
+});
+
+it.each([null, "reasoning_content"])(
+  "distinguishes a read match from an inactive or different write target (%s)",
+  async (target) => {
+    h.effective = { read_transport: "reasoning", target, requires_tools: false };
+    h.testResult = { status: "detected", turns: [{ received: "reasoning" }] };
+    await openProbe("openai_chat", {
+      reasoning_transport: "reasoning",
+      ...(target ? { reasoning_write_transport: target, reasoning_replay: "auto" } : { reasoning_replay: "none" }),
+    });
+    expect(host.textContent).toContain("probe.status.alreadyRead");
+    expect(host.textContent).not.toContain("probe.status.alreadyUsed");
+    expect(host.textContent).toContain(target ? "messages[].reasoning_content" : "probe.replayOff");
+    expect(probeAction("applyDetected")).toBeUndefined();
+  },
+);
+
+it("keeps the detected origin across a save and removes it when the administrator edits the field", async () => {
+  h.testResult = { status: "detected", turns: [{ received: "reasoning_content" }] };
+  await openProbe("openai_chat");
+  await act(async () => probeAction("applyDetected")!.click());
+  const save = [...host.querySelectorAll("button")].find((b) => b.textContent === "common.save")!;
+  await act(async () => save.click());
+  expect(h.metadata).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      replaceModelComplements: expect.objectContaining({
+        values: {
+          reasoning_transport: "reasoning_content",
+          reasoning_replay: "auto",
+          reasoning_origins: { reasoning_transport: "detected", reasoning_replay: "automatic" },
+        },
+      }),
+    }),
+  );
+  await selectMetadata("reasoning_transport", "reasoning");
+  expect(metadataValue("reasoning_transport").closest('[role="group"]')?.textContent).toContain("origins.manual");
+  await act(async () => probeAction("test")!.click());
+  expect(h.test.mock.calls[0][0].body.values).toEqual({ reasoning_transport: "reasoning", reasoning_replay: "auto" });
+  await act(async () => save.click());
+  expect(h.metadata).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      replaceModelComplements: expect.objectContaining({
+        values: {
+          reasoning_transport: "reasoning",
+          reasoning_replay: "auto",
+          reasoning_origins: { reasoning_replay: "automatic" },
+        },
+      }),
+    }),
+  );
+});
+
+it("replaces a previous read guess only on request, preserving an explicit write field and disabled replay", async () => {
+  h.testResult = { status: "detected", turns: [{ received: "content_blocks" }] };
+  await openProbe("openai_chat", {
+    reasoning_transport: "reasoning",
+    reasoning_write_transport: "field:prior",
+    reasoning_replay: "none",
+  });
+  expect(host.textContent).toContain("messages[].prior");
+  expect(host.textContent).toContain("probe.replayOff");
+  await act(async () => probeAction("applyDetected")!.click());
+  expect(metadataValue("reasoning_transport").value).toBe("content_blocks");
+  expect(metadataValue("reasoning_replay").value).toBe("none");
+  expect(host.textContent).toContain("messages[].prior");
+  expect(h.test).not.toHaveBeenCalled();
+  expect(h.metadata).not.toHaveBeenCalled();
+});
+
+it("shows a verified encrypted round trip without requiring a second reasoning block or saving the trial", async () => {
+  h.testResult = {
+    status: "verified",
+    turns: [{ received: "opaque" }, { received: "none" }],
+    sent: true,
+    sent_path: "input[].encrypted_content",
+    accepted: true,
+  };
+  await openProbe("openai_responses");
+  expect(probeAction("detect")).toBeUndefined();
+  await act(async () => probeAction("preview")!.click());
+  expect(h.test.mock.calls[0][0].body.values).toEqual({ reasoning_transport: "responses", reasoning_replay: "auto" });
+  expect(metadataValue("reasoning_replay").value).toBe("");
+  const status = host.querySelector('[role="status"]')!;
+  expect(status.textContent).toContain("probe.status.transportVerified");
+  expect(status.textContent).toContain("check_circle");
+  expect(status.textContent).toContain("output[].encrypted_content");
+  expect(status.textContent).toContain("input[].encrypted_content");
+  expect(status.textContent).not.toContain("probe.turn");
+  await selectMetadata("reasoning_replay", "none");
+  expect(probeAction("preview")).toBeUndefined();
+  await act(async () => probeAction("test")!.click());
+  expect(h.test.mock.calls[1][0].body.values).toEqual({ reasoning_replay: "none" });
+  expect(h.metadata).not.toHaveBeenCalled();
+});
+
+it("does not turn a token count into a replay success or detected strategy", async () => {
+  h.testResult = { status: "missing", turns: [{ received: "tokens_only" }] };
+  await openProbe("openai_chat");
+  expect(host.textContent).toContain("probe.status.tokensOnly");
+  expect(probeAction("applyDetected")).toBeUndefined();
+  expect(host.querySelector('[role="status"] strong')).toBeNull();
+});
+
 it("suggests exchange formats from the effective API and catalogue facts, never from a model alias", async () => {
   const source = {
     api_root: "https://openrouter.ai/api/v1",
@@ -980,17 +1247,15 @@ it("suggests exchange formats from the effective API and catalogue facts, never 
       onClose={() => {}}
     />,
   );
-  await openTab(1);
-  const action = (name: string) =>
-    [...host.querySelectorAll("button")].find((b) => b.textContent?.endsWith(`probe.${name}`))!;
+  await openTab(2);
   expect(h.test).not.toHaveBeenCalled();
-  await act(async () => action("apply").click());
+  await act(async () => probeAction("apply")!.click());
   expect(metadataValue("reasoning_transport").value).toBe("reasoning");
   expect(metadataValue("reasoning_write_transport").value).toBe("reasoning_content");
   expect(metadataValue("reasoning_replay").value).toBe("auto");
   expect(h.test).not.toHaveBeenCalled();
   await selectMetadata("reasoning_replay", "none");
-  await act(async () => action("test").click());
+  await act(async () => probeAction("test")!.click());
   expect(h.test).toHaveBeenCalledExactlyOnceWith({
     url: "/pod/agents/reasoning-test",
     body: {
@@ -1014,6 +1279,8 @@ it("marks the same ABSENT reply as a recall failure with Thinking and a valid co
   const offer = { wire: "openai_chat", uses: { chat: true }, detected_metadata: {} } as StoredModelOffer;
   h.testResult = {
     status: "recall_failed",
+    sent_path: "messages[].reasoning_content",
+    turns: [{ received: "reasoning" }],
     sent: true,
     accepted: true,
     recall_with_thinking: "absent",
@@ -1042,5 +1309,10 @@ it("marks the same ABSENT reply as a recall failure with Thinking and a valid co
     [...host.querySelectorAll("span")].find((item) => item.textContent?.includes(mode));
   expect(findBadge("probe.withThinking")?.className).toContain("toneError");
   expect(findBadge("probe.withoutThinking")?.className).toContain("toneSuccess");
+  expect(findBadge("probe.withThinking")?.textContent).toContain("probe.recall.absent");
+  expect(findBadge("probe.withoutThinking")?.textContent).toContain("probe.recall.expectedAbsence");
+  expect(host.textContent).toContain("probe.status.recall_failed");
   expect(host.textContent).toContain("probe.toolsDeclared");
+  expect(host.textContent).toContain("choices[0].delta.reasoning");
+  expect(host.textContent).toContain("messages[].reasoning_content");
 });

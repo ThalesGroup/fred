@@ -172,6 +172,13 @@ const injectedRtkApi = api.injectEndpoints({
         body: queryArg.reasoningTestRequest,
       }),
     }),
+    previewReasoning: build.mutation<PreviewReasoningApiResponse, PreviewReasoningApiArg>({
+      query: (queryArg) => ({
+        url: `/pod/v1/agents/reasoning-test/preview`,
+        method: "POST",
+        body: queryArg.reasoningPreview,
+      }),
+    }),
     listSessionsPodV1AgentsSessionsGet: build.query<
       ListSessionsPodV1AgentsSessionsGetApiResponse,
       ListSessionsPodV1AgentsSessionsGetApiArg
@@ -522,6 +529,10 @@ export type GetPlatformPromptFilePodV1AgentsPlatformPromptGetApiArg = void;
 export type TestReasoningApiResponse = /** status 200 Successful Response */ ReasoningTestResult;
 export type TestReasoningApiArg = {
   reasoningTestRequest: ReasoningTestRequest;
+};
+export type PreviewReasoningApiResponse = /** status 200 Successful Response */ ReasoningFormatResult;
+export type PreviewReasoningApiArg = {
+  reasoningPreview: ReasoningPreview;
 };
 export type ListSessionsPodV1AgentsSessionsGetApiResponse = /** status 200 Successful Response */ string[];
 export type ListSessionsPodV1AgentsSessionsGetApiArg = {
@@ -1665,7 +1676,13 @@ export type ReasoningTestResult = {
   recall_with_thinking?: ("exact" | "absent" | "other" | "no_answer") | null;
   recall_without_thinking?: ("exact" | "absent" | "other" | "no_answer") | null;
   sent?: boolean;
+  sent_path?: string | null;
   status?:
+    | "pong"
+    | "message_received"
+    | "empty_message"
+    | "detected"
+    | "received"
     | "verified"
     | "disabled"
     | "unsupported"
@@ -1675,6 +1692,9 @@ export type ReasoningTestResult = {
     | "control_failed"
     | "timeout"
     | "error"
+    | "temperature_rejected"
+    | "access_denied"
+    | "model_not_found"
     | "rejected";
   tools_declared?: boolean;
   turns?: ReasoningObservation[];
@@ -1692,12 +1712,29 @@ export type ReasoningTestSettings = {
   } | null;
 };
 export type ReasoningTestRequest = {
+  connection_only?: boolean;
+  detect_only?: boolean;
   key: ModelOfferKey;
   metadata_revision: number;
   organization_id: string;
   snapshot_revision: number;
   source_revision: number;
   values: ReasoningTestSettings;
+};
+export type ReasoningFormatResult = {
+  read_transport: string | null;
+  requires_tools: boolean;
+  target: string | null;
+};
+export type ReasoningPreview = {
+  dialect: "openai" | "openai_compatible" | "mistral";
+  hostname: string;
+  reasoning?: boolean | null;
+  reasoning_replay?: string | null;
+  reasoning_transport?: string | null;
+  reasoning_write_transport?: string | null;
+  upstream_model_id: string;
+  wire: "openai_chat" | "openai_responses";
 };
 export type ConversationFilesystemPurgeResponse = {
   purged: boolean;
@@ -2213,6 +2250,7 @@ export const {
   useGetPlatformPromptFilePodV1AgentsPlatformPromptGetQuery,
   useLazyGetPlatformPromptFilePodV1AgentsPlatformPromptGetQuery,
   useTestReasoningMutation,
+  usePreviewReasoningMutation,
   useListSessionsPodV1AgentsSessionsGetQuery,
   useLazyListSessionsPodV1AgentsSessionsGetQuery,
   usePurgeSessionPodV1AgentsSessionsSessionIdDeleteMutation,

@@ -177,22 +177,37 @@ class ReasoningReplay:
             "wire": connection.wire,
             "dialect": connection.dialect,
         }
-        read_transport = metadata.reasoning_transport if metadata else None
-        write_transport = metadata.reasoning_write_transport if metadata else None
-        replay = metadata.reasoning_replay if metadata else None
-        mistral = connection.wire == "openai_chat" and connection.dialect == "mistral"
-        compatible_chat = (
-            connection.wire == "openai_chat"
-            and connection.dialect == "openai_compatible"
+        return cls.resolve(
+            origin,
+            hostname=urlsplit(connection.api_root).hostname,
+            enabled=not metadata or metadata.reasoning is not False,
+            read_transport=metadata.reasoning_transport if metadata else None,
+            write_transport=metadata.reasoning_write_transport if metadata else None,
+            replay=metadata.reasoning_replay if metadata else None,
         )
-        host = urlsplit(connection.api_root).hostname
+
+    @classmethod
+    def resolve(
+        cls,
+        origin: dict[str, str | int],
+        *,
+        hostname: str | None,
+        enabled: bool,
+        read_transport: str | None,
+        write_transport: str | None,
+        replay: str | None,
+    ) -> ReasoningReplay:
+        """One format decision for admitted calls and the editor's offline preview."""
+        wire, dialect = origin["wire"], origin["dialect"]
+        mistral = wire == "openai_chat" and dialect == "mistral"
         deepseek = (
-            compatible_chat
-            and host == "openrouter.ai"
-            and selection.key.upstream_model_id == "deepseek/deepseek-v4.1-flash-1214"
+            wire == "openai_chat"
+            and dialect == "openai_compatible"
+            and hostname == "openrouter.ai"
+            and origin["upstream_model_id"] == "deepseek/deepseek-v4.1-flash-1214"
         )
         if replay == "auto":
-            if connection.wire == "openai_responses":
+            if wire == "openai_responses":
                 read_transport = read_transport or "responses"
                 replay = "opaque_items"
             else:
@@ -213,15 +228,15 @@ class ReasoningReplay:
         ):
             replay = "assistant_message"
         target = None
-        if not metadata or metadata.reasoning is not False:
-            if connection.wire == "openai_chat":
+        if enabled:
+            if wire == "openai_chat":
                 if replay == "assistant_message" and (
                     write_transport == "content_blocks"
                     or reasoning_field(write_transport)
                 ):
                     target = write_transport
             elif (
-                connection.wire == "openai_responses"
+                wire == "openai_responses"
                 and write_transport in (None, "responses")
                 and replay in ("opaque_items", "server_reference")
             ):

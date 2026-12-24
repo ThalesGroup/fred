@@ -94,8 +94,41 @@
   overflow-wrap: anywhere;
 }
 
+.propertiesDialog {
+  height: min(45rem, 90dvh);
+}
+
+.defaults {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.defaults > * {
+  flex-shrink: 0;
+}
+
+.defaults .metadataHint {
+  margin-bottom: 0;
+}
+
 .metadataDialog [role="tablist"] {
+  flex-shrink: 0;
+  flex-wrap: wrap;
   margin-bottom: var(--spacing-m);
+  max-width: 100%;
+}
+
+.thinkingPath {
+  display: block;
+  margin-block: var(--spacing-2xs);
+  border-radius: var(--radius-xs);
+  background: var(--primary-container);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  width: fit-content;
+  color: var(--on-primary-container);
+  font-family: var(--font-family-mono);
 }
 
 .capability,
@@ -125,10 +158,17 @@
   margin-right: auto;
 }
 
+.defaultSection:has(> .parameterLayout) {
+  flex: 1 0 20rem;
+  min-height: 0;
+}
+
 .parameterLayout {
   display: grid;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+  flex: 1;
   gap: var(--spacing-m);
+  min-height: 0;
 }
 
 .editorColumn,
@@ -137,14 +177,13 @@
   flex-direction: column;
   gap: var(--spacing-xs);
   min-width: 0;
+  min-height: 0;
 }
 
 .yamlEditor {
   display: flex;
   flex: 1;
-  height: 15rem;
-  min-height: 15rem;
-  max-height: 24rem;
+  min-height: 0;
 }
 
 .yamlEditor pre {
@@ -163,9 +202,9 @@
 
 .keyList {
   display: flex;
+  flex: 1;
   flex-direction: column;
   padding: var(--spacing-3xs);
-  max-height: 14rem;
   overflow-y: auto;
 }
 
@@ -184,7 +223,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  padding-block-start: var(--spacing-3xs);
+  padding-block: var(--spacing-2xs);
   min-width: 0;
   font: var(--font-body-small);
   text-align: start;
@@ -207,6 +246,7 @@ button:enabled .keyItem + span {
 
 @media (max-width: 760px) {
   .parameterLayout {
+    grid-template-rows: 18rem 24rem;
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -368,7 +408,6 @@ a.licenseBadge:hover > span {
   display: none;
 }
 
-.proposedSettings > div,
 .reasoningActions {
   display: flex;
   flex-wrap: wrap;
@@ -391,4 +430,12 @@ a.licenseBadge:hover > span {
 .reasoningResult {
   border-top: 1px solid var(--outline-variant);
   padding-block-start: var(--spacing-xs);
+}
+
+.reasoningSuccess {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--success);
+  font: var(--font-title-small);
 }

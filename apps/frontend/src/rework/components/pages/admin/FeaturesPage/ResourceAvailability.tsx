@@ -10,6 +10,7 @@ import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
 import Switch from "@shared/atoms/Switch/Switch";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
+import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import {
   useListResourceActivationsQuery,
@@ -30,18 +31,26 @@ export function ResourceAvailability({
   name,
   canEnable = true,
   canDisable = true,
+  modelSwitch = false,
 }: {
   organizationId: string;
   target: ResourceTarget;
   name: string;
   canEnable?: boolean;
   canDisable?: boolean;
+  modelSwitch?: boolean;
 }) {
   const { t } = useTranslation();
   const access = useSpaceAccess(organizationId, "manage");
   const query = useListResourceActivationsQuery({ organizationId }, { skip: !access.visible });
   const [open, setOpen] = useState(false);
-  const activation = query.currentData?.items.find((item) => activationKey(item.target) === activationKey(target));
+  const { showError } = useToast();
+  const [replace, { isLoading: saving }] = useReplaceResourceActivationMutation();
+  const inFlight = useRef(false);
+  const activation = query.currentData?.items.find(
+    ({ target: item }) =>
+      item.kind === target.kind && item.source_id === target.source_id && item.resource_id === target.resource_id,
+  );
   const label = !activation?.enabled
     ? t(`${prefix}.disabled`)
     : [
@@ -50,6 +59,54 @@ export function ResourceAvailability({
           : t(`${prefix}.teamCount`, { count: activation.team_ids.length }),
         ...(activation.personal_enabled ? [t(`${prefix}.personalSummary`)] : []),
       ].join(" + ");
+  const available = access.allowed && !!query.currentData && !query.isError;
+  const save = async (enabled: boolean, data?: ResourceActivation) => {
+    if (!access.allowed || inFlight.current || saving) return;
+    inFlight.current = true;
+    try {
+      await replace({
+        organizationId,
+        replaceResourceActivation: {
+          target,
+          expected_revision: data?.revision ?? 0,
+          enabled,
+          // A first activation grants no team or personal access implicitly.
+          team_scope: data?.team_scope ?? "selected",
+          personal_enabled: data?.personal_enabled ?? false,
+          team_ids: data?.team_scope === "all" ? [] : (data?.team_ids ?? []),
+        },
+      }).unwrap();
+      setOpen(false);
+    } finally {
+      inFlight.current = false;
+    }
+  };
+  const toggle = async () => {
+    if (!available || query.isFetching || (activation?.enabled ? !canDisable : !canEnable)) return;
+    try {
+      await save(!activation?.enabled, activation);
+    } catch (failure) {
+      const error = normalizeApiError(failure);
+      if (error.status === 409) void query.refetch();
+      showError({
+        summary: t(`${prefix}.saveError`),
+        detail: error.status === 409 ? t(`${prefix}.modelConflict`) : error.detail,
+      });
+    }
+  };
+  if (modelSwitch) {
+    if (target.kind !== "model" || !available) return null;
+    return (
+      <Switch
+        size="small"
+        role="switch"
+        aria-label={t("rework.admin.capabilities.organizationModels.permitAria", { name })}
+        checked={activation?.enabled ?? false}
+        disabled={saving || query.isFetching || (activation?.enabled ? !canDisable : !canEnable)}
+        onChange={() => void toggle()}
+      />
+    );
+  }
   return (
     <>
       <Button
@@ -57,7 +114,7 @@ export function ResourceAvailability({
         variant="outlined"
         size="small"
         icon={{ category: "outlined", type: "groups" }}
-        disabled={!access.allowed || !query.currentData || query.isError}
+        disabled={!available || saving}
         aria-label={t(`${prefix}.editNamed`, { name })}
         onClick={() => setOpen(true)}
       >
@@ -82,6 +139,8 @@ export function ResourceAvailability({
           name={name}
           canEnable={canEnable}
           canDisable={canDisable}
+          saving={saving}
+          onSave={(data) => save(data.enabled, data)}
           onClose={() => setOpen(false)}
         />
       )}
@@ -95,6 +154,8 @@ function AvailabilityDialog({
   name,
   canEnable,
   canDisable,
+  saving,
+  onSave,
   onClose,
 }: {
   organizationId: string;
@@ -102,6 +163,8 @@ function AvailabilityDialog({
   name: string;
   canEnable: boolean;
   canDisable: boolean;
+  saving: boolean;
+  onSave: (data: ResourceActivation) => Promise<void>;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -114,36 +177,20 @@ function AvailabilityDialog({
   const [showAffected, setShowAffected] = useState(false);
   const [draft, setDraft] = useState<ResourceActivation>();
   const [error, setError] = useState<string>();
-  const inFlight = useRef(false);
-  const [replace, saving] = useReplaceResourceActivationMutation();
   const data = draft ?? query.currentData;
   const edit = (change: Partial<ResourceActivation>) => {
     if (data) setDraft({ ...data, ...change });
   };
   const save = async () => {
-    if (!data || inFlight.current || saving.isLoading || !access.allowed) return;
-    inFlight.current = true;
+    if (!data || saving || !access.allowed) return;
     setError(undefined);
     // Freeze the submitted draft: refetches must never discard edits, including on conflict.
     setDraft(data);
     try {
-      await replace({
-        organizationId,
-        replaceResourceActivation: {
-          target,
-          expected_revision: data.revision,
-          enabled: data.enabled,
-          team_scope: data.team_scope,
-          personal_enabled: data.personal_enabled,
-          team_ids: data.team_scope === "all" ? [] : data.team_ids,
-        },
-      }).unwrap();
-      onClose();
+      await onSave(data);
     } catch (failure) {
       const normalized = normalizeApiError(failure);
       setError(normalized.status === 409 ? t(`${prefix}.conflict`) : normalized.detail || t(`${prefix}.saveError`));
-    } finally {
-      inFlight.current = false;
     }
   };
   return (
@@ -154,7 +201,7 @@ function AvailabilityDialog({
       confirmLabel={t("common.save")}
       onConfirm={() => void save()}
       onCancel={onClose}
-      busy={saving.isLoading}
+      busy={saving}
       confirmDisabled={!data || !access.allowed || query.isError || query.isFetching}
     >
       <div className={styles.form}>
@@ -192,7 +239,7 @@ function AvailabilityDialog({
               <Switch
                 checked={data.enabled}
                 aria-label={t(`${prefix}.enabled`)}
-                disabled={saving.isLoading || (data.enabled ? !canDisable : !canEnable)}
+                disabled={saving || (data.enabled ? !canDisable : !canEnable)}
                 onChange={() => {
                   edit({ enabled: !data.enabled });
                   if (data.enabled && target.kind === "capability") {
@@ -265,8 +312,8 @@ function AvailabilityDialog({
               aria-label={t(`${prefix}.teams`)}
               selectedIndex={data.team_scope === "all" ? 0 : 1}
               items={[
-                { label: t(`${prefix}.allTeams`), disabled: saving.isLoading },
-                { label: t(`${prefix}.selectedTeams`), disabled: saving.isLoading },
+                { label: t(`${prefix}.allTeams`), disabled: saving },
+                { label: t(`${prefix}.selectedTeams`), disabled: saving },
               ]}
               onSelectedIndexChange={(index) => edit({ team_scope: index === 0 ? "all" : "selected" })}
             />
@@ -275,7 +322,7 @@ function AvailabilityDialog({
               <TeamSelection
                 organizationId={organizationId}
                 value={data.team_ids}
-                disabled={saving.isLoading}
+                disabled={saving}
                 onChange={(team_ids) => edit({ team_ids })}
               />
             )}
@@ -283,7 +330,7 @@ function AvailabilityDialog({
               <div className={styles.row}>
                 <Checkbox
                   checked={data.personal_enabled}
-                  disabled={saving.isLoading}
+                  disabled={saving}
                   aria-label={t(`${prefix}.personal`)}
                   onChange={() => edit({ personal_enabled: !data.personal_enabled })}
                 />

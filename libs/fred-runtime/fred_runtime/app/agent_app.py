@@ -6979,6 +6979,16 @@ def _build_agent_router(
             creation_assistant_prompt_revised_at=creation_assistant.CREATION_ASSISTANT_REVISED_AT,
         )
 
+    @router.post("/reasoning-test/preview", operation_id="preview_reasoning")
+    async def preview_reasoning(
+        body: reasoning_probe.ReasoningPreview,
+        caller: KeycloakUser | None = Depends(_authenticated_user),
+    ) -> reasoning_probe.ReasoningFormatResult:
+        """Resolve public draft settings without admitting a turn or calling a model."""
+        if caller is None or is_service_agent(caller):
+            raise HTTPException(403, "An authenticated person is required")
+        return body.resolve()
+
     @router.post("/reasoning-test", operation_id="test_reasoning")
     async def test_reasoning(
         body: reasoning_probe.ReasoningTestRequest,

@@ -181,6 +181,29 @@ pub(super) fn project(detected: &Value, complements: &Value) -> AppResult<ModelM
     .map_err(anyhow::Error::from)?;
     if let Some(values) = complements.as_object() {
         for (field, value) in values {
+            // Editor attribution lives and resets with the complement. It is
+            // never a provider fact, a lock or evidence of successful replay.
+            if field == "reasoning_origins" {
+                if !value.as_object().is_some_and(|origins| {
+                    !origins.is_empty()
+                        && origins.iter().all(|(key, origin)| {
+                            matches!(
+                                (key.as_str(), origin.as_str(), complements[key].as_str()),
+                                (
+                                    "reasoning_transport",
+                                    Some("detected" | "automatic"),
+                                    Some("reasoning" | "reasoning_content" | "content_blocks")
+                                ) | ("reasoning_transport", Some("automatic"), Some("responses"))
+                                    | ("reasoning_replay", Some("automatic"), Some("auto"))
+                            )
+                        })
+                }) {
+                    return Err(AppError::Unprocessable(
+                        "Invalid reasoning setting origin.".into(),
+                    ));
+                }
+                continue;
+            }
             if field == "request_parameters"
                 && (!value.is_object()
                     || value.to_string().len() > 16384
@@ -698,6 +721,24 @@ mod tests {
                 projected.reasoning_replay.as_deref(),
                 Some("assistant_message")
             );
+        }
+    }
+
+    #[test]
+    fn reasoning_origins_describe_only_applied_settings_and_never_grant_authority() {
+        let values = json!({
+            "reasoning_transport": "reasoning", "reasoning_replay": "auto",
+            "reasoning_origins": {"reasoning_transport": "detected", "reasoning_replay": "automatic"}
+        });
+        let projected = project(&json!({}), &values).unwrap();
+        assert_eq!(projected.provenance["reasoning_transport"], "manual");
+        assert!(!projected.provenance.contains_key("reasoning_origins"));
+        for invalid in [
+            json!({"reasoning_origins": {"reasoning_transport": "detected"}}),
+            json!({"reasoning_transport": "reasoning", "reasoning_origins": {"reasoning_transport": "provider"}}),
+            json!({"reasoning_replay": "none", "reasoning_origins": {"reasoning_replay": "automatic"}}),
+        ] {
+            assert!(project(&json!({}), &invalid).is_err());
         }
     }
 

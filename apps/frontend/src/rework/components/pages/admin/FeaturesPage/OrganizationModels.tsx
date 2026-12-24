@@ -48,6 +48,7 @@ import styles from "./FeaturesPage.module.css";
 import panelStyles from "./PlatformModelBindingsPanel/PlatformModelBindingsPanel.module.css";
 import { ModelCatalogForm, generationOptions, wireLabels } from "./ModelCatalogForm";
 import { LicenseBadge, ModelMetadataDialog } from "./ModelMetadataDialog";
+import { ModelConnectionTest, probeTarget } from "./ModelReasoningTest";
 import { ResourceAvailability } from "./ResourceAvailability";
 import catalogStyles from "./ModelCatalog.module.css";
 
@@ -220,7 +221,24 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
   };
   const unverified = (offer?: StoredModelOffer) =>
     offer ? (offer.uses?.unverified ?? describeUsages(offer).unverified) : false;
+  const availability = (offer: StoredModelOffer, modelSwitch = false) => (
+    <ResourceAvailability
+      organizationId={organizationId}
+      name={offer.metadata.display_name ?? offer.upstream_model_id}
+      target={{ kind: "model", source_id: offer.source_id, resource_id: offer.upstream_model_id }}
+      canEnable={offer.selectable}
+      canDisable={!corpusModel(offer)}
+      modelSwitch={modelSwitch}
+    />
+  );
   const columns: DataTableColumn<StoredModelOffer>[] = [
+    {
+      label: t("rework.admin.capabilities.organizationModels.permitted"),
+      size: "7rem",
+      sortable: true,
+      sortValue: (offer) => Number(permitted(offer)),
+      cellRenderer: (offer) => <div className={styles.centered}>{availability(offer, true)}</div>,
+    },
     {
       label: t("rework.admin.capabilities.col.capability"),
       size: "minmax(18rem, 2fr)",
@@ -364,31 +382,36 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
     },
     {
       label: t("rework.admin.capabilities.organizationModels.metadata.details"),
-      size: "9rem",
-      cellRenderer: (offer) => (
-        <Button
-          color="on-surface"
-          variant="outlined"
-          size="small"
-          icon={{ category: "outlined", type: "tune" }}
-          onClick={() => setModelEditor({ offer })}
-        >
-          {t("rework.admin.capabilities.organizationModels.metadata.details")}
-        </Button>
-      ),
+      size: "11rem",
+      cellRenderer: (offer) => {
+        const target = selectedSource && fits("default", offer) && probeTarget(organizationId, selectedSource, offer);
+        return (
+          <div className={catalogStyles.usageCell}>
+            <Button
+              color="on-surface"
+              variant="outlined"
+              size="small"
+              icon={{ category: "outlined", type: "tune" }}
+              onClick={() => setModelEditor({ offer })}
+            >
+              {t("rework.admin.capabilities.organizationModels.metadata.details")}
+            </Button>
+            {target && (
+              <ModelConnectionTest
+                key={JSON.stringify([target, policy?.revision, inventory?.reasoning_test_url, offer.wire])}
+                target={target}
+                url={inventory?.reasoning_test_url}
+                disabled={!permitted(offer) || !offer.selectable || isError}
+              />
+            )}
+          </div>
+        );
+      },
     },
     {
       label: t("rework.admin.capabilities.availability.title"),
       size: "15rem",
-      cellRenderer: (offer) => (
-        <ResourceAvailability
-          organizationId={organizationId}
-          name={offer.metadata.display_name ?? offer.upstream_model_id}
-          target={{ kind: "model", source_id: offer.source_id, resource_id: offer.upstream_model_id }}
-          canEnable={offer.selectable}
-          canDisable={!corpusModel(offer)}
-        />
-      ),
+      cellRenderer: (offer) => availability(offer),
     },
   ];
   const query = filter.trim().toLocaleLowerCase();
@@ -695,7 +718,7 @@ export function OrganizationModels({ organizationId }: { organizationId: string 
           key={JSON.stringify([organizationId, offerId(editorOffer), editorOffer.metadata_revision])}
           source={editorSource}
           testUrl={inventory?.reasoning_test_url}
-          permitted={policy?.permitted.some((entry) => sameOffer(entry, editorOffer))}
+          permitted={permitted(editorOffer)}
           offer={editorOffer}
           usageOnly={modelEditor.usageOnly}
           organizationId={organizationId}

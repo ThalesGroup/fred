@@ -7085,6 +7085,7 @@ export type ReasoningProbeAdmission = {
   subject_id: string;
 };
 export type ReasoningProbeRequest = {
+  connection_only?: boolean;
   key: ModelOfferKey;
   metadata_revision: number;
   snapshot_revision: number;

@@ -363,10 +363,12 @@ pub(super) async fn read_inventory(
             let mut offers = by_source.remove(&observation.source_id).unwrap_or_default();
             for offer in &mut offers {
                 if offer.uses.chat {
-                    let mut defaults = std::collections::BTreeMap::from([(
-                        "temperature".to_owned(),
-                        serde_json::json!(0),
-                    )]);
+                    // OpenAI reasoning models can reject even zero. Leave sampling
+                    // to the provider unless the organization explicitly sets it.
+                    let mut defaults = std::collections::BTreeMap::new();
+                    if source.dialect != ModelDialect::Openai {
+                        defaults.insert("temperature".to_owned(), serde_json::json!(0));
+                    }
                     if nvidia && offer.wire == ModelWire::OpenaiChat {
                         let template = match offer.upstream_model_id.as_str() {
                             "qwen/qwen4-35b-a3b" => {

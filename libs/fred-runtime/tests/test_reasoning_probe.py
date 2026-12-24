@@ -14,7 +14,15 @@ from fred_runtime.app import reasoning_probe as probe
 from fred_sdk.contracts.weaver import ModelMetadata
 from langchain_core.messages import AIMessage
 from pydantic import ValidationError
-from test_inference_connection import COMPATIBLE, _sse, admission_of, body_of, routed
+from test_inference_connection import (
+    APIM_RESPONSES,
+    COMPATIBLE,
+    _reply,
+    _sse,
+    admission_of,
+    body_of,
+    routed,
+)
 from test_inference_connection import transport as transport
 
 
@@ -22,15 +30,17 @@ def admission(
     monkeypatch,
     replay: str | None = "assistant_message",
     *,
+    connection=COMPATIBLE,
     api_root=None,
     model=None,
+    reasoning=True,
     **settings,
 ):
     inference = admission_of(
-        COMPATIBLE,
+        connection,
         model=model,
         max_tokens=1024,
-        reasoning_effort="high",
+        reasoning_effort="high" if reasoning else None,
         extra_body=settings.get("request_parameters"),
     ).inference
     if api_root:
@@ -49,7 +59,7 @@ def admission(
         context_window_tokens=None,
         max_input_tokens=None,
         max_output_tokens=None,
-        reasoning=True,
+        reasoning=reasoning,
         **{
             "reasoning_transport": "reasoning",
             "reasoning_write_transport": "reasoning_content",
@@ -70,7 +80,7 @@ def admission(
         lambda: SimpleNamespace(
             config=SimpleNamespace(
                 chat_model_factory=routed(
-                    COMPATIBLE, **({"api_root": api_root} if api_root else {})
+                    connection, **({"api_root": api_root} if api_root else {})
                 )
             )
         ),
@@ -86,6 +96,51 @@ def admission(
             reasoning_write_transport="reasoning_content", reasoning_replay=replay
         ),
     )
+
+
+@pytest.mark.parametrize(
+    ("changes", "read", "target", "tools"),
+    [
+        ({}, "reasoning", "reasoning", True),
+        ({"hostname": "openrouter.ai.invalid"}, None, None, False),
+        ({"upstream_model_id": "deepseek/deepseek-v4.1-flash"}, None, None, False),
+        ({"reasoning_replay": "none"}, "reasoning", None, False),
+        ({"reasoning": False}, "reasoning", None, False),
+        (
+            {"reasoning_write_transport": "reasoning_content"},
+            "reasoning",
+            "reasoning_content",
+            True,
+        ),
+        ({"dialect": "mistral"}, "content_blocks", "content_blocks", False),
+        (
+            {"wire": "openai_responses", "reasoning_replay": "auto"},
+            "responses",
+            "opaque_items",
+            False,
+        ),
+    ],
+)
+def test_preview_only_resolves_public_fields(transport, changes, read, target, tools):
+    preview = probe.ReasoningPreview.model_validate(
+        {
+            "wire": "openai_chat",
+            "dialect": "openai_compatible",
+            "hostname": "openrouter.ai",
+            "upstream_model_id": "deepseek/deepseek-v4.1-flash-1214",
+            **changes,
+        }
+    )
+    assert preview.resolve().model_dump() == {
+        "read_transport": read,
+        "target": target,
+        "requires_tools": tools,
+    }
+    with pytest.raises(ValidationError):
+        probe.ReasoningPreview.model_validate(
+            {**preview.model_dump(), "request_parameters": {}}
+        )
+    assert not transport.calls
 
 
 @pytest.mark.asyncio
@@ -170,6 +225,7 @@ async def test_custom_reasoning_field_and_automatic_replay(monkeypatch, transpor
     result = await probe.run(body, "person", None)
     assert result.status == "verified"
     assert result.turns[0].received == "custom"
+    assert result.sent_path == "messages[].prior_thought"
 
 
 def reply(content="1572", **fields):
@@ -191,6 +247,151 @@ def reply(content="1572", **fields):
         headers={"content-type": "text/event-stream"},
         text=_sse(event) + "data: [DONE]\n\n",
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("fields", "received", "status"),
+    [
+        ({"reasoning": "private"}, "reasoning", "detected"),
+        ({"reasoning_content": "private"}, "reasoning_content", "detected"),
+        ({"analysis_text": "private"}, "custom", "detected"),
+        (
+            {"content": [{"type": "thinking", "thinking": "private"}]},
+            "content_blocks",
+            "detected",
+        ),
+        ({"unknown": "private"}, "none", "missing"),
+        (
+            {"reasoning_details": [{"type": "reasoning.encrypted", "data": "private"}]},
+            "structured",
+            "unsupported",
+        ),
+    ],
+)
+async def test_detection_observes_one_chat_reply_without_replay(
+    monkeypatch, transport, fields, received, status
+):
+    body = admission(monkeypatch, reasoning_transport="field:analysis_text").model_copy(
+        update={"detect_only": True}
+    )
+    transport.reply = lambda _: reply(**fields)
+    result = await probe.run(body, "person", None)
+    assert result.status == status
+    assert [turn.received for turn in result.turns] == [received]
+    assert not result.sent and result.accepted is None
+    assert "private" not in result.model_dump_json()
+    assert isinstance(probe.request_admission, AsyncMock)
+    assert "detect_only" not in probe.request_admission.call_args.kwargs["body"]
+    [request] = transport.calls
+    assert len(body_of(request)["messages"]) == 1 and "tools" not in body_of(request)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("connection_only", [True, False])
+async def test_detection_is_limited_to_chat_reasoning_requests(
+    monkeypatch, transport, connection_only
+):
+    body = admission(monkeypatch, connection=APIM_RESPONSES).model_copy(
+        update={"detect_only": True, "connection_only": connection_only}
+    )
+    with pytest.raises(HTTPException) as exc:
+        await probe.run(body, "person", None)
+    assert exc.value.status_code == 422 and not transport.calls
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("replay", "encrypted", "status"),
+    [
+        ("auto", True, "verified"),
+        ("opaque_items", False, "missing"),
+        ("none", False, "received"),
+        ("server_reference", False, "verified"),
+    ],
+)
+async def test_responses_checks_the_first_item_even_when_followup_is_text_only(
+    monkeypatch, transport, replay, encrypted, status
+):
+    body = admission(
+        monkeypatch,
+        replay,
+        connection=APIM_RESPONSES,
+        reasoning_transport="responses",
+        reasoning_write_transport=None,
+    )
+
+    def respond(request):
+        response = _reply(request)
+        if len(transport.calls) > 1:
+            return response
+        item = {"type": "reasoning", "id": "rs_first", "summary": []}
+        if encrypted:
+            item["encrypted_content"] = "private"
+        events = _sse(
+            {
+                "type": "response.created",
+                "response": {"id": "resp_first"},
+                "sequence_number": 0,
+            },
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": item,
+                "sequence_number": 1,
+            },
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": item,
+                "sequence_number": 2,
+            },
+        )
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text=events
+            + response.text.replace('"output_index": 0', '"output_index": 1'),
+        )
+
+    transport.reply = respond
+    result = await probe.run(body, "person", None)
+    assert result.status == status
+    assert "private" not in result.model_dump_json()
+    if status == "verified":
+        assert result.sent and result.accepted
+        assert len(transport.calls) == 2 and result.turns[1].received == "none"
+        assert result.sent_path == (
+            "input[].encrypted_content" if encrypted else "previous_response_id"
+        )
+    else:
+        assert len(transport.calls) == 1 and not result.sent and result.accepted is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("PONG", "pong"), ("Other reply", "message_received"), ("  ", "empty_message")],
+)
+async def test_connection_checks_one_public_reply_without_reasoning_effort(
+    monkeypatch, transport, text, expected
+):
+    body = admission(monkeypatch, reasoning=False)
+    body = body.model_copy(
+        update={"connection_only": True, "values": probe.ReasoningTestSettings()}
+    )
+    transport.reply = lambda request: reply(text, reasoning="private")
+    result = await probe.run(body, "person", None)
+    assert result.status == expected
+    assert len(transport.calls) == 1
+    payload = body_of(transport.calls[0])
+    assert payload["messages"] == [
+        {"role": "user", "content": "Reply with exactly PONG."}
+    ]
+    assert "reasoning_effort" not in payload and "tools" not in payload
+    assert "private" not in result.model_dump_json()
+    assert "Other reply" not in result.model_dump_json()
+    assert result.sent_path is None
 
 
 @pytest.mark.asyncio
@@ -267,6 +468,32 @@ async def test_refusal_shows_what_was_sent_without_provider_body_or_retry(
     assert len(transport.calls) == 2
     assert result.status == "rejected" and result.sent and result.accepted is False
     assert "secret" not in result.model_dump_json()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "param", "expected"),
+    [
+        (400, "temperature", "temperature_rejected"),
+        (422, "private_field", "rejected"),
+        (401, None, "access_denied"),
+        (403, "temperature", "access_denied"),
+        (404, None, "model_not_found"),
+    ],
+)
+async def test_connection_reports_only_known_rejection_causes(
+    monkeypatch, transport, status, param, expected
+):
+    body = admission(monkeypatch, reasoning=False).model_copy(
+        update={"connection_only": True, "values": probe.ReasoningTestSettings()}
+    )
+    transport.reply = lambda _: httpx.Response(
+        status, json={"error": {"message": "private text", "param": param}}
+    )
+    result = await probe.run(body, "person", None)
+    assert len(transport.calls) == 1
+    assert result.status == expected
+    assert "private" not in result.model_dump_json()
 
 
 @pytest.mark.asyncio
