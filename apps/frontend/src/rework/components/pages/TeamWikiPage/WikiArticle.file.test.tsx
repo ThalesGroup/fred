@@ -12,6 +12,10 @@ const state = vi.hoisted(() => ({
   read: vi.fn(),
   avatar: vi.fn(() => ({ currentData: "data:image/png;base64,cGhvdG8=" })),
 }));
+vi.mock("../../../../common/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../../common/config")>()),
+  getConfig: () => ({ frontend_basename: "/fred" }),
+}));
 vi.mock("../../../../utils/downloadUtils", () => ({ downloadAuthed: state.download }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: vi.fn() }) }));
@@ -287,3 +291,74 @@ it.each([
   expect(props.detail.format!.body_md).toBe(body);
   if (body.startsWith("    ")) expect(container.querySelector("pre")?.textContent).toContain("# parent.md");
 });
+
+it.each(["./target.md#section", "/team/acme/wiki/target#section", "/fred/team/acme/wiki/target#section"])(
+  "keeps source reading links inside the prefixed workspace: %s",
+  async (href) => {
+    root = createRoot(container);
+    const navigate = vi.fn();
+    const current = {
+      page_id: "current",
+      slug: "current",
+      title: "Current",
+      kind: "page" as const,
+      position: 0,
+      updated_by: "writer",
+    };
+    const target = { ...current, page_id: "target", slug: "target", title: "Target" };
+    await act(async () =>
+      root.render(
+        <WikiArticle
+          spaceId="acme"
+          pages={[current, target]}
+          canEdit={false}
+          isRules={false}
+          detail={{
+            page: current,
+            has_preview: false,
+            content_md: `[same source](${href}) [external](https://example.com/team/acme/wiki/target#section) [sibling](/team/other/wiki/target#section)`,
+            revision_id: "revision",
+          }}
+          pageHref={(slug, hash) => `/fred/team/bid/wiki/${slug}?source=acme${hash ?? ""}`}
+          onNavigate={navigate}
+          onNavigateRoot={vi.fn()}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+          onOpenHistory={vi.fn()}
+        />,
+      ),
+    );
+    const link = [...container.querySelectorAll<HTMLAnchorElement>("a")].find(
+      (item) => item.textContent === "same source",
+    )!;
+    expect(link.getAttribute("href")).toBe("/fred/team/bid/wiki/target?source=acme#section");
+    const modified = new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: true });
+    let preventedByArticle = true;
+    // Observe the article's choice before stopping jsdom's unsupported navigation.
+    container.addEventListener(
+      "click",
+      (event) => {
+        preventedByArticle = event.defaultPrevented;
+        event.preventDefault();
+      },
+      { once: true },
+    );
+    await act(async () => {
+      link.dispatchEvent(modified);
+    });
+    expect(preventedByArticle).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+    const normal = new MouseEvent("click", { bubbles: true, cancelable: true });
+    await act(async () => {
+      link.dispatchEvent(normal);
+    });
+    expect(normal.defaultPrevented).toBe(true);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith("target", "#section");
+    expect(
+      [...container.querySelectorAll("a")].find((item) => item.textContent === "external")?.getAttribute("href"),
+    ).toBe("https://example.com/team/acme/wiki/target#section");
+    expect(
+      [...container.querySelectorAll("a")].find((item) => item.textContent === "sibling")?.getAttribute("href"),
+    ).toBe("/fred/team/other/wiki/target#section");
+  },
+);

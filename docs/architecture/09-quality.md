@@ -39,7 +39,7 @@ records the agreed responsibilities and enforcement gaps.
 | I28 | A committed processing intent is started at most once and is never lost: a missed notification only delays its delivery. | workflow identity with `REJECT_DUPLICATE`, describe before retry, notification in the admission transaction, periodic poll |
 
 | I29 | Python components and monitor read Control Plane facts only through cp_read; they have no privileges on control_plane. | PostgreSQL schema ACLs and SELECT-only view grants, deployment bootstrap and SQLx migrations |
-| I30 | An agent's corpus is the space it runs in plus, when different, its own space, each readable by the person; never a space in between or above. I7 still governs a person's search scope. | `agent_instances::runtime::resolve_runtime_binding` |
+| I30 | An agent's admitted corpus is its conversation space and readable ancestors, independently of the agent's owning space. Personal spaces inherit no corpus; explicit selections only narrow it. | `agent_instances::runtime::resolve_runtime_binding` |
 
 ## Structural invariants in PostgreSQL
 

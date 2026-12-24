@@ -1142,6 +1142,7 @@
       "runErrorSummary": "Commande impossible à lancer",
       "runErrorDetail": "Le prompt de la commande {{command}} n'a pas pu être lu. Réessayez dans un instant.",
       "runErrorStale": "La commande {{command}} n'est plus disponible : son prompt a été supprimé ou renommé, ou elle vient d'un autre agent ou d'une autre équipe. Retirez-la de votre message et choisissez-la à nouveau.",
+      "runErrorAmbiguous": "Plusieurs sources proposent /{{command}}. Choisissez sa source dans le menu des commandes.",
       "runErrorTooMany": "Un message peut contenir au plus {{limit}} commandes de prompt. Retirez-en quelques-unes, puis envoyez à nouveau."
     },
     "composerPlaceholder": "Posez votre question, ou tapez / ou $ pour une commande",
@@ -2101,6 +2102,19 @@
     "updateSuccess": "Mis à jour"
   },
   "rework": {
+    "resourceScope": {
+      "local": "Local",
+      "inheritedFrom": {
+        "organization": "Hérité de l’organisation {{name}}",
+        "team": "Hérité de l’équipe {{name}}",
+        "project": "Hérité du projet {{name}}",
+        "personal": "Hérité de l’espace personnel {{name}}"
+      },
+      "manage": "Gérer à la source",
+      "search": "Rechercher dans toutes les sources",
+      "more": "Plus de résultats",
+      "refine": "Précisez votre recherche"
+    },
     "teamDiscovery": {
       "catalogueHint": "Équipes visibles de votre organisation et équipes dont vous êtes membre. Le catalogue ne donne aucun accès à leur contenu.",
       "notEligible": "Vous devez être membre de l’organisation pour rejoindre cette équipe.",
@@ -7534,7 +7548,6 @@
       "failed": "La modification n'a pas pu être confirmée. Vérifiez la liste avant de réessayer."
     },
     "inheritedResourcesUnavailable": "Certaines bibliothèques des espaces parents sont indisponibles.",
-    "inheritedResource": "Hérité de {{space}} · Lecture seule",
     "spaceSkills": {
       "title": "Skills",
       "searchPlaceholder": "Rechercher des skills...",
@@ -7980,6 +7993,23 @@
       }
     },
     "onboarding": {
+      "inherited-resources": {
+        "label": "Lire les ressources héritées",
+        "summary": "Consultez les contenus partagés en restant dans votre équipe ou projet.",
+        "where": "Ouvrez le Wiki d'une équipe ou d'un projet avec un parent lisible pour suivre cette visite. Les espaces personnels affichent seulement leurs propres ressources.",
+        "workspace": {
+          "title": "Choisir son espace de travail",
+          "body": "Le sélecteur indique l'équipe ou le projet où vous travaillez. Ses bibliothèques montrent aussi les ressources des parents lisibles. Être membre de l'organisation ne suffit pas à ouvrir son espace de travail."
+        },
+        "source": {
+          "title": "Repérer la source",
+          "body": "Votre espace apparaît en premier, puis ses parents lisibles. Dépliez une branche parente et ouvrez une de ses pages Wiki. Le nom de la source distingue les pages homonymes."
+        },
+        "read": {
+          "title": "Lire en restant dans son espace",
+          "body": "La page indique sa source, tandis que votre espace sélectionné reste le même. Les ressources héritées sont en lecture seule ici. Gérer à la source apparaît seulement si vous pouvez ouvrir et modifier cette source."
+        }
+      },
       "next": "Suivant",
       "nextUnavailable": "L'action suivante est indisponible. Vérifiez les champs du formulaire ou attendez la fin de leur chargement, puis réessayez.",
       "previous": "Précédent",

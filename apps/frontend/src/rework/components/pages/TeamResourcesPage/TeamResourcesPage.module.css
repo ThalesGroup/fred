@@ -88,3 +88,26 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-medium);
 }
+
+.sources,
+.sourceBranches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-s);
+}
+
+.sourceBranches {
+  flex: 1;
+}
+
+.searchResults {
+  min-height: 0;
+  overflow: auto;
+}
+
+.sourceTitle {
+  margin: var(--spacing-s) 0;
+  font: var(--font-label-large);
+  overflow-wrap: anywhere;
+}

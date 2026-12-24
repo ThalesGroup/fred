@@ -682,7 +682,27 @@ const INITIAL_DISCOVER_TOURS: readonly TourDefinition[] = [
 ];
 
 /** Add subsequent tours here so existing accounts get a one-time Discover offer. */
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [];
+export const INHERITED_RESOURCES_TOUR: TourDefinition = {
+  id: "inherited-resources",
+  version: 1,
+  group: "discover",
+  icon: "account_tree",
+  page: TOUR_ANCHORS.wikiSources,
+  whereKey: "rework.onboarding.inherited-resources.where",
+  spansPages: true,
+  steps: [
+    { key: "workspace", anchor: TOUR_ANCHORS.navHome, side: "right", allowedAnchors: [TOUR_ANCHORS.spaceMenu] },
+    {
+      key: "source",
+      anchor: TOUR_ANCHORS.wikiSources,
+      side: "right",
+      continueWhenShown: TOUR_ANCHORS.wikiSourceOrigin,
+    },
+    { key: "read", anchor: TOUR_ANCHORS.wikiSourceOrigin, side: "bottom", waitFor: true },
+  ],
+};
+
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [INHERITED_RESOURCES_TOUR];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

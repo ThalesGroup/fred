@@ -3,6 +3,8 @@
 import type { ReactNode } from "react";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import Chip from "@shared/atoms/Chip/Chip";
+import InheritedResourceBadge from "@shared/molecules/InheritedResourceBadge/InheritedResourceBadge";
+import type { ResourceOrigin } from "@shared/utils/spaceOrigin";
 import styles from "./PromptCard.module.scss";
 
 /** Shared library card surface; operational cards keep their actions as separate buttons. */
@@ -15,6 +17,7 @@ export default function ResourceCard({
   command,
   description,
   notice,
+  inheritedFrom,
   body,
 }: {
   children?: ReactNode;
@@ -25,6 +28,7 @@ export default function ResourceCard({
   command?: string;
   description?: string | null;
   notice?: string;
+  inheritedFrom?: ResourceOrigin;
   body?: ReactNode;
 }) {
   const Element = onOpen ? "div" : "article";
@@ -76,6 +80,7 @@ export default function ResourceCard({
             {body}
           </div>
           {notice && <Chip label={notice} />}
+          <InheritedResourceBadge source={inheritedFrom} />
         </>
       )}
     </Element>

@@ -15,6 +15,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
+import { resourceScope } from "@core/utils/resourceScope";
+import ResourceSourceLink from "@shared/molecules/ResourceSourceLink/ResourceSourceLink";
+import Button from "@shared/atoms/Button/Button";
+import InheritedResourceBadge from "@shared/molecules/InheritedResourceBadge/InheritedResourceBadge";
+import SearchInput from "@shared/molecules/SearchInput/SearchInput";
+import { DocumentSourceSearch } from "./DocumentSourceSearch";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice.tsx";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
@@ -35,11 +41,25 @@ import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 /** Document ingestion into the searchable corpus. Files live in a library
  * (folder/tag), so the root creates libraries rather than accepting uploads. */
 export default function TeamResourcesPage() {
-  const { t } = useTranslation();
   const { teamId = "" } = useParams<{ teamId: string }>();
+  return <ResourcesWorkspace key={`${KeyCloakService.GetUserId()}:${teamId}`} teamId={teamId} />;
+}
+
+function ResourcesWorkspace({ teamId }: { teamId: string }) {
+  const { t } = useTranslation();
   const userId = KeyCloakService.GetUserId() ?? "";
   const memberships = useMySpacesQuery();
-  const spaceKind = memberships.currentData?.find((space) => space.id === teamId)?.kind ?? "team";
+  const space = memberships.currentData?.find((candidate) => candidate.id === teamId);
+  const sources = space ? resourceScope(space, memberships.currentData ?? []) : [];
+  const [selected, setSelected] = useState({
+    sourceId: teamId,
+    folderId: undefined as string | undefined,
+    generation: 0,
+  });
+  const active = sources.find((candidate) => candidate.id === selected.sourceId);
+  const inherited = active?.id !== teamId;
+  const [search, setSearch] = useState("");
+  const spaceKind = space?.kind ?? "team";
   const isPersonalTeam = spaceKind === "personal";
   const fsTeamId = teamId;
   const [statsOpen, setStatsOpen] = useState(false);
@@ -123,23 +143,81 @@ export default function TeamResourcesPage() {
         />
       )}
 
-      <div className={styles.panel}>
+      <div className={styles.sources}>
+        <nav className={styles.sourceBranches} aria-label={t("rework.resources.pageTitle")}>
+          {sources.map((source) => (
+            <Button
+              key={source.id}
+              title={source.name}
+              size="small"
+              variant={active?.id === source.id ? "tonal" : "text"}
+              color="primary"
+              aria-pressed={active?.id === source.id}
+              onClick={() => {
+                setSelected({ sourceId: source.id, folderId: undefined, generation: selected.generation + 1 });
+                setSearch("");
+              }}
+            >
+              {source.name}
+            </Button>
+          ))}
+        </nav>
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          maxLength={255}
+          placeholder={t("rework.resourceScope.search")}
+          ariaLabel={t("rework.resourceScope.search")}
+          clearAriaLabel={t("rework.resources.search.clearAriaLabel")}
+        />
+        {inherited && active && (
+          <>
+            <InheritedResourceBadge source={active} />
+            <ResourceSourceLink source={active} page="resources" />
+          </>
+        )}
+      </div>
+      {search.trim() && (
+        <div className={styles.searchResults}>
+          {sources.map((source) => (
+            <DocumentSourceSearch
+              key={`${source.id}:${search.trim()}`}
+              source={source}
+              local={source.id === teamId}
+              search={search.trim()}
+              onOpenFolder={(folderId) => {
+                setSelected({
+                  sourceId: source.id,
+                  folderId: folderId ?? undefined,
+                  generation: selected.generation + 1,
+                });
+                setSearch("");
+              }}
+            />
+          ))}
+        </div>
+      )}
+      <div className={styles.panel} style={search.trim() ? { display: "none" } : undefined}>
         <div className={styles.workspace}>
-          <DocumentWorkspace
-            key={`${userId}:${teamId}`}
-            managerSpaceId={teamId}
-            teamId={teamId}
-            importScopeId={fsTeamId}
-            isPersonalTeam={isPersonalTeam}
-            onDocumentsChanged={() => {
-              if (!corpusStats.isUninitialized) void corpusStats.refetch();
-            }}
-          />
+          {active && (
+            <DocumentWorkspace
+              key={`${userId}:${active.id}:${selected.generation}`}
+              managerSpaceId={active.id}
+              teamId={active.id}
+              initialFolderId={selected.folderId}
+              readOnly={inherited}
+              importScopeId={fsTeamId}
+              isPersonalTeam={isPersonalTeam}
+              onDocumentsChanged={() => {
+                if (!corpusStats.isUninitialized) void corpusStats.refetch();
+              }}
+            />
+          )}
         </div>
 
         {/* A rail beside the documents card until it is opened, when it
             widens in place into the panel itself. */}
-        <ImportPanel key={`${userId}:${teamId}`} teamId={fsTeamId} managerSpaceId={teamId} />
+        {!inherited && <ImportPanel key={`${userId}:${teamId}`} teamId={fsTeamId} managerSpaceId={teamId} />}
       </div>
     </div>
   );

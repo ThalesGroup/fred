@@ -738,13 +738,22 @@ test("retired configuration deletion selects regressions but is not a live input
   );
 });
 
-test("CI transfers one same-run fixture set from release to application tooling", () => {
+test("PR and manual CI transfer one same-run fixture set from release to application tooling", () => {
   const producer = workflow.jobs["frontend-package-release-readiness"];
   const receiver = workflow.jobs["frontend-package-checks"];
   assert.deepEqual(receiver.needs, [
     "detect-changes",
     "frontend-package-release-readiness",
   ]);
+  for (const job of [producer, receiver]) {
+    const checkout = job.steps.find(
+      (step) => step.uses === "actions/checkout@v4",
+    );
+    assert.equal(
+      checkout.with.ref,
+      "${{ github.event.pull_request.head.sha || github.sha }}",
+    );
+  }
   const artifactName =
     "frontend-packages-fixture-${{ github.event.pull_request.head.sha || github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}";
   const createIndex = producer.steps.findIndex(

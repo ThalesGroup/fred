@@ -42,6 +42,7 @@ class _FakeResponse:
     def __init__(self, payload: Any) -> None:
         self._payload = payload
         self.content = b"1"
+        self.status_code = 200
 
     def raise_for_status(self) -> None:
         return None
@@ -65,6 +66,7 @@ class _RecordingClient:
         json: Any = None,
         params: dict[str, str] | None = None,
         auth: httpx.Auth | object = httpx.USE_CLIENT_DEFAULT,
+        follow_redirects: bool = False,
     ) -> _FakeResponse:
         self.call_count += 1
         self.last_call = {
@@ -658,7 +660,7 @@ async def test_a_team_agent_in_a_project_reads_the_wiki_each_call_names() -> Non
     assert client.last_call["url"].startswith(
         "https://control-plane.internal/spaces/team-9/wiki"
     )
-    assert page.href == "/team/team-9/wiki/p"
+    assert page.href == "/team/space-1/wiki/p?source=team-9"
 
     # Both snapshots stay cached under their own wiki.
     assert (await adapter.read_page("p")).href == "/team/space-1/wiki/p"
@@ -715,7 +717,11 @@ async def test_each_wiki_is_named_after_its_space_in_the_admitted_chain() -> Non
         run.turn_authority = cast(
             Any,
             SimpleNamespace(
-                binding=SimpleNamespace(space_contexts=chain), close=lambda: None
+                binding=SimpleNamespace(
+                    space_contexts=chain,
+                    authorized_space_ids=("org-1", "team-9", "space-1"),
+                ),
+                close=lambda: None,
             ),
         )
         assert adapter.wiki_space() == WikiSpace(
@@ -726,3 +732,93 @@ async def test_each_wiki_is_named_after_its_space_in_the_admitted_chain() -> Non
         )
         assert _adapter(client).wiki_space("agent") is None
     assert client.call_count == 0
+
+
+async def test_inherited_wikis_use_only_admitted_sources_and_keep_working_context() -> (
+    None
+):
+    from types import SimpleNamespace
+
+    from conftest import StaticWorkloadTokens, admitted_provider
+    from fred_runtime.runtime_support.run_scope import RunScope
+
+    client = _RecordingClient(
+        {"page": {"slug": "p", "title": "Policy"}, "content_md": "Published"}
+    )
+    adapter = TeamWikiAdapter(
+        binding=_binding(),
+        control_plane_url="https://control-plane.internal",
+        http_client=client,
+        credentials=admitted_provider(StaticWorkloadTokens()),
+    )
+    chain = tuple(
+        SimpleNamespace(space_id=id, kind=kind, name=kind)
+        for id, kind in (
+            ("org-1", "organization"),
+            ("team-9", "team"),
+            ("space-1", "project"),
+        )
+    )
+    with RunScope.open() as run:
+        run.turn_authority = cast(
+            Any,
+            SimpleNamespace(
+                binding=SimpleNamespace(
+                    space_contexts=chain, authorized_space_ids=("org-1", "space-1")
+                ),
+                check=lambda: None,
+                close=lambda: None,
+            ),
+        )
+        assert adapter.wikis() == ("conversation", "organization")
+        with pytest.raises(TeamWikiPortError):
+            await adapter.read_page("p", wiki="team")
+        page = await adapter.read_page("p", wiki="organization")
+        assert page.href == "/team/space-1/wiki/p?source=org-1"
+        assert client.last_call is not None
+        assert client.last_call["params"]["authorized_space_ids"] == "org-1,space-1"
+        assert "/spaces/org-1/wiki/pages/p" in client.last_call["url"]
+        calls = client.call_count
+        with pytest.raises(TeamWikiPortError, match="read-only"):
+            await adapter.propose_page(title="No", content_md="No", wiki="organization")
+        assert client.call_count == calls
+
+
+@pytest.mark.parametrize(
+    ("owner", "expected"),
+    [
+        (None, ("conversation", "team", "organization")),
+        ("team-9", ("conversation", "agent", "organization")),
+        ("org-1", ("conversation", "team", "agent")),
+    ],
+)
+async def test_wiki_sources_follow_nearest_ancestor_order(owner, expected) -> None:
+    from types import SimpleNamespace
+
+    from fred_runtime.runtime_support.run_scope import RunScope
+
+    adapter = TeamWikiAdapter(
+        binding=_binding().model_copy(update={"agent_space_id": owner}),
+        control_plane_url="https://control-plane.internal",
+        http_client=_RecordingClient({}),
+    )
+    chain = tuple(
+        SimpleNamespace(space_id=id, kind=kind)
+        for id, kind in (
+            ("org-1", "organization"),
+            ("team-9", "team"),
+            ("space-1", "project"),
+        )
+    )
+    with RunScope.open() as run:
+        run.turn_authority = cast(
+            Any,
+            SimpleNamespace(
+                binding=SimpleNamespace(
+                    space_contexts=chain,
+                    authorized_space_ids=("org-1", "team-9", "space-1"),
+                ),
+                close=lambda: None,
+            ),
+        )
+        assert adapter.wikis() == expected

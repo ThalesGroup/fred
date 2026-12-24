@@ -17,6 +17,7 @@ pub fn grants(role: Role, permission: SpacePermission) -> bool {
     match permission {
         // Every role holder is a member (I8), so membership alone carries these.
         Read | CreatePersonalSpace => role == Member,
+        SelectWorkspace => matches!(role, Editor | Analyst | Owner | OrganizationAdmin),
         Write => role == Editor,
         Manage => role == Owner,
         RunEvaluations | ManageEvaluationCorpus | ReadUsage => matches!(role, Analyst | Owner),
@@ -25,6 +26,20 @@ pub fn grants(role: Role, permission: SpacePermission) -> bool {
         ObserveOrganization => role == OrganizationObserver,
     }
 }
+/// Organization membership permits common-resource reads without choosing its workspace.
+fn workspace_permission(kind: SpaceKind, permission: SpacePermission) -> SpacePermission {
+    if permission == SpacePermission::SelectWorkspace && kind != SpaceKind::Organization {
+        SpacePermission::Read
+    } else {
+        permission
+    }
+}
+
+pub fn workspace_selectable(kind: SpaceKind, roles: &[Role]) -> bool {
+    let permission = workspace_permission(kind, SpacePermission::SelectWorkspace);
+    roles.iter().any(|role| grants(*role, permission))
+}
+
 impl From<Permission> for SpacePermission {
     fn from(value: Permission) -> Self {
         match value {
@@ -130,6 +145,7 @@ impl SpaceFacts {
 /// Preserve the business error precedence: outside context, retired, then denied.
 /// Parent placement affects activity only, never the subject's direct permissions.
 pub fn decide(facts: &SpaceFacts, permission: SpacePermission) -> AppResult<()> {
+    let permission = workspace_permission(facts.space.kind, permission);
     if !facts.in_organization {
         return Err(AppError::NotFound);
     }

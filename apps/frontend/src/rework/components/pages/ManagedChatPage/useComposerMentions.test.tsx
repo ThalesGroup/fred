@@ -31,6 +31,8 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useMySpacesQuery: () => ({ currentData: [] }),
+  useListPromptCategoriesQuery: () => ({ currentData: { items: [] }, refetch: vi.fn() }),
   usePromptCatalogQuery: () => ({
     data: { items: [], next_cursor: null },
     currentData: { items: [], next_cursor: null },

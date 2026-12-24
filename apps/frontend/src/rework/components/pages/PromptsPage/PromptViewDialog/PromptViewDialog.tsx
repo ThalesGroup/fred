@@ -1,3 +1,4 @@
+import ResourceSourceLink from "@shared/molecules/ResourceSourceLink/ResourceSourceLink";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -22,8 +23,10 @@ import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks
 import { useTranslation } from "react-i18next";
 import { useGetPromptQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import Chip from "@shared/atoms/Chip/Chip";
+import InheritedResourceBadge from "@shared/molecules/InheritedResourceBadge/InheritedResourceBadge";
+import type { ResourceOrigin } from "@shared/utils/spaceOrigin";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
-import type { PromptPackage } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { MySpace, PromptPackage } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./PromptViewDialog.module.scss";
 
 interface PromptViewDialogProps {
@@ -33,7 +36,7 @@ interface PromptViewDialogProps {
   promptId?: string | null;
   categories?: { id: string; name: string }[];
   chipLabel?: string | null;
-  inheritedFrom?: string;
+  source?: MySpace;
 }
 
 /** Read-only view of one prompt, reached by clicking a `PromptCard`. Editing
@@ -44,7 +47,7 @@ export default function PromptViewDialog({
   promptId,
   categories = [],
   chipLabel,
-  inheritedFrom,
+  source,
   onClose,
 }: PromptViewDialogProps) {
   const { t } = useTranslation();
@@ -89,8 +92,9 @@ export default function PromptViewDialog({
             <Spinner size={20} />
           </div>
         ) : (
-          <PromptContent detail={detail} chipLabel={resolvedChipLabel} inheritedFrom={inheritedFrom} />
+          <PromptContent detail={detail} chipLabel={resolvedChipLabel} inheritedFrom={source} />
         )}
+        {source && promptId && <ResourceSourceLink source={source} page="prompts" resourceId={promptId} />}
       </div>
     </FullPageModal>
   );
@@ -106,7 +110,7 @@ export function PromptContent({
   detail: PromptPackage;
   onCopied?: () => void;
   chipLabel?: string | null;
-  inheritedFrom?: string;
+  inheritedFrom?: ResourceOrigin;
 }) {
   const { t } = useTranslation();
   const { showSuccess } = useToast();
@@ -123,7 +127,7 @@ export function PromptContent({
   };
   return (
     <>
-      {inheritedFrom && <Chip label={t("rework.inheritedResource", { space: inheritedFrom })} />}
+      <InheritedResourceBadge source={inheritedFrom} />
       {(detail.logical_name || detail.description) && (
         <div className={styles.summary}>
           {detail.logical_name && <span className={styles.commandSlug}>/{detail.logical_name}</span>}

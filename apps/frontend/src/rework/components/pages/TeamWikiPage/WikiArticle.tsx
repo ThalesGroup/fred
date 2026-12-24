@@ -15,6 +15,8 @@
 import { Fragment, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
+import InheritedResourceBadge from "@shared/molecules/InheritedResourceBadge/InheritedResourceBadge";
+import type { ResourceOrigin } from "@shared/utils/spaceOrigin";
 import { DocumentViewer } from "@shared/organisms/DocumentViewer/DocumentViewer";
 import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import IconButtonMenu from "@shared/molecules/IconButtonMenu/IconButtonMenu";
@@ -29,6 +31,7 @@ import {
   useListAgentInstancesQuery,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { fileIconSpec } from "@rework/utils/fileIconSpec";
+import { wikiLinkTarget } from "@rework/features/teamWiki/wikiLinks";
 import { ancestorsOf } from "@rework/features/teamWiki/wikiTree";
 import { formatDateTime } from "@rework/utils/formatDateTime";
 import { formatBytes } from "@shared/utils/formatBytes";
@@ -44,11 +47,13 @@ interface WikiArticleProps {
   detail: WikiPageDetail;
   pages: readonly WikiPageSummary[];
   canEdit: boolean;
+  inheritedFrom?: ResourceOrigin;
+  pageHref?: (slug: string, hash?: string) => string;
   isRules: boolean;
   onEdit: () => void;
   onDelete: (file: WikiPageSummary) => void;
   onOpenHistory: () => void;
-  onNavigate: (slug: string) => void;
+  onNavigate: (slug: string, hash?: string) => void;
   /** The wiki's own root — the breadcrumb's first crumb. */
   onNavigateRoot: () => void;
 }
@@ -64,6 +69,8 @@ export function WikiArticle({
   detail,
   pages,
   canEdit,
+  inheritedFrom,
+  pageHref,
   isRules,
   onEdit,
   onDelete,
@@ -252,6 +259,11 @@ export function WikiArticle({
 
         <div className={styles.titleBlock}>
           <h1 className={styles.title}>{pageTitle}</h1>
+          {inheritedFrom && (
+            <p className={styles.notice} data-tour={TOUR_ANCHORS.wikiSourceOrigin}>
+              <InheritedResourceBadge source={inheritedFrom} />
+            </p>
+          )}
 
           {isRules && <p className={styles.notice}>{t("rework.wiki.rules.notice")}</p>}
           {detail.format_error && (
@@ -313,7 +325,33 @@ export function WikiArticle({
           <p className={styles.emptyBody}>{t(isRules ? "rework.wiki.rules.empty" : "rework.wiki.article.empty")}</p>
         ) : (
           <div className={styles.body}>
-            <MarkdownRenderer text={body} />
+            <MarkdownRenderer
+              text={body}
+              linkRenderer={({ href, children, ...props }) => {
+                const target = wikiLinkTarget(href, spaceId, pages);
+                return (
+                  <a
+                    {...props}
+                    href={target && pageHref ? pageHref(target.slug, target.hash) : href}
+                    onClick={(event) => {
+                      if (
+                        !target ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey ||
+                        event.altKey ||
+                        event.button !== 0
+                      )
+                        return;
+                      event.preventDefault();
+                      onNavigate(target.slug, target.hash);
+                    }}
+                  >
+                    {children}
+                  </a>
+                );
+              }}
+            />
           </div>
         )}
         {!isFile && files.length > 0 && (

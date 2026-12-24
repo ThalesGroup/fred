@@ -27,6 +27,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const probe = vi.hoisted(() => ({
   isPersonalTeam: false,
+  extraSpaces: [] as import("../../../../slices/controlPlane/controlPlaneOpenApi").MySpace[],
   team: { id: "team-1", max_resources_storage_size: 5_368_709_120, current_resources_storage_size: 4_509_715_660 } as
     | Record<string, unknown>
     | undefined,
@@ -68,9 +69,14 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     currentData: [
       {
         id: "team-1",
+        name: "Bid",
+        roles: ["editor"],
+        path: ["org", "team-1"],
+        organization_id: "org",
         kind: probe.isPersonalTeam ? "personal" : "team",
         personal_owner: probe.isPersonalTeam ? "admin" : null,
       },
+      ...probe.extraSpaces,
     ],
   }),
 }));
@@ -103,12 +109,43 @@ vi.mock("@shared/organisms/ImportPanel/ImportPanel.tsx", () => ({
   ImportPanel: () => <aside data-testid="import-panel" />,
 }));
 vi.mock("./DocumentWorkspace/DocumentWorkspace.tsx", () => ({
-  default: (props: { onDocumentsChanged?: () => void; isPersonalTeam?: boolean }) => {
+  default: (props: {
+    onDocumentsChanged?: () => void;
+    isPersonalTeam?: boolean;
+    readOnly?: boolean;
+    managerSpaceId?: string;
+    initialFolderId?: string;
+  }) => {
     probe.onDocumentsChanged = props.onDocumentsChanged;
-    return <div data-testid="panel-resources" data-personal={props.isPersonalTeam} />;
+    return (
+      <div
+        data-testid="panel-resources"
+        data-personal={props.isPersonalTeam}
+        data-readonly={props.readOnly}
+        data-space={props.managerSpaceId}
+        data-folder={props.initialFolderId}
+      />
+    );
   },
 }));
+vi.mock("@shared/molecules/ResourceSourceLink/ResourceSourceLink", () => ({ default: () => null }));
 vi.mock("./ResourceStatsCards/ResourceStatsCards.tsx", () => ({ default: () => <div data-testid="stats-cards" /> }));
+
+vi.mock("./DocumentSourceSearch", () => ({
+  DocumentSourceSearch: ({
+    source,
+    search,
+    onOpenFolder,
+  }: {
+    source: { id: string };
+    search: string;
+    onOpenFolder: (folder: string) => void;
+  }) => (
+    <button data-source-result={source.id} onClick={() => onOpenFolder("matched-folder")}>
+      {search}
+    </button>
+  ),
+}));
 
 import TeamResourcesPage from "./TeamResourcesPage.tsx";
 
@@ -126,6 +163,7 @@ function render() {
 
 beforeEach(() => {
   probe.isPersonalTeam = false;
+  probe.extraSpaces = [];
   probe.team = {
     id: "team-1",
     max_resources_storage_size: 5_368_709_120,
@@ -301,4 +339,57 @@ it("uses manager personal-space metadata even when the local display subject dif
   render();
   expect(container.querySelector("h1")?.textContent).toBe("rework.resources.pageTitle");
   expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-personal")).toBe("true");
+});
+
+const addOrganization = () =>
+  probe.extraSpaces.push({
+    id: "org",
+    name: "Acme",
+    kind: "organization",
+    organization_id: "org",
+    roles: ["member"],
+    path: ["org"],
+    selectable: false,
+    description: null,
+    parent_id: null,
+    personal_owner: null,
+    has_process: false,
+  });
+
+it("opens an inherited tree read-only and keeps imports in the local source", () => {
+  addOrganization();
+  render();
+  click([...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Acme"))!);
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-space")).toBe("org");
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-readonly")).toBe("true");
+  expect(container.querySelector('[data-testid="import-panel"]')).toBeNull();
+  click([...container.querySelectorAll("button")].find((button) => button.textContent === "Bid")!);
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-readonly")).toBe("false");
+  expect(container.querySelector('[data-testid="import-panel"]')).not.toBeNull();
+});
+
+it("searches only local and ancestor sources and opens a result inside its source tree", () => {
+  addOrganization();
+  probe.extraSpaces.push({
+    ...probe.extraSpaces[0],
+    id: "other-team",
+    kind: "team",
+    name: "Other",
+    path: ["org", "other-team"],
+  });
+  render();
+  const input = container.querySelector<HTMLInputElement>('input[aria-label="rework.resourceScope.search"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "needle");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(
+    [...container.querySelectorAll("[data-source-result]")].map((node) => node.getAttribute("data-source-result")),
+  ).toEqual(["team-1", "org"]);
+  click(container.querySelector('[data-source-result="org"]'));
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-space")).toBe("org");
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-folder")).toBe(
+    "matched-folder",
+  );
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-readonly")).toBe("true");
 });

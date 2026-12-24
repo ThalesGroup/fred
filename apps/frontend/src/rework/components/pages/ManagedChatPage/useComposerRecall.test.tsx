@@ -53,6 +53,8 @@ vi.mock("../../../../slices/legacyControlPlane/legacyControlPlaneOpenApi", () =>
   useGetAgentInstanceSkillsQuery: () => ({ currentData: { supported: true, skills: [] } }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useMySpacesQuery: () => ({ currentData: [] }),
+  useListPromptCategoriesQuery: () => ({ currentData: { items: [] }, refetch: vi.fn() }),
   usePromptCatalogQuery: (_args: unknown, options: { skip: boolean }) => ({
     currentData: options.skip ? undefined : { items: PROMPTS, next_cursor: null },
     isFetching: false,

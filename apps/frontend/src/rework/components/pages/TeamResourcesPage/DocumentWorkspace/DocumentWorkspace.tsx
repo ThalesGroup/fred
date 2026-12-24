@@ -159,6 +159,8 @@ interface DocumentWorkspaceProps {
   managerSpaceId?: string;
   /** Start and remain inside this managed folder. */
   rootFolderId?: string;
+  /** Open a search result folder without restricting the source tree to it. */
+  initialFolderId?: string;
   /** The owning team's real id, when `teamId` is the "personal" URL alias.
    *  Only the import panel's scoping uses it; everywhere else `teamId` is
    *  already the real one. */
@@ -257,6 +259,7 @@ function DocumentWorkspace({
   teamId,
   managerSpaceId,
   rootFolderId,
+  initialFolderId,
   importScopeId,
   isPersonalTeam,
   onDocumentsChanged,
@@ -273,7 +276,7 @@ function DocumentWorkspace({
   const { showConfirmationDialog } = useConfirmationDialog();
   const activeTasks = useSelector(selectActiveTasks);
 
-  const [currentFolderFull, setCurrentFolderFull] = useState<string | null>(rootFolderId ?? null);
+  const [currentFolderFull, setCurrentFolderFull] = useState<string | null>(initialFolderId ?? rootFolderId ?? null);
   const [search, setSearch] = useState("");
   const [rowsPerPage, setRowsPerPage] = useState(DEFAULT_PAGE_SIZE);
   const [ordering, setOrdering] = useState<DocumentOrdering>(DEFAULT_ORDERING);

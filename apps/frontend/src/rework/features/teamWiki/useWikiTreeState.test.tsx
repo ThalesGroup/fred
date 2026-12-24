@@ -29,7 +29,7 @@ vi.mock("../../../security/KeycloakService", () => ({
   KeyCloakService: { GetUserId: () => user.id },
 }));
 
-import { useWikiTreeState, type WikiTreeState } from "./useWikiTreeState";
+import { useWikiTreeState, useWikiTreeStorage, type WikiTreeState, type WikiTreeStorage } from "./useWikiTreeState";
 import { RULES_PAGE_SLUG } from "./wikiTree";
 
 function page(id: string, parent: string | null = null): WikiPageSummary {
@@ -44,7 +44,8 @@ describe("useWikiTreeState", () => {
   let state: WikiTreeState;
 
   function Probe({ spaceId, slug, pages }: { spaceId: string; slug?: string; pages: WikiPageSummary[] }) {
-    state = useWikiTreeState(spaceId, pages, slug);
+    const storage = useWikiTreeStorage();
+    state = useWikiTreeState(storage, spaceId, pages, slug);
     return null;
   }
 
@@ -133,6 +134,40 @@ describe("useWikiTreeState", () => {
     act(() => state.toggle("a"));
     render("a1x");
     expect(state.expanded.has("a")).toBe(false);
+  });
+
+  it("persists changes from two source branches without losing either branch or the selected page", () => {
+    const branches: Record<string, WikiTreeState> = {};
+    function Branch({ storage, source }: { storage: WikiTreeStorage; source: string }) {
+      branches[source] = useWikiTreeState(storage, source, PAGES);
+      return null;
+    }
+    function Workspace({ source, slug }: { source: string; slug?: string }) {
+      const storage = useWikiTreeStorage();
+      state = useWikiTreeState(storage, source, PAGES, slug);
+      return (
+        <>
+          <Branch storage={storage} source="team" />
+          <Branch storage={storage} source="org" />
+        </>
+      );
+    }
+    act(() => root.render(<Workspace source="team" slug="b" />));
+    act(() => branches.team.toggle("a"));
+    act(() => branches.org.toggle("a1"));
+    expect(state.homeSlug).toBe("b");
+    act(() => root.render(<Workspace source="org" slug="a1x" />));
+    act(() => branches.team.toggle("a1"));
+    act(() => branches.org.toggle("b"));
+    expect(state.homeSlug).toBe("a1x");
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => root.render(<Workspace source="org" />));
+    expect([...branches.team.expanded].sort()).toEqual(["a", "a1"]);
+    expect([...branches.org.expanded].sort()).toEqual(["a", "a1", "b"]);
+    expect(branches.team.homeSlug).toBe("b");
+    expect(branches.org.homeSlug).toBe("a1x");
+    expect(state.homeSlug).toBe("a1x");
   });
 
   it("keeps a separate state per space and per user", () => {

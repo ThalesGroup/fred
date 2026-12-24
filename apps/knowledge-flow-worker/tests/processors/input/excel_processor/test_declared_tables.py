@@ -103,3 +103,12 @@ def test_rejected_heuristic_table_does_not_count_as_extracted(make_extractor):
     summary = extractor.extract()[0]
     assert summary.tables == []
     assert summary.coverage == 0
+
+
+def test_native_table_rejects_an_unbounded_column_range(make_extractor):
+    extractor = make_extractor([{"name": "Records", "cells": {"A1": "Record", "B1": "Owner", "A2": "R-01", "B2": "Ada"}}])
+    # openpyxl permits whole-column declarations, which cannot delimit records.
+    extractor.wb_formulas["Records"].add_table(Table(displayName="RecordsTable", ref="A:B"))
+    grid, structure = extractor.a2_load_and_capture("Records")
+    with pytest.raises(ValueError, match="must have a bounded cell range"):
+        extractor.a3_detect_tables("Records", grid, structure)

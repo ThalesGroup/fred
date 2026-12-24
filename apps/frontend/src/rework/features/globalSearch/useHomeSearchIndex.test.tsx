@@ -65,6 +65,7 @@ const makeStore = () =>
   });
 const fetch = vi.fn<(request: Request) => Promise<Response>>();
 const ALL_SPACES: MySpace[] = ["organization", "team", "project", "personal"].map((kind) => ({
+  selectable: true,
   ...SPACES[0],
   id: kind,
   name: kind,
@@ -439,4 +440,17 @@ it("retains the server's ranked page and does not expand the Home limit", async 
   expect(result.next_usage_count).toBe(2);
   expect(fetch).toHaveBeenCalledOnce();
   request.unsubscribe();
+});
+
+it("keeps source-only organization prompts readable without a workspace or agent launcher", async () => {
+  h.context.currentData = [{ ...ALL_SPACES[0], selectable: false }];
+  fetch.mockImplementation(async (request) =>
+    new URL(request.url).pathname.endsWith("/prompts")
+      ? response([promptSummaryFixture({ space_id: "organization", display_name: "Shared prompt" })])
+      : response([INSTANCE]),
+  );
+  await render();
+  expect(host.textContent).toContain("Shared prompt");
+  expect(host.querySelector("p")!.textContent).toBe("");
+  expect(host.textContent).not.toContain(INSTANCE.display_name);
 });

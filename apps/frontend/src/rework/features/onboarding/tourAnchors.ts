@@ -58,6 +58,8 @@ export const TOUR_ANCHORS = {
   promptsPage: "prompts-page",
   promptCreate: "prompt-create",
   wikiTree: "wiki-tree",
+  wikiSources: "wiki-sources",
+  wikiSourceOrigin: "wiki-source-origin",
   wikiNewPage: "wiki-new-page",
   wikiRules: "wiki-rules",
   agentFormBody: "agent-form-body",

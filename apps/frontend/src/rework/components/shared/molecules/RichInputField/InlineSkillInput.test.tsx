@@ -22,6 +22,8 @@ const commandCatalog = vi.hoisted(() => ({
   skills: [{ name: "graph", description: "Create diagrams" }],
 }));
 vi.mock("src/slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useMySpacesQuery: () => ({ currentData: [] }),
+  useListPromptCategoriesQuery: () => ({ currentData: { items: [] }, refetch: vi.fn() }),
   usePromptCatalogQuery: () => ({ currentData: { items: [] }, refetch: vi.fn() }),
   useLazyGetPromptQuery: () => [vi.fn()],
 }));

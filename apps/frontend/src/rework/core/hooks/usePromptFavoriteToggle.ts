@@ -20,9 +20,9 @@ import {
   useRemovePromptFavoriteMutation,
 } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 
-/** Stars or unstars a prompt of `spaceId` for the caller. The listings update
+/** Stars or unstars a prompt in its owning space for the caller. The listings update
  *  after the acknowledged write; failures are surfaced without local divergence. */
-export function usePromptFavoriteToggle(spaceId: string | undefined) {
+export function usePromptFavoriteToggle() {
   const { t } = useTranslation();
   const { notifyApiError } = useApiErrorToast();
   const [addFavorite] = useAddPromptFavoriteMutation();
@@ -30,10 +30,11 @@ export function usePromptFavoriteToggle(spaceId: string | undefined) {
   // A second click before the first answers would race it on the server.
   const inFlight = useRef(new Set<string>());
 
-  return async (prompt: { prompt_id: string; is_favorite?: boolean }) => {
-    if (!spaceId || inFlight.current.has(prompt.prompt_id)) return;
+  return async (prompt: { prompt_id: string; space_id: string; is_favorite?: boolean }) => {
+    const sourceId = prompt.space_id;
+    if (!sourceId || inFlight.current.has(prompt.prompt_id)) return;
     inFlight.current.add(prompt.prompt_id);
-    const arg = { spaceId, promptId: prompt.prompt_id };
+    const arg = { spaceId: sourceId, promptId: prompt.prompt_id };
     try {
       await (prompt.is_favorite ? removeFavorite(arg) : addFavorite(arg)).unwrap();
     } catch (error) {

@@ -1,3 +1,4 @@
+import { isSelectableWorkspace } from "@core/utils/resourceScope";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 // Copyright Thales 2026
 //
@@ -81,11 +82,11 @@ export default function TeamContentNavbar() {
   const teamOrProject = space?.kind === "team" || space?.kind === "project";
   const canOpenTeamSettings = teamOrProject ? content.offered : manage.offered;
   const canReadConsumption = canReadSpaceUsage(space, organizationId);
-  const canReadContent = content.offered;
+  const canReadContent = !!space && isSelectableWorkspace(space) && content.offered;
 
   // Record only admitted space visits for Home, never a denied or unresolved route.
   useEffect(() => {
-    if (space?.id && content.allowed) recordTeamVisit(space.id);
+    if (space?.id && isSelectableWorkspace(space) && content.allowed) recordTeamVisit(space.id);
   }, [space?.id, content.allowed]);
 
   // Closing settings returns to the same space.
