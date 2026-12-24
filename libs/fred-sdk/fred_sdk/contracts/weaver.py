@@ -188,6 +188,7 @@ class InferenceCredentialBinding(BaseModel):
 
 class EffectiveModelOptions(ModelOptions):
     reasoning_effort: ReasoningEffortLevel | None = None
+    extra_body: dict[str, Any] | None = None
 
 
 class InferenceSelection(ResolverFact):
@@ -224,7 +225,9 @@ class InferenceAdmission(ResolverFact):
             and connection.dialect == "openai_compatible"
             and "max_tokens" in options
         ):
-            options["extra_body"] = {"max_tokens": options.pop("max_tokens")}
+            options.setdefault("extra_body", {})["max_tokens"] = options.pop(
+                "max_tokens"
+            )
         version = connection.api_version
         return {
             "base_url": connection.base_url(model),
@@ -280,6 +283,7 @@ class ModelMetadata(ResolverFact):
     reasoning_transport: str | None = None
     reasoning_write_transport: str | None = None
     reasoning_replay: str | None = None
+    request_parameters: dict[str, Any] | None = None
     tool_calling: bool | None = None
     structured_output: bool | None = None
     provider_capabilities: dict[str, bool] = Field(default_factory=dict)

@@ -31,6 +31,28 @@ pub struct ModelOptions {
 }
 
 impl ModelOptions {
+    pub(super) fn with_defaults(&self, metadata: &ModelMetadata) -> EffectiveModelOptions {
+        let mut extra_body = metadata.request_parameters.clone().unwrap_or_default();
+        let temperature = extra_body.remove("temperature").and_then(|v| v.as_f64());
+        let top_p = extra_body.remove("top_p").and_then(|v| v.as_f64());
+        EffectiveModelOptions {
+            temperature: self.temperature.or(temperature),
+            top_p: self.top_p.or(top_p),
+            max_tokens: [
+                self.max_tokens,
+                extra_body.remove("max_tokens").and_then(|v| v.as_i64()),
+                metadata.max_output_tokens,
+                metadata.context_window_tokens,
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .and_then(|n| u64::try_from(n).ok()),
+            extra_body,
+            ..Default::default()
+        }
+    }
+
     pub(crate) fn validate(&self) -> AppResult<()> {
         if self.temperature.is_some_and(|v| !v.is_finite())
             || self.max_tokens.is_some_and(|v| v <= 0)
@@ -454,16 +476,6 @@ pub(crate) fn decide(
         .metadata
         .as_ref()
         .ok_or_else(|| Error::OfferUnavailable.diagnostic())?;
-    // Materialize the known ceiling, including when no instance override was saved.
-    let max_tokens = [
-        models.options.max_tokens,
-        metadata.max_output_tokens,
-        metadata.context_window_tokens,
-    ]
-    .into_iter()
-    .flatten()
-    .min()
-    .and_then(|n| u64::try_from(n).ok());
     let reasoning_effort = match reasoning_effort {
         Some(requested) => {
             let level = match requested {
@@ -490,10 +502,8 @@ pub(crate) fn decide(
         key: offer.key.clone(),
         source,
         options: EffectiveModelOptions {
-            temperature: models.options.temperature,
-            max_tokens,
-            top_p: models.options.top_p,
             reasoning_effort,
+            ..models.options.with_defaults(metadata)
         },
         source_revision: observation.source_revision,
         snapshot_revision: observation.snapshot_revision,
@@ -539,18 +549,11 @@ fn auxiliary_selection(
     Some(InferenceSelection {
         key: key.clone(),
         source,
-        options: EffectiveModelOptions {
-            max_tokens: [
-                Some(max_tokens),
-                metadata.max_output_tokens,
-                metadata.context_window_tokens,
-            ]
-            .into_iter()
-            .flatten()
-            .min()
-            .and_then(|n| u64::try_from(n).ok()),
+        options: ModelOptions {
+            max_tokens: Some(max_tokens),
             ..Default::default()
-        },
+        }
+        .with_defaults(metadata),
         source_revision: observation.source_revision,
         snapshot_revision: observation.snapshot_revision,
         policy_revision: models.policy.revision,
@@ -720,6 +723,31 @@ pub(crate) async fn catalogue_credential(
 #[cfg(test)]
 mod preparation_tests {
     use super::*;
+
+    #[test]
+    fn model_defaults_respect_instance_settings_and_output_ceilings() {
+        let metadata: ModelMetadata = serde_json::from_value(serde_json::json!({
+            "request_parameters":{"temperature":0,"top_p":0.95,"max_tokens":512,"seed":42},
+            "max_output_tokens":400
+        }))
+        .unwrap();
+        let options = ModelOptions::default().with_defaults(&metadata);
+        assert_eq!(options.temperature, Some(0.0));
+        assert_eq!(
+            options.extra_body,
+            BTreeMap::from([("seed".into(), serde_json::json!(42))])
+        );
+        assert_eq!(options.max_tokens, Some(400));
+        let options = ModelOptions {
+            temperature: Some(0.2),
+            max_tokens: Some(128),
+            ..Default::default()
+        }
+        .with_defaults(&metadata);
+        assert_eq!(options.temperature, Some(0.2));
+        assert_eq!(options.top_p, Some(0.95));
+        assert_eq!(options.max_tokens, Some(128));
+    }
 
     #[test]
     fn title_selection_uses_the_admitted_model_or_explicit_permitted_choice() {

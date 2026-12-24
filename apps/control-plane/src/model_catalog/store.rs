@@ -357,8 +357,37 @@ pub(super) async fn read_inventory(
         .map(|mut source| {
             let observation = &source.observation;
             let can_transcribe = supports_transcription(&source.connection);
+            let nvidia = source.dialect == ModelDialect::OpenaiCompatible
+                && reqwest::Url::parse(&source.api_root)
+                    .is_ok_and(|url| url.host_str() == Some("integrate.api.nvidia.com"));
             let mut offers = by_source.remove(&observation.source_id).unwrap_or_default();
             for offer in &mut offers {
+                if offer.uses.chat {
+                    let mut defaults = std::collections::BTreeMap::from([(
+                        "temperature".to_owned(),
+                        serde_json::json!(0),
+                    )]);
+                    if nvidia && offer.wire == ModelWire::OpenaiChat {
+                        let template = match offer.upstream_model_id.as_str() {
+                            "qwen/qwen4-35b-a3b" => {
+                                Some(serde_json::json!({"preserve_thinking":true}))
+                            }
+                            "nvidia/nemotron-3.5-lightning-30b-a3b" => {
+                                Some(serde_json::json!({"truncate_history_thinking":false}))
+                            }
+                            _ => None,
+                        };
+                        if let Some(template) = template {
+                            defaults.insert("chat_template_kwargs".into(), template);
+                        }
+                    }
+                    // An explicit empty mapping suppresses all defaults, including temperature.
+                    offer
+                        .metadata
+                        .request_parameters
+                        .get_or_insert_with(|| defaults.clone());
+                    offer.detected_metadata.request_parameters = Some(defaults);
+                }
                 offer.uses.transcription &= can_transcribe;
                 offer.selectable = super::policy::selectable(
                     observation.enabled,

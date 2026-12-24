@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import Button from "@shared/atoms/Button/Button";
+import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import Checkbox from "@shared/atoms/Checkbox/Checkbox";
 import { MaterialIcon } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
@@ -11,8 +12,9 @@ import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Select from "@shared/molecules/Select/Select";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { stringify } from "yaml";
 import { useReplaceModelComplementsMutation } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
   ModelInventory,
@@ -23,6 +25,7 @@ import type {
 import { normalizeApiError } from "../../../../core/errors/normalizeApiError";
 import { safeHttpUrl } from "../../../../utils/externalUrl";
 import styles from "./ModelCatalog.module.css";
+import { ModelParameters, parseParameters } from "./ModelParameters";
 import { ModelReasoningTest } from "./ModelReasoningTest";
 
 const fields = {
@@ -48,11 +51,19 @@ type Field = keyof typeof fields;
 const fieldNames = Object.keys(fields) as Field[];
 const modelFields = fieldNames.filter((field) => field !== "display_name" && !field.startsWith("reasoning"));
 const effortLevels: readonly ReasoningEffort[] = ["minimal", "low", "medium", "high", "xhigh", "max"];
-const writeFormats = ["content_blocks", "reasoning_content", "reasoning", "responses"];
+const writeFormats = ["content_blocks", "reasoning_content", "reasoning", "responses", "custom"];
+const reservedField = new Set(
+  "id role name content refusal audio function_call tool_calls tool_call_id annotations reasoning_details signature encrypted_content reasoning reasoning_content model_extra model_fields_set".split(
+    " ",
+  ),
+);
+function validCustom(value: string) {
+  return /^field:[A-Za-z][A-Za-z0-9_]{0,25}$/.test(value) && !reservedField.has(value.slice(6).toLowerCase());
+}
 const enumChoices: Record<string, string[]> = {
   reasoning_transport: [...writeFormats, "text_tags"],
   reasoning_write_transport: writeFormats,
-  reasoning_replay: ["server_reference", "opaque_items", "assistant_message", "none"],
+  reasoning_replay: ["auto", "server_reference", "opaque_items", "assistant_message", "none"],
 };
 const exchangeFields = Object.keys(enumChoices) as Field[];
 const reasoningFields = fieldNames.filter((field) => field.startsWith("reasoning") && !enumChoices[field]);
@@ -107,6 +118,8 @@ export function ModelMetadataDialog({
   const inputId = useId();
   const { showError } = useToast();
   const [save, { isLoading }] = useReplaceModelComplementsMutation();
+  const [tab, setTab] = useState(0);
+  const [yaml, setYaml] = useState<string>();
   const [values, setValues] = useState<Record<string, unknown>>(offer.metadata_complements ?? {});
   const [resetResult, setResetResult] = useState<{ metadata: ModelMetadata; revision: number }>();
   const key = "rework.admin.capabilities.organizationModels.metadata";
@@ -115,6 +128,13 @@ export function ModelMetadataDialog({
   const metadata = resetResult?.metadata ?? offer.metadata;
   const detected = resetResult?.metadata ?? offer.detected_metadata ?? {};
   const provenance = detected.provenance ?? {};
+  const defaults = offer.detected_metadata?.request_parameters ?? { temperature: 0 };
+  const configured = (values.request_parameters ?? defaults) as Record<string, unknown>;
+  const showEmptyTemplate = !("chat_template_kwargs" in configured);
+  const text = yaml ?? stringify(showEmptyTemplate ? { ...configured, chat_template_kwargs: {} } : configured);
+  const parameters = useMemo(() => parseParameters(text, showEmptyTemplate), [text, showEmptyTemplate]);
+  const draft = yaml === undefined ? values : { ...values, request_parameters: parameters.data };
+  const responses = offer.wire === "openai_responses";
   const providerName =
     provenance.display_name === "provider"
       ? (detected.display_name ?? offer.upstream_model_id)
@@ -150,8 +170,8 @@ export function ModelMetadataDialog({
         : selected;
     return { provider, locked, customized, savedComplement, value };
   };
-  const draftChat = usageOnly && fieldState("chat").value === true;
-  const draftEmbedding = usageOnly && fieldState("embedding").value === true;
+  const draftChat = fieldState("chat").value === true;
+  const draftEmbedding = fieldState("embedding").value === true;
   const { value: declared, locked: effortLevelsLocked } = fieldState("reasoning_efforts");
   const implicitLevels = fieldState("reasoning").value === true ? ["high"] : [];
   const detectedLevels = detected.reasoning_efforts ?? implicitLevels;
@@ -160,6 +180,7 @@ export function ModelMetadataDialog({
   // Keep a detected level visible and re-selectable even after it has been unchecked.
   const editableLevels = effortLevels.filter(
     (level) =>
+      (!effortLevelsLocked && !detected.reasoning_efforts?.length) ||
       detectedLevels.includes(level) ||
       levels.includes(level) ||
       (Array.isArray(savedLevels) && savedLevels.includes(level)),
@@ -170,22 +191,60 @@ export function ModelMetadataDialog({
   const defaultMismatch =
     !usageOnly && typeof defaultLevel === "string" && Array.isArray(declared) && !levels.includes(defaultLevel);
   const effortLabel = (level: string) => t(`chatbot.composerSettings.reasoningEffort.${level}`);
-  const invalid =
-    defaultMismatch ||
-    Object.entries(values).some(
-      ([field, value]) =>
-        value != null &&
-        ((fields[field as Field] === "number" && (!Number.isSafeInteger(value) || Number(value) <= 0)) ||
-          (enumChoices[field] && !enumChoices[field].includes(String(value))) ||
-          (fields[field as Field] === "text" && !String(value).trim())),
-    );
+  const invalidParameters =
+    !usageOnly &&
+    (!!parameters.error ||
+      exchangeFields.some((field) => {
+        const value = values[field];
+        return (
+          typeof value === "string" &&
+          !(value !== "custom" && enumChoices[field].includes(value)) &&
+          !(field !== "reasoning_replay" && validCustom(value))
+        );
+      }));
+  const invalidIdentity =
+    !usageOnly &&
+    (defaultMismatch ||
+      (draftChat && draftEmbedding) ||
+      (fieldState("reasoning_required").value === true && fieldState("reasoning").value === false) ||
+      Object.entries(values).some(
+        ([field, value]) =>
+          value != null &&
+          ((fields[field as Field] === "number" && (!Number.isSafeInteger(value) || Number(value) <= 0)) ||
+            (field === "display_name" && !String(value).trim())),
+      ));
+  const invalid = invalidParameters || invalidIdentity;
+  const replayHint = () => {
+    const mode = fieldState("reasoning_replay").value;
+    if (fieldState("reasoning").value === false) return t(`${key}.disabledReplay`);
+    if (mode && mode !== "auto") return t(`${key}.optionHints.${mode}`);
+    const format = fieldState("reasoning_write_transport").value ?? fieldState("reasoning_transport").value;
+    if (mode === "auto") {
+      if (responses && (!format || format === "responses")) return t(`${key}.optionHints.opaque_items`);
+      if (
+        !responses &&
+        (["reasoning", "reasoning_content", "content_blocks"].includes(String(format)) || validCustom(String(format)))
+      )
+        return t(`${key}.optionHints.assistant_message`);
+      if (!format && source?.dialect === "mistral") return t(`${key}.optionHints.assistant_message`);
+      return t(`${key}.noFormat`);
+    }
+    return t(`${key}.hints.reasoning_replay`);
+  };
   const testBody = source && {
     organization_id: organizationId,
     key: { source_id: offer.source_id, upstream_model_id: offer.upstream_model_id },
     source_revision: source.observation.source_revision,
     snapshot_revision: source.observation.snapshot_revision,
     metadata_revision: expectedRevision,
-    values: Object.fromEntries(Object.entries(values).filter(([field]) => field.startsWith("reasoning"))),
+    values: {
+      ...Object.fromEntries(
+        Object.entries(draft).filter(([field]) => field.startsWith("reasoning") || field === "request_parameters"),
+      ),
+      ...(offer.metadata_complements?.request_parameters && !("request_parameters" in draft)
+        ? { request_parameters: defaults }
+        : {}),
+    },
   };
   const submit = async (reset = false) => {
     if (isLoading) return;
@@ -196,11 +255,12 @@ export function ModelMetadataDialog({
         replaceModelComplements: {
           expected_revision: expectedRevision,
           upstream_model_id: offer.upstream_model_id,
-          values: reset ? {} : values,
+          values: reset ? {} : draft,
         },
       }).unwrap();
       if (reset) {
         setValues({});
+        setYaml(undefined);
         setResetResult({ metadata: result, revision: expectedRevision + 1 });
       } else {
         onClose();
@@ -267,8 +327,22 @@ export function ModelMetadataDialog({
         )
       }
     >
-      <p className={styles.metadataHint}>{t(usageOnly ? `${usageKey}.editHint` : `${key}.hint`)}</p>
-      {!usageOnly && !!Object.keys(metadata.provider_capabilities ?? {}).length && (
+      {!usageOnly && (
+        <ButtonGroup
+          variant="tabs"
+          color="primary"
+          size="small"
+          aria-label={t(`${key}.details`)}
+          selectedIndex={tab}
+          onSelectedIndexChange={setTab}
+          items={[
+            { label: t(`${key}.identity`), hasError: invalidIdentity },
+            { label: t(`${key}.sending`), hasError: invalidParameters },
+          ]}
+        />
+      )}
+      {tab === 0 && <p className={styles.metadataHint}>{t(usageOnly ? `${usageKey}.editHint` : `${key}.hint`)}</p>}
+      {!usageOnly && tab === 0 && !!Object.keys(metadata.provider_capabilities ?? {}).length && (
         <p className={styles.metadataHint}>
           {t(`${key}.providerCapabilities`)}{" "}
           {Object.entries(metadata.provider_capabilities ?? {})
@@ -279,13 +353,52 @@ export function ModelMetadataDialog({
       )}
       {usageOnly ? (
         renderFields(usageFields)
-      ) : (
-        <div className={styles.defaults}>
+      ) : tab === 0 ? (
+        <div className={styles.defaults} role="tabpanel" aria-label={t(`${key}.identity`)}>
           <div className={styles.defaultSection}>{renderFields(["display_name"])}</div>
+          <section className={styles.defaultSection} aria-labelledby={`${inputId}-capabilities`}>
+            <h3 id={`${inputId}-capabilities`}>
+              <MaterialIcon type="tune" />
+              {t(`${key}.capabilitiesTitle`)}
+            </h3>
+            {renderFields(
+              modelFields.filter((field) => fields[field] === "boolean"),
+              styles.reasoningExchange,
+            )}
+            {draftChat && draftEmbedding && (
+              <span role="alert" className={styles.invalid}>
+                {t(`${usageKey}.exclusiveUses`)}
+              </span>
+            )}
+            {renderFields(
+              modelFields.filter((field) => fields[field] === "number"),
+              styles.reasoningExchange,
+            )}
+          </section>
           <section className={styles.defaultSection} aria-labelledby={`${inputId}-reasoning`}>
             <h3 id={`${inputId}-reasoning`}>
               <MaterialIcon type="neurology" />
               {t(`${key}.reasoningTitle`)}
+            </h3>
+            {renderFields(reasoningFields)}
+          </section>
+        </div>
+      ) : (
+        <div className={styles.defaults} role="tabpanel" aria-label={t(`${key}.sending`)}>
+          <ModelParameters
+            text={text}
+            parsed={parameters}
+            onChange={setYaml}
+            disabled={isLoading}
+            onReset={() => {
+              clear("request_parameters");
+              setYaml(undefined);
+            }}
+          />
+          <section className={styles.defaultSection} aria-labelledby={`${inputId}-exchange`}>
+            <h3 id={`${inputId}-exchange`}>
+              <MaterialIcon type="neurology" />
+              {t(`${key}.exchange`)}
             </h3>
             <span className={styles.hint}>{t(`${key}.reasoningHint`)}</span>
             {renderFields(exchangeFields, styles.reasoningExchange)}
@@ -308,14 +421,6 @@ export function ModelMetadataDialog({
                 apply={(patch) => setValues((previous) => ({ ...patch, ...previous }))}
               />
             )}
-            {renderFields(reasoningFields)}
-          </section>
-          <section className={styles.defaultSection} aria-labelledby={`${inputId}-capabilities`}>
-            <h3 id={`${inputId}-capabilities`}>
-              <MaterialIcon type="tune" />
-              {t(`${key}.capabilitiesTitle`)}
-            </h3>
-            {renderFields(modelFields)}
           </section>
         </div>
       )}
@@ -375,6 +480,25 @@ export function ModelMetadataDialog({
                   : undefined
               : undefined;
           const resettable = usageOnly ? savedComplement && (!checked || locked) : customized;
+          const custom =
+            (field === "reasoning_transport" || field === "reasoning_write_transport") &&
+            typeof value === "string" &&
+            value.startsWith("field:");
+          const choices = enumChoices[field]?.filter(
+            (choice) =>
+              choice === value ||
+              (field === "reasoning_replay"
+                ? ["auto", "none"].includes(choice) || (responses && choice === "server_reference")
+                : responses
+                  ? choice === "responses"
+                  : choice !== "responses"),
+          );
+          const boolean = kind === "boolean" && !usageOnly;
+          const booleanDisabled =
+            locked ||
+            (field === "reasoning_required" && fieldState("reasoning").value === false && !checked) ||
+            (field === "reasoning" && checked && fieldState("reasoning_required").value === true) ||
+            (!checked && conflictingUse);
           return (
             <div
               key={field}
@@ -383,22 +507,24 @@ export function ModelMetadataDialog({
               aria-label={hintId ? label : undefined}
               aria-describedby={hintId}
             >
-              <div className={styles.metadataFieldHeader}>
-                <strong>{usageOnly ? <label htmlFor={`${inputId}-${field}`}>{label}</label> : label}</strong>
-                {locked || usageHint ? (
-                  <Tooltip
-                    content={locked ? t(`${key}.${provider ? "providerReadOnly" : "providerConstraint"}`) : usageHint}
-                    asChild
-                  >
-                    <span className={styles.hint} tabIndex={0}>
-                      {sourceLabel}
-                    </span>
-                  </Tooltip>
-                ) : (
-                  <span className={styles.hint}>{sourceLabel}</span>
-                )}
-              </div>
-              <div className={usageOnly ? styles.usageControls : styles.metadataControls}>
+              {!boolean && (
+                <div className={styles.metadataFieldHeader}>
+                  <strong>{usageOnly ? <label htmlFor={`${inputId}-${field}`}>{label}</label> : label}</strong>
+                  {locked || usageHint ? (
+                    <Tooltip
+                      content={locked ? t(`${key}.${provider ? "providerReadOnly" : "providerConstraint"}`) : usageHint}
+                      asChild
+                    >
+                      <span className={styles.hint} tabIndex={0}>
+                        {sourceLabel}
+                      </span>
+                    </Tooltip>
+                  ) : (
+                    <span className={styles.hint}>{sourceLabel}</span>
+                  )}
+                </div>
+              )}
+              <div className={usageOnly ? styles.usageControls : boolean ? styles.capability : styles.metadataControls}>
                 {usageOnly ? (
                   <Checkbox
                     id={`${inputId}-${field}`}
@@ -409,20 +535,30 @@ export function ModelMetadataDialog({
                       else clear(field);
                     }}
                   />
-                ) : kind === "boolean" ? (
-                  <Select
-                    size="small"
-                    compact
-                    ariaLabel={`${t(`${key}.fields.${field}`)} - ${t(`${key}.value`)}`}
-                    value={value == null ? "" : String(value)}
-                    options={[
-                      { key: "unknown", value: "", label: t(`${key}.unknown`) },
-                      { key: "true", value: "true", label: t(`${key}.yes`) },
-                      { key: "false", value: "false", label: t(`${key}.no`) },
-                    ]}
-                    disabled={isLoading || locked}
-                    onChange={(value) => update(field, value === "" ? null : value === "true")}
-                  />
+                ) : boolean ? (
+                  <>
+                    <Checkbox
+                      id={`${inputId}-${field}`}
+                      checked={checked}
+                      disabled={isLoading || booleanDisabled}
+                      aria-label={`${label} - ${t(`${key}.value`)}`}
+                      value={value == null ? "" : String(value)}
+                      onChange={(event) => update(field, event.currentTarget.checked)}
+                    />
+                    <label htmlFor={`${inputId}-${field}`}>{label}</label>
+                    {booleanDisabled && (
+                      <Tooltip
+                        content={t(
+                          `${key}.${locked ? (provider ? "providerReadOnly" : "providerConstraint") : "dependency"}`,
+                        )}
+                        asChild
+                      >
+                        <span tabIndex={0} className={styles.hint}>
+                          <MaterialIcon type="lock" />
+                        </span>
+                      </Tooltip>
+                    )}
+                  </>
                 ) : kind === "levels" ? (
                   <div className={styles.effortLevels}>
                     {editableLevels.length === 0 && (
@@ -433,13 +569,18 @@ export function ModelMetadataDialog({
                         <Checkbox
                           id={`${inputId}-effort-${level}`}
                           checked={levels.includes(level)}
-                          disabled={isLoading || locked}
+                          disabled={
+                            isLoading || locked || (fieldState("reasoning_default").locked && defaultLevel === level)
+                          }
                           onChange={(event) => {
                             const checked = event.currentTarget.checked;
-                            update(field, [
-                              ...editableLevels.filter((item) => (item === level ? checked : levels.includes(item))),
-                              ...otherLevels,
-                            ]);
+                            const next = editableLevels.filter((item) =>
+                              item === level ? checked : levels.includes(item),
+                            );
+                            update(field, [...next, ...otherLevels]);
+                            if (!checked && defaultLevel === level && !fieldState("reasoning_default").locked) {
+                              update("reasoning_default", next[next.length - 1] ?? null);
+                            }
                           }}
                         />
                         <label htmlFor={`${inputId}-effort-${level}`}>{effortLabel(level)}</label>
@@ -469,27 +610,39 @@ export function ModelMetadataDialog({
                     onChange={(level) => update(field, level || null)}
                     error={defaultMismatch ? t(`${key}.invalidDefault`) : undefined}
                   />
-                ) : enumChoices[field] ? (
+                ) : choices ? (
                   <Select
                     size="small"
                     valueTooltip
                     compact
                     ariaLabel={`${t(`${key}.fields.${field}`)} - ${t(`${key}.value`)}`}
-                    value={String(value ?? "")}
+                    value={custom ? "custom" : String(value ?? "")}
                     options={[
                       {
                         key: "unknown",
                         value: "",
-                        label: t(`${key}.${field === "reasoning_write_transport" ? "sameAsRead" : "unknown"}`),
+                        label: t(
+                          `${key}.${field === "reasoning_write_transport" ? "sameAsRead" : field === "reasoning_replay" ? "connectorDefault" : "unknown"}`,
+                        ),
                       },
-                      ...enumChoices[field].map((value) => ({
+                      ...choices.map((value) => ({
                         key: value,
                         value,
                         label: t(`${key}.options.${value}`),
                         description: t(`${key}.optionHints.${value}`),
                       })),
                     ]}
-                    onChange={(value) => update(field, value || null)}
+                    onChange={(value) => {
+                      update(field, value === "custom" ? "field:" : value || null);
+                      if (
+                        value &&
+                        field !== "reasoning_replay" &&
+                        !fieldState("reasoning_replay").locked &&
+                        !fieldState("reasoning_replay").value &&
+                        !("reasoning_replay" in values)
+                      )
+                        update("reasoning_replay", "auto");
+                    }}
                     disabled={isLoading || locked}
                   />
                 ) : (
@@ -527,9 +680,23 @@ export function ModelMetadataDialog({
                   />
                 )}
               </div>
+              {custom && choices && (
+                <TextInput
+                  size="small"
+                  compact
+                  label={t(`${key}.customField`)}
+                  placeholder="analysis_text"
+                  value={value.slice(6)}
+                  maxLength={26}
+                  showCharacterCount={false}
+                  disabled={isLoading || locked}
+                  error={!validCustom(value) ? t(`${key}.invalidField`) : undefined}
+                  onChange={(event) => update(field, "field:" + event.target.value)}
+                />
+              )}
               {hintId && (
                 <span id={hintId} className={styles.hint}>
-                  {t(`${key}.hints.${field}`)}
+                  {field === "reasoning_replay" ? replayHint() : t(`${key}.hints.${field}`)}
                   {kind === "levels" &&
                     unsupported.length > 0 &&
                     " " + t(`${key}.unsupportedLevels`, { levels: unsupported.join(", ") })}

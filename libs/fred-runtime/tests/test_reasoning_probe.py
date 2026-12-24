@@ -1,6 +1,8 @@
 # Copyright Thales 2026
 # SPDX-License-Identifier: Apache-2.0
 
+import json
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -16,10 +18,29 @@ from test_inference_connection import COMPATIBLE, _sse, admission_of, body_of, r
 from test_inference_connection import transport as transport
 
 
-def admission(monkeypatch, replay="assistant_message"):
+def admission(
+    monkeypatch,
+    replay: str | None = "assistant_message",
+    *,
+    api_root=None,
+    model=None,
+    **settings,
+):
     inference = admission_of(
-        COMPATIBLE, max_tokens=1024, reasoning_effort="high"
+        COMPATIBLE,
+        model=model,
+        max_tokens=1024,
+        reasoning_effort="high",
+        extra_body=settings.get("request_parameters"),
     ).inference
+    if api_root:
+        inference = inference.model_copy(
+            update={
+                "connection": inference.connection.model_copy(
+                    update={"api_root": api_root}
+                ),
+            }
+        )
     selection = inference.selection.model_copy(update={"source": "user_choice"})
     metadata = ModelMetadata(
         chat=True,
@@ -29,8 +50,11 @@ def admission(monkeypatch, replay="assistant_message"):
         max_input_tokens=None,
         max_output_tokens=None,
         reasoning=True,
-        reasoning_transport="reasoning",
-        reasoning_write_transport="reasoning_content",
+        **{
+            "reasoning_transport": "reasoning",
+            "reasoning_write_transport": "reasoning_content",
+            **settings,
+        },
         reasoning_replay=replay,
     )
     admitted = probe._Admission(
@@ -44,7 +68,11 @@ def admission(monkeypatch, replay="assistant_message"):
         probe,
         "get_runtime_context",
         lambda: SimpleNamespace(
-            config=SimpleNamespace(chat_model_factory=routed(COMPATIBLE))
+            config=SimpleNamespace(
+                chat_model_factory=routed(
+                    COMPATIBLE, **({"api_root": api_root} if api_root else {})
+                )
+            )
         ),
     )
     monkeypatch.setattr(probe, "request_admission", AsyncMock(return_value=admitted))
@@ -60,7 +88,91 @@ def admission(monkeypatch, replay="assistant_message"):
     )
 
 
-def reply(**fields):
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["nemotron", "deepseek"])
+async def test_probe_uses_the_admitted_provider_replay_policy(
+    monkeypatch, transport, provider
+):
+    nemotron = provider == "nemotron"
+    read = "reasoning_content" if nemotron else None
+    body = admission(
+        monkeypatch,
+        "assistant_message" if nemotron else None,
+        api_root="https://integrate.api.nvidia.com/v1"
+        if nemotron
+        else "https://openrouter.ai/api/v1",
+        model="nvidia/nemotron-3.5-lightning-30b-a3b"
+        if nemotron
+        else "deepseek/deepseek-v4.1-flash-1214",
+        request_parameters={
+            "chat_template_kwargs": {"truncate_history_thinking": False}
+        }
+        if nemotron
+        else {},
+        reasoning_transport=read,
+        reasoning_write_transport=None,
+    )
+    field = read or "reasoning"
+
+    def respond(request):
+        payload = body_of(request)
+        if len(payload["messages"]) == 1:
+            return reply(**{field: "original reasoning"})
+        assistant = payload["messages"][1]
+        if field in assistant:
+            return reply(assistant[field].removeprefix("FRED_TEST_KEY = "))
+        return reply("ABSENT")
+
+    transport.reply = respond
+    result = await probe.run(body, "person", None)
+    assert result.status == "verified"
+    assert result.tools_declared is not nemotron
+    seed, with_thinking, without_thinking = map(body_of, transport.calls)
+    assert "tools" not in seed
+    assert with_thinking.get("tools") == without_thinking.get("tools")
+    assert bool(with_thinking.get("tools")) is not nemotron
+    assert with_thinking.get("chat_template_kwargs") == (
+        {"truncate_history_thinking": False} if nemotron else None
+    )
+    assert (
+        seed.get("chat_template_kwargs")
+        == without_thinking.get("chat_template_kwargs")
+        == with_thinking.get("chat_template_kwargs")
+    )
+    assert (
+        field in with_thinking["messages"][1]
+        and field not in without_thinking["messages"][1]
+    )
+
+
+@pytest.mark.asyncio
+async def test_custom_reasoning_field_and_automatic_replay(monkeypatch, transport):
+    body = admission(
+        monkeypatch,
+        "auto",
+        reasoning_transport="field:analysis_text",
+        reasoning_write_transport="field:prior_thought",
+        request_parameters={"chat_template_kwargs": {"preserve_thinking": True}},
+    )
+
+    def respond(request):
+        payload = body_of(request)
+        assert payload["chat_template_kwargs"]["preserve_thinking"] is True
+        messages = payload["messages"]
+        if len(messages) == 1:
+            return reply(analysis_text="synthetic reasoning")
+        assert payload.get("tools")
+        return reply(
+            messages[1].get("prior_thought", "ABSENT").removeprefix("FRED_TEST_KEY = ")
+        )
+
+    transport.reply = respond
+    result = await probe.run(body, "person", None)
+    assert result.status == "verified"
+    assert result.turns[0].received == "custom"
+
+
+def reply(content="1572", **fields):
     event = {
         "id": "answer",
         "model": "test",
@@ -69,7 +181,7 @@ def reply(**fields):
         "choices": [
             {
                 "index": 0,
-                "delta": {"role": "assistant", "content": "1572", **fields},
+                "delta": {"role": "assistant", "content": content, **fields},
                 "finish_reason": "stop",
             }
         ],
@@ -83,37 +195,57 @@ def reply(**fields):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("fields", "replay", "status", "sent"),
+    ("fields", "replay", "status", "sent", "calls"),
     [
-        ({"reasoning": "private"}, "assistant_message", "verified", True),
-        ({"reasoning_content": "private"}, "assistant_message", "mismatch", True),
-        ({"reasoning": "private"}, "none", "disabled", False),
-        ({}, "assistant_message", "missing", False),
+        ({"reasoning": "private"}, "assistant_message", "verified", True, 3),
+        ({"reasoning_content": "private"}, "assistant_message", "mismatch", True, 3),
+        ({"reasoning": "private"}, "none", "disabled", False, 3),
+        ({}, "assistant_message", "missing", False, 1),
         (
             {"reasoning_details": [{"type": "reasoning.encrypted", "data": "private"}]},
             "assistant_message",
             "unsupported",
             False,
+            1,
         ),
     ],
 )
 async def test_real_serialization_and_evidence(
-    monkeypatch, transport, fields, replay, status, sent
+    monkeypatch, transport, fields, replay, status, sent, calls
 ):
     body = admission(monkeypatch, replay)
-    transport.reply = lambda _: reply(**fields)
+
+    def respond(request):
+        messages = body_of(request)["messages"]
+        if len(messages) == 1:
+            return reply(**fields)
+        marker = re.search(
+            r"FRED-[0-9A-F]{16}", messages[1].get("reasoning_content", "")
+        )
+        return reply(f"FRED_TEST_KEY = {marker.group()}" if marker else "ABSENT")
+
+    transport.reply = respond
     result = await probe.run(body, "person", None)
     assert result.status == status
-    assert len(result.turns) == len(transport.calls) == 2
+    assert len(result.turns) == len(transport.calls) == calls
     assert result.sent is sent and result.accepted is (True if sent else None)
     assert "private" not in result.model_dump_json()
     assert "1572" not in result.model_dump_json()
-    first, second = map(body_of, transport.calls)
+    assert "FRED-" not in result.model_dump_json()
+    first, *variants = map(body_of, transport.calls)
     assert len(first["messages"]) == 1
-    assert first["max_tokens"] == second["max_tokens"] == 1024
-    assistant = second["messages"][1]
-    assert ("reasoning_content" in assistant) is sent
-    assert "reasoning" not in assistant
+    assert first["max_tokens"] == 1024
+    if variants:
+        with_thinking, without_thinking = variants
+        assistant = with_thinking["messages"][1]
+        assert ("reasoning_content" in assistant) is sent
+        assert "reasoning" not in assistant
+        assert result.recall_with_thinking == ("exact" if sent else "absent")
+        assert result.recall_without_thinking == "absent"
+        assert with_thinking["max_tokens"] == without_thinking["max_tokens"] == 1024
+        assistant.pop("reasoning_content", None)
+        assert with_thinking == without_thinking
+        assert "FRED-" not in json.dumps(without_thinking)
     assert isinstance(probe.request_admission, AsyncMock)
     assert probe.request_admission.call_args.kwargs["body"]["values"] == {
         "reasoning_write_transport": "reasoning_content",
@@ -174,17 +306,28 @@ def test_replay_needs_original_opaque_item_or_reference_not_public_summary():
 
 
 @pytest.mark.asyncio
-async def test_two_successful_responses_with_reasoning_only_on_first_turn(
-    monkeypatch, transport
+@pytest.mark.parametrize(
+    ("responses", "status", "recalls"),
+    [
+        (("ABSENT", "ABSENT"), "recall_failed", ("absent", "absent")),
+        (("", "ABSENT"), "recall_failed", ("no_answer", "absent")),
+        (("FRED-UNKNOWN", "invented"), "control_failed", ("other", "other")),
+    ],
+)
+async def test_transport_acceptance_does_not_validate_recall(
+    monkeypatch, transport, responses, status, recalls
 ):
     body = admission(monkeypatch)
     transport.reply = lambda _: (
-        reply(reasoning="private") if len(transport.calls) == 1 else reply()
+        reply(reasoning="private")
+        if len(transport.calls) == 1
+        else reply(responses[len(transport.calls) - 2])
     )
     result = await probe.run(body, "person", None)
-    assert result.status == "missing" and result.sent and result.accepted
-    assert [turn.received for turn in result.turns] == ["reasoning", "none"]
-    assert [turn.displayable for turn in result.turns] == [True, False]
+    assert result.status == status and result.sent and result.accepted
+    assert (result.recall_with_thinking, result.recall_without_thinking) == recalls
+    assert [turn.received for turn in result.turns] == ["reasoning", "none", "none"]
+    assert [turn.displayable for turn in result.turns] == [True, False, False]
 
 
 @pytest.mark.asyncio

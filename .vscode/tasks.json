@@ -3,7 +3,7 @@
   "tasks": [
     {
       "label": "Fred (make run)",
-      "detail": "Start Fred after make docker-up and make docker-prepare in the factory. A local backend launcher selects the Control Plane, Agent Pod and agent worker together.",
+      "detail": "Start Fred after make docker-up and make docker-prepare in the factory. Run all backends from the current checkout.",
       "dependsOn": [
         "control-plane-backend",
         "fred-agents",
@@ -21,11 +21,12 @@
     },
     {
       "label": "control-plane-backend",
+      "detail": "Build the current Control Plane with Cargo before starting it on port 8222.",
       "type": "shell",
       "command": "bash",
       "args": [
         "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; pids=$(lsof -tiTCP:8222 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; if [ -x ./target/local/run-fred-backend ]; then exec ./target/local/run-fred-backend control-plane; fi; make run"
+        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; pids=$(lsof -tiTCP:8222 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make run CARGO_RUN_OPTIONS=--locked"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/control-plane"
@@ -46,7 +47,7 @@
       "command": "bash",
       "args": [
         "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; pids=$(lsof -tiTCP:8000 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; if [ -x ../control-plane/target/local/run-fred-backend ]; then exec ../control-plane/target/local/run-fred-backend api; fi; make run"
+        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; pids=$(lsof -tiTCP:8000 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make run"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/fred-agents"
@@ -67,7 +68,7 @@
       "command": "bash",
       "args": [
         "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; if [ -x ../control-plane/target/local/run-fred-backend ]; then exec ../control-plane/target/local/run-fred-backend worker; fi; make run-worker"
+        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; make run-worker"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/fred-agents"

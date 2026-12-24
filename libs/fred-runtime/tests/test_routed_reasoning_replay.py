@@ -9,10 +9,12 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from fred_runtime.model_routing.turn import InferenceAuthority
 from fred_runtime.react.middleware import CheckpointHygieneMiddleware
+from fred_runtime.runtime_support.run_scope import RunScope
 from fred_runtime.support.reasoning_replay import store_reasoning
 from fred_sdk.contracts.context import BoundRuntimeContext
-from fred_sdk.contracts.weaver import WeaverRuntimeBinding
+from fred_sdk.contracts.weaver import ModelMetadata, WeaverRuntimeBinding
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.runnables import RunnableConfig
@@ -208,6 +210,129 @@ def _chat_offer(connection=COMPATIBLE, **metadata: Any) -> ChatOpenAI:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("host", ["openrouter.ai", "other.example"])
+async def test_deepseek_replay_requires_tools_at_the_verified_gateway(transport, host):
+    root = f"https://{host}/api/v1"
+    binding = admission_of(COMPATIBLE, model="deepseek/deepseek-v4.1-flash-1214")
+    original = binding.inference
+    admission = original.model_copy(
+        update={
+            "connection": original.connection.model_copy(update={"api_root": root}),
+        }
+    )
+    factory = routed(COMPATIBLE, api_root=root)
+    answer = AIMessage(content=[_thinking("private"), "Answer"])
+    messages = [answer, HumanMessage("Next")]
+    for mode in (None, "none"):
+        metadata = ModelMetadata(
+            chat=True,
+            chat_provenance=None,
+            display_name=None,
+            context_window_tokens=None,
+            max_input_tokens=None,
+            max_output_tokens=None,
+            reasoning=True,
+            reasoning_replay=mode,
+        )
+        with RunScope.open() as scope:
+            authority = InferenceAuthority((admission,))
+            authority.start(scope)
+            built, _ = factory.build_admitted(authority, admission, metadata=metadata)
+            model = cast(ChatOpenAI, built)
+            assert (
+                "reasoning" not in model._get_request_payload(messages)["messages"][0]
+            )
+            wire = model._get_request_payload(
+                messages, tools=[{"type": "function", "function": {"name": "hours"}}]
+            )["messages"][0]
+            if host == "openrouter.ai" and mode is None:
+                assert wire["reasoning"] == "private"
+            else:
+                assert "reasoning" not in wire
+            authority.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("host", "model_id", "declare_tool", "replay", "preserve"),
+    [
+        (
+            "integrate.api.nvidia.com",
+            "qwen/qwen4-35b-a3b",
+            True,
+            "assistant_message",
+            True,
+        ),
+        (
+            "integrate.api.nvidia.com",
+            "qwen/qwen4-35b-a3b",
+            False,
+            "assistant_message",
+            True,
+        ),
+        ("integrate.api.nvidia.com", "qwen/qwen4-35b-a3b", True, "none", False),
+        ("other.example", "other/model", False, "assistant_message", True),
+        (
+            "integrate.api.nvidia.com",
+            "qwen/qwen4-35b-a3b",
+            True,
+            "assistant_message",
+            None,
+        ),
+    ],
+)
+async def test_qwen_template_option_on_guarded_chat_request(
+    transport, host, model_id, declare_tool, replay, preserve
+):
+    root = f"https://{host}/v1"
+    extra: dict[str, Any] = {"vendor_setting": ["sample"]}
+    if preserve is not None:
+        extra["chat_template_kwargs"] = {"preserve_thinking": preserve}
+    original = admission_of(
+        COMPATIBLE, model=model_id, max_tokens=128, extra_body=extra
+    ).inference
+    admission = original.model_copy(
+        update={"connection": original.connection.model_copy(update={"api_root": root})}
+    )
+    metadata = ModelMetadata(
+        chat=True,
+        chat_provenance=None,
+        display_name=None,
+        context_window_tokens=None,
+        max_input_tokens=None,
+        max_output_tokens=None,
+        reasoning=True,
+        reasoning_transport="reasoning_content",
+        reasoning_replay=replay,
+        request_parameters=extra,
+    )
+    with RunScope.open() as scope:
+        authority = InferenceAuthority((admission,))
+        authority.start(scope)
+        model, _ = routed(COMPATIBLE, api_root=root).build_admitted(
+            authority, admission, metadata=metadata
+        )
+        chat = model.bind_tools([hours]) if declare_tool else model
+        messages = [
+            AIMessage(content=[_thinking("private"), "Answer"]),
+            HumanMessage("Next"),
+        ]
+        assert [chunk async for chunk in chat.astream(messages)]
+        authority.close()
+    (request,) = transport.calls
+    payload = body_of(request)
+    assert payload["max_tokens"] == 128
+    assert payload["vendor_setting"] == ["sample"]
+    assert bool(payload.get("tools")) is declare_tool
+    assert payload.get("chat_template_kwargs") == (
+        {"preserve_thinking": preserve} if preserve is not None else None
+    )
+    assert payload["messages"][0].get("reasoning_content") == (
+        "private" if replay == "assistant_message" else None
+    )
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "tools", [[], [{"type": "function", "function": {"name": "hours"}}]]
 )
@@ -241,6 +366,13 @@ async def test_remap_only_readable_blocks_and_preserve_final_answer(transport, t
     "connection,metadata",
     [
         (COMPATIBLE, {"reasoning_replay": None}),
+        (COMPATIBLE, {"reasoning_replay": "auto", "reasoning_transport": None}),
+        (COMPATIBLE, {"reasoning_replay": "auto", "reasoning_transport": "text_tags"}),
+        (
+            COMPATIBLE,
+            {"reasoning_replay": "auto", "reasoning_write_transport": "unknown"},
+        ),
+        (COMPATIBLE, {"reasoning_replay": "auto", "reasoning": False}),
         (MISTRAL_GATEWAY, {"reasoning_replay": None}),
         (
             MISTRAL_GATEWAY,
@@ -255,6 +387,8 @@ async def test_remap_only_readable_blocks_and_preserve_final_answer(transport, t
         (COMPATIBLE, {"reasoning_write_transport": "text_tags"}),
         (COMPATIBLE, {"reasoning_write_transport": "responses"}),
         (COMPATIBLE, {"reasoning_write_transport": "tool_calls"}),
+        (COMPATIBLE, {"reasoning_write_transport": "field:content"}),
+        (COMPATIBLE, {"reasoning_write_transport": "field:tool_calls"}),
         (COMPATIBLE, {"reasoning_write_transport": ""}),
         (
             COMPATIBLE,

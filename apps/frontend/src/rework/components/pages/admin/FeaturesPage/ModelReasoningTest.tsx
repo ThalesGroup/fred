@@ -52,12 +52,16 @@ export function suggestReasoning(source: ModelInventory, offer: StoredModelOffer
     }[provider];
   const read = detected.reasoning_transport ?? fallback;
   const write = detected.reasoning_write_transport ?? read;
-  const replay = detected.reasoning_replay ?? (responses ? "opaque_items" : "assistant_message");
+  const replay = detected.reasoning_replay ?? "auto";
   if (!read || !write) return;
   if (
     responses
-      ? read !== "responses" || write !== "responses" || !["none", "opaque_items", "server_reference"].includes(replay)
-      : !chatFormats.includes(read) || !chatFormats.includes(write) || !["none", "assistant_message"].includes(replay)
+      ? read !== "responses" ||
+        write !== "responses" ||
+        !["auto", "none", "opaque_items", "server_reference"].includes(replay)
+      : !chatFormats.includes(read) ||
+        !chatFormats.includes(write) ||
+        !["auto", "none", "assistant_message"].includes(replay)
   )
     return;
   const origin = detected.reasoning_transport ? (detected.provenance?.reasoning_transport ?? "provider") : provider;
@@ -93,16 +97,21 @@ export function ModelReasoningTest({ source, offer, enabled, canTest, url, body,
     if (!offer.detected_metadata.reasoning_replay && !("reasoning_replay" in body.values))
       patch.reasoning_replay = suggestion.replay;
   }
+  const canApply = Object.keys(patch).length > 0;
   const route =
     url && url.endsWith("/agents/reasoning-test") && sameOriginDownloadUrl(url)?.pathname === url ? url : null;
   const available = route && canTest && enabled;
   const option = (value: string) => t(`${key}.options.${value}`);
   const result = isLoading ? undefined : data;
-  const partial = result?.turns?.[0]?.received === "structured" && result.sent;
+  const status = result?.status === "verified" && !result.recall_with_thinking ? "transportVerified" : result?.status;
+  const recalls = [
+    { mode: "withThinking", result: result?.recall_with_thinking, expected: "exact" },
+    { mode: "withoutThinking", result: result?.recall_without_thinking, expected: "absent" },
+  ];
   return (
     <div className={styles.reasoningTest}>
       <div className={styles.reasoningActions}>
-        {suggestion ? (
+        {suggestion && canApply ? (
           <div className={styles.proposedSettings}>
             <div>
               <StatusBadge tone="info" label={t(`${probe}.${suggestion.detected ? "detected" : "suggested"}`)} />
@@ -126,26 +135,26 @@ export function ModelReasoningTest({ source, offer, enabled, canTest, url, body,
               </span>
             </div>
           </div>
-        ) : (
+        ) : !suggestion ? (
           <>
             <StatusBadge tone="neutral" label={t(`${probe}.unknown`)} />
             <span>{t(`${probe}.noSuggestion`)}</span>
           </>
-        )}
-        {suggestion && (
+        ) : null}
+        {canApply && (
           <Button
             type="button"
             size="small"
             variant="text"
             color="primary"
-            disabled={!Object.keys(patch).length || isLoading}
+            disabled={isLoading}
             onClick={() => apply(patch)}
           >
             {t(`${probe}.apply`)}
           </Button>
         )}
       </div>
-      {suggestion && <span className={styles.hint}>{t(`${probe}.manual`)}</span>}
+      {canApply && <span className={styles.hint}>{t(`${probe}.manual`)}</span>}
       <div className={styles.reasoningActions}>
         <Button
           type="button"
@@ -166,9 +175,22 @@ export function ModelReasoningTest({ source, offer, enabled, canTest, url, body,
         {result && (
           <>
             <StatusBadge
-              label={t(`${probe}.status.${result.status ?? "error"}`)}
+              label={t(`${probe}.status.${status ?? "error"}`)}
               tone={result.status === "verified" ? "success" : "warning"}
             />
+            {recalls.some((recall) => recall.result) && (
+              <>
+                {recalls.map((recall) => (
+                  <div key={recall.mode}>
+                    <StatusBadge
+                      tone={!recall.result ? "neutral" : recall.result === recall.expected ? "success" : "error"}
+                      label={`${t(`${probe}.${recall.mode}`)} · ${t(`${probe}.recall.${recall.result ?? "pending"}`)}`}
+                    />
+                  </div>
+                ))}
+              </>
+            )}
+            {result.tools_declared && <span className={styles.hint}>{t(`${probe}.toolsDeclared`)}</span>}
             {result.turns?.map((turn, index) => (
               <div key={index}>
                 {t(`${probe}.turn`, {
@@ -179,13 +201,13 @@ export function ModelReasoningTest({ source, offer, enabled, canTest, url, body,
               </div>
             ))}
             <div>
-              {t(`${probe}.${partial ? "partial" : "evidence"}`, {
+              {t(`${probe}.evidence`, {
                 sent: t(`${key}.${result.sent ? "yes" : "no"}`),
                 accepted:
                   result.accepted == null ? t(`${probe}.unconfirmed`) : t(`${key}.${result.accepted ? "yes" : "no"}`),
               })}
             </div>
-            <span className={styles.hint}>{t(`${probe}.limit`)}</span>
+            {offer.wire === "openai_responses" && <span className={styles.hint}>{t(`${probe}.opaqueLimit`)}</span>}
           </>
         )}
       </div>

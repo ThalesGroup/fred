@@ -120,6 +120,17 @@ completions or responses; an embedding offer is always called at
 default replaces it. No consumer substitutes a local model policy for the admitted
 selection.
 
+The model properties dialog separates identity and chat capabilities from request
+parameters. The YAML editor saves a JSON object in the organization's existing
+`request_parameters` complement. The catalog suggests keys and also accepts
+manual entries. A missing object uses the catalog defaults, including temperature
+zero and the template options for the configured NVIDIA Qwen and Nemotron offers.
+An explicit empty object suppresses these defaults. Control Plane validates the
+object, reserves routing, credentials, history and tools, and resolves typed
+generation options at admission. Instance temperature and top-p take priority.
+The smallest applicable token ceiling wins. Python and Rust chat clients receive
+the other parameters in `extra_body`, whether or not a turn declares tools.
+
 Explicit per-turn reasoning uses the same admission in
 [`instance.rs`](../../apps/control-plane/src/model_catalog/instance.rs).
 The effective levels are empty when reasoning is unavailable; otherwise they are
@@ -155,14 +166,24 @@ An offer declares the preferred response format in `reasoning_transport` and
 can override the request format with `reasoning_write_transport`. Leaving the
 write format empty reuses the read format if supported. For example, a gateway
 can return `reasoning_content` but expect `reasoning` on assistant messages.
+For another top-level text field, administrators can enter its name in the
+dialog. Fred represents it as `field:name`. Structured or signed blocks require
+an adapter that understands their format.
 
-`reasoning_replay` selects the mechanism. Chat Completions uses `assistant_message`
-to send readable reasoning in the target format. The Mistral dialect defaults to
-native content blocks. Generic gateways need explicit replay support. Signatures
-stay with their origin. Responses can use `server_reference` for the latest answer
-if its origin matches, or `opaque_items` for matching encrypted blocks. An
-incompatible format, `none` or a model marked as lacking reasoning support leaves
-reasoning out of the request. The provider decides how it uses the history.
+`reasoning_replay=auto` selects `assistant_message` for Chat Completions with
+a writable format, or `opaque_items` for compatible encrypted Responses blocks.
+Signatures and encrypted blocks stay with their origin. An explicit
+`server_reference` requires a matching, stored Responses answer. An unset mode
+keeps connector defaults, including native Mistral blocks and the OpenRouter
+DeepSeek tool-specific handling. An unknown write format, `none` or a model
+marked as lacking reasoning support leaves reasoning out of the request.
+
+The [configuration test](../../libs/fred-runtime/fred_runtime/app/reasoning_probe.py)
+distinguishes transport from recall. For readable reasoning, it places a unique
+marker only in a copy of the prior assistant's reasoning and compares the answer
+with a control that omits it. Encrypted Responses items allow a transport check
+only. A successful recall demonstrates use on that attempt, without guaranteeing
+the same behavior on every turn or model.
 
 The Python [`RuntimeContext`](../../libs/fred-sdk/fred_sdk/contracts/context.py)
 accepts explicit effort unless `reasoning=True` is also supplied. The runtime

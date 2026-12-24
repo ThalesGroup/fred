@@ -50,9 +50,125 @@ const FIELDS: &[&str] = &[
     "reasoning_transport",
     "reasoning_write_transport",
     "reasoning_replay",
+    "request_parameters",
     "tool_calling",
     "structured_output",
 ];
+
+// Only an explicitly named scalar field on an assistant message is extensible.
+// A custom format cannot replace message text, routing or protected reasoning.
+fn custom_field(value: &str) -> bool {
+    value.strip_prefix("field:").is_some_and(|key| {
+        key.len() <= 26
+            && key.starts_with(|c: char| c.is_ascii_alphabetic())
+            && key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            && !matches!(
+                key.to_ascii_lowercase().as_str(),
+                "id" | "role"
+                    | "name"
+                    | "content"
+                    | "refusal"
+                    | "audio"
+                    | "function_call"
+                    | "tool_calls"
+                    | "tool_call_id"
+                    | "annotations"
+                    | "reasoning_details"
+                    | "signature"
+                    | "encrypted_content"
+                    | "reasoning"
+                    | "reasoning_content"
+                    | "model_extra"
+                    | "model_fields_set"
+            )
+    })
+}
+
+fn validate_parameters(value: &Value, depth: usize) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    match value {
+        Value::Object(map) => {
+            map.len() <= 64
+                && map.iter().all(|(key, item)| {
+                    let normalized = key.to_ascii_lowercase().replace('-', "_");
+                    let reserved = matches!(
+                        normalized.as_str(),
+                        "__proto__"
+                            | "prototype"
+                            | "constructor"
+                            | "authorization"
+                            | "api_key"
+                            | "apikey"
+                            | "password"
+                            | "secret"
+                            | "token"
+                            | "access_token"
+                            | "headers"
+                            | "extra_headers"
+                            | "base_url"
+                            | "api_root"
+                            | "credentials"
+                            | "api_version"
+                            | "api_base"
+                            | "auth"
+                    );
+                    let managed = depth == 0
+                        && matches!(
+                            normalized.as_str(),
+                            "model"
+                                | "messages"
+                                | "input"
+                                | "instructions"
+                                | "system"
+                                | "prompt"
+                                | "tools"
+                                | "functions"
+                                | "function_call"
+                                | "tool_choice"
+                                | "stream"
+                                | "stream_options"
+                                | "extra_body"
+                                | "extra_query"
+                                | "reasoning"
+                                | "reasoning_effort"
+                                | "reasoning_content"
+                                | "previous_response_id"
+                                | "conversation"
+                                | "store"
+                                | "include"
+                                | "background"
+                                | "max_output_tokens"
+                                | "max_completion_tokens"
+                                | "n"
+                                | "user"
+                                | "metadata"
+                                | "url"
+                                | "endpoint"
+                                | "models"
+                                | "route"
+                                | "provider"
+                                | "fallbacks"
+                                | "chat_template"
+                        );
+                    !reserved
+                        && !managed
+                        && !key.is_empty()
+                        && key.len() <= 80
+                        && key
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                        && validate_parameters(item, depth + 1)
+                })
+        }
+        Value::Array(items) => {
+            items.len() <= 128 && items.iter().all(|v| validate_parameters(v, depth + 1))
+        }
+        Value::String(s) => !s.contains('\0'),
+        _ => true,
+    }
+}
 
 pub(super) fn project(detected: &Value, complements: &Value) -> AppResult<ModelMetadata> {
     let mut result = detected.clone();
@@ -65,6 +181,27 @@ pub(super) fn project(detected: &Value, complements: &Value) -> AppResult<ModelM
     .map_err(anyhow::Error::from)?;
     if let Some(values) = complements.as_object() {
         for (field, value) in values {
+            if field == "request_parameters"
+                && (!value.is_object()
+                    || value.to_string().len() > 16384
+                    || !validate_parameters(value, 0)
+                    || value
+                        .get("chat_template_kwargs")
+                        .is_some_and(|v| !v.is_object())
+                    || value
+                        .get("temperature")
+                        .is_some_and(|v| v.as_f64().is_none_or(|t| t < 0.0))
+                    || value
+                        .get("top_p")
+                        .is_some_and(|v| v.as_f64().is_none_or(|p| !(0.0..=1.0).contains(&p)))
+                    || value
+                        .get("max_tokens")
+                        .is_some_and(|v| v.as_i64().is_none_or(|n| n <= 0)))
+            {
+                return Err(AppError::Unprocessable(
+                    "Invalid or reserved model request parameter.".into(),
+                ));
+            }
             if !FIELDS.contains(&field.as_str()) {
                 return Err(AppError::Unprocessable(
                     "Unknown model metadata field.".into(),
@@ -125,15 +262,15 @@ pub(super) fn project(detected: &Value, complements: &Value) -> AppResult<ModelM
         || metadata
             .reasoning_transport
             .as_deref()
-            .is_some_and(|v| !valid_reasoning_read_transport(v))
+            .is_some_and(|v| !valid_reasoning_read_transport(v) && !custom_field(v))
         || metadata
             .reasoning_write_transport
             .as_deref()
-            .is_some_and(|v| !REASONING_WRITE_TRANSPORTS.contains(&v))
+            .is_some_and(|v| !REASONING_WRITE_TRANSPORTS.contains(&v) && !custom_field(v))
         || metadata
             .reasoning_replay
             .as_deref()
-            .is_some_and(|v| !REASONING_REPLAYS.contains(&v))
+            .is_some_and(|v| v != "auto" && !REASONING_REPLAYS.contains(&v))
     {
         return Err(AppError::Unprocessable(
             "Inconsistent model metadata.".into(),
@@ -752,6 +889,37 @@ mod tests {
     }
 
     #[test]
+    fn accepts_plain_fields_and_bounded_parameters_but_protects_the_request() {
+        let params = json!({"temperature":0, "chat_template_kwargs":{"preserve_thinking":true}, "stop":["end"]});
+        let metadata = project(
+            &json!({}),
+            &json!({
+                "request_parameters":params, "reasoning_transport":"field:thought",
+                "reasoning_write_transport":"field:analysis_text", "reasoning_replay":"auto"
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(metadata.request_parameters).unwrap(),
+            params
+        );
+        for invalid in [
+            json!({"tools":[]}),
+            json!({"messages":[]}),
+            json!({"extra_body":{}}),
+            json!({"chat_template_kwargs":{"api-key":"secret"}}),
+            json!({"store":true}),
+            json!({"max_tokens":0}),
+            json!({"temperature":-1}),
+            json!({"top_p":2}),
+            json!({"key":"x".repeat(16384)}),
+            json!({"stop":vec!["a";129]}),
+        ] {
+            assert!(project(&json!({}), &json!({"request_parameters":invalid})).is_err());
+        }
+    }
+
+    #[test]
     fn invalid_or_inconsistent_complements_are_refused() {
         for values in [
             json!({"api_root":"https://elsewhere.invalid"}),
@@ -759,6 +927,9 @@ mod tests {
             json!({"reasoning":false,"reasoning_required":true}),
             json!({"reasoning_default":"high","reasoning_efforts":["low"]}),
             json!({"reasoning_transport":"made_up"}),
+            json!({"reasoning_transport":"field:content"}),
+            json!({"reasoning_write_transport":"field:tool_calls"}),
+            json!({"reasoning_write_transport":"field:private.value"}),
             json!({"reasoning_write_transport":"text_tags"}),
             json!({"reasoning_write_transport":"made_up"}),
             json!({"reasoning_replay":"made_up"}),

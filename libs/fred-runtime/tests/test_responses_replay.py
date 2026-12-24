@@ -97,8 +97,9 @@ def _answer(model: ChatOpenAI, label: str) -> AIMessage:
 
 
 @pytest.mark.parametrize("change", ["model", "revision", "source"])
-async def test_opaque_items_keep_only_native_reasoning_in_a_mixed_history(change):
-    model = _model("opaque_items")
+@pytest.mark.parametrize("mode", ["opaque_items", "auto"])
+async def test_opaque_items_keep_only_native_reasoning_in_a_mixed_history(change, mode):
+    model = _model(mode)
     native = _answer(_model("opaque_items"), "native")
     name = "second" if change == "model" else "first"
     revision = 2 if change == "revision" else 1

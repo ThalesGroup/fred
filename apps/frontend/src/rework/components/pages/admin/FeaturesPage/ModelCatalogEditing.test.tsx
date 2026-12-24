@@ -6,25 +6,42 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { ModelCatalogForm } from "./ModelCatalogForm";
 import { ModelMetadataDialog } from "./ModelMetadataDialog";
-import { suggestReasoning } from "./ModelReasoningTest";
+import { ModelReasoningTest, suggestReasoning } from "./ModelReasoningTest";
 import type {
   ModelInventory,
   ModelMetadata,
   StoredModelOffer,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { TestReasoningApiResponse } from "../../../../../slices/runtime/runtimeOpenApi";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const h = vi.hoisted(() => ({
   test: vi.fn(),
+  testResult: undefined as TestReasoningApiResponse | undefined,
   create: vi.fn(() => ({ unwrap: () => Promise.resolve("new-source") })),
   update: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
   metadata: vi.fn(() => ({ unwrap: () => Promise.resolve<ModelMetadata>({}) })),
   refresh: vi.fn(() => ({ unwrap: () => Promise.resolve() })),
 }));
 vi.mock("../../../../../slices/runtime/runtimeOpenApi", () => ({
-  runtimeApi: { injectEndpoints: () => ({ useTestModelReasoningMutation: () => [h.test, { isLoading: false }] }) },
+  runtimeApi: {
+    injectEndpoints: () => ({
+      useTestModelReasoningMutation: () => [h.test, { data: h.testResult, isLoading: false }],
+    }),
+  },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("../../ProcessPages/ProcessYamlEditor", () => ({
+  ProcessYamlEditor: ({
+    value,
+    onChange,
+    ariaLabel,
+  }: {
+    value: string;
+    onChange: (text: string) => void;
+    ariaLabel: string;
+  }) => <textarea aria-label={ariaLabel} value={value} onChange={(event) => onChange(event.target.value)} />,
+}));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: vi.fn() }) }));
 vi.mock("@shared/atoms/TextInput/TextInput", () => ({
   default: ({
@@ -97,6 +114,7 @@ const render = async (node: ReactNode) => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+  h.testResult = undefined;
   vi.clearAllMocks();
 });
 async function input(suffix: string, value: string) {
@@ -104,9 +122,9 @@ async function input(suffix: string, value: string) {
   await changeInput(element, value);
 }
 
-async function changeInput(element: HTMLInputElement, value: string) {
+async function changeInput(element: HTMLInputElement | HTMLTextAreaElement, value: string) {
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value")!.set!.call(element, value);
     element.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
@@ -121,7 +139,22 @@ function effortBox(level: string) {
   return host.querySelector<HTMLInputElement>(`input[id$="-effort-${level}"]`)!;
 }
 
+async function openTab(index: number) {
+  await act(async () => host.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index].click());
+}
+
 async function selectMetadata(field: string, value: string) {
+  const control = metadataValue(field);
+  if (control instanceof HTMLInputElement && control.type === "checkbox") {
+    if (!value)
+      await act(async () =>
+        host
+          .querySelector<HTMLButtonElement>(`button[aria-label*="fields.${field} -"][aria-label$=".resetField"]`)!
+          .click(),
+      );
+    else if (control.checked !== (value === "true")) await act(async () => control.click());
+    return;
+  }
   const select = metadataValue(field) as HTMLSelectElement;
   await act(async () => {
     select.value = value;
@@ -425,7 +458,7 @@ it("resets persisted complements in place and saves subsequent edits against the
   expect(dialog.textContent).toContain("metadata.details - model");
   expect(metadataValue("vision").value).toBe("true");
   expect(metadataValue("display_name").value).toBe("model");
-  await selectMetadata("vision", "");
+  await selectMetadata("vision", "false");
   await selectMetadata("tool_calling", "true");
   const save = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "common.save",
@@ -437,7 +470,7 @@ it("resets persisted complements in place and saves subsequent edits against the
     replaceModelComplements: {
       expected_revision: 5,
       upstream_model_id: "model",
-      values: { vision: null, tool_calling: true },
+      values: { vision: false, tool_calling: true },
     },
   });
   expect(onClose).toHaveBeenCalledOnce();
@@ -605,23 +638,25 @@ it("groups reasoning controls and saves the read format, write format and replay
   await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
   const section = host.querySelector('section[aria-labelledby$="-reasoning"]')!;
   expect(section.querySelector("h3")?.textContent).toContain("metadata.reasoningTitle");
-  const fields = [
+  function checkHints(parent: Element, fields: string[]) {
+    const groups = [...parent.querySelectorAll('[role="group"]')];
+    expect(groups).toHaveLength(fields.length);
+    for (const [index, field] of fields.entries()) {
+      const group = groups[index];
+      expect(group.getAttribute("aria-label")).toContain(`metadata.fields.${field}`);
+      const hint = document.getElementById(group.getAttribute("aria-describedby")!);
+      expect(hint?.textContent).toContain(
+        field === "reasoning_replay" ? "metadata.optionHints.none" : `metadata.hints.${field}`,
+      );
+    }
+  }
+  checkHints(section, ["reasoning", "reasoning_required", "reasoning_efforts", "reasoning_default"]);
+  await openTab(1);
+  checkHints(host.querySelector('section[aria-labelledby$="-exchange"]')!, [
     "reasoning_transport",
     "reasoning_write_transport",
     "reasoning_replay",
-    "reasoning",
-    "reasoning_required",
-    "reasoning_efforts",
-    "reasoning_default",
-  ];
-  const groups = [...section.querySelectorAll('[role="group"]')];
-  expect(groups).toHaveLength(fields.length);
-  for (const [index, field] of fields.entries()) {
-    const group = groups[index];
-    expect(group.getAttribute("aria-label")).toContain(`metadata.fields.${field}`);
-    const hint = document.getElementById(group.getAttribute("aria-describedby")!);
-    expect(hint?.textContent).toContain(`metadata.hints.${field}`);
-  }
+  ]);
   expect(metadataValue("reasoning_transport").value).toBe("reasoning_content");
   const write = metadataValue("reasoning_write_transport") as HTMLSelectElement;
   expect(write.value).toBe("");
@@ -632,7 +667,12 @@ it("groups reasoning controls and saves the read format, write format and replay
   await selectMetadata("reasoning_transport", "content_blocks");
   expect(write.value).toBe("reasoning");
   expect(metadataValue("reasoning_replay").value).toBe("none");
-  await selectMetadata("reasoning_replay", "assistant_message");
+  expect([...(metadataValue("reasoning_replay") as HTMLSelectElement).options].map((option) => option.value)).toEqual([
+    "",
+    "auto",
+    "none",
+  ]);
+  await selectMetadata("reasoning_replay", "auto");
   const save = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent === "common.save",
   )!;
@@ -646,7 +686,7 @@ it("groups reasoning controls and saves the read format, write format and replay
       values: {
         reasoning_transport: "content_blocks",
         reasoning_write_transport: "reasoning",
-        reasoning_replay: "assistant_message",
+        reasoning_replay: "auto",
       },
     },
   });
@@ -672,8 +712,8 @@ it("edits a single control per property, validates numeric limits and persists c
     metadata_revision: 2,
   };
   await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
-  expect(host.querySelectorAll('[aria-label$=".value"]')).toHaveLength(16);
-  expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(3);
+  expect(host.querySelectorAll('[aria-label$=".value"]')).toHaveLength(13);
+  expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(11);
   expect(host.textContent).not.toContain("metadata.fields.license");
   expect(host.textContent).not.toContain("catalogs.platformTermsBadge");
   expect(host.querySelector('[aria-label$=".mode"]')).toBeNull();
@@ -686,14 +726,18 @@ it("edits a single control per property, validates numeric limits and persists c
   expect(save.disabled).toBe(false);
   await selectMetadata("tool_calling", "false");
   await selectMetadata("audio_transcription", "true");
-  await selectMetadata("reasoning_transport", "responses");
+  await openTab(1);
+  await selectMetadata("reasoning_transport", "reasoning");
+  await openTab(0);
   await act(async () => effortBox("high").click());
   const defaultSelect = metadataValue("reasoning_default") as HTMLSelectElement;
   expect([...defaultSelect.options].map((o) => o.value)).toEqual(["", "low", "max"]);
   await selectMetadata("reasoning_default", "max");
   await act(async () => effortBox("max").click());
-  expect(save.disabled).toBe(true);
+  expect(defaultSelect.value).toBe("low");
+  expect(save.disabled).toBe(false);
   await act(async () => effortBox("max").click());
+  await selectMetadata("reasoning_default", "max");
   expect(save.disabled).toBe(false);
   await changeInput(metadataValue("display_name") as HTMLInputElement, "My model");
   await act(async () => save.click());
@@ -707,7 +751,8 @@ it("edits a single control per property, validates numeric limits and persists c
         context_window_tokens: null,
         tool_calling: false,
         audio_transcription: true,
-        reasoning_transport: "responses",
+        reasoning_transport: "reasoning",
+        reasoning_replay: "auto",
         reasoning_efforts: ["low", "max"],
         reasoning_default: "max",
         display_name: "My model",
@@ -716,7 +761,9 @@ it("edits a single control per property, validates numeric limits and persists c
   });
   await selectMetadata("tool_calling", "");
   await selectMetadata("audio_transcription", "");
+  await openTab(1);
   await selectMetadata("reasoning_transport", "");
+  await openTab(0);
   await selectMetadata("reasoning_default", "");
   await act(async () => effortBox("low").click());
   await act(async () => effortBox("max").click());
@@ -730,15 +777,102 @@ it("edits a single control per property, validates numeric limits and persists c
       upstream_model_id: "model",
       values: {
         context_window_tokens: null,
-        tool_calling: null,
-        audio_transcription: null,
         reasoning_transport: null,
+        reasoning_replay: "auto",
         reasoning_efforts: [],
         reasoning_default: null,
         display_name: null,
       },
     },
   });
+});
+
+it("validates the YAML draft, adds nested keys and saves custom fields with automatic replay", async () => {
+  const offer = {
+    source_id: "s",
+    wire: "openai_chat",
+    upstream_model_id: "demo",
+    metadata: { chat: true },
+    detected_metadata: { chat: true },
+    metadata_complements: {},
+    metadata_revision: 0,
+  } as StoredModelOffer;
+  await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
+  await openTab(1);
+  const yamlEditor = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label$=".parameters.title"]')!;
+  expect(yamlEditor().value).toContain("temperature: 0");
+  expect(yamlEditor().value).toContain("chat_template_kwargs: {}");
+  expect(host.textContent).toContain("parallel_tool_calls");
+  expect(host.textContent).not.toContain("parameters.all");
+  expect(host.textContent).not.toContain("parameters.hint");
+  const togglePreview = () =>
+    [...host.querySelectorAll("button")].find((b) => /parameters\.(preview|edit)$/.test(b.textContent ?? ""))!;
+  await act(async () => togglePreview().click());
+  expect(JSON.parse(host.querySelector("pre")!.textContent!)).toEqual({ temperature: 0 });
+  await act(async () => togglePreview().click());
+  const editor = yamlEditor();
+  const save = [...host.querySelectorAll("button")].find((b) => b.textContent === "common.save")!;
+  for (const invalid of ["tools: []", "x: [", "top_p: 5", "auth: value", "a: &a [*a]", "x: 1\nx: 2"]) {
+    await changeInput(editor, invalid);
+    expect(save.disabled, invalid).toBe(true);
+  }
+  await changeInput(editor, "temperature: 0\nchat_template_kwargs: {}\nextra: 5");
+  await input("catalog", "preserve");
+  const add = host.querySelector<HTMLButtonElement>('button[aria-label$=".parameters.insert"]')!;
+  expect(add.textContent).toContain("preserve_thinking");
+  await act(async () => add.click());
+  expect(editor.value).toContain("preserve_thinking: true");
+  await selectMetadata("reasoning_transport", "custom");
+  await input("customField", "tool_calls");
+  expect(save.disabled).toBe(true);
+  await input("customField", "analysis_text");
+  expect(metadataValue("reasoning_replay").value).toBe("auto");
+  expect(save.disabled).toBe(false);
+  await openTab(0);
+  await act(async () => save.click());
+  expect(h.metadata).toHaveBeenCalledWith(
+    expect.objectContaining({
+      replaceModelComplements: expect.objectContaining({
+        values: {
+          request_parameters: { temperature: 0, extra: 5, chat_template_kwargs: { preserve_thinking: true } },
+          reasoning_transport: "field:analysis_text",
+          reasoning_replay: "auto",
+        },
+      }),
+    }),
+  );
+});
+
+it("limits server references to Responses and explains unknown chat formats", async () => {
+  const offer = {
+    source_id: "s",
+    wire: "openai_responses",
+    upstream_model_id: "demo",
+    metadata: { reasoning: true },
+    detected_metadata: { reasoning: true },
+    metadata_complements: {},
+    metadata_revision: 0,
+  } as StoredModelOffer;
+  await render(<ModelMetadataDialog organizationId="org" offer={offer} onClose={() => {}} />);
+  await openTab(1);
+  const choices = (field: string) => [...(metadataValue(field) as HTMLSelectElement).options].map((o) => o.value);
+  expect(choices("reasoning_transport")).toEqual(["", "responses"]);
+  expect(choices("reasoning_replay")).toEqual(["", "auto", "server_reference", "none"]);
+  await selectMetadata("reasoning_replay", "auto");
+  expect(host.textContent).toContain("metadata.optionHints.opaque_items");
+  await act(async () =>
+    root.render(
+      <ModelMetadataDialog
+        key="chat"
+        organizationId="org"
+        offer={{ ...offer, wire: "openai_chat" }}
+        onClose={() => {}}
+      />,
+    ),
+  );
+  await openTab(1);
+  await selectMetadata("reasoning_replay", "auto");
+  expect(host.textContent).toContain("metadata.noFormat");
 });
 
 it("keeps reasoning settings out of the usage-only dialog", async () => {
@@ -819,7 +953,7 @@ it("suggests exchange formats from the effective API and catalogue facts, never 
   expect(suggestReasoning(source, { ...offer, wire: "openai_responses" }, true)).toMatchObject({
     read: "responses",
     write: "responses",
-    replay: "opaque_items",
+    replay: "auto",
   });
   expect(suggestReasoning({ ...generic, dialect: "mistral" }, offer, true)).toMatchObject({ read: "content_blocks" });
   expect(suggestReasoning({ ...generic, api_root: "https://integrate.api.nvidia.com/v1" }, offer, true)).toMatchObject({
@@ -846,13 +980,14 @@ it("suggests exchange formats from the effective API and catalogue facts, never 
       onClose={() => {}}
     />,
   );
+  await openTab(1);
   const action = (name: string) =>
     [...host.querySelectorAll("button")].find((b) => b.textContent?.endsWith(`probe.${name}`))!;
   expect(h.test).not.toHaveBeenCalled();
   await act(async () => action("apply").click());
   expect(metadataValue("reasoning_transport").value).toBe("reasoning");
   expect(metadataValue("reasoning_write_transport").value).toBe("reasoning_content");
-  expect(metadataValue("reasoning_replay").value).toBe("assistant_message");
+  expect(metadataValue("reasoning_replay").value).toBe("auto");
   expect(h.test).not.toHaveBeenCalled();
   await selectMetadata("reasoning_replay", "none");
   await act(async () => action("test").click());
@@ -872,4 +1007,40 @@ it("suggests exchange formats from the effective API and catalogue facts, never 
     },
   });
   expect(h.metadata).not.toHaveBeenCalled();
+});
+
+it("marks the same ABSENT reply as a recall failure with Thinking and a valid control without Thinking", async () => {
+  const source = { api_root: "https://openrouter.ai/api/v1" } as ModelInventory;
+  const offer = { wire: "openai_chat", uses: { chat: true }, detected_metadata: {} } as StoredModelOffer;
+  h.testResult = {
+    status: "recall_failed",
+    sent: true,
+    accepted: true,
+    recall_with_thinking: "absent",
+    recall_without_thinking: "absent",
+    tools_declared: true,
+  };
+  await render(
+    <ModelReasoningTest
+      source={source}
+      offer={offer}
+      enabled
+      canTest
+      url="/pod/agents/reasoning-test"
+      body={{
+        organization_id: "org",
+        key: { source_id: "s", upstream_model_id: "model" },
+        source_revision: 1,
+        snapshot_revision: 1,
+        metadata_revision: 0,
+        values: {},
+      }}
+      apply={() => {}}
+    />,
+  );
+  const findBadge = (mode: string) =>
+    [...host.querySelectorAll("span")].find((item) => item.textContent?.includes(mode));
+  expect(findBadge("probe.withThinking")?.className).toContain("toneError");
+  expect(findBadge("probe.withoutThinking")?.className).toContain("toneSuccess");
+  expect(host.textContent).toContain("probe.toolsDeclared");
 });

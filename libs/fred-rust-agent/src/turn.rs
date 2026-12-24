@@ -207,8 +207,12 @@ impl InferenceTurn {
         if let Some(max_tokens) = options.max_tokens {
             agent = agent.max_tokens(max_tokens);
         }
+        let mut parameters = options.extra_body.clone();
         if self.admission.connection.wire == ModelWire::OpenaiResponses {
-            agent = agent.additional_params(serde_json::json!({"store": false}));
+            parameters.insert("store".into(), serde_json::Value::Bool(false));
+        }
+        if !parameters.is_empty() {
+            agent = agent.additional_params(serde_json::json!(parameters));
         }
         agent
     }
@@ -569,6 +573,10 @@ mod tests {
         let mut admission = admission();
         admission.connection.api_root = provider.url.clone();
         admission.selection.options.reasoning_effort = Some(ReasoningEffort::XHigh);
+        admission.selection.options.extra_body.insert(
+            "chat_template_kwargs".into(),
+            serde_json::json!({"preserve_thinking":true}),
+        );
         assert!(
             provider
                 .turn_for(admission)
@@ -578,6 +586,10 @@ mod tests {
         );
         let calls = provider.calls.lock().unwrap();
         assert_eq!(calls[0].1["reasoning_effort"], "xhigh");
+        assert_eq!(
+            calls[0].1["chat_template_kwargs"]["preserve_thinking"],
+            true
+        );
     }
 
     #[test]

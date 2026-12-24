@@ -5491,6 +5491,10 @@ export type ModelOfferKey = {
 };
 export type ReasoningEffort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type EffectiveModelOptions = {
+  /** Validated model parameters, excluding the typed generation options above. */
+  extra_body?: {
+    [key: string]: any;
+  };
   max_tokens?: number | null;
   reasoning_effort?: ReasoningEffort | null;
   temperature?: number | null;
@@ -6990,6 +6994,14 @@ export type ModelMetadata = {
   reasoning_transport?: string | null;
   /** Format written into subsequent requests. Defaults to the read format if writable. */
   reasoning_write_transport?: string | null;
+  /** Organization-owned chat defaults. Discovery never imports provider-supplied request bodies. */
+  request_parameters?:
+    | {
+        [key: string]: any;
+      }
+    | {
+        [key: string]: any;
+      };
   rerank?: boolean | null;
   structured_output?: boolean | null;
   tool_calling?: boolean | null;

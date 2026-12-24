@@ -1650,6 +1650,7 @@ export type PlatformPromptFileResponse = {
 export type ReasoningObservation = {
   displayable?: boolean;
   received?:
+    | "custom"
     | "reasoning"
     | "reasoning_content"
     | "content_blocks"
@@ -1661,8 +1662,21 @@ export type ReasoningObservation = {
 };
 export type ReasoningTestResult = {
   accepted?: boolean | null;
+  recall_with_thinking?: ("exact" | "absent" | "other" | "no_answer") | null;
+  recall_without_thinking?: ("exact" | "absent" | "other" | "no_answer") | null;
   sent?: boolean;
-  status?: "verified" | "disabled" | "unsupported" | "missing" | "mismatch" | "timeout" | "error" | "rejected";
+  status?:
+    | "verified"
+    | "disabled"
+    | "unsupported"
+    | "missing"
+    | "mismatch"
+    | "recall_failed"
+    | "control_failed"
+    | "timeout"
+    | "error"
+    | "rejected";
+  tools_declared?: boolean;
   turns?: ReasoningObservation[];
 };
 export type ReasoningTestSettings = {
@@ -1673,6 +1687,9 @@ export type ReasoningTestSettings = {
   reasoning_required?: boolean | null;
   reasoning_transport?: string | null;
   reasoning_write_transport?: string | null;
+  request_parameters?: {
+    [key: string]: any;
+  } | null;
 };
 export type ReasoningTestRequest = {
   key: ModelOfferKey;

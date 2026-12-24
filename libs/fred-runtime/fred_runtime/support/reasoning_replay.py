@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, TypeVar, cast
+from urllib.parse import urlsplit
 
 from fred_core.model.openai_chat import FredChatOpenAI
 from fred_sdk.contracts.weaver import InferenceAdmission, ModelMetadata
@@ -126,6 +127,35 @@ def is_mistral_model_name(model_name: str | None) -> bool:
 _FLAT_FIELDS = ("reasoning", "reasoning_content")
 
 
+def reasoning_field(transport: str | None) -> str | None:
+    """Return a plain message field, never an arbitrary path or structured block."""
+    if transport in _FLAT_FIELDS:
+        return transport
+    if transport and re.fullmatch(r"field:[A-Za-z][A-Za-z0-9_]{0,25}", transport):
+        name = transport[6:]
+        if name.lower() not in {
+            "id",
+            "role",
+            "name",
+            "content",
+            "refusal",
+            "audio",
+            "function_call",
+            "tool_calls",
+            "tool_call_id",
+            "annotations",
+            "reasoning_details",
+            "signature",
+            "encrypted_content",
+            "reasoning",
+            "reasoning_content",
+            "model_extra",
+            "model_fields_set",
+        }:
+            return name
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class ReasoningReplay:
     """The selected offer owns the wire contract, regardless of its model alias."""
@@ -133,6 +163,7 @@ class ReasoningReplay:
     origin: dict[str, str | int]
     read_transport: str | None
     target: str | None
+    requires_tools: bool = False
 
     @classmethod
     def from_admission(
@@ -150,24 +181,43 @@ class ReasoningReplay:
         write_transport = metadata.reasoning_write_transport if metadata else None
         replay = metadata.reasoning_replay if metadata else None
         mistral = connection.wire == "openai_chat" and connection.dialect == "mistral"
+        compatible_chat = (
+            connection.wire == "openai_chat"
+            and connection.dialect == "openai_compatible"
+        )
+        host = urlsplit(connection.api_root).hostname
+        deepseek = (
+            compatible_chat
+            and host == "openrouter.ai"
+            and selection.key.upstream_model_id == "deepseek/deepseek-v4.1-flash-1214"
+        )
+        if replay == "auto":
+            if connection.wire == "openai_responses":
+                read_transport = read_transport or "responses"
+                replay = "opaque_items"
+            else:
+                replay = "assistant_message"
         if mistral and read_transport is None:
             read_transport = "content_blocks"
+        if deepseek and read_transport is None:
+            read_transport = "reasoning"
         # Only an absent write format inherits the read format. An unrecognized
         # value must never become a JSON key or implicitly enable another format.
         if write_transport is None:
             write_transport = read_transport
-        if (
+        if replay is None and (
             mistral
             and read_transport == write_transport == "content_blocks"
-            and replay is None
+            or deepseek
+            and write_transport in _FLAT_FIELDS
         ):
             replay = "assistant_message"
         target = None
         if not metadata or metadata.reasoning is not False:
             if connection.wire == "openai_chat":
-                if replay == "assistant_message" and write_transport in (
-                    *_FLAT_FIELDS,
-                    "content_blocks",
+                if replay == "assistant_message" and (
+                    write_transport == "content_blocks"
+                    or reasoning_field(write_transport)
                 ):
                     target = write_transport
             elif (
@@ -176,7 +226,12 @@ class ReasoningReplay:
                 and replay in ("opaque_items", "server_reference")
             ):
                 target = replay
-        return cls(origin, read_transport, target)
+        return cls(
+            origin,
+            read_transport,
+            target,
+            requires_tools=deepseek,
+        )
 
     def matches(self, message: AIMessage) -> bool:
         return (
@@ -189,11 +244,16 @@ def _capture_flat_reasoning(
     message: AIMessage, fields: object, preferred: str | None
 ) -> None:
     """Read either extension before LangChain drops it. Never add both aliases."""
-    keys = (
+    keys: tuple[str, ...] = (
         ("reasoning_content", "reasoning")
         if preferred == "reasoning_content"
         else _FLAT_FIELDS
     )
+    if preferred and preferred.startswith("field:"):
+        custom = reasoning_field(preferred)
+        if not custom:
+            return
+        keys = (custom,)
     reasoning = None
     for key in keys:
         value = (
@@ -269,9 +329,9 @@ def _render_assistant(
             same_origin
             and flat
             and not saved.get("has_reasoning")
-            and target in _FLAT_FIELDS
+            and (name := reasoning_field(target))
         ):
-            entry[target] = ""
+            entry[name] = ""
         return
 
     # Opaque items and signatures are bound to their issuer. Only readable
@@ -284,11 +344,11 @@ def _render_assistant(
     entry["content"] = answer or (None if message.tool_calls else "")
     if not fragments or saved.get("origin", {}).get("wire") == "openai_responses":
         return
-    if target in _FLAT_FIELDS:
+    if name := reasoning_field(target):
         separator = (
             "" if message.response_metadata.get("fred_thinking_deltas") else "\n"
         )
-        entry[target] = separator.join(fragments)
+        entry[name] = separator.join(fragments)
     elif target == "content_blocks":
         entry["content"] = native_reasoning_content(content)
 
@@ -370,11 +430,15 @@ class OpenAICompatibleReasoningChat(FredChatOpenAI):
             return payload
 
         payload = super()._get_request_payload(messages, stop=stop, **kwargs)
+        tools = bool(payload.get("tools"))
+        if policy and policy.requires_tools and not tools:
+            # DeepSeek includes historical reasoning in its prompt only with tools.
+            policy = replace(policy, target=None)
         wire = payload.get("messages")
         if isinstance(wire, list):
             for source, entry in zip(messages, wire, strict=True):
                 if isinstance(source, AIMessage):
-                    _render_assistant(source, entry, policy, bool(payload.get("tools")))
+                    _render_assistant(source, entry, policy, tools)
         return payload
 
     def _convert_chunk_to_generation_chunk(

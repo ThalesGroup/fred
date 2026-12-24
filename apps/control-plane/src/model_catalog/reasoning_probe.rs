@@ -86,13 +86,11 @@ pub(super) async fn admit_reasoning_probe(
     {
         return Err(AppError::Conflict("Reload the current model offer.".into()));
     }
-    if input
-        .values
-        .keys()
-        .any(|key| key != "reasoning" && !key.starts_with("reasoning_"))
-    {
+    if input.values.keys().any(|key| {
+        key != "request_parameters" && key != "reasoning" && !key.starts_with("reasoning_")
+    }) {
         return Err(AppError::Unprocessable(
-            "Expected only reasoning settings.".into(),
+            "Expected only reasoning settings and request parameters.".into(),
         ));
     }
     // Preserve all other effective facts, especially the approved output ceilings.
@@ -119,17 +117,12 @@ pub(super) async fn admit_reasoning_probe(
         key: offer.key,
         source: ModelSelectionSource::UserChoice,
         options: EffectiveModelOptions {
-            max_tokens: [
-                Some(1024),
-                metadata.max_output_tokens,
-                metadata.context_window_tokens,
-            ]
-            .into_iter()
-            .flatten()
-            .min()
-            .and_then(|n| u64::try_from(n).ok()),
             reasoning_effort: Some(effort),
-            ..Default::default()
+            ..instance::ModelOptions {
+                max_tokens: Some(1024),
+                ..Default::default()
+            }
+            .with_defaults(&metadata)
         },
         source_revision: source.observation.source_revision,
         snapshot_revision: source.observation.snapshot_revision,

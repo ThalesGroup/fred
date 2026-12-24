@@ -208,7 +208,9 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
             capability_id=identity,
             model=config,
         )
-        model = authority.models.get(selection)
+        # Nested provider parameters are JSON values and cannot be hashed directly.
+        cache_key = selection.model_dump_json()
+        model = authority.models.get(cache_key)
         if model is None:
             gateway = (
                 (auth.gateway_key_header, _local_secret(local.gateway_key_env))
@@ -267,7 +269,7 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                 MODEL_ID_METADATA: identity,
                 MODEL_ROUTE_METADATA: connection.route,
             }
-            authority.models[selection] = model
+            authority.models[cache_key] = model
         logger.info(
             "Inference source=%s requested=%s model=%s policy_revision=%s source_revision=%s snapshot_revision=%s",
             selection.source,
