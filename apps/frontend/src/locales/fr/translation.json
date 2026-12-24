@@ -8859,6 +8859,35 @@
     "globalSearch": {
       "title": "Rechercher",
       "launcher": "Rechercher un agent, un projet…"
+    },
+    "notices": {
+      "title": "Annonces",
+      "organization": "Pour cette organisation",
+      "platform": "Pour toute la plateforme",
+      "text": "Message",
+      "severity": "Importance",
+      "info": "Information",
+      "warning": "Avertissement",
+      "error": "Important",
+      "window": "Période de publication",
+      "actions": "Actions",
+      "edit": "Modifier",
+      "delete": "Supprimer",
+      "create": "Créer une annonce",
+      "save": "Enregistrer",
+      "empty": "Aucune annonce.",
+      "previous": "Précédent",
+      "next": "Suivant",
+      "retry": "Réessayer",
+      "start": "Début",
+      "end": "Fin",
+      "startedHint": "Cette annonce a commencé. Seule sa fin reste modifiable.",
+      "deleteHint": "Les fermetures enregistrées seront aussi supprimées.",
+      "validation": "Saisissez 1 à 1 000 caractères et une fin après le début.",
+      "saveFailed": "Modification impossible. Vérifiez vos droits et les dates, puis réessayez.",
+      "loadFailed": "Les annonces sont indisponibles.",
+      "dismiss": "Fermer cette annonce",
+      "dismissFailed": "Fermeture non enregistrée. Veuillez réessayer."
     }
   },
   "runtime": {

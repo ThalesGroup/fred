@@ -771,6 +771,48 @@ const injectedRtkApi = api.injectEndpoints({
     mySpaces: build.query<MySpacesApiResponse, MySpacesApiArg>({
       query: () => ({ url: `/control-plane/v1/me/spaces` }),
     }),
+    activeNotices: build.query<ActiveNoticesApiResponse, ActiveNoticesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices`,
+        params: {
+          organization_id: queryArg.organizationId,
+          after: queryArg.after,
+        },
+      }),
+    }),
+    createNotice: build.mutation<CreateNoticeApiResponse, CreateNoticeApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices`,
+        method: "POST",
+        body: queryArg.noticeWrite,
+        params: {
+          organization_id: queryArg.organizationId,
+          after: queryArg.after,
+        },
+      }),
+    }),
+    manageNotices: build.query<ManageNoticesApiResponse, ManageNoticesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices/manage`,
+        params: {
+          organization_id: queryArg.organizationId,
+          after: queryArg.after,
+        },
+      }),
+    }),
+    updateNotice: build.mutation<UpdateNoticeApiResponse, UpdateNoticeApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices/${queryArg.id}`,
+        method: "PUT",
+        body: queryArg.noticeWrite,
+      }),
+    }),
+    deleteNotice: build.mutation<DeleteNoticeApiResponse, DeleteNoticeApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/notices/${queryArg.id}`, method: "DELETE" }),
+    }),
+    acknowledgeNotice: build.mutation<AcknowledgeNoticeApiResponse, AcknowledgeNoticeApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/notices/${queryArg.id}/acknowledgement`, method: "PUT" }),
+    }),
     organizationAgents: build.query<OrganizationAgentsApiResponse, OrganizationAgentsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/organizations/${queryArg.organizationId}/agents` }),
     }),
@@ -3211,6 +3253,38 @@ export type CreatePersonalSpaceApiArg = {
 };
 export type MySpacesApiResponse = /** status 200 Success */ MySpace[];
 export type MySpacesApiArg = void;
+export type ActiveNoticesApiResponse = /** status 200 undefined */ NoticePage;
+export type ActiveNoticesApiArg = {
+  /** Omit for platform notices only. */
+  organizationId?: string;
+  after?: string;
+};
+export type CreateNoticeApiResponse = /** status 201 undefined */ Notice;
+export type CreateNoticeApiArg = {
+  /** Omit for platform notices only. */
+  organizationId?: string;
+  after?: string;
+  noticeWrite: NoticeWrite;
+};
+export type ManageNoticesApiResponse = /** status 200 undefined */ NoticePage;
+export type ManageNoticesApiArg = {
+  /** Omit for platform notices only. */
+  organizationId?: string;
+  after?: string;
+};
+export type UpdateNoticeApiResponse = /** status 200 undefined */ Notice;
+export type UpdateNoticeApiArg = {
+  id: string;
+  noticeWrite: NoticeWrite;
+};
+export type DeleteNoticeApiResponse = unknown;
+export type DeleteNoticeApiArg = {
+  id: string;
+};
+export type AcknowledgeNoticeApiResponse = unknown;
+export type AcknowledgeNoticeApiArg = {
+  id: string;
+};
 export type OrganizationAgentsApiResponse = /** status 200 undefined */ AgentEnablement[];
 export type OrganizationAgentsApiArg = {
   organizationId: string;
@@ -6335,6 +6409,26 @@ export type MySpace = Space & {
   roles: Role[];
   /** Whether this space may be selected as the working context. */
   selectable: boolean;
+};
+export type NoticeSeverity = "info" | "warning" | "error";
+export type Notice = {
+  body: string;
+  created_at: string;
+  ends_at: string;
+  id: string;
+  organization_id: string | null;
+  severity: NoticeSeverity;
+  starts_at: string;
+};
+export type NoticePage = {
+  items: Notice[];
+  next_cursor: string | null;
+};
+export type NoticeWrite = {
+  body: string;
+  ends_at: string;
+  severity: NoticeSeverity;
+  starts_at: string;
 };
 export type AgentCapabilityKind = "agent";
 export type AgentScopePolicy = "admin_gated";
@@ -9574,6 +9668,14 @@ export const {
   useCreatePersonalSpaceMutation,
   useMySpacesQuery,
   useLazyMySpacesQuery,
+  useActiveNoticesQuery,
+  useLazyActiveNoticesQuery,
+  useCreateNoticeMutation,
+  useManageNoticesQuery,
+  useLazyManageNoticesQuery,
+  useUpdateNoticeMutation,
+  useDeleteNoticeMutation,
+  useAcknowledgeNoticeMutation,
   useOrganizationAgentsQuery,
   useLazyOrganizationAgentsQuery,
   useOrganizationApplicationsQuery,

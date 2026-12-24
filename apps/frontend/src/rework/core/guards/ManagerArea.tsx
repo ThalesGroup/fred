@@ -20,6 +20,7 @@ const ORGANIZATION_ROUTES = new Set([
   "/admin/supervision",
   "/admin/platform-prompt",
   "/admin/home-settings",
+  "/admin/announcements",
   "/unauthorized",
 ]);
 

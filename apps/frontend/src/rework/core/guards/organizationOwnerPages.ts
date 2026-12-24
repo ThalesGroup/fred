@@ -9,7 +9,7 @@ export interface OrganizationAdminPage {
   labelKey: string;
   icon: IconProps;
   /** The route guard's requirement; "supervision" is the `administer_organization` check. */
-  requires: Exclude<ProtectedRequirement, "admin"> | "supervision";
+  requires: Exclude<ProtectedRequirement, "admin"> | "supervision" | "announcements";
 }
 
 /** The organization owner menu, in order. Admin lands on its first visible page. */
@@ -56,6 +56,12 @@ const PAGES: OrganizationAdminPage[] = [
     icon: { category: "outlined", type: "home", filled: false },
     requires: "features",
   },
+  {
+    to: "/admin/announcements",
+    labelKey: "rework.notices.title",
+    icon: { category: "outlined", type: "campaign", filled: false },
+    requires: "announcements",
+  },
 ];
 
 export interface OrganizationAdminAccess {
@@ -67,6 +73,7 @@ export interface OrganizationAdminAccess {
 /** The organization owner pages this person can open, in menu order. */
 export function organizationOwnerPages(access: OrganizationAdminAccess): OrganizationAdminPage[] {
   return PAGES.filter((page) => {
+    if (page.requires === "announcements") return access.supervision || access.capabilities.canManageFeatures;
     if (page.requires === "supervision") return access.supervision;
     return isProtectedAllowed(page.requires, access.capabilities);
   });

@@ -103,6 +103,8 @@ describe("Fred product routes", () => {
       "admin/self-test",
       "dev/tasks",
       "dev/library",
+      "admin/announcements",
+      "admin/platform-announcements",
       "*",
       "/bootstrap",
       "/documents/:uid",

@@ -212,6 +212,14 @@ provides Previous/Next without a fabricated total. Creation accepts a name and e
 existing owner/admin usernames, prevents concurrent submissions, reports errors
 without replay, ignores completion after unmount and refreshes the first page on success.
 
+The `notices` feature reuses one management component in the organization and platform
+administration areas. It uses the generated Control Plane client, session-bound cache
+keys and the existing permission probes. Active banners load after admission, refresh
+on focus and disappear at their known end through a bounded local timer. A continuously
+focused tab does not receive new publications immediately. A dismissal is hidden only
+after a successful server write. See [authority and persistence](A2-manager-contracts.md#announcement-implementation);
+this wiring does not claim deployed reception.
+
 ## Frontend account pages
 
 The admitted sidebar enables Profile in the existing `UserProfile` menu. The

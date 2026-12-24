@@ -15,6 +15,7 @@ const PLATFORM_ADMIN_ROUTES = new Set([
   "/admin/self-test",
   "/admin/interface",
   "/admin/platform-roles",
+  "/admin/platform-announcements",
 ]);
 
 export const isPlatformAdminRoute = (pathname: string) => PLATFORM_ADMIN_ROUTES.has(pathname.replace(/\/$/, ""));

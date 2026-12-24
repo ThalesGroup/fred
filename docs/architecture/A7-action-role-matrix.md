@@ -183,6 +183,17 @@ Conditions are part of these rights:
 - Mutation checks occur inside the transaction holding the organization lock, before the write. A previous UI permission response does not reserve a future right.
 
 
+## Announcements
+
+| Action | Required authority | Scope and limits |
+| --- | --- | --- |
+| List active announcements | Admitted person; organization `Read` when an organization is requested | Platform announcements plus that organization's announcements; a child role or selected navigation context alone grants no organization read. |
+| Manage organization announcements | Direct organization `Manage` **or** `AdministerOrganization` | Owner and organization Admin can publish, edit the permitted fields and delete. This composition does not change either permission or grant general content write. |
+| Manage platform announcements | `ManagePlatform` | Platform admin only; no implicit organization access. |
+| Dismiss an announcement | Admitted person and the announcement's read authority | Only the caller's closure; platform closure follows the same identity across organizations. It is not consent. |
+
+See the [implementation and lifecycle boundary](A2-manager-contracts.md#announcement-implementation).
+
 ## Platform operations
 
 Space roles grant none of these operations.

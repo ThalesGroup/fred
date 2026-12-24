@@ -23,6 +23,7 @@ describe("organizationOwnerPages", () => {
       "/admin/platform-prompt",
       "/admin/features",
       "/admin/home-settings",
+      "/admin/announcements",
     ]);
   });
 
@@ -31,8 +32,9 @@ describe("organizationOwnerPages", () => {
       "/admin/platform-prompt",
       "/admin/features",
       "/admin/home-settings",
+      "/admin/announcements",
     ]);
-    expect(paths({}, true)).toEqual(["/admin/supervision"]);
+    expect(paths({}, true)).toEqual(["/admin/supervision", "/admin/announcements"]);
   });
 });
 

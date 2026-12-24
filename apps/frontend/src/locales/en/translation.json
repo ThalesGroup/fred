@@ -8859,6 +8859,35 @@
     "globalSearch": {
       "title": "Search",
       "launcher": "Search for an agent, a project…"
+    },
+    "notices": {
+      "title": "Announcements",
+      "organization": "For this organization",
+      "platform": "For the whole platform",
+      "text": "Message",
+      "severity": "Severity",
+      "info": "Information",
+      "warning": "Warning",
+      "error": "Important",
+      "window": "Publication period",
+      "actions": "Actions",
+      "edit": "Edit",
+      "delete": "Delete",
+      "create": "Create an announcement",
+      "save": "Save",
+      "empty": "No announcements.",
+      "previous": "Previous",
+      "next": "Next",
+      "retry": "Retry",
+      "start": "Starts at",
+      "end": "Ends at",
+      "startedHint": "This announcement has started. Only its end can change.",
+      "deleteHint": "This also removes its saved dismissals.",
+      "validation": "Enter 1–1,000 characters and an end after the start.",
+      "saveFailed": "Could not save this change. Check your permissions and dates, then retry.",
+      "loadFailed": "Announcements are unavailable.",
+      "dismiss": "Dismiss announcement",
+      "dismissFailed": "Could not save your dismissal. Please retry."
     }
   },
   "runtime": {

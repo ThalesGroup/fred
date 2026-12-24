@@ -70,6 +70,10 @@ aussi ses documents. Ne saisissez jamais de valeurs secrètes dans Fred.
   fonctionnement.
 - **Données plateforme** — export et import de l'état de la plateforme.
 
+## Annonces
+
+Le Responsable ou l’Admin d’organisation ouvre **Administration > Annonces** pour publier un message avec un début et une fin obligatoires. L’Admin plateforme utilise la même page dans l’administration plateforme. Une fois la publication commencée, seule sa fin reste modifiable. Pour changer le texte, supprimez l’annonce et créez-en une autre. Fermer un bandeau est enregistré pour votre compte sur vos différents postes ; les nouvelles annonces apparaissent au chargement ou au retour dans l’onglet, sans diffusion instantanée.
+
 ## Le thème de l'interface
 
 Chaque utilisateur choisit son thème (Galet, Cobalt, Nuage…) et son mode clair,

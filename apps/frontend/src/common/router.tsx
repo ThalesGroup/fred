@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import NoticeHost from "../rework/features/notices/NoticeStack";
 import SpaceLanding from "@components/pages/HomePage/SpaceLanding";
 import MainLayout from "@shared/layouts/MainLayout/MainLayout.tsx";
 import React, { lazy, Suspense } from "react";
@@ -102,6 +103,10 @@ const PlatformAccessDeniedPage = lazy(() => import("@components/pages/PlatformAc
 const FreeEnrollmentPage = lazy(() => import("@components/pages/PlatformAccessPage/FreeEnrollmentPage"));
 const TaskPlayground = lazy(() => import("../pages/TaskPlayground"));
 const LibraryTreePlayground = lazy(() => import("@components/pages/LibraryTreePlayground/LibraryTreePlayground.tsx"));
+const NoticesPage = lazy(() => import("../rework/features/notices/NoticesPage"));
+const OrganizationNoticesRoute = lazy(() =>
+  import("../rework/features/notices/NoticesPage").then((module) => ({ default: module.OrganizationNoticesRoute })),
+);
 // The Help Center chunk carries its whole markdown corpus (HELP-01).
 const HelpCenterPage = lazy(() => import("@components/pages/HelpCenterPage/HelpCenterPage.tsx"));
 
@@ -119,6 +124,7 @@ function AdmittedContent() {
           <ManagerArea>
             {() => (
               <div className={appStyles.appContent}>
+                <NoticeHost />
                 <div className={appStyles.routedContent}>
                   <WorkspaceGuard>
                     <SuspenseWrapper>
@@ -416,6 +422,15 @@ const applicationRoutes: RouteObject[] = [
           {
             path: "dev/library",
             element: import.meta.env.DEV ? <LibraryTreePlayground /> : <PageError />,
+          },
+          { path: "admin/announcements", element: <OrganizationNoticesRoute /> },
+          {
+            path: "admin/platform-announcements",
+            element: (
+              <Protected requires="admin">
+                <NoticesPage />
+              </Protected>
+            ),
           },
           {
             path: "*",

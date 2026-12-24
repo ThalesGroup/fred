@@ -228,6 +228,7 @@ const WRITES = {
 // JSON. Adapt only the transport; URL, method, arguments and result stay generated.
 export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
   addTagTypes: [
+    "Notices",
     "SpaceContext",
     "SpaceContextChain",
     "UserContext",
@@ -277,6 +278,21 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "AgentActions",
   ],
   endpoints: {
+    activeNotices(endpoint) {
+      const query = endpoint.query!;
+      endpoint.query = undefined;
+      endpoint.queryFn = catalogQuery<
+        import("./controlPlaneOpenApi").Notice,
+        import("./controlPlaneOpenApi").ActiveNoticesApiArg
+      >(query, (notice) => notice.id);
+      endpoint.providesTags = ["Notices", "MySpaces"];
+      endpoint.keepUnusedDataFor = 0;
+    },
+    manageNotices: { providesTags: ["Notices", "MySpaces"], keepUnusedDataFor: 0 },
+    createNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
+    updateNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
+    deleteNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
+    acknowledgeNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
     // Team process list: creating, publishing or archiving changes its rows.
     processList: { providesTags: (_result, _error, { spaceId }) => [{ type: "Processes", id: spaceId }] },
     processGet: { providesTags: (_result, _error, { processId }) => [{ type: "Processes", id: processId }] },
@@ -1586,6 +1602,12 @@ export const {
   useProcessActMutation,
   useProcessAssignRolesMutation,
   useProcessOpenActivityPageMutation,
+  useActiveNoticesQuery,
+  useManageNoticesQuery,
+  useCreateNoticeMutation,
+  useUpdateNoticeMutation,
+  useDeleteNoticeMutation,
+  useAcknowledgeNoticeMutation,
 } = enhancedControlPlaneApi;
 
 // authorizeSpace as a query: the last answer stays cached through rechecks and page changes.

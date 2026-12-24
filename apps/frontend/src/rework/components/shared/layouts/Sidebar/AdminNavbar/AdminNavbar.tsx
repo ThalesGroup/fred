@@ -142,6 +142,12 @@ function PlatformAdminNavbar() {
         },
         {
           type: "link",
+          label: t("rework.notices.title"),
+          icon: { category: "outlined", type: "campaign", filled: false },
+          linkProps: { to: "/admin/platform-announcements" },
+        },
+        {
+          type: "link",
           label: t("rework.sidebar.admin.menu.uiSettings"),
           icon: { category: "outlined", type: "dark_mode", filled: false },
           linkProps: { to: "/admin/interface" },

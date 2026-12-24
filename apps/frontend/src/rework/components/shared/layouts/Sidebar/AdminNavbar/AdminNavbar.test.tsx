@@ -96,6 +96,7 @@ const PLATFORM_PAGES = [
   "/admin/provisioning",
   "/admin/monitor",
   "/admin/platform-roles",
+  "/admin/platform-announcements",
   "/admin/interface",
   "/admin/self-test",
 ];

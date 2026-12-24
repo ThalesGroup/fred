@@ -205,6 +205,7 @@ it("keeps only platform pages in platform navigation", () => {
     "/admin/provisioning",
     "/admin/monitor",
     "/admin/platform-roles",
+    "/admin/platform-announcements",
     "/admin/interface",
     "/admin/self-test",
   ]);

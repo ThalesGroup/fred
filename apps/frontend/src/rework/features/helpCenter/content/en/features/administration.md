@@ -65,6 +65,10 @@ also retires its documents. Never paste secret values into Fred.
 - **Self-test** and **Corpus audit** — the health checks.
 - **Platform data** — export and import of the platform's state.
 
+## Announcements
+
+An organization Owner or Admin opens **Administration > Announcements** to publish a message with a required start and end. Platform admins use the same page in platform administration. Once publication starts, only its end can change. To change the message, delete it and create another announcement. Closing a banner is saved for your account across devices; updates appear on loading or returning to the tab, not instantly in an idle tab.
+
 ## The interface theme
 
 Each user picks their theme (Pebble, Cobalt, Cloud…) and their light, dark or
