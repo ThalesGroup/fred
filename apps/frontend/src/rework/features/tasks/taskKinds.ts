@@ -36,10 +36,8 @@ export function getKindMeta(kind: string | null): TaskKindMeta {
 }
 
 // Which backend runs (and owns the task list / acknowledgement endpoint for)
-// each task kind — the single source of truth `useTaskPolling` and
-// `useTaskAcknowledgement` both route off, so the two can never drift apart
-// the way ack silently did (#2123 review). Add a kind here (and to TASK_KINDS
-// above) when the backend adds one.
+// each task kind. TaskActivity and useTaskAcknowledgement share this routing.
+// Add a kind here (and to TASK_KINDS above) when the backend adds one.
 export type TaskBackend = "knowledge-flow" | "control-plane";
 
 const BACKEND_BY_KIND: Record<string, TaskBackend> = {

@@ -43,8 +43,6 @@ vi.mock("@shared/molecules/UserProfile/UserProfile.tsx", () => ({ default: () =>
 vi.mock("@shared/organisms/TeamAdminCharterGate/TeamAdminCharterGate", () => ({
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock("../../features/tasks/useTaskPolling", () => ({ useTaskPolling: () => undefined }));
-vi.mock("../../features/tasks/useTaskRehydration", () => ({ useTaskRehydration: () => undefined }));
 
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
   useWorkingOrganization: () => ({

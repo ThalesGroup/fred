@@ -175,7 +175,7 @@ marketplace navigation. Direct destinations bypass resumption. The selector stay
 at the top of navigation, including global views; only Home selects a global
 destination there, while other global views show no active space.
 There is no synthetic Python team or permission mapping. Non-migrated service
-consumers keep their original calls, including task polling and announcements;
+consumers such as announcements keep their original calls;
 service failure does not remove routes. Theme presentation uses startup configuration.
 
 ## Frontend team membership management

@@ -25,7 +25,7 @@
 // The snapshots share a `GET /tasks`/`TaskSummary` contract. No `kind` filter
 // means "every kind", so this queries both and merges; a `kind` filter narrows both the query args AND which
 // single backend gets queried (`taskBackendFor` — the same map
-// `useTaskPolling`/`useTaskAcknowledgement` route by), since
+// `useTaskAcknowledgement` routes by), since
 // asking the wrong backend for a kind it doesn't own just returns nothing
 // (#2123 review: kind="ingestion" used to always query control-plane, which
 // never has ingestion tasks — the ingestion panel was silently always empty).

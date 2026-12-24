@@ -26,8 +26,8 @@ import { taskAcknowledged, type TasksState } from "./taskSlice";
  * `failuresAcknowledged` bulk flag. Shared by task detail and migration
  * surfaces so the call and local store update happen in one place.
  *
- * Routed by `taskBackendFor` (same map `useTaskPolling` reads progress by)
- * — this used to always call control-plane regardless of which
+ * Routed by `taskBackendFor`, also used by TaskActivity.
+ * Previously this always called control-plane regardless of which
  * backend actually owns the task, so a failed ingestion task's ack 404'd
  * and silently left the button visible (#2123 review).
  *
@@ -35,8 +35,7 @@ import { taskAcknowledged, type TasksState } from "./taskSlice";
  * `useChatAttachments.addFiles`) never had a server-side task record created
  * for them in the first place (the fast-ingest route is synchronous and
  * registers no task), so POSTing an ack for one always 404s. Acknowledging
- * one is a purely local Redux update instead of a network call — the same
- * reason `useTaskPolling` never reads `localOnly` tasks.
+ * one is a purely local Redux update instead of a network call.
  */
 export function useTaskAcknowledgement() {
   const dispatch = useDispatch();
