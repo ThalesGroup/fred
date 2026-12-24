@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use fred_rust_sdk::inference::ModelOfferKey;
+use fred_rust_sdk::inference::{ModelOfferKey, RequestedReasoningEffort};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -35,7 +35,8 @@ pub enum RequestedTarget<'a> {
         space_id: &'a str,
         session_id: Option<&'a str>,
         choice: Option<ModelOfferKey>,
-        reasoning: bool,
+        reasoning: Option<bool>,
+        reasoning_effort: Option<RequestedReasoningEffort>,
     },
 }
 
@@ -111,7 +112,7 @@ impl ExecuteRequest {
             if context.keys().any(|key| {
                 !matches!(
                     key.as_str(),
-                    "space_id" | "model_choice" | "reasoning" | "language"
+                    "space_id" | "model_choice" | "reasoning" | "reasoning_effort" | "language"
                 )
             }) {
                 return Err(ExecuteError::Invalid(
@@ -130,9 +131,16 @@ impl ExecuteRequest {
                 .map(|v| serde_json::from_value::<ModelOfferKey>(v.clone()))
                 .transpose()
                 .map_err(|_| ExecuteError::Invalid("Invalid model_choice."))?;
+            let reasoning_effort = context
+                .get("reasoning_effort")
+                .filter(|value| !value.is_null())
+                .map(RequestedReasoningEffort::deserialize)
+                .transpose()
+                .map_err(|_| ExecuteError::Invalid("Invalid reasoning_effort."))?;
             let reasoning = match context.get("reasoning") {
-                None | Some(Value::Null) => false,
-                Some(Value::Bool(value)) => *value,
+                // Ralph historically defaults an omitted boolean to false.
+                None | Some(Value::Null) => reasoning_effort.is_none().then_some(false),
+                Some(Value::Bool(value)) => Some(*value),
                 _ => return Err(ExecuteError::Invalid("reasoning must be a boolean.")),
             };
             return Ok(RequestedTarget::Managed {
@@ -141,6 +149,7 @@ impl ExecuteRequest {
                 session_id: self.session_id.as_deref(),
                 choice,
                 reasoning,
+                reasoning_effort,
             });
         }
         // Direct-demo session/context remain inert metadata: no memory or tools.
@@ -152,6 +161,45 @@ impl ExecuteRequest {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn managed_requests_distinguish_explicit_effort_from_the_legacy_boolean() {
+        let request = |mut context: Value| {
+            context["space_id"] = json!("space");
+            serde_json::from_value::<ExecuteRequest>(json!({
+                "agent_instance_id": "instance", "input": "Hello", "runtime_context": context
+            }))
+            .unwrap()
+        };
+        for (context, expected) in [
+            (json!({}), (Some(false), None)),
+            (json!({"reasoning":true}), (Some(true), None)),
+            (
+                json!({"reasoning_effort":"none"}),
+                (None, Some(RequestedReasoningEffort::None)),
+            ),
+            (
+                json!({"reasoning_effort":"xhigh"}),
+                (None, Some(RequestedReasoningEffort::XHigh)),
+            ),
+        ] {
+            let body = request(context);
+            let RequestedTarget::Managed {
+                reasoning,
+                reasoning_effort,
+                ..
+            } = body.validate().unwrap()
+            else {
+                panic!("expected managed execution");
+            };
+            assert_eq!((reasoning, reasoning_effort), expected);
+        }
+        assert!(
+            request(json!({"reasoning_effort":"provider-specific"}))
+                .validate()
+                .is_err()
+        );
+    }
 
     #[test]
     fn browser_envelope_accepts_metadata_without_enabling_extra_execution_features() {

@@ -352,6 +352,28 @@ def test_decode_reasoning_content_top_level() -> None:
     assert decoded.text is None
 
 
+def test_responses_summary_is_visible_only_in_the_thought_stream() -> None:
+    content = [
+        {
+            "type": "reasoning",
+            "encrypted_content": "opaque",
+            "text": "hidden",
+            "summary": [
+                {"type": "summary_text", "text": "Visible summary"},
+                {"type": "other", "text": "hidden"},
+            ],
+        },
+        {"type": "redacted_thinking", "text": "hidden"},
+        {"type": "text", "text": "Answer"},
+    ]
+    decoded = decode_stream_chunk(_messages_frame(AIMessageChunk(content=content)))
+    assert decoded.thought_fragments == ("Visible summary",)
+    assert decoded.text == "Answer"
+    replay: list[str] = []
+    assert content_to_text(content, out_fragments=replay) == "Answer"
+    assert not replay
+
+
 def test_decode_suppresses_tool_node_chunks() -> None:
     """Token chunks emitted by the tools node are never answer or reasoning."""
     tool_meta = (AIMessageChunk(content="x"), {"langgraph_node": "tools"})

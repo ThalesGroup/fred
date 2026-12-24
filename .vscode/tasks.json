@@ -3,7 +3,7 @@
   "tasks": [
     {
       "label": "Fred (make run)",
-      "detail": "Every Fred application, as make run; after make docker-up and make docker-prepare in the factory",
+      "detail": "Start Fred after make docker-up and make docker-prepare in the factory. Run all backends from the current checkout.",
       "dependsOn": [
         "control-plane-backend",
         "fred-agents",
@@ -21,11 +21,12 @@
     },
     {
       "label": "control-plane-backend",
+      "detail": "Build the current Control Plane with Cargo before starting it on port 8222.",
       "type": "shell",
       "command": "bash",
       "args": [
         "-lc",
-        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; pids=$(lsof -tiTCP:8222 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make run"
+        "set -m; _cleanup(){ kill -- -$$ 2>/dev/null; }; trap _cleanup EXIT INT TERM; pids=$(lsof -tiTCP:8222 -sTCP:LISTEN 2>/dev/null); [ -n \"$pids\" ] && kill $pids; make run CARGO_RUN_OPTIONS=--locked"
       ],
       "options": {
         "cwd": "${workspaceFolder}/apps/control-plane"

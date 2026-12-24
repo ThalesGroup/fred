@@ -728,7 +728,9 @@ class ChatForkSettings(BaseModel):
     ask_user: bool | None = None
     model_choice: ChatForkModelChoice | None = None
     reasoning: bool | None = None
-    reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
+    reasoning_effort: (
+        Literal["none", "minimal", "low", "medium", "high", "xhigh", "max"] | None
+    ) = None
     search_policy: Literal["strict", "hybrid", "semantic"] | None = None
     search_rag_scope: Literal["corpus_only", "hybrid", "general_only"] | None = None
     include_session_scope: bool | None = None
@@ -756,6 +758,8 @@ class ChatMetadata(BaseModel):
     forkable: bool = False
     fork_settings: ChatForkSettings | None = None
     model: Optional[str] = None
+    # The admitted offer identifies the source even when providers report the same alias.
+    model_choice: ChatForkModelChoice | None = None
     token_usage: Optional[ChatTokenUsage] = None
     # Assistant-final rows: size of the context at the end of the turn, i.e.
     # the input_tokens of the turn's last model call (#2403). Persisted so a
@@ -873,6 +877,7 @@ def make_assistant_final(
     text: str,
     *,
     model: Optional[str] = None,
+    model_choice: ChatForkModelChoice | None = None,
     usage: Optional[ChatTokenUsage] = None,
     sources: Optional[List[VectorSearchHit]] = None,
     ui_parts: Optional[List[Dict[str, Any]]] = None,
@@ -896,6 +901,7 @@ def make_assistant_final(
         parts=[TextPart(text=text)] if text else [],
         metadata=ChatMetadata(
             model=model,
+            model_choice=model_choice,
             token_usage=usage,
             context_tokens=context_tokens,
             finish_reason=coerce_finish_reason(finish_reason),

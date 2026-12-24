@@ -1422,7 +1422,7 @@ async def test_binding_is_required_even_without_a_secret(monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", [COMPATIBLE, APIM_RESPONSES])
-@pytest.mark.parametrize("effort", ["low", "medium"])
+@pytest.mark.parametrize("effort", ["minimal", "low", "medium", "xhigh", "max"])
 async def test_explicit_admitted_effort_reaches_both_wires(name, effort, transport):
     binding = admission_of(name, reasoning_effort=effort)
     assert binding.inference.chat_settings()["reasoning_effort"] == effort

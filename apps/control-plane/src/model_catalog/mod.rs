@@ -13,6 +13,7 @@ pub(crate) mod instance;
 mod local_policy;
 mod metadata;
 pub(crate) mod policy;
+mod reasoning_probe;
 pub(crate) mod sources;
 mod store;
 

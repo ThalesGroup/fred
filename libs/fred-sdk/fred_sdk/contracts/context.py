@@ -615,7 +615,7 @@ class RuntimeContext(BaseModel):
     reasoning_effort: Literal["none"] | ReasoningEffortLevel | None = Field(
         default=None,
         description=(
-            "Explicit per-turn effort: none disables reasoning; low, medium or high "
+            "Explicit per-turn effort: none disables reasoning. The requested level "
             "must be supported by the offer admitted by Control Plane, including "
             "a withdrawal fallback, or admission fails before execution. "
             "Exclusive with reasoning=True. When absent, the boolean behavior "

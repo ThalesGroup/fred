@@ -87,6 +87,7 @@ from fred_core.diagnostics import install_gc_diagnostics
 from fred_core.documents.selection import DocumentScope
 from fred_core.history.history_schema import (
     Channel,
+    ChatForkModelChoice,
     ChatForkSettings,
     ChatMessage,
     CommandDescriptor,
@@ -386,7 +387,7 @@ from ..runtime_support.run_scope import (
     reset_owner_execution,
     set_owner_execution,
 )
-from . import creation_assistant, starter_prompts
+from . import creation_assistant, reasoning_probe, starter_prompts
 from .agent_delegation import (
     DEEP_TIMEOUT_SECONDS,
     REACT_TIMEOUT_SECONDS,
@@ -3606,6 +3607,10 @@ class _TurnEventExpander:
             else None
         )
         self._opening_content = request.message or ""
+        authority = request._turn_authority
+        self._model_choice = (
+            authority.binding.inference.selection.key if authority else None
+        )
         self._attachments = (
             _attachment_metadata(request)
             if request.resume_payload is None and not in_nested_run()
@@ -3624,6 +3629,8 @@ class _TurnEventExpander:
                 ).model_dump(mode="json"),
                 *self.expand(payload),
             ]
+        if payload.get("kind") == "final" and self._model_choice is not None:
+            payload["model_choice"] = self._model_choice.model_dump(mode="json")
         if self._graph_pending_id and payload.get("kind") in {
             "final",
             "awaiting_human",
@@ -3894,6 +3901,7 @@ async def _write_turn_history(
     final_ui_parts: list[dict[str, Any]] = []
     final_token_usage: ChatTokenUsage | None = None
     final_model: str | None = None
+    final_model_choice: ChatForkModelChoice | None = None
     final_finish_reason: str | None = None
     final_context_tokens: int | None = None
 
@@ -4181,6 +4189,10 @@ async def _write_turn_history(
                     cache_creation_tokens=tu.get("cache_creation_tokens", 0),
                 )
             final_model = payload.get("model_name")
+            if payload.get("model_choice") is not None:
+                final_model_choice = ChatForkModelChoice.model_validate(
+                    payload["model_choice"]
+                )
             final_finish_reason = payload.get("finish_reason")
             raw_context_tokens = payload.get("context_tokens")
             if isinstance(raw_context_tokens, (int, float)):
@@ -4212,6 +4224,7 @@ async def _write_turn_history(
                 ranker.next_rank,
                 text=final_content,
                 model=final_model,
+                model_choice=final_model_choice,
                 usage=final_token_usage,
                 sources=final_sources if final_sources else None,
                 ui_parts=final_ui_parts,
@@ -6965,6 +6978,33 @@ def _build_agent_router(
             creation_assistant_prompt=creation_assistant.CREATION_ASSISTANT_SYSTEM_PROMPT,
             creation_assistant_prompt_revised_at=creation_assistant.CREATION_ASSISTANT_REVISED_AT,
         )
+
+    @router.post("/reasoning-test/preview", operation_id="preview_reasoning")
+    async def preview_reasoning(
+        body: reasoning_probe.ReasoningPreview,
+        caller: KeycloakUser | None = Depends(_authenticated_user),
+    ) -> reasoning_probe.ReasoningFormatResult:
+        """Resolve public draft settings without admitting a turn or calling a model."""
+        if caller is None or is_service_agent(caller):
+            raise HTTPException(403, "An authenticated person is required")
+        return body.resolve()
+
+    @router.post("/reasoning-test", operation_id="test_reasoning")
+    async def test_reasoning(
+        body: reasoning_probe.ReasoningTestRequest,
+        container: PodApplicationContext = Depends(get_pod_container),
+        caller: KeycloakUser | None = Depends(_authenticated_user),
+    ) -> reasoning_probe.ReasoningTestResult:
+        if caller is None or is_service_agent(caller):
+            raise HTTPException(403, "An authenticated person is required")
+        credentials = _admit_run_credentials(
+            container, caller, agent_id=reasoning_probe.AGENT, agent_instance_id=None
+        )
+        try:
+            return await reasoning_probe.run(body, caller.uid, credentials)
+        finally:
+            _mark_run_terminal(credentials)
+            _discard_run_record(credentials)
 
     @router.post("/creation-assistant/draft")
     async def draft_agent(

@@ -9,7 +9,7 @@ import logging
 import os
 import re
 from collections.abc import Callable, Collection
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from azure.identity import AzureAuthorityHosts, ClientSecretCredential
 from fred_core.common import ModelConfiguration
@@ -19,7 +19,7 @@ from fred_core.model.openai_chat import FredChatOpenAI
 from fred_sdk.contracts.context import BoundRuntimeContext
 from fred_sdk.contracts.models import AgentDefinition
 from fred_sdk.contracts.runtime import ChatModelFactoryPort
-from fred_sdk.contracts.weaver import InferenceAdmission, ModelAuth
+from fred_sdk.contracts.weaver import InferenceAdmission, ModelAuth, ModelMetadata
 from langchain_core.language_models.chat_models import BaseChatModel
 from pydantic import SecretStr
 
@@ -27,10 +27,7 @@ from fred_runtime.runtime_support.llm_diagnostics import (
     MODEL_ID_METADATA,
     MODEL_ROUTE_METADATA,
 )
-from fred_runtime.support.reasoning_replay import (
-    with_mistral_reasoning_replay,
-    with_openai_reasoning,
-)
+from fred_runtime.support.reasoning_replay import ReasoningReplay
 
 from .contracts import (
     ModelCapability,
@@ -39,7 +36,7 @@ from .contracts import (
     ModelSelectionSource,
 )
 from .guard import NO_AUTH_BEARER, checked_clients, guarded_model
-from .turn import InferenceAuthority, current_turn
+from .turn import InferenceAuthority, TurnAuthority, current_turn
 
 if TYPE_CHECKING:
     from fred_sdk.contracts.weaver import InferenceCredentialBinding
@@ -140,7 +137,12 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
         return self.build_admitted(authority, title.inference)[0]
 
     def build_admitted(
-        self, authority: InferenceAuthority, admission: InferenceAdmission
+        self,
+        authority: InferenceAuthority,
+        admission: InferenceAdmission,
+        *,
+        metadata: ModelMetadata | None = None,
+        observe_payload: Callable[[dict[str, Any]], None] | None = None,
     ) -> tuple[BaseChatModel, ModelSelection]:
         authority.check_admission(admission)
         selection = admission.selection
@@ -206,7 +208,9 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
             capability_id=identity,
             model=config,
         )
-        model = authority.models.get(selection)
+        # Nested provider parameters are JSON values and cannot be hashed directly.
+        cache_key = selection.model_dump_json()
+        model = authority.models.get(cache_key)
         if model is None:
             gateway = (
                 (auth.gateway_key_header, _local_secret(local.gateway_key_env))
@@ -224,6 +228,16 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                         "fr": "Les identifiants d'inférence sont indisponibles.",
                     }
                 )
+            if isinstance(authority, TurnAuthority):
+                metadata = next(
+                    (
+                        offer.metadata
+                        for offer in authority.binding.models.offers
+                        if offer.key == selection.key
+                    ),
+                    None,
+                )
+            replay = ReasoningReplay.from_admission(admission, metadata)
             built = get_model(
                 config,
                 inference_api_key=api_key,
@@ -232,8 +246,10 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                     admission,
                     bearers,
                     gateway,
-                    self._resume_at,
+                    self._resume_at if observe_payload is None else None,
+                    observe_payload=observe_payload,
                     refresh_bearer=api_key if callable(api_key) else None,
+                    replay=replay,
                 ),
             )
             if type(built) is not FredChatOpenAI:
@@ -247,16 +263,13 @@ class RoutedChatModelFactory(ChatModelFactoryPort):
                 and built._get_request_payload([]).get("temperature") != temperature
             ):
                 raise ModelRoutingError(_TEMPERATURE_REFUSED)
-            if connection.dialect == "mistral":
-                built = with_mistral_reasoning_replay(built)
-            built = with_openai_reasoning(built)
-            model = guarded_model(built, authority.check)
+            model = guarded_model(built, authority.check, replay)
             model.metadata = {
                 **(model.metadata or {}),
                 MODEL_ID_METADATA: identity,
                 MODEL_ROUTE_METADATA: connection.route,
             }
-            authority.models[selection] = model
+            authority.models[cache_key] = model
         logger.info(
             "Inference source=%s requested=%s model=%s policy_revision=%s source_revision=%s snapshot_revision=%s",
             selection.source,

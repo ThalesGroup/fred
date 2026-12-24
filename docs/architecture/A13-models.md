@@ -100,6 +100,7 @@ provider deployment evidence; the current demo uses internal Knowledge Flow MCP.
 | Agent draft model | [`creation_assistant.rs`](../../apps/control-plane/src/agents/creation_assistant.rs), `organization_model_policy.creation_assistant_source_id` | Pod drafting uses the prompt-settings model override, then the catalogue creation model, then the author's space default. An explicit choice must be usable in that space. Drafting creates no conversation or agent |
 | Chat dictation | [`policy.rs`](../../apps/control-plane/src/model_catalog/policy.rs), one optional `transcription` offer per organization | The [Control Plane](../../apps/control-plane/src/agent_instances/dictation.rs) checks the space's model rights and sends the clip to the selected file-transcription endpoint. The common [Knowledge Flow worker](../../apps/knowledge-flow-worker/knowledge_flow_worker/dictation.py) supplies the local Whisper option when deployed |
 | Turn decision | [`resolve_runtime_binding`](../../apps/control-plane/src/agent_instances/runtime.rs), [`decide` / `admit`](../../apps/control-plane/src/model_catalog/instance.rs) | Space-derived organization, saved instance tuning and requested choice in a consistent snapshot |
+| Chat reply | [`FinalRuntimeEvent`](../../libs/fred-sdk/fred_sdk/contracts/runtime.py) and [`ChatMetadata`](../../libs/fred-core/fred_core/history/history_schema.py) | The Python Agent Pod copies the admitted offer key into `model_choice` for the live reply and history. The [chat thread](../../apps/frontend/src/rework/components/pages/ManagedChatPage/toThreadMessages.ts) uses this key to distinguish sources even when providers report the same model name. |
 | Shared wire contract | [`InferenceAdmission`](../../libs/fred-rust-sdk/src/inference.rs), Python [`contracts.weaver`](../../libs/fred-sdk/fred_sdk/contracts/weaver.py) | [Generated API types](../../apps/frontend/src/slices/controlPlane/controlPlaneOpenApi.ts); connection only on the trusted execution path |
 | Python execution | [`TurnAuthority`](../../libs/fred-runtime/fred_runtime/model_routing/turn.py), [`RoutedChatModelFactory`](../../libs/fred-runtime/fred_runtime/model_routing/provider.py) | [`checked_clients`](../../libs/fred-runtime/fred_runtime/model_routing/guard.py) checks destination/authentication before transport |
 | Client translation | `InferenceAdmission.chat_settings` in [`contracts.weaver`](../../libs/fred-sdk/fred_sdk/contracts/weaver.py) | Agent Pod and Knowledge Flow build chat clients from the admitted protocol, destination and options alone |
@@ -119,21 +120,88 @@ completions or responses; an embedding offer is always called at
 default replaces it. No consumer substitutes a local model policy for the admitted
 selection.
 
+The model properties dialog separates identity and chat capabilities from request
+parameters. The YAML editor saves a JSON object in the organization's existing
+`request_parameters` complement. The catalog suggests keys and also accepts
+manual entries. A missing object uses the catalog defaults. The OpenAI dialect
+leaves temperature unset because some reasoning models reject it. Other dialects
+default to zero. The configured NVIDIA Qwen and Nemotron offers also receive
+their template options.
+An explicit empty object suppresses these defaults. Control Plane validates the
+object, reserves routing, credentials, history and tools, and resolves typed
+generation options at admission. Instance temperature and top-p take priority.
+The smallest applicable token ceiling wins. Python and Rust chat clients receive
+the other parameters in `extra_body`, whether or not a turn declares tools.
+
 Explicit per-turn reasoning uses the same admission in
 [`instance.rs`](../../apps/control-plane/src/model_catalog/instance.rs).
 The effective levels are empty when reasoning is unavailable; otherwise they are
-the declared levels intersected with `low`, `medium`, `high`, in that order.
-Other provider values (such as `minimal`) are ignored. Missing declared levels
-retain `[high]`. Preparation exposes this list and enables its reasoning control
-only when the list is nonempty.
+the declared levels intersected with `minimal`, `low`, `medium`, `high`,
+`xhigh`, and `max`, in that order. Missing declared levels retain `[high]`.
+Preparation exposes this list and enables its reasoning control when the list is nonempty.
 
 An explicit `reasoning_effort=none` disables reasoning. An explicit level must
 belong to the admitted offer's effective list, including after withdrawal fallback;
 otherwise admission returns HTTP 409 with `reasoning_effort_unsupported` before
-execution. Supplying both runtime query parameters `reasoning` and
-`reasoning_effort` returns 422. Without an explicit effort, the existing boolean
-and default behavior remains unchanged: reasoning is High when supported.
-The chat composer continues to use this boolean path.
+execution. Preparation reports the same conflict in `model_error`. Supplying
+both `reasoning` and `reasoning_effort` returns 422 on either endpoint.
+Callers using the boolean path still request High when reasoning is enabled.
+
+The model's properties list detected or previously configured levels and let
+administrators select which ones the chat offers and set a default.
+Provider-confirmed values remain read-only. The managed chat
+composer lists the effective levels of the current offer and hides the off
+option when `reasoning_required` is true. When reasoning is required or
+`reasoning_default_on` is true, the initial level is the model's
+`reasoning_default` if available, otherwise the highest effective level.
+Changing models resets the choice to the new offer's default. Restored choices
+are checked against the current preparation. The composer uses the same explicit
+effort for preparation and execution when the control is available.
+
+Reasoning effort controls generation. Replay controls how an existing conversation
+continues. The [runtime](../../libs/fred-runtime/fred_runtime/support/reasoning_replay.py)
+keeps returned reasoning alongside the answer and tool calls in each checkpointed
+`AIMessage`. It records the source, model, source revision and protocol so switching
+models only changes the request copy.
+
+An offer declares the preferred response format in `reasoning_transport` and
+can override the request format with `reasoning_write_transport`. Leaving the
+write format empty reuses the read format if supported. For example, a gateway
+can return `reasoning_content` but expect `reasoning` on assistant messages.
+For another top-level text field, administrators can enter its name in the
+dialog. Fred represents it as `field:name`. Structured or signed blocks require
+an adapter that understands their format.
+
+`reasoning_replay=auto` selects `assistant_message` for Chat Completions with
+a writable format, or `opaque_items` for compatible encrypted Responses blocks.
+Signatures and encrypted blocks stay with their origin. An explicit
+`server_reference` requires a matching, stored Responses answer. An unset mode
+keeps connector defaults, including native Mistral blocks and the OpenRouter
+DeepSeek tool-specific handling. An unknown write format, `none` or a model
+marked as lacking reasoning support leaves reasoning out of the request.
+
+The model dialog previews the effective fields through the same
+[format resolver](../../libs/fred-runtime/fred_runtime/support/reasoning_replay.py)
+as the admitted model. The preview evaluates public draft values only. It
+does not authorize inference, open a provider connection or store settings.
+Provider suggestions can therefore differ from the active connector defaults.
+For Chat Completions, a single synthetic request can identify a known field,
+a configured custom field or readable content blocks. A match with both
+effective fields requires no change. Applying a different observation updates
+the draft. An explicit write format or replay mode takes precedence.
+On save, `reasoning_origins` in the organization's existing complements records
+which choices were generated or detected. Editing or resetting a field clears
+its attribution. These labels carry no authority and do not certify replay.
+The response alone cannot establish what the server expects in history.
+
+The [configuration test](../../libs/fred-runtime/fred_runtime/app/reasoning_probe.py)
+distinguishes transport from recall. For readable reasoning, it places a unique
+marker only in a copy of the prior assistant's reasoning and compares the answer
+with a control that omits it. Encrypted Responses items allow a transport check
+only. Fred checks that the original encrypted content or stored response ID was
+sent and the provider returned a public reply. The follow-up need not contain
+another reasoning item. A successful recall demonstrates use on that attempt, without guaranteeing
+the same behavior on every turn or model.
 
 The Python [`RuntimeContext`](../../libs/fred-sdk/fred_sdk/contracts/context.py)
 accepts explicit effort unless `reasoning=True` is also supplied. The runtime

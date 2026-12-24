@@ -94,6 +94,163 @@
   overflow-wrap: anywhere;
 }
 
+.propertiesDialog {
+  height: min(45rem, 90dvh);
+}
+
+.defaults {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.defaults > * {
+  flex-shrink: 0;
+}
+
+.defaults .metadataHint {
+  margin-bottom: 0;
+}
+
+.metadataDialog [role="tablist"] {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  margin-bottom: var(--spacing-m);
+  max-width: 100%;
+}
+
+.thinkingPath {
+  display: block;
+  margin-block: var(--spacing-2xs);
+  border-radius: var(--radius-xs);
+  background: var(--primary-container);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  width: fit-content;
+  color: var(--on-primary-container);
+  font-family: var(--font-family-mono);
+}
+
+.capability,
+.parameterActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs);
+  min-height: var(--spacing-xl);
+  font: var(--font-body-medium);
+}
+
+.capability > label[for] {
+  cursor: pointer;
+}
+
+.capability .hint {
+  display: inline-flex;
+  font-size: 1rem;
+}
+
+.parameterActions {
+  justify-content: flex-end;
+}
+
+.parameterActions h3 {
+  margin-right: auto;
+}
+
+.defaultSection:has(> .parameterLayout) {
+  flex: 1 0 20rem;
+  min-height: 0;
+}
+
+.parameterLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+  flex: 1;
+  gap: var(--spacing-m);
+  min-height: 0;
+}
+
+.editorColumn,
+.keyCatalog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+  min-width: 0;
+  min-height: 0;
+}
+
+.yamlEditor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.yamlEditor pre {
+  flex: 1;
+  margin: 0;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  background: var(--surface-container-low);
+  padding: var(--spacing-s);
+  overflow: auto;
+}
+
+.keyCatalog {
+  gap: var(--spacing-2xs);
+}
+
+.keyList {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: var(--spacing-3xs);
+  overflow-y: auto;
+}
+
+.keyList > button {
+  flex-shrink: 0;
+  border-radius: 0;
+  height: auto;
+  white-space: normal;
+}
+
+.keyList > button + button {
+  border-block-start-color: var(--outline-variant);
+}
+
+.keyItem {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding-block: var(--spacing-2xs);
+  min-width: 0;
+  font: var(--font-body-small);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.keyItem > span {
+  color: var(--on-surface-muted);
+}
+
+button:enabled .keyItem + span {
+  color: var(--primary);
+  font-size: 1rem;
+}
+
+.invalid {
+  color: var(--error);
+  font: var(--font-body-small);
+}
+
+@media (max-width: 760px) {
+  .parameterLayout {
+    grid-template-rows: 18rem 24rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .metadataLicenses {
   display: flex;
   flex-wrap: wrap;
@@ -131,11 +288,24 @@ a.licenseBadge:hover > span {
   min-width: 0;
 }
 
+.reasoningExchange,
 .metadataGrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--spacing-s) var(--spacing-l);
+}
+
+@media (min-width: 641px) and (max-width: 1023px) {
+  .reasoningExchange > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1024px) {
+  .reasoningExchange {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .metadataFieldHeader {
@@ -176,6 +346,20 @@ a.licenseBadge:hover > span {
   min-width: 0;
 }
 
+.effortLevels,
+.effortLevels > div {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2xs);
+}
+
+.effortLevels {
+  flex-wrap: wrap;
+  gap: var(--spacing-s);
+  min-height: var(--spacing-2xl);
+  font: var(--font-body-medium);
+}
+
 .metadataHint {
   margin: 0 0 var(--spacing-s);
   color: var(--on-surface-muted);
@@ -184,6 +368,12 @@ a.licenseBadge:hover > span {
 }
 
 @media (max-width: 640px) {
+  .metadataDialog .metadataReset {
+    padding-block: var(--spacing-2xs);
+    height: auto;
+    min-height: var(--spacing-xl);
+  }
+
   .listActions {
     flex-wrap: wrap;
     margin-left: 0;
@@ -199,7 +389,53 @@ a.licenseBadge:hover > span {
     flex: 1 0 auto;
   }
 
-  .metadataGrid {
+  .metadataGrid,
+  .reasoningExchange {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.reasoningTest {
+  display: grid;
+  gap: var(--spacing-xs);
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-s);
+  font: var(--font-body-small);
+}
+
+.reasoningTest [role="status"]:empty {
+  display: none;
+}
+
+.reasoningActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-xs) var(--spacing-s);
+}
+
+.reasoningActions > .proposedSettings,
+.reasoningActions > span:nth-child(2) {
+  flex: 1 1 17rem;
+}
+
+.proposedSettings,
+.reasoningResult {
+  display: grid;
+  justify-items: start;
+  gap: var(--spacing-2xs);
+}
+
+.reasoningResult {
+  border-top: 1px solid var(--outline-variant);
+  padding-block-start: var(--spacing-xs);
+}
+
+.reasoningSuccess {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-xs);
+  color: var(--success);
+  font: var(--font-title-small);
 }

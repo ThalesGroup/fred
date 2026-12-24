@@ -26,7 +26,7 @@ use crate::{
         ModelMetadata,
         instance::{
             self as models, ModelDiagnostic, ModelOfferKey, ModelOptions, ModelPreparationError,
-            RuntimeModels,
+            RequestedReasoningEffort, RuntimeModels,
         },
     },
     onboarding::{self, AdmittedUser},
@@ -41,6 +41,7 @@ struct PreparationQuery {
     model_upstream_id: Option<String>,
     #[serde(default)]
     reasoning: Option<bool>,
+    reasoning_effort: Option<RequestedReasoningEffort>,
 }
 
 impl PreparationQuery {
@@ -223,7 +224,8 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<AppState> {
         ("session_id" = Option<String>, Query, description = "Registered conversation to verify before routing."),
         ("model_source_id" = Option<String>, Query, description = "Requested model source; supply together with model_upstream_id."),
         ("model_upstream_id" = Option<String>, Query, description = "Requested upstream model; never an authorization."),
-        ("reasoning" = Option<bool>, Query, description = "Requested reasoning; subject to policy and known capability.")),
+        ("reasoning" = Option<bool>, Query, description = "Requested reasoning, exclusive with reasoning_effort."),
+        ("reasoning_effort" = Option<RequestedReasoningEffort>, Query, description = "Explicit effort for the selected offer, or none to disable reasoning. Exclusive with reasoning. An unsupported level is reported in model_error.")),
     responses((status = 200, body = ExecutionPreparation),
         (status = 401, body = crate::error::ErrorBody), (status = 403, body = crate::error::ErrorBody),
         (status = 404, body = crate::error::ErrorBody), (status = 409, body = crate::error::ErrorBody),
@@ -237,6 +239,7 @@ async fn prepare_execution(
     headers: HeaderMap,
     nesting: Result<NestedPath, axum::extract::rejection::NestedPathRejection>,
 ) -> AppResult<impl IntoResponse> {
+    super::runtime::validate_reasoning(query.reasoning, query.reasoning_effort)?;
     let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
     // An agent of this space or of a readable ancestor, run here (see `callable_instance`).
     let (_, initial) = {
@@ -340,14 +343,19 @@ async fn prepare_execution(
     };
     let models = models::resolve_for_space(&mut tx, &space, &current.tuning.0).await?;
     // The organization chooses the process assistant's model, not the person.
-    let (model_choice, reasoning) = match platform_model {
+    let (model_choice, reasoning, effort) = match platform_model {
         Some((model, reasoning)) => (
             model.or_else(|| models.policy.creation_assistant.clone()),
             Some(reasoning),
+            None,
         ),
-        None => (query.model_choice()?, query.reasoning),
+        None => (
+            query.model_choice()?,
+            query.reasoning,
+            query.reasoning_effort,
+        ),
     };
-    let decision = models::decide(&models, model_choice.as_ref(), reasoning, None);
+    let decision = models::decide(&models, model_choice.as_ref(), reasoning, effort);
     let (inference, model_error) = match decision {
         Ok(selection) => (Some(selection), None),
         Err(error) => (None, Some(error)),
@@ -426,6 +434,46 @@ async fn prepare_execution(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn preparation_accepts_an_effort_or_a_boolean_and_preserves_absence() {
+        let parse = |params: &str| {
+            axum::extract::Query::<PreparationQuery>::try_from_uri(
+                &format!("/prepare-execution?{params}").parse().unwrap(),
+            )
+        };
+        for (params, reasoning, effort) in [
+            ("", None, None),
+            ("reasoning=true", Some(true), None),
+            (
+                "reasoning_effort=none",
+                None,
+                Some(RequestedReasoningEffort::None),
+            ),
+            (
+                "reasoning_effort=medium",
+                None,
+                Some(RequestedReasoningEffort::Medium),
+            ),
+            (
+                "reasoning_effort=max",
+                None,
+                Some(RequestedReasoningEffort::Max),
+            ),
+        ] {
+            let query = parse(params).unwrap().0;
+            assert_eq!(
+                (query.reasoning, query.reasoning_effort),
+                (reasoning, effort)
+            );
+        }
+        let both = parse("reasoning=false&reasoning_effort=none").unwrap().0;
+        assert!(
+            super::super::runtime::validate_reasoning(both.reasoning, both.reasoning_effort)
+                .is_err()
+        );
+        assert!(parse("reasoning_effort=provider-specific").is_err());
+    }
 
     #[test]
     fn exposes_routes_of_selected_capabilities_only() {

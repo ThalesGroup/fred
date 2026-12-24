@@ -21,7 +21,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assemblePromptTurn } from "@rework/utils/skillInvocation";
 import type { PreparationModels, ModelOfferKey } from "../../../../slices/controlPlane/controlPlaneOpenApi";
-import { modelChoiceKey } from "../../../features/capabilities/modelChoice";
+import { type ComposerReasoningEffort, modelChoiceKey } from "../../../features/capabilities/modelChoice";
 import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
 
 declare global {
@@ -190,8 +190,8 @@ const composerValue = {
   ragScope: "general" as const,
   askUser: true,
   setAskUser: vi.fn(),
-  reasoning: false,
-  setReasoning: vi.fn(),
+  reasoningEffort: "none" as ComposerReasoningEffort,
+  setReasoningEffort: vi.fn(),
   chatProfileId: null as string | null,
   setChatProfileId: vi.fn(),
   setSearchPolicy: vi.fn(),
@@ -912,7 +912,7 @@ describe("useManagedChat — session write reliability", () => {
     localStorage.clear();
     composerValue.documentSelection = null;
     composerValue.askUser = true;
-    composerValue.reasoning = false;
+    composerValue.reasoningEffort = "none";
     composerValue.chatProfileId = null;
     chatSseChatControls = [];
     chatAttachmentsValue.hasUploadingAttachments = false;
@@ -1555,13 +1555,13 @@ describe("useManagedChat — session write reliability", () => {
     expect(sendMock.mock.calls[0][2]).toMatchObject({ ask_user: askUser });
   });
 
-  it.each([false, true])(
-    "sends the composite model choice and explicit reasoning=%s when allowed",
-    async (reasoning) => {
+  it.each(["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const)(
+    "prepares and sends the composite model choice and explicit effort %s when allowed",
+    async (effort) => {
       const key = { source_id: "source-1", upstream_model_id: "large" };
       composerValue.chatProfileId = modelChoiceKey(key);
       preparedModelChoice = key;
-      composerValue.reasoning = reasoning;
+      composerValue.reasoningEffort = effort;
       chatSseChatControls = [{ capability_id: "platform", widget: "reasoning_toggle", params: {} }];
       hostModels = {
         default: null,
@@ -1573,7 +1573,7 @@ describe("useManagedChat — session write reliability", () => {
             permitted: true,
             candidate: true,
             reasoning_enabled: true,
-            reasoning_efforts: ["high"],
+            reasoning_efforts: ["minimal", "low", "medium", "high", "xhigh", "max"],
             reasoning_default_on: false,
             diagnostics: [],
             metadata: null,
@@ -1586,13 +1586,14 @@ describe("useManagedChat — session write reliability", () => {
       act(() => latest.setInput("question"));
       await act(async () => latest.handleSend());
       expect(sendMock).toHaveBeenCalledOnce();
-      expect(sendMock.mock.calls[0][2]).toEqual({ model_choice: key, reasoning });
+      expect(prepareChatControlsMock).toHaveBeenCalledWith(null, key, effort);
+      expect(sendMock.mock.calls[0][2]).toEqual({ model_choice: key, reasoning_effort: effort });
     },
   );
 
   it("sends no reasoning override when the recommended model cannot reason", async () => {
     const key = { source_id: "source-1", upstream_model_id: "normal" };
-    composerValue.reasoning = true;
+    composerValue.reasoningEffort = "high";
     chatSseChatControls = [{ capability_id: "platform", widget: "reasoning_toggle", params: {} }];
     hostModels = {
       default: key,
@@ -1742,7 +1743,7 @@ describe("useManagedChat — session write reliability", () => {
     expect(latest.modelPreparationError).toBe("chatbot.savedModelChoiceInvalid");
     expect(registerSessionCalls).toEqual([]);
     expect(sendMock).not.toHaveBeenCalled();
-    expect(prepareChatControlsMock).toHaveBeenCalledWith(null, undefined, false);
+    expect(prepareChatControlsMock).toHaveBeenCalledWith(null, undefined, undefined);
   });
 
   it.each(["document_access", "mcp-knowledge-flow-mcp-tabular"])(

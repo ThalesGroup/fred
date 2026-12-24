@@ -214,6 +214,7 @@ export const ConversationThread = memo(function ConversationThread({
               hitlAnswerSummariesByCallId={msg.hitlAnswerSummariesByCallId}
               sources={msg.sources}
               uiParts={msg.uiParts}
+              modelLabel={msg.modelLabel}
               tokenUsage={msg.tokenUsage}
               marginalTokenUsage={msg.marginalTokenUsage}
               isStreaming={msg.isStreaming}
