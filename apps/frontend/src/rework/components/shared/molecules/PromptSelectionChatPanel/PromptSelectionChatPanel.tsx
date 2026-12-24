@@ -7,6 +7,7 @@ import Button from "@shared/atoms/Button/Button";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { usePromptFavoriteToggle } from "@core/hooks/usePromptFavoriteToggle";
+import { usePromptScopeCatalog } from "@core/hooks/usePromptScopeCatalog";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import ChatSidePanel from "@shared/molecules/ChatSidePanel/ChatSidePanel";
 import Select from "@shared/molecules/Select/Select";
@@ -14,10 +15,6 @@ import FavoritesFilterChip from "@shared/molecules/FavoritesFilterChip/Favorites
 import SearchInput from "@shared/molecules/SearchInput/SearchInput";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { filterPrompts, countPromptsByCategory, NO_CATEGORY_FILTER_ID } from "@shared/utils/promptFilter";
-import {
-  usePromptCatalogQuery,
-  useListPromptCategoriesQuery,
-} from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { PromptSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./PromptSelectionChatPanel.module.css";
 
@@ -52,7 +49,7 @@ export default function PromptSelectionChatPanel({
   const [insertingId, setInsertingId] = useState<string | null>(null);
   const canPickSpace = !isPersonalChat && Boolean(personalTeamId);
   const spaceId = isPersonalChat || !canPickSpace || space === "team" ? teamId : personalTeamId!;
-  const toggleFavorite = usePromptFavoriteToggle(spaceId);
+  const toggleFavorite = usePromptFavoriteToggle();
   const scope = JSON.stringify([open, spaceId]);
   const currentScope = useRef({ key: scope });
   if (currentScope.current.key !== scope) currentScope.current = { key: scope };
@@ -67,11 +64,7 @@ export default function PromptSelectionChatPanel({
     setCategoryId(null);
     setFavoritesOnly(false);
   }, [scope]);
-  const catalog = usePromptCatalogQuery({ spaceId }, { skip: !open || !spaceId, refetchOnMountOrArgChange: true });
-  const categoryCatalog = useListPromptCategoriesQuery(
-    { spaceId },
-    { skip: !open || !spaceId, refetchOnMountOrArgChange: true },
-  );
+  const { catalog, categoryCatalog, sources } = usePromptScopeCatalog(spaceId, { skip: !open || !spaceId });
   const categories = categoryCatalog.currentData?.items ?? [];
   useEffect(() => {
     if (
@@ -199,6 +192,9 @@ export default function PromptSelectionChatPanel({
                   onClick={() => void handlePick(prompt)}
                 >
                   <span className={styles.name}>{prompt.display_name}</span>
+                  <span className={styles.description}>
+                    {sources.find((source) => source.id === prompt.space_id)?.name}
+                  </span>
                   {prompt.description && <span className={styles.description}>{prompt.description}</span>}
                 </button>
               </Tooltip>

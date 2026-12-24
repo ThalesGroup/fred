@@ -72,7 +72,7 @@ pub(super) async fn resolve(
         concat!("select a.agent_instance_id, a.space_id, a.logical_name, a.display_name, a.description,
                 a.tuning->>'role' as role, a.enabled,
                 (not a.enabled and a.usage_validated_at is null) as awaiting_validation,
-                ($4::uuid is null or a.space_id = $4 or exists(
+                ($4::uuid is null or a.space_id = $4 or a.space_id = $3 or exists(
                     select 1 from project_team_agent l
                     where l.project_space_id = $4 and l.agent_instance_id = a.agent_instance_id)) as linked
          from agent_instance a join organization_resource_activation policy
@@ -126,8 +126,8 @@ pub(super) async fn resolve(
             ));
             continue;
         }
-        // An enabled agent serves only when the project added it. Keep the
-        // Engagement review visible even before that link exists.
+        // Parent-team agents require selection; organization agents are inherited.
+        // Keep the Engagement review visible even before that link exists.
         let row = owner.and_then(|owner| {
             rows.iter().find(|r| {
                 r.space_id == owner

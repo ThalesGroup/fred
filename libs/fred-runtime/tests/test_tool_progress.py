@@ -10,12 +10,7 @@ from fred_sdk.contracts.context import (
     ToolFailureCode,
     ToolInvocationResult,
 )
-from langchain_core.messages import (
-    AIMessage,
-    BaseMessage,
-    HumanMessage,
-    ToolMessage,
-)
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 
 def _round(index, contents, *, name="search_documents", failed=False):
@@ -73,9 +68,10 @@ def test_failures_with_changing_error_text_and_empty_searches_are_not_progress(
             i, [f"invalid alias {i}"], name="query_tabular_documents", failed=True
         )
         if serialized:
-            failure = history[-1]
-            assert isinstance(failure, ToolMessage)
-            failure.artifact = failure.artifact.model_dump(mode="json")
+            message = history[-1]
+            assert isinstance(message, ToolMessage)
+            assert isinstance(message.artifact, ToolInvocationResult)
+            message.artifact = message.artifact.model_dump(mode="json")
     history += _round(
         3,
         [{"keyword": "another spelling", "matches": []}],

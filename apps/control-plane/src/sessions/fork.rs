@@ -13,7 +13,6 @@ use crate::{
     agent_instances, agents,
     api::AppState,
     authorization::{self, RuntimeCaller},
-    domain::Permission,
     error::{AppError, AppResult},
     extract::{ApiJson, ApiPath, ApiQuery},
     onboarding::{self, AdmittedUser},
@@ -138,7 +137,13 @@ async fn create(
     {
         return Err(AppError::Unprocessable("Invalid fork source.".into()));
     }
-    let space = authorization::authorize(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    let space = authorization::authorize(
+        &s.pool,
+        &user.uid,
+        space_id,
+        crate::roles::SpacePermission::SelectWorkspace,
+    )
+    .await?;
     let previous = existing(&s.pool, space_id, &user.uid, body.session_id).await?;
     let initial = if let Some(row) = previous {
         matches_request(&row, source, &body)?;
@@ -182,8 +187,13 @@ async fn create(
             "Conversation preparation storage is unavailable.".into(),
         ));
     }
-    let (mut tx, space) =
-        spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    let (mut tx, space) = spaces::authorized_mutation(
+        &s.pool,
+        &user.uid,
+        space_id,
+        crate::roles::SpacePermission::SelectWorkspace,
+    )
+    .await?;
     onboarding::require_accepted(&mut *tx, s.onboarding.gcu_version.as_deref(), &user.uid).await?;
     let exists: bool =
         sqlx::query_scalar("select exists(select 1 from session_metadata where session_id=$1)")

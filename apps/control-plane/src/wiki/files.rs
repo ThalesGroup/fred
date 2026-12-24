@@ -261,7 +261,8 @@ async fn open(
     space: Uuid,
     mutation: bool,
 ) -> Result<Access> {
-    let mut access = access::open(state, user, query, space, Permission::Read, mutation).await?;
+    let mut access =
+        access::open(state, user, query, space, Permission::Read, mutation, false).await?;
     access.require_enabled()?;
     let session = query
         .session_id

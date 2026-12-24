@@ -187,9 +187,15 @@
 // Info icon and the agent's origin chip, kept together on the left of the actions row.
 .meta {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--spacing-s);
   min-width: 0;
+
+  > :last-child {
+    flex-shrink: 1;
+    min-width: 0;
+  }
 }
 
 /* A plain hint, not a button: aligned with the card content, focusable for its tooltip. */

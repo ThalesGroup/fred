@@ -5389,6 +5389,7 @@ export type AuthorizeScope = {
 };
 export type SpacePermission =
   | "read"
+  | "select_workspace"
   | "write"
   | "manage"
   | "run_evaluations"
@@ -6324,6 +6325,8 @@ export type MySpace = Space & {
   organization_id: string;
   /** Roles held directly on this space. */
   roles: Role[];
+  /** Whether this space may be selected as the working context. */
+  selectable: boolean;
 };
 export type AgentCapabilityKind = "agent";
 export type AgentScopePolicy = "admin_gated";
@@ -8168,8 +8171,8 @@ export type RuntimeBinding = {
     and its own documents are reached through its space. */
   agent_space_id?: string | null;
   attachments: RuntimeAttachment[];
-  /** The agent's corpus fixed at admission: `space`, plus `agent_space_id` when
-    set, never a space in between or above. Document publication/lifecycle stays live. */
+  /** The readable conversation space and ancestors, fixed at admission.
+    Document publication and lifecycle stay live. */
   authorized_space_ids: string[];
   conversation_id: string | null;
   inference?: InferenceAdmission | null;

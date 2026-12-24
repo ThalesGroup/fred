@@ -1144,6 +1144,7 @@
       "runErrorSummary": "Could not run the command",
       "runErrorDetail": "The prompt behind the {{command}} command could not be read. Please try again in a moment.",
       "runErrorStale": "The {{command}} command is no longer available: its prompt was deleted or renamed, or it comes from another agent or team. Remove it from your message and choose it again.",
+      "runErrorAmbiguous": "Several sources provide /{{command}}. Choose its source in the command menu.",
       "runErrorTooMany": "A message can hold at most {{limit}} prompt commands. Remove a few, then send again."
     },
     "composerPlaceholder": "Ask your question, or type / or $ for a command",
@@ -2103,6 +2104,19 @@
     "updateSuccess": "Updated"
   },
   "rework": {
+    "resourceScope": {
+      "local": "Local",
+      "inheritedFrom": {
+        "organization": "Inherited from organization {{name}}",
+        "team": "Inherited from team {{name}}",
+        "project": "Inherited from project {{name}}",
+        "personal": "Inherited from personal space {{name}}"
+      },
+      "manage": "Manage at source",
+      "search": "Search all sources",
+      "more": "More results",
+      "refine": "Refine your search"
+    },
     "teamDiscovery": {
       "catalogueHint": "Visible teams in your organization and teams you belong to. The catalogue grants no access to their content.",
       "notEligible": "You must be a member of the organization to join this team.",
@@ -7491,7 +7505,6 @@
       "failed": "The change could not be confirmed. Review the list before trying again."
     },
     "inheritedResourcesUnavailable": "Some parent libraries are unavailable.",
-    "inheritedResource": "Inherited from {{space}} · Read only",
     "spaceSkills": {
       "title": "Skills",
       "searchPlaceholder": "Search skills...",
@@ -7937,6 +7950,23 @@
       }
     },
     "onboarding": {
+      "inherited-resources": {
+        "label": "Read inherited resources",
+        "summary": "Find shared content while staying in your team or project.",
+        "where": "Open the Wiki of a team or project with a readable parent to follow this tour. Personal spaces only show their own resources.",
+        "workspace": {
+          "title": "Choose your working space",
+          "body": "The selector identifies the team or project where you work. Its libraries also show resources from readable parent spaces. Organization membership alone does not open an organization workspace."
+        },
+        "source": {
+          "title": "Find the source",
+          "body": "Your space comes first, then its readable parents. Expand a parent branch and open one of its Wiki pages. Source names distinguish pages with the same title."
+        },
+        "read": {
+          "title": "Read without leaving your space",
+          "body": "The page shows its source, while your selected workspace stays the same. Inherited resources are read-only here. Manage at source is offered only when you can open and edit that source."
+        }
+      },
       "next": "Next",
       "nextUnavailable": "The next action is unavailable. Check the form fields or wait for them to finish loading, then try again.",
       "previous": "Previous",

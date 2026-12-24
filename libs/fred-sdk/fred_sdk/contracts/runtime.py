@@ -1629,11 +1629,11 @@ class WikiFileUnreadableError(TeamWikiPortError):
         super().__init__(message, status_code=415)
 
 
-# The wikis a turn can name: its conversation's space's, and the agent's own
-# space's when the agent comes from an ancestor (a team agent in a project).
+# Conversation and agent aliases retain their contribution boundary. Other
+# readable ancestors are named by kind and expose published reads only.
 WIKI_CONVERSATION: Final = "conversation"
 WIKI_AGENT: Final = "agent"
-WikiName = Literal["conversation", "agent"]
+WikiName = Literal["conversation", "agent", "organization", "team"]
 
 
 class WikiSpace(FrozenModel):
@@ -1677,8 +1677,8 @@ class TeamWikiPort(ABC):
     adding one would be the wrong move: the invariant is an absence, not a
     check that could be bypassed.
 
-    A team agent run in a project reaches two wikis: the conversation's space's
-    (`WIKI_CONVERSATION`, the default) and its own space's (`WIKI_AGENT`). Each
+    A turn reads its conversation wiki and admitted ancestors. Conversation and
+    agent aliases also retain their existing proposal permissions. Each
     call names its wiki; nothing is remembered between calls, so concurrent
     calls and a resumed turn never act on a wiki chosen elsewhere.
     """

@@ -85,13 +85,22 @@ async fn import_wiki(
         },
         session_id: None,
         cursor: None,
+        authorized_space_ids: None,
     };
     // Admission before receiving/parsing untrusted bytes; no SQL lock during upload.
-    open(&s, person.token(), &q, space, Permission::Write, false)
-        .await?
-        .tx
-        .commit()
-        .await?;
+    open(
+        &s,
+        person.token(),
+        &q,
+        space,
+        Permission::Write,
+        false,
+        false,
+    )
+    .await?
+    .tx
+    .commit()
+    .await?;
     let upload_error = |status| {
         Error::from(AppError::problem(
             status,
@@ -127,7 +136,16 @@ async fn import_wiki(
         .map_err(|error| AppError::Internal(error.into()))??;
     if !query.preview.unwrap_or(true) {
         // Recheck authority/enablement and acquire the existing space writer lock.
-        let mut access = open(&s, person.token(), &q, space, Permission::Write, true).await?;
+        let mut access = open(
+            &s,
+            person.token(),
+            &q,
+            space,
+            Permission::Write,
+            true,
+            false,
+        )
+        .await?;
         let outcome = access.import_pages(prepared.pages).await;
         prepared.report.root_slug = Some(finish(access, outcome).await?);
     }
@@ -141,8 +159,9 @@ async fn open(
     space: Uuid,
     permission: Permission,
     mutation: bool,
+    published: bool,
 ) -> Result<Access> {
-    let access = access::open(s, user, q, space, permission, mutation).await?;
+    let access = access::open(s, user, q, space, permission, mutation, published).await?;
     access.require_enabled()?;
     Ok(access)
 }
@@ -159,7 +178,7 @@ async fn person(
     if q.delegation.agent.is_some() {
         return Err(AppError::Forbidden.into());
     }
-    access::open(s, user, q, space, permission, mutation).await
+    access::open(s, user, q, space, permission, mutation, false).await
 }
 
 async fn names(
@@ -242,7 +261,7 @@ async fn prepare_wiki_document(
     } else {
         Permission::Write
     };
-    let access = open(&s, &user, &q, space, permission, false).await?;
+    let access = open(&s, &user, &q, space, permission, false, false).await?;
     access.tx.commit().await?;
     Ok(Json(format::prepare(body)?))
 }
@@ -311,7 +330,7 @@ async fn wiki_search(
     ApiQuery(q): ApiQuery<SearchParams>,
 ) -> Result<Json<WikiSearchResult>> {
     let query = q.validate()?;
-    let mut access = open(&s, &user, &q.access, space, Permission::Read, false).await?;
+    let mut access = open(&s, &user, &q.access, space, Permission::Read, false, true).await?;
     let result = access.search(&query).await?;
     access.tx.commit().await?;
     Ok(Json(result))
@@ -325,7 +344,7 @@ async fn wiki_availability(
     ApiPath(space): ApiPath<Uuid>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiAvailability>> {
-    let mut access = access::open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = access::open(&s, &user, &q, space, Permission::Read, false, false).await?;
     if let Some(session) = q.session_id {
         access.own_session(session).await?;
     }
@@ -343,7 +362,7 @@ async fn wiki_pages(
     ApiPath(space): ApiPath<Uuid>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiPageTree>> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Read, false, true).await?;
     let mut tree = access.pages().await?;
     access.tx.commit().await?;
     if q.delegation.agent.is_none() {
@@ -360,7 +379,7 @@ async fn wiki_page(
     ApiPath((space, slug)): ApiPath<(Uuid, String)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiPageDetail>> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Read, false, true).await?;
     if slug == RULES {
         return Err(AppError::Forbidden.into());
     }
@@ -377,7 +396,7 @@ async fn wiki_rules(
     ApiPath(space): ApiPath<Uuid>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiPageDetail>> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Read, false, false).await?;
     let page = access.rules().await?;
     access.tx.commit().await?;
     Ok(named_page(&s, page, q.delegation.agent.is_some()).await)
@@ -393,7 +412,7 @@ async fn create_wiki_page(
     ApiQuery(q): ApiQuery<Query>,
     ApiJson(body): ApiJson<CreateWikiPageRequest>,
 ) -> Result<(StatusCode, Json<WikiPageDetail>)> {
-    let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Write, true, false).await?;
     format::validate(&body.content_md, access.delegated)?;
     let page = access.create(body).await?;
     access.tx.commit().await?;
@@ -410,7 +429,7 @@ async fn write_wiki_page(
     ApiQuery(q): ApiQuery<Query>,
     ApiJson(body): ApiJson<UpdateWikiContentRequest>,
 ) -> Result<Json<WikiPageDetail>> {
-    let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Write, true, false).await?;
     if store::page(&mut access.tx, space, id).await?.page.kind == "rules" {
         return Err(AppError::Forbidden.into());
     }
@@ -430,7 +449,7 @@ async fn write_wiki_rules(
     ApiQuery(q): ApiQuery<Query>,
     ApiJson(body): ApiJson<UpdateWikiContentRequest>,
 ) -> Result<Json<WikiPageDetail>> {
-    let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Write, true, false).await?;
     let page = access.write_rules(body).await?;
     access.tx.commit().await?;
     Ok(Json(page))
@@ -446,7 +465,7 @@ async fn patch_wiki_page(
     ApiQuery(q): ApiQuery<Query>,
     ApiJson(body): ApiJson<UpdateWikiMetadataRequest>,
 ) -> Result<Json<WikiPageSummary>> {
-    let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Write, true, false).await?;
     let page = access.metadata(id, body).await?;
     access.tx.commit().await?;
     Ok(Json(page))
@@ -460,7 +479,7 @@ async fn delete_wiki_page(
     ApiPath((space, id)): ApiPath<(Uuid, Uuid)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<StatusCode> {
-    let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Write, true, false).await?;
     access.delete(id).await?;
     access.tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
@@ -475,7 +494,7 @@ async fn wiki_revisions(
     ApiPath((space, id)): ApiPath<(Uuid, Uuid)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiRevisionList>> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Read, false, false).await?;
     let mut history = access.history(id, q.cursor.as_deref()).await?;
     access.tx.commit().await?;
     let subjects = history
@@ -497,7 +516,7 @@ async fn restore_wiki_revision(
     ApiPath((space, id, revision)): ApiPath<(Uuid, Uuid, Uuid)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiPageDetail>> {
-    let mut access = open(&s, &user, &q, space, Permission::Write, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Write, true, false).await?;
     let outcome = access.restore(id, revision, format::revision).await;
     let page = finish(access, outcome).await?;
     Ok(named_page(&s, page, false).await)
@@ -513,7 +532,7 @@ async fn propose_wiki_page(
     ApiQuery(q): ApiQuery<Query>,
     ApiJson(body): ApiJson<ProposeWikiPageRequest>,
 ) -> Result<(StatusCode, Json<WikiProposal>)> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Read, true, false).await?;
     format::validate(&body.content_md, access.delegated)?;
     let outcome = access.propose_page(body).await;
     let proposal = finish(access, outcome).await?;
@@ -530,7 +549,7 @@ async fn propose_wiki_edit(
     ApiQuery(q): ApiQuery<Query>,
     ApiJson(body): ApiJson<ProposeWikiEditRequest>,
 ) -> Result<(StatusCode, Json<WikiProposal>)> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, true).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Read, true, false).await?;
     format::validate(&body.content_md, access.delegated)?;
     let outcome = access.propose_edit(body).await;
     let proposal = finish(access, outcome).await?;
@@ -547,7 +566,7 @@ async fn wiki_proposal(
     ApiPath((space, id)): ApiPath<(Uuid, Uuid)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Json<WikiProposal>> {
-    let mut access = access::open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = access::open(&s, &user, &q, space, Permission::Read, false, false).await?;
     Ok(Json(access.proposal(id).await?))
 }
 
@@ -669,7 +688,7 @@ async fn wiki_revision_file(
     ApiPath((space, id, part)): ApiPath<(Uuid, Uuid, WikiFilePart)>,
     ApiQuery(q): ApiQuery<Query>,
 ) -> Result<Response> {
-    let mut access = open(&s, &user, &q, space, Permission::Read, false).await?;
+    let mut access = open(&s, &user, &q, space, Permission::Read, false, true).await?;
     let (content, key, name, size, sha256) = access
         .revision_file(id, part == WikiFilePart::Preview)
         .await?;

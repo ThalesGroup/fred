@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   put: vi.fn(),
 }));
 vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
   useParams: () => ({ teamId: "space-1" }),
   useSearchParams: () => [new URLSearchParams()],
 }));
@@ -36,7 +37,28 @@ vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider", () =>
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useMySpacesQuery: () => ({ currentData: [{ id: "space-1", name: "Organization", kind: "organization" }] }),
+  useMySpacesQuery: () => ({
+    currentData: [
+      {
+        id: "space-1",
+        name: "Team",
+        kind: "team",
+        organization_id: "org",
+        roles: ["editor"],
+        selectable: true,
+        path: ["org", "space-1"],
+      },
+      {
+        id: "org",
+        name: "Acme",
+        kind: "organization",
+        organization_id: "org",
+        roles: ["member"],
+        selectable: false,
+        path: ["org"],
+      },
+    ],
+  }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
   useSkillScopeQuery: () => ({ currentData: { skills: h.skills }, isError: h.failed, refetch: h.refetch }),
@@ -145,10 +167,10 @@ it("opens inherited packages from their owner, read-only even for local writers"
   h.write = true;
   act(() => root.render(<SkillsPage />));
   const card = container.querySelector('[role="button"]')!;
-  expect(card.textContent).toContain("rework.inheritedResource: Acme");
+  expect(card.querySelector('[data-color="primary"]')?.textContent).toBe("domainAcme");
   await act(async () => card.dispatchEvent(new MouseEvent("click", { bubbles: true })));
   const dialog = document.querySelector('[role="dialog"]')!;
-  expect(dialog.textContent).toContain("rework.inheritedResource: Acme");
+  expect(dialog.querySelector('[data-color="primary"]')?.textContent).toBe("domainAcme");
   expect(dialog.textContent).toContain("Instructions");
   expect(dialog.textContent).toContain("references/help.md");
   expect(dialog.textContent).not.toContain("rework.spaceSkills.edit");
@@ -167,7 +189,7 @@ it("keeps editing available for local skills", async () => {
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("rework.spaceSkills.edit");
   expect(dialog.textContent).toContain("rework.spaceSkills.remove");
-  expect(dialog.textContent).not.toContain("rework.inheritedResource");
+  expect(dialog.querySelector("[data-appearance][data-color]")).toBeNull();
 });
 
 it("hides a cached inherited catalog when access is refused", () => {

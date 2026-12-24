@@ -680,8 +680,9 @@ describe("Agents inherited from readable ancestor spaces", () => {
     await mount(PROJECT);
     expect(host.textContent).toContain("Own Agent");
     expect(host.textContent).toContain("Saved Agent");
-    expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.team/g)).toHaveLength(2); // card + filter
-    expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.project/g)).toHaveLength(2); // card + filter
+    expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.team/g)).toHaveLength(1); // filter
+    expect(host.querySelector("[data-appearance][data-color]")?.textContent).toContain(SPACES[0].name);
+    expect(host.textContent?.match(/rework\.teams\.agents\.originKind\.project/g)).toHaveLength(1); // filter only; local cards have no origin badge
     // The own agent carries management actions; the team agent only its removal from the project.
     expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(2);
     expect(
@@ -701,7 +702,7 @@ describe("Agents inherited from readable ancestor spaces", () => {
     await mount(PROJECT);
     expect(host.textContent).toContain("Saved Agent");
     expect(host.textContent).not.toContain("rework.teams.agents.noAgent");
-    expect(host.textContent).toContain("rework.teams.agents.originKind.team");
+    expect(host.querySelector("[data-appearance][data-color]")?.textContent).toContain(SPACES[0].name);
     expect(document.querySelectorAll('[aria-label="rework.agentCard.moreMenu"]')).toHaveLength(1);
   });
 
@@ -712,7 +713,7 @@ describe("Agents inherited from readable ancestor spaces", () => {
     }));
     rows = [structuredClone(INSTANCE)];
     await mount(PROJECT);
-    expect(host.textContent).toContain("rework.teams.agents.originKind.organization");
+    expect(host.querySelector("[data-appearance][data-color]")?.textContent).toContain(SPACES[0].name);
     expect(button("rework.teams.agents.originFilter.all")).toBeUndefined();
   });
 

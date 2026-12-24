@@ -31,7 +31,11 @@ import { SPACES, SPACE_A, SPACE_B } from "../TeamAgentsPage/weaverAgentFixtures"
 import { promptFixture, promptSummaryFixture } from "./weaverPromptFixtures";
 import type { Prompt, MySpace } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 const route = vi.hoisted(() => ({ teamId: "" }));
-vi.mock("react-router-dom", () => ({ useParams: () => route, useSearchParams: () => [new URLSearchParams()] }));
+vi.mock("react-router-dom", () => ({
+  useNavigate: () => vi.fn(),
+  useParams: () => route,
+  useSearchParams: () => [new URLSearchParams()],
+}));
 vi.mock("../marketplace/MarketplaceProposalDialog", () => ({
   default: ({ source }: { source: unknown }) => <div data-proposal>{JSON.stringify(source)}</div>,
 }));
@@ -97,8 +101,11 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     },
     refetch: vi.fn(),
   }),
-  useListPromptCategoriesQuery: () => ({
-    currentData: { items: [{ id: "cat-a", space_id: SPACE_A, name: "Analysis" }], next_cursor: null },
+  useListPromptCategoriesQuery: ({ spaceId }: { spaceId: string }) => ({
+    currentData: {
+      items: spaceId === SPACE_A ? [{ id: "cat-a", space_id: SPACE_A, name: "Analysis" }] : [],
+      next_cursor: null,
+    },
     refetch: vi.fn(),
   }),
   useMySpacesQuery: () => ({ currentData: context, fulfilledTimeStamp: stamp, isError: false }),
@@ -864,13 +871,27 @@ describe("inherited prompt library", () => {
     const card = Array.from(container.querySelectorAll('[role="button"]')).find((card) =>
       card.textContent?.includes("Organization prompt"),
     )!;
-    expect(card.textContent).toContain("rework.inheritedResource");
-    expect(card.querySelector("button")).toBeNull();
+    expect(card.querySelector('[data-color="primary"]')?.textContent).toBe("domainAcme");
+    expect(card.querySelector('[aria-label="rework.teams.prompts.favorite.add"]')).not.toBeNull();
+    expect(card.querySelector('[aria-label="rework.weaverPrompts.actions"]')).toBeNull();
     click(card);
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Parent instructions");
-    expect(dialog.textContent).toContain("rework.inheritedResource");
+    expect(dialog.querySelector('[data-color="primary"]')?.textContent).toBe("domainAcme");
     expect(detailRead).toHaveBeenCalledWith({ spaceId: "org", promptId: "org-prompt" }, expect.anything());
+  });
+  it("favorites an inherited prompt at its source without opening an organization workspace", async () => {
+    withParent();
+    context[1] = { ...context[1], roles: ["member"], selectable: false };
+    addFavorite.mockImplementation(() => ({ unwrap: async () => undefined }));
+    render();
+    const card = Array.from(container.querySelectorAll('[role="button"]')).find((item) =>
+      item.textContent?.includes("Organization prompt"),
+    )!;
+    await act(async () => click(card.querySelector('[aria-label="rework.teams.prompts.favorite.add"]')!));
+    expect(addFavorite).toHaveBeenCalledWith({ spaceId: "org", promptId: "org-prompt" });
+    click(card);
+    expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("rework.resourceScope.manage");
   });
   it("excludes cached parent prompts after a refusal, preserving the local library", () => {
     withParent();

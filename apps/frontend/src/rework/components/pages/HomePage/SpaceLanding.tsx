@@ -1,3 +1,4 @@
+import { isSelectableWorkspace } from "@core/utils/resourceScope";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -25,7 +26,7 @@ export default function SpaceLanding() {
         ?.filter(
           (space) =>
             space.organization_id === organizationId &&
-            space.roles.length > 0 &&
+            isSelectableWorkspace(space) &&
             recency[space.id] > 0 &&
             !denied.includes(space.id),
         )

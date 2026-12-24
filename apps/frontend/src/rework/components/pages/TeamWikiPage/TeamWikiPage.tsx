@@ -17,7 +17,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Navigate, useBlocker, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useBlocker, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
@@ -28,10 +28,14 @@ import PageEmptyState from "@shared/molecules/PageEmptyState/PageEmptyState";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { usePaneResize } from "@rework/core/hooks/usePaneResize";
 import { useSpaceAccess } from "@hooks/useSpaceAccess";
+import { buildFrontendPath } from "@rework/utils/frontendPath";
+import { resourceScope } from "@core/utils/resourceScope";
+import { KeyCloakService } from "../../../../security/KeycloakService";
+import { WikiSourceTree } from "./WikiSourceTree";
 import { resolveAgentSpace } from "../TeamAgentsPage/weaverAgents";
 import { rulesDraft } from "@rework/features/teamWiki/rulesDraft";
-import { findRulesPage, moveTargets, RULES_PAGE_SLUG } from "@rework/features/teamWiki/wikiTree";
-import { useWikiTreeState } from "@rework/features/teamWiki/useWikiTreeState";
+import { moveTargets, RULES_PAGE_SLUG } from "@rework/features/teamWiki/wikiTree";
+import { useWikiTreeState, useWikiTreeStorage } from "@rework/features/teamWiki/useWikiTreeState";
 import { conflictFrom, errorText, type StaleWrite } from "@rework/features/teamWiki/wikiErrors";
 import {
   useCreateWikiPageMutation,
@@ -54,7 +58,6 @@ import type { WikiPagePlacement } from "./WikiEditor";
 const WikiEditor = lazy(async () => ({ default: (await import("./WikiEditor")).WikiEditor }));
 import { WikiProposals } from "./WikiProposals";
 import { WikiRevisions } from "./WikiRevisions";
-import { WikiTree } from "./WikiTree";
 import { WikiImport } from "./WikiImport";
 import styles from "./TeamWikiPage.module.css";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
@@ -92,6 +95,11 @@ function isDuplicateTitle(error: unknown): boolean {
 }
 
 export default function TeamWikiPage() {
+  const { teamId } = useParams();
+  return <WikiWorkspace key={`${KeyCloakService.GetUserId()}:${teamId}`} />;
+}
+
+function WikiWorkspace() {
   const { t } = useTranslation();
   const { showError } = useToast();
   const navigate = useNavigate();
@@ -99,6 +107,13 @@ export default function TeamWikiPage() {
   const memberships = useMySpacesQuery();
   const space = resolveAgentSpace(memberships.currentData, routeTeamId);
   const spaceId = space?.id ?? "";
+  const sources = space ? resourceScope(space, memberships.currentData ?? []) : [];
+  const [searchParams] = useSearchParams();
+  const requestedSource = searchParams.get("source") ?? spaceId;
+  const source = sources.find((candidate) => candidate.id === requestedSource);
+  const sourceId = source?.id ?? "";
+  const inherited = sourceId !== spaceId;
+  const [search, setSearch] = useState("");
   const { offered: editOffered, allowed: canEdit } = useSpaceAccess(spaceId || undefined, "write");
 
   const [editingTarget, setEditingTarget] = useState<EditingTarget | null>(null);
@@ -147,22 +162,29 @@ export default function TeamWikiPage() {
     isLoading: treeLoading,
     error: treeError,
     refetch: refetchTree,
-  } = useWikiPagesQuery({ spaceId }, { skip: !spaceId, refetchOnMountOrArgChange: true });
+  } = useWikiPagesQuery({ spaceId: sourceId }, { skip: !sourceId, refetchOnMountOrArgChange: true });
+  const localTree = useWikiPagesQuery({ spaceId }, { skip: !spaceId, refetchOnMountOrArgChange: true });
   const pages = useMemo(() => tree?.pages ?? [], [tree]);
-  const rulesPage = useMemo(() => findRulesPage(pages), [pages]);
 
-  const treeState = useWikiTreeState(spaceId, pages, slug);
+  const treeStorage = useWikiTreeStorage();
+  const treeState = useWikiTreeState(treeStorage, sourceId, pages, slug);
   const isRules = slug === RULES_PAGE_SLUG;
 
-  const { currentData: pageDetail, isFetching: pageLoading } = useWikiPageQuery(
-    { spaceId, pageId: slug ?? "" },
-    { skip: !spaceId || !slug || isRules, refetchOnMountOrArgChange: true },
+  const {
+    currentData: pageDetail,
+    isFetching: pageLoading,
+    isError: pageError,
+  } = useWikiPageQuery(
+    { spaceId: sourceId, pageId: slug ?? "" },
+    { skip: !sourceId || !slug || isRules, refetchOnMountOrArgChange: true },
   );
-  const { currentData: rulesDetail, isFetching: rulesLoading } = useWikiRulesQuery(
-    { spaceId },
-    { skip: !spaceId || !isRules, refetchOnMountOrArgChange: true },
-  );
-  const detail = isRules ? rulesDetail : pageDetail;
+  const {
+    currentData: rulesDetail,
+    isFetching: rulesLoading,
+    isError: rulesError,
+  } = useWikiRulesQuery({ spaceId: sourceId }, { skip: !sourceId || !isRules, refetchOnMountOrArgChange: true });
+  const detail =
+    !sourceId || treeError || (isRules ? rulesError : pageError) ? undefined : isRules ? rulesDetail : pageDetail;
 
   const [createPage, { isLoading: creatingPage }] = useCreateWikiPageMutation();
   const [writePage, { isLoading: savingPage }] = useWriteWikiPageMutation();
@@ -187,9 +209,11 @@ export default function TeamWikiPage() {
   }, [pages, detail, t]);
 
   /** Open a wiki page, or the wiki's root when `target` is null. */
-  const goTo = (target: string | null) => {
+  const pagePath = (target: string | null, origin = sourceId, hash = "") =>
+    `/team/${routeTeamId}/wiki${target ? `/${encodeURIComponent(target)}` : ""}${origin !== spaceId ? `?source=${encodeURIComponent(origin)}` : ""}${hash}`;
+  const goTo = (target: string | null, origin = sourceId, hash = "") => {
     if (!target) treeState.forgetLastPage();
-    navigate(target ? `/team/${routeTeamId}/wiki/${target}` : `/team/${routeTeamId}/wiki`);
+    navigate(pagePath(target, origin, hash));
   };
 
   // Leaving an open editor throws the draft away — the page is re-read from the
@@ -198,7 +222,8 @@ export default function TeamWikiPage() {
   // navigation panel and the browser's Back button too, which no in-page guard
   // could see.
   const leaveBlocker = useBlocker(
-    ({ currentLocation, nextLocation }) => editing && currentLocation.pathname !== nextLocation.pathname,
+    ({ currentLocation, nextLocation }) =>
+      editing && (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search),
   );
 
   const leaveEditor = () => {
@@ -218,11 +243,12 @@ export default function TeamWikiPage() {
     setProposalsSpace(null);
     setImporting(false);
     setDeleteTarget(null);
-  }, [spaceId, slug]);
+    setCreating(false);
+  }, [spaceId, sourceId, slug]);
 
   const handleSave = async (contentMd: string, placement: WikiPagePlacement | null) => {
     const editor = activeEditor.current;
-    if (!editingTarget || !editor) return;
+    if (!editingTarget || !editor || inherited || !canEdit) return;
     setConflict(null);
     // Title and location first: a duplicate title is the likeliest refusal, and
     // it then lands before any text is written, with the draft still open.
@@ -304,7 +330,7 @@ export default function TeamWikiPage() {
         createWikiPageRequest: { title, content_md: "", parent_page_id: newParent?.page_id ?? null },
       }).unwrap();
       closeCreate();
-      goTo(created.page.slug);
+      goTo(created.page.slug, spaceId);
     } catch (error) {
       showError({
         summary: t("rework.wiki.errors.create"),
@@ -314,7 +340,7 @@ export default function TeamWikiPage() {
   };
 
   const handleDelete = async () => {
-    if (!deleteTarget || deleting) return;
+    if (!deleteTarget || deleting || inherited || !canEdit) return;
     const target = deleteTarget;
     const deletingCurrent = target.page_id === detail?.page.page_id;
     setDeleting(true);
@@ -342,7 +368,7 @@ export default function TeamWikiPage() {
     }
   };
 
-  if (!spaceId || treeError) {
+  if (!spaceId) {
     return (
       <div className={styles.frame} data-shell-scroll="contained">
         <div className={styles.page}>
@@ -366,7 +392,7 @@ export default function TeamWikiPage() {
 
   // The URL always names its page, so moving a page in the tree cannot change
   // which page is open and close a draft. Replaced, so Back does not return here.
-  if (!slug && treeState.homeSlug) return <Navigate to={`/team/${routeTeamId}/wiki/${treeState.homeSlug}`} replace />;
+  if (!slug && treeState.homeSlug) return <Navigate to={pagePath(treeState.homeSlug)} replace />;
 
   const hasPages = pages.some((page) => page.kind !== "rules");
 
@@ -390,7 +416,7 @@ export default function TeamWikiPage() {
           key={spaceId}
           spaceId={spaceId}
           canEdit={canEdit}
-          pages={pages}
+          pages={localTree.currentData?.pages ?? []}
           onClose={() => setProposalsSpace(null)}
         />
       )}
@@ -428,28 +454,36 @@ export default function TeamWikiPage() {
               {t("rework.wiki.import.title")}
             </Button>
           )}
-          <WikiTree
-            pages={pages}
-            rulesPage={
-              rulesPage ?? {
-                page_id: "",
-                slug: RULES_PAGE_SLUG,
-                title: "Rules",
-                kind: "rules",
-                position: 0,
-                updated_at: "",
-                updated_by: "",
-              }
-            }
-            activeSlug={slug ?? null}
-            expanded={treeState.expanded}
-            onToggle={treeState.toggle}
-            onExpand={(pageId) => treeState.expand([pageId])}
-            onSelect={goTo}
-            onSelectRules={() => goTo(RULES_PAGE_SLUG)}
-            canEdit={canEdit && !editing}
-            onAddChild={(parent) => openCreate(parent)}
+          <TextInput
+            aria-label={t("rework.resourceScope.search")}
+            placeholder={t("rework.resourceScope.search")}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            maxLength={255}
+            showCharacterCount={false}
           />
+          <div
+            className={styles.sources}
+            data-tour={
+              (space?.kind === "team" || space?.kind === "project") && sources.length > 1
+                ? TOUR_ANCHORS.wikiSources
+                : undefined
+            }
+          >
+            {sources.map((origin) => (
+              <WikiSourceTree
+                key={origin.id}
+                source={origin}
+                treeStorage={treeStorage}
+                local={origin.id === spaceId}
+                activeSlug={origin.id === sourceId ? slug : undefined}
+                search={search.trim()}
+                canEdit={origin.id === spaceId && canEdit && !editing}
+                onSelect={(target) => goTo(target, origin.id)}
+                onAddChild={openCreate}
+              />
+            ))}
+          </div>
           <div
             className={styles.resizeHandle}
             role="separator"
@@ -518,7 +552,7 @@ export default function TeamWikiPage() {
               }}
             />
           </Suspense>
-        ) : !hasPages && !isRules ? (
+        ) : !hasPages && !isRules && !slug && !treeError ? (
           <PageEmptyState
             icon="book_2"
             message={t(canEdit ? "rework.wiki.empty.editor" : "rework.wiki.empty.member")}
@@ -532,14 +566,17 @@ export default function TeamWikiPage() {
           <div className={styles.state}>{t("rework.wiki.notFound")}</div>
         ) : (
           <WikiArticle
-            key={`${spaceId}:${detail.page.page_id}:${detail.revision_id}`}
-            spaceId={spaceId}
+            key={`${sourceId}:${detail.page.page_id}:${detail.revision_id}`}
+            spaceId={sourceId}
+            inheritedFrom={inherited ? source : undefined}
+            pageHref={(target, hash) => buildFrontendPath(pagePath(target, sourceId, hash))}
             detail={detail}
             pages={pages}
-            canEdit={canEdit}
+            canEdit={canEdit && !inherited}
             isRules={isRules}
             onDelete={setDeleteTarget}
             onEdit={() => {
+              if (inherited || !canEdit) return;
               activeEditor.current = {};
               setEditingTarget({
                 pageId: detail.page.page_id,
@@ -557,7 +594,7 @@ export default function TeamWikiPage() {
               });
             }}
             onOpenHistory={() => setShowHistory((shown) => !shown)}
-            onNavigate={goTo}
+            onNavigate={(target, hash) => goTo(target, sourceId, hash)}
             onNavigateRoot={() => goTo(null)}
           />
         )}
@@ -569,12 +606,12 @@ export default function TeamWikiPage() {
             // mutation and a page change are the same "start over" mechanism,
             // not two. Changing page already closes the panel (below),
             // so this never fights the close-on-navigate behavior.
-            key={`${detail.page.page_id}-${historyGeneration}`}
+            key={`${sourceId}:${detail.page.page_id}-${historyGeneration}`}
             open={showHistory}
-            spaceId={spaceId}
+            spaceId={sourceId}
             pageId={detail.page.page_id}
             currentRevisionId={detail.revision_id ?? null}
-            canRestore={canEdit}
+            canRestore={canEdit && !inherited}
             onClose={() => setShowHistory(false)}
           />
         )}

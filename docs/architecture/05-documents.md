@@ -10,6 +10,11 @@ documents support drafting and revision with an assistant.
 Drive documents belong to a space and are organized into folders in its drive.
 Their access rights come from that space, not from individual folders.
 Readers can consult content; editors can import documents and manage folders.
+From a collective workspace, readers also browse and search the drives of its
+readable ancestors. Each origin keeps its folder tree; inherited documents are
+read-only in that view. No copy is made, and conversation attachments remain
+private. Creation targets the current space; an explicit copy still requires
+Read on the source and Write on the destination.
 
 An import checks the destination, filename and available quota. A name conflict
 does not overwrite an existing document. Each file has its own outcome: one
@@ -177,6 +182,11 @@ flowchart TB
 
 The Wiki holds the pages and files a space's members share. Only editors accept
 or refuse proposals; their own proposals are accepted at once. The Wiki's
+published pages and files are also readable from descendant workspaces whose
+members can read the source. Each source retains its tree and editing rights;
+reading a page or following its links does not switch workspace. Pending proposals
+are excluded from inherited views. This does not automatically add inherited
+Wiki rules to agent instructions. The
 Proposals view lists the member's pending contributions, or all pending
 contributions for an editor, for inspection before publication or refusal.
 Members can withdraw their own pending contributions. A file proposal

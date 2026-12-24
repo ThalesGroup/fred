@@ -409,6 +409,14 @@ prevention guarantee.
 | Publication and proposal visibility | [`wiki/store.rs`](../../apps/control-plane/src/wiki/store.rs), `visible`, `settle`, `accept` |
 | Approval after external content | [`fred-capability-memory`](../../libs/capabilities/fred-capability-memory/fred_capability_memory/capability.py), `turn_read_external_content` |
 
+For inherited published Wiki reads, the trusted adapter relays the admitted
+space IDs through the existing delegated request. Control Plane additionally
+checks that the target belongs to the bound conversation's ancestor path.
+Human callers cannot assert this admission context. This read boundary excludes
+pending proposals and does not widen proposal destinations or inject ancestor
+rules into the model. New admissions observe revoked rights; resource checks
+within an admitted turn do not refresh its authority.
+
 ## Document search within a turn
 
 Control Plane resolves the exact readable corpus at turn admission, alongside the

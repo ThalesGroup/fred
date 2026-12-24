@@ -25,6 +25,7 @@ vi.mock("react-redux", () => ({ useDispatch: () => () => {} }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", async (importActual) => ({
   ...(await importActual<object>()),
   useAgentMemoryQuery: () => ({}),
+  useMySpacesQuery: () => ({ currentData: [] }),
   usePromptCatalogQuery: () => ({}),
   useListPromptCategoriesQuery: () => ({}),
   useLazyGetPromptQuery: () => [vi.fn(), {}],

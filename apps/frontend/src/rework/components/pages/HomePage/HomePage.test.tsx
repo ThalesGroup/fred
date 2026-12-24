@@ -71,7 +71,16 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
 }));
 
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
-  useWorkingOrganization: () => ({ organizationId: "org", loading: false }),
+  useWorkingOrganization: () => ({
+    organizationId: "org",
+    loading: false,
+    memberships: {
+      currentData: [
+        { id: "team", selectable: true },
+        { id: "org", selectable: false },
+      ],
+    },
+  }),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApi", () => ({ sessionQueryArgs: (args: unknown) => args }));
 vi.mock("../../../../slices/controlPlane/controlPlaneOpenApi", () => ({
@@ -86,7 +95,11 @@ describe("HomePage mode", () => {
 
   it.each(["/home", "/marketplace/discovery"])("shows the featured and question agents on %s", (path) => {
     homeQuery.current = {
-      currentData: { layout: "advanced", featured: [{}, {}], ask_agent: { display_name: "Juriste" } },
+      currentData: {
+        layout: "advanced",
+        featured: [{ agent: { space_id: "team" } }, { agent: { space_id: "team" } }],
+        ask_agent: { display_name: "Juriste", space_id: "team" },
+      },
       isLoading: false,
     };
     const html = renderToStaticMarkup(
@@ -127,7 +140,10 @@ describe("HomePage classic layout", () => {
   });
 
   it("titles the dashboard Home and keeps search and the existing summary blocks", () => {
-    homeQuery.current = { currentData: { layout: "classic", featured: [], recent_agents: [{}, {}] }, isLoading: false };
+    homeQuery.current = {
+      currentData: { layout: "classic", featured: [], recent_agents: [{ space_id: "team" }, { space_id: "team" }] },
+      isLoading: false,
+    };
     const html = renderToStaticMarkup(
       <MemoryRouter initialEntries={["/home"]}>
         <HomePage />
@@ -186,7 +202,7 @@ it.each(["/home", "/marketplace/discovery"])("handles loading, errors and retry 
     expect(host.querySelector('[role="status"]')).not.toBeNull();
     expect(host.textContent).not.toContain("advanced:");
     homeQuery.current = {
-      currentData: { layout: "advanced", featured: [{}, {}] },
+      currentData: { layout: "advanced", featured: [{ agent: { space_id: "team" } }, { agent: { space_id: "team" } }] },
       isLoading: false,
       isError: true,
     };
@@ -203,4 +219,22 @@ it.each(["/home", "/marketplace/discovery"])("handles loading, errors and retry 
   } finally {
     act(() => root.unmount());
   }
+});
+
+it("omits direct launches into a source-only organization while retaining team agents", () => {
+  homeQuery.current = {
+    currentData: {
+      layout: "advanced",
+      featured: [{ agent: { space_id: "org" } }, { agent: { space_id: "team" } }],
+      ask_agent: { display_name: "Organization agent", space_id: "org" },
+      recent_agents: [{ space_id: "org" }, { space_id: "team" }],
+    },
+    isLoading: false,
+  };
+  const html = renderToStaticMarkup(
+    <MemoryRouter initialEntries={["/home"]}>
+      <HomePage />
+    </MemoryRouter>,
+  );
+  expect(html).toContain("advanced:1:none");
 });

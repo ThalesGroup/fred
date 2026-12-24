@@ -146,11 +146,11 @@ control-plane roles. The page uses the shared `PageHeader`, `FileDropzone` and
 `OnboardingGuard` reads manager onboarding and gates bootstrap, then CGU, then admitted routes;
 the same layout keeps the account menu available before admission without protected
 queries. `SpaceSwitcher` reuses the shared `Select` and `/me/spaces` query;
-its first entry opens `/home`, followed by accessible spaces with explicit first
+its first entry opens `/home`, followed by `selectable` spaces with explicit first
 personal-space opening. `/home` and `/home/activity` select Home in the header.
 `MarketplaceTeams` reuses `SpaceCreationDialog` for authorized team creation.
 `SpaceLanding` handles only `/`, the default login return; it refreshes
-memberships and checks Read before resuming the most recently visited eligible
+memberships and workspace eligibility before resuming the most recently visited eligible
 space in the working organization. Denied candidates are skipped; a service
 error offers retry. With no eligible history, it opens `/home`. Explicit `/home`
 navigation renders `HomePage` and its existing classic or advanced summary blocks,
@@ -264,13 +264,9 @@ The anchor must be accessible. Each included ancestor must independently be read
 children and siblings are excluded, and a personal space has no ancestors.
 `levels` only narrows the corpus. The explicit anchor remains available for separate
 conversation/attachment checks even when the corpus is empty.
-This person-level scope is not an agent's. A managed turn's runtime admission
-binding carries the agent corpus (I30): the space the agent runs in, plus the
-agent's own space when it differs, each readable by the person; never a space
-in between or above. A project agent reads its project only, a team agent in its
-team the team only, a team agent opened in a project the project and its team.
-Knowledge sharing across levels goes through agents offered to child spaces, not
-through data visibility. The pod relays this corpus to Knowledge Flow, which
+The same readable path defines a managed turn's admitted corpus (I30), anchored
+on the conversation's space independently of the agent's owning space. Explicit
+document selections only narrow it. The pod relays this corpus to Knowledge Flow, which
 checks actual publication, lifecycle, generation and attachment provenance
 without refreshing admission rights; see
 [document access within a turn](A6-security.md#document-search-within-a-turn).
@@ -321,13 +317,14 @@ includes its projects'. Its Wiki capability works in the running space's Wiki by
 default; each Wiki tool also takes `wiki="agent"` to read the agent's own space's
 Wiki or, when the user explicitly asks, to propose a change there. Each call names
 its Wiki, so concurrent calls and a turn resumed after the person's decision never
-inherit another call's choice. Control Plane and the `wiki_revision` trigger accept
-no third space.
+inherit another call's choice. Published reads also reach the conversation's
+admitted ancestors. Proposals retain the conversation/agent boundary enforced by
+Control Plane and the `wiki_revision` trigger; inherited reads do not extend it.
 
-The corpus is the running space plus the agent's own space (I30). A team agent
+The corpus is the running space and readable ancestors (I30). A team agent
 configured with its own folders or documents keeps that choice for its team only:
-the runtime exempts the running space, named by `space` when `agent_space_id` is
-set, from that selection and binds it to every document port; the document tools
+the runtime exempts other admitted spaces from that selection and binds it to
+every document port; the document tools
 add only the turn's own pick. Without space documents the agent reaches no corpus,
 wherever it runs.
 
@@ -343,10 +340,15 @@ exchange); identical retries of an opened call do not count again.
 ## Memberships
 
 `GET /me/spaces` lists active spaces where the caller holds a direct role, with
-`path`, managing `organization_id` and directly held `roles`, ordered by path.
+`path`, managing `organization_id`, directly held `roles` and `selectable`, ordered by path.
 It spans all the caller's organizations and preserves personal-space eligibility checks.
 No child traversal grants membership. Display roles do not replace the permission
 check for each operation (I20).
+
+`SelectWorkspace` uses the ordinary Read decision outside organizations. In an
+organization it requires a direct Editor, Analyst, Owner or organization Admin.
+Session creation and new turn admissions enforce it; source-resource reads retain
+Read. Frontend navigation consumes `selectable` without copying the role matrix.
 
 
 ## Role and space mutations

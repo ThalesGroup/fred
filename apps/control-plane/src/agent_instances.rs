@@ -445,8 +445,10 @@ async fn find_callable(
         caller.clone()
     } else if platform {
         Space::from(crate::db::space(&mut *conn, callee_space).await?)
-    } else if !linked_to_project(conn, caller, agent_instance_id).await? {
-        // A project runs only the team agents it added: the same 404 as an unknown agent.
+    } else if caller.parent_id == Some(callee_space)
+        && !linked_to_project(conn, caller, agent_instance_id).await?
+    {
+        // Only agents of a project's parent team need its explicit selection.
         return Err(AppError::NotFound);
     } else {
         // An ancestor's agent whose space the person cannot read is not callable
@@ -497,9 +499,8 @@ pub(super) async fn list_by_space<'e>(
 }
 
 /// Enabled instances of the given ancestor spaces, nearest ancestor first.
-/// Space kind is not filtered: any ancestor that owns agents cascades down.
-/// A project sees only the team agents it added (`project_team_agent`); with
-/// `candidates`, only those it has not added yet.
+/// Organization agents cascade automatically. A project sees only the parent team's
+/// agents it added (`project_team_agent`); candidates are unselected parent-team agents.
 pub(super) async fn list_inherited<'e>(
     ex: impl sqlx::PgExecutor<'e>,
     ancestors: &[Uuid],
@@ -515,8 +516,9 @@ pub(super) async fn list_inherited<'e>(
         join organization_resource_activation policy
             on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $2 and ", crate::activation_audience_sql!("$3"), "
         where a.space_id = any($1) and a.enabled and a.platform_role is null
-            and (not $4 or $5 = exists(select 1 from project_team_agent l
-                where l.project_space_id = $3 and l.agent_instance_id = a.agent_instance_id))
+            and (not $4 or (a.space_id = $2 and $5)
+                or (a.space_id = $7 and $5 = exists(select 1 from project_team_agent l
+                    where l.project_space_id = $3 and l.agent_instance_id = a.agent_instance_id)))
         order by array_position($1, a.space_id) desc, a.logical_name limit $6"),
     )
     .bind(ancestors)
@@ -525,6 +527,7 @@ pub(super) async fn list_inherited<'e>(
     .bind(space.kind == SpaceKind::Project)
     .bind(!candidates)
     .bind(PAGE_SIZE as i64)
+    .bind(space.parent_id)
     .fetch_all(ex)
     .await
 }

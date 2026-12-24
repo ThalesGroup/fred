@@ -18,7 +18,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import logging
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, List, Optional
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -149,7 +149,7 @@ def build_image_describer(system_prompt: str | None = None) -> Optional[BaseImag
     return VisionImageDescriber(vision[0], system_prompt or VISION_DESCRIBE_PROMPT_V1)
 
 
-def _stringify_content(content: Union[str, List[Any], Dict[str, Any]]) -> str:
+def _stringify_content(content: object) -> str:
     """
     Fred rationale:
     - Some providers return a list of content parts (e.g., [{'type':'text','text':'...'}]).

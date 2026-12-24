@@ -2012,7 +2012,7 @@ async fn wiki_mutation_and_conversation_file_creation_do_not_deadlock() {
             json!({"title":"Concurrent draft","content_md":"---\ntype: topic\n---\ntext"}), Uuid::new_v4()).await
     });
     // Wiki now owns space and waits for this writer's conversation row.
-    wiki_waiter(&d.e.pool, writer_pid, "select agent_instance_id,%").await;
+    wiki_waiter(&d.e.pool, writer_pid, "select m.agent_instance_id,%").await;
     gate.rollback().await.unwrap();
     let (file, wiki) = tokio::time::timeout(Duration::from_secs(10), async {
         (file.await.unwrap(), wiki.await.unwrap())

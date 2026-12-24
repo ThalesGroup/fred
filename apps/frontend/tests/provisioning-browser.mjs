@@ -423,8 +423,8 @@ try {
     await expect(root.page).toHaveURL(origin + "/home");
     await expect(root.page.getByRole("heading", { level: 1 })).toBeVisible();
     await spaceSwitcher(root.page).click();
-    // Organization membership offers the organization like any other space.
-    await expect(root.page.getByRole("option", { name: "Test Organization", exact: true })).toBeVisible();
+    // Plain organization membership exposes its resources through the team's workspace.
+    await expect(root.page.getByRole("option", { name: "Test Organization", exact: true })).toHaveCount(0);
     await root.page.getByRole("option", { name: "Test Team", exact: true }).click();
     await expect(root.page).toHaveURL(/\/team\/[^/]+\/projects$/);
     const projectLink = root.page
@@ -451,6 +451,8 @@ try {
     const project = spaces.find((space) => space.name === "Test Project");
     const north = spaces.find((space) => space.name === "Test Team");
     const organization = spaces.find((space) => space.name === "Test Organization");
+    assert.deepEqual(organization.roles, ["member"]);
+    assert.equal(organization.selectable, false);
     assert.deepEqual(project.path, [organization.id, north.id, project.id]);
     assert.deepEqual([...project.roles].sort(), ["editor", "member", "owner"]);
     assert.deepEqual([...north.roles].sort(), ["editor", "member"]);

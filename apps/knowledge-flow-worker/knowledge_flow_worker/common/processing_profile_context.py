@@ -26,7 +26,7 @@ _CURRENT_PROCESSING_PROFILE: ContextVar[IngestionProcessingProfile | None] = Con
 )
 
 
-def coerce_processing_profile(profile: IngestionProcessingProfile | str | None) -> IngestionProcessingProfile | None:
+def coerce_processing_profile(profile: object) -> IngestionProcessingProfile | None:
     if profile is None:
         return None
     if isinstance(profile, IngestionProcessingProfile):

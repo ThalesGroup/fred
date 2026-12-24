@@ -37,21 +37,22 @@ export interface WikiTreeState {
   forgetLastPage: () => void;
 }
 
-/**
- * The rail's expanded pages and the last page opened, kept in this browser.
- * Keyed by user because localStorage is shared by whoever signs in here, then
- * by space because page ids only mean something inside one wiki.
- */
+/** One persisted dictionary per Wiki workspace, shared by its source branches. */
+export function useWikiTreeStorage() {
+  const userId = KeyCloakService.GetUserId() ?? "anonymous";
+  return useLocalStorageState<Record<string, SpaceTreeState>>(`team-wiki:tree:${userId}`, NO_SPACES);
+}
+
+export type WikiTreeStorage = ReturnType<typeof useWikiTreeStorage>;
+
+/** Derive one source's controls from the workspace's shared persisted state. */
 export function useWikiTreeState(
+  storage: WikiTreeStorage,
   spaceId: string,
   pages: readonly WikiPageSummary[],
-  urlSlug: string | undefined,
+  urlSlug?: string,
 ): WikiTreeState {
-  const userId = KeyCloakService.GetUserId() ?? "anonymous";
-  const [bySpace, setBySpace] = useLocalStorageState<Record<string, SpaceTreeState>>(
-    `team-wiki:tree:${userId}`,
-    NO_SPACES,
-  );
+  const [bySpace, setBySpace] = storage;
   const stored = bySpace[spaceId] ?? NO_STATE;
 
   const pageIds = useMemo(() => new Set(pages.map((page) => page.page_id)), [pages]);

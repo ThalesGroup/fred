@@ -794,6 +794,10 @@ async fn complete_role_permission_matrix_and_space_isolation() {
             // Every role is written with its membership, so member is always effective.
             let expected = held.iter().any(|role| match permission {
                 SP::Read | SP::CreatePersonalSpace => true,
+                SP::SelectWorkspace => matches!(
+                    role,
+                    Role::Editor | Role::Analyst | Role::Owner | Role::OrganizationAdmin
+                ),
                 SP::Write => *role == Role::Editor,
                 SP::Manage => *role == Role::Owner,
                 SP::RunEvaluations | SP::ManageEvaluationCorpus | SP::ReadUsage => {

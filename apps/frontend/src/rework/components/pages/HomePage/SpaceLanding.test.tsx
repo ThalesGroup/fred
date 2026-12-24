@@ -7,7 +7,7 @@ import { MemoryRouter, Routes, Route, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SpaceLanding from "./SpaceLanding";
 const h = vi.hoisted(() => ({
-  spaces: [] as { id: string; organization_id: string; roles: string[] }[],
+  spaces: [] as { id: string; organization_id: string; roles: string[]; selectable?: boolean }[],
   recency: {} as Record<string, number>,
   denied: [] as string[],
   pending: false,
@@ -55,8 +55,8 @@ const render = () =>
 beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   h.spaces = [
-    { id: "a", organization_id: "org", roles: ["member"] },
-    { id: "b", organization_id: "org", roles: ["owner"] },
+    { id: "a", organization_id: "org", selectable: true, roles: ["member"] },
+    { id: "b", organization_id: "org", selectable: true, roles: ["owner"] },
   ];
   h.recency = { a: 1, b: 2 };
   h.denied = [];
@@ -86,6 +86,7 @@ it.each(["no-history", "denied", "revoked", "other-organization"])(
     if (reason === "revoked")
       h.spaces.forEach((space) => {
         space.roles = [];
+        space.selectable = false;
       });
     if (reason === "other-organization")
       h.spaces.forEach((space) => {

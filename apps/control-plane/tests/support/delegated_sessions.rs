@@ -546,8 +546,11 @@ async fn a_project_agent_calls_its_team_agents_never_downward_or_sideways() {
         (body["space"]["id"].clone(), body["agent_space_id"].clone()),
         (json!(project.id), json!(team))
     );
-    // The callee's own home space, never the organization.
-    assert_eq!(body["authorized_space_ids"], json!([team, project.id]));
+    // The conversation's readable path, independently of the callee's home space.
+    assert_eq!(
+        body["authorized_space_ids"],
+        json!([project.organization, team, project.id])
+    );
     assert_eq!(body["user_context"], "Alice profile");
     let contexts = body["space_contexts"].as_array().unwrap();
     assert_eq!(
@@ -782,10 +785,12 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         (body["space"]["id"].clone(), body["agent_space_id"].clone()),
         (json!(project.id), json!(team))
     );
-    // The team agent reads the project and its own team, never the organization.
-    assert_eq!(body["authorized_space_ids"], json!([team, project.id]));
-    // Without any business context the chain still names every level: the turn
-    // labels its two wikis (the project's, the agent's team) from it.
+    // Corpus follows the conversation and readable ancestors, independently of agent ownership.
+    assert_eq!(
+        body["authorized_space_ids"],
+        json!([project.organization, team, project.id])
+    );
+    // Even without business context, the chain names every readable Wiki source.
     let levels = body["space_contexts"].as_array().unwrap();
     assert_eq!(
         levels
@@ -807,11 +812,15 @@ async fn a_team_agent_opened_in_a_project_runs_in_the_project() {
         ]
     );
     assert_eq!(levels[2]["name"], "P");
-    // A project agent reads its project only; a team agent in its team, the team only.
+    // Local and inherited agents receive the same conversation-based corpus.
     let local = f.agent(project.id, "local").await;
     for (space, agent, corpus) in [
-        (project.id, local, json!([project.id])),
-        (team, counsel, json!([team])),
+        (
+            project.id,
+            local,
+            json!([project.organization, team, project.id]),
+        ),
+        (team, counsel, json!([project.organization, team])),
     ] {
         let (status, body) = f
             .get(
@@ -880,4 +889,171 @@ fn ids_of(body: &Value) -> Vec<String> {
         .into_iter()
         .filter_map(|id| id.as_str().map(str::to_owned))
         .collect()
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn inherited_workspace_selection_preserves_readable_organization_sources() {
+    let f = Fixture::new().await;
+    let org: Uuid = sqlx::query_scalar("select organization_id from space where id=$1")
+        .bind(f.space)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    let agent = f.agent(org, "common").await;
+    for (role, selectable) in [
+        (Role::Member, false),
+        (Role::OrganizationObserver, false),
+        (Role::Editor, true),
+        (Role::Analyst, true),
+        (Role::Owner, true),
+        (Role::OrganizationAdmin, true),
+    ] {
+        let subject = format!("selection-{}", role.as_str());
+        control_plane::authorization::write_role(
+            &mut f.pool.acquire().await.unwrap(),
+            None,
+            &subject,
+            role,
+            org,
+            true,
+        )
+        .await
+        .unwrap();
+        let (status, spaces) = f.get("/me/spaces", &subject).await;
+        assert_eq!(status, 200, "{spaces}");
+        assert_eq!(spaces[0]["selectable"], selectable);
+        assert!(
+            control_plane::authorization::authorize(&f.pool, &subject, org, Permission::Read)
+                .await
+                .is_ok()
+        );
+        let body = json!({"session_id":Uuid::new_v4(),"agent_instance_id":agent,"agent_configuration_revision":1});
+        let created = f
+            .user_post(&format!("/spaces/{org}/sessions"), &subject, &body)
+            .await;
+        assert_eq!(
+            created.0,
+            if selectable { 201 } else { 403 },
+            "{role:?}: {created:?}"
+        );
+    }
+    let (_, spaces) = f.get("/me/spaces", "alice").await;
+    assert!(
+        spaces
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|space| space["selectable"] == true)
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn inherited_wiki_reads_retain_admission_without_widening_proposals() {
+    let f = Fixture::new().await;
+    let current = spaces::load(&f.pool, f.space).await.unwrap();
+    let org = current.organization;
+    let other = support::member_organization(&f.pool, "Other Wiki", "bob")
+        .await
+        .unwrap();
+    let sibling = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Team,
+        org,
+        "Sibling Wiki".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let admitted =
+        control_plane::authorization::readable_path(&f.pool, "alice", &current.path, None)
+            .await
+            .unwrap();
+    assert_eq!(admitted, vec![org, f.space]);
+    let page = Uuid::new_v4();
+    let revision = Uuid::new_v4();
+    sqlx::query("insert into wiki_page(page_id,space_id,slug,title,updated_by) values($1,$2,'published','Published','alice')")
+        .bind(page).bind(org).execute(&f.pool).await.unwrap();
+    sqlx::query("insert into wiki_revision(revision_id,space_id,page_id,entry_kind,content_md,status,author_user_id) values($1,$2,$3,'page','Common policy','published','alice')")
+        .bind(revision).bind(org).bind(page).execute(&f.pool).await.unwrap();
+    sqlx::query("update wiki_page set current_revision_id=$1 where page_id=$2")
+        .bind(revision)
+        .bind(page)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let request = |space: Uuid, resource: String, corpus: String, method: &'static str| {
+        let app = f.app.clone();
+        let token = f.workload.clone();
+        let (session, agent) = (f.parent, f.caller);
+        async move {
+            let response = app.oneshot(Request::builder().method(method)
+                .uri(format!("/spaces/{space}/wiki/{resource}?person=alice&run=run-1&agent={agent}&session_id={session}&authorized_space_ids={corpus}"))
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"title":"Forbidden","content_md":"No"}).to_string())).unwrap()).await.unwrap();
+            response.status().as_u16()
+        }
+    };
+    let corpus = admitted
+        .iter()
+        .map(Uuid::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    assert_eq!(
+        request(org, "pages/published".into(), corpus.clone(), "GET").await,
+        200
+    );
+    assert_eq!(
+        request(org, "pages".into(), f.space.to_string(), "GET").await,
+        404
+    );
+    for denied in [sibling.id, other.id] {
+        assert_eq!(
+            request(denied, "pages".into(), denied.to_string(), "GET").await,
+            404
+        );
+    }
+    let forged = f
+        .get(
+            &format!("/spaces/{org}/wiki/pages?authorized_space_ids={org}"),
+            "bob",
+        )
+        .await;
+    assert_eq!(forged.0, 403, "{forged:?}");
+    // Subsequent revocation changes the next admission, not this turn's resource reads.
+    sqlx::query("delete from space_role_grant where space_id=$1 and subject='alice'")
+        .bind(org)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        control_plane::authorization::readable_path(&f.pool, "alice", &current.path, None)
+            .await
+            .unwrap(),
+        vec![f.space]
+    );
+    assert_eq!(
+        request(org, "pages/published".into(), corpus.clone(), "GET").await,
+        200
+    );
+    for (resource, expected) in [
+        (format!("pages/{page}/revisions"), 404),
+        ("proposals".into(), 403),
+        (format!("proposals/{revision}"), 404),
+        ("rules".into(), 404),
+        (format!("revisions/{}/content", Uuid::new_v4()), 404),
+    ] {
+        assert_eq!(
+            request(org, resource.clone(), corpus.clone(), "GET").await,
+            expected,
+            "{resource}"
+        );
+    }
+    assert_eq!(
+        request(org, "proposals/page".into(), corpus, "POST").await,
+        404
+    );
 }

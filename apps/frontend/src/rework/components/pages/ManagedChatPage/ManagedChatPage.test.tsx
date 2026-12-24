@@ -239,7 +239,11 @@ const fetchPrompt = (args: { spaceId: string; promptId: string }, preferCache: b
 vi.mock("@core/hooks/usePromptFavoriteToggle", () => ({ usePromptFavoriteToggle: () => vi.fn() }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useGetSpaceContextChainQuery: () => ({ currentData: contextChain.current, refetch: vi.fn() }),
-  useListPromptCategoriesQuery: () => ({ currentData: { items: [], next_cursor: null }, isFetching: false }),
+  useListPromptCategoriesQuery: () => ({
+    currentData: { items: [], next_cursor: null },
+    isFetching: false,
+    refetch: vi.fn(),
+  }),
   useMySpacesQuery: () => ({
     currentData: spaces.map((s) => (s.kind === "team" ? { ...s, roles: spaceRoles.current } : s)),
   }),
@@ -248,9 +252,16 @@ vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
     return {
       currentData: options.skip
         ? undefined
-        : { items: args.spaceId === "team-1" ? teamCommands.current : personalCommands, next_cursor: null },
+        : {
+            items: (args.spaceId === "team-1" ? teamCommands.current : personalCommands).map((prompt) => ({
+              ...prompt,
+              space_id: args.spaceId,
+            })),
+            next_cursor: null,
+          },
       isFetching: false,
       isError: false,
+      refetch: vi.fn(),
     };
   },
   useLazyGetPromptQuery: () => [fetchPrompt, promptPreviewResult],
@@ -1622,7 +1633,7 @@ describe("ManagedChatPage slash prompt sources", () => {
     chatValue = baseChatValue([]);
     commandQueries.mockClear();
     renderToStaticMarkup(<ManagedChatPage />);
-    expect(commandQueries.mock.calls).toContainEqual([{ spaceId: "team-1" }, { skip: false }]);
+    expect(commandQueries.mock.calls).toContainEqual([{ spaceId: "team-1" }, expect.objectContaining({ skip: false })]);
     expect(commandQueries.mock.calls).toContainEqual([{ spaceId: "personal-1" }, { skip: false }]);
     expect(commandQueries.mock.calls.some(([args]) => args.spaceId === "wrong-org")).toBe(false);
     spaces = [{ ...SPACES[0], id: "team-1", name: "Finance" }];
@@ -1920,7 +1931,56 @@ describe("ManagedChatPage personal prompt insertion", () => {
     container.remove();
     spaces = [{ ...SPACES[0], id: "team-1", name: "Finance" }];
     personalCommands = [];
+    spaceRoles.current = [];
     promptRead.current = async () => ({ text: "" });
+  });
+
+  const showInheritedPrompt = (kind: "team" | "project", sourceKind: "organization" | "team") => {
+    spaceRoles.current = ["member"];
+    const sourceId = sourceKind === "organization" ? "org" : "parent-team";
+    spaces = [
+      { ...spaces[0], kind, path: ["org", ...(sourceKind === "team" ? [sourceId] : []), "team-1"] },
+      { ...SPACES[0], id: sourceId, kind: sourceKind, roles: ["member"], name: "Ancestor" },
+      ...spaces.slice(1),
+    ];
+    personalCommands = [
+      promptSummaryFixture({ prompt_id: "inherited", space_id: sourceId, display_name: "Inherited prompt" }),
+    ];
+    act(() => root.render(<ManagedChatPage />));
+    act(() => button("chatbot.promptSelectionPanel.space.team")!.click());
+    return sourceId;
+  };
+
+  it.each([
+    ["team", "organization"],
+    ["project", "organization"],
+    ["project", "team"],
+  ] as const)("inserts a readable %s conversation's inherited %s prompt", async (kind, sourceKind) => {
+    const sourceId = showInheritedPrompt(kind, sourceKind);
+    promptRead.current = async () => ({ text: "Full inherited instructions" });
+    await act(async () => button("Inherited prompt")!.click());
+    expect(promptPreviewFetch).toHaveBeenCalledExactlyOnceWith({ spaceId: sourceId, promptId: "inherited" }, false);
+    expect(chatValue.insertPrompt).toHaveBeenCalledExactlyOnceWith("inherited", "Full inherited instructions");
+    expect(chatValue.input).toBe("Draft\n\nFull inherited instructions");
+    expect(chatValue.handleSend).not.toHaveBeenCalled();
+    expect(container.querySelector('aside[data-open="true"]')).toBeNull();
+  });
+
+  it("aborts an inherited insertion when its readable source disappears", async () => {
+    const sourceId = showInheritedPrompt("team", "organization");
+    let finish!: (value: { text: string }) => void;
+    promptRead.current = () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      });
+    act(() => button("Inherited prompt")!.click());
+    spaces = spaces.filter((space) => space.id !== sourceId);
+    act(() => root.render(<ManagedChatPage />));
+    expect(abortPrompt).toHaveBeenCalledOnce();
+    await act(async () => finish({ text: "Revoked instructions" }));
+    expect(chatValue.input).toBe("Draft");
+    expect(chatValue.insertPrompt).not.toHaveBeenCalled();
+    expect(showError).not.toHaveBeenCalled();
   });
 
   it("reads the authorized personal space in the same organization and inserts full text into the latest draft", async () => {

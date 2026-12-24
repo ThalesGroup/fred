@@ -19,6 +19,7 @@ import { OptionModel } from "@models/Option.model.ts";
 import type { PromptSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { useTranslation } from "react-i18next";
 import Chip from "@shared/atoms/Chip/Chip";
+import type { ResourceOrigin } from "@shared/utils/spaceOrigin";
 import ResourceCard from "./ResourceCard";
 import styles from "./PromptCard.module.scss";
 
@@ -28,7 +29,7 @@ export interface PromptCardProps {
   prompt: PromptSummary;
   unavailableReason?: string;
   categoryName?: string | null;
-  inheritedFrom?: string;
+  inheritedFrom?: ResourceOrigin;
   canManage?: boolean;
   publishable?: boolean;
   onView: () => void;
@@ -108,7 +109,7 @@ export default function PromptCard({
       label={label ?? t("rework.promptCategories.noCategory")}
       command={`/${prompt.logical_name}`}
       description={body}
-      notice={inheritedFrom ? t("rework.inheritedResource", { space: inheritedFrom }) : undefined}
+      inheritedFrom={inheritedFrom}
       body={
         <>
           {prompt.tags.length > 0 && (

@@ -288,6 +288,7 @@ describe("generated control-plane client", () => {
         path: ["org-id"],
         roles: ["owner", "analyst"],
         has_process: false,
+        selectable: true,
       },
     ];
     fetch.mockImplementationOnce(
@@ -700,11 +701,13 @@ it.each([false, true])(
     const { store, fetch } = setup(null);
     fetch.mockImplementation(async (request) => {
       const url = new URL(request.url);
+      if (url.pathname.endsWith("/me/spaces")) return new Response("[]");
       const body = url.pathname.endsWith("/prompts/z")
-        ? promptFixture({ prompt_id: "z", logical_name: "z", text: "  Full text beyond page one\n" })
+        ? promptFixture({ space_id: "team", prompt_id: "z", logical_name: "z", text: "  Full text beyond page one\n" })
         : {
             items: [
               promptSummaryFixture({
+                space_id: "team",
                 prompt_id: url.searchParams.has("after") ? "z" : "a",
                 logical_name: url.searchParams.has("after") ? "z" : "a",
               }),
@@ -1118,7 +1121,7 @@ it.each(["operator", "other-owner"])(
     };
     const ownTeam = owner === "operator";
     const memberships: MySpacesApiResponse = [
-      { ...team, organization_id: "org-a", roles: ["member", "owner"], has_process: false },
+      { ...team, organization_id: "org-a", roles: ["member", "owner"], has_process: false, selectable: true },
     ];
     const directory: TeamDirectoryPage = {
       items: [

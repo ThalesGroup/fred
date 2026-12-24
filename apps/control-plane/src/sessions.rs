@@ -292,8 +292,13 @@ async fn create_session(
     ApiJson(body): ApiJson<CreateSessionRequest>,
 ) -> AppResult<impl IntoResponse> {
     validate_title(body.title.as_deref())?;
-    let (mut tx, space) =
-        spaces::authorized_mutation(&s.pool, &user.uid, space_id, Permission::Read).await?;
+    let (mut tx, space) = spaces::authorized_mutation(
+        &s.pool,
+        &user.uid,
+        space_id,
+        crate::roles::SpacePermission::SelectWorkspace,
+    )
+    .await?;
     onboarding::require_accepted(&mut *tx, s.onboarding.gcu_version.as_deref(), &user.uid).await?;
     let existing: bool =
         sqlx::query_scalar("select exists(select 1 from session_metadata where session_id = $1)")

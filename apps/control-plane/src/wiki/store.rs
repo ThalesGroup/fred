@@ -860,6 +860,13 @@ impl Access {
         id: Uuid,
         preview: bool,
     ) -> Result<(Uuid, String, String, i64, String)> {
+        if self.inherited {
+            let published: bool = sqlx::query_scalar("select exists(select 1 from wiki_page where space_id=$1 and current_revision_id=$2)")
+                .bind(self.space.id).bind(id).fetch_one(&mut *self.tx).await?;
+            if !published {
+                return Err(AppError::NotFound.into());
+            }
+        }
         self.visible(id).await?;
         Ok(sqlx::query_as("select c.id,c.object_key,coalesce(p.title,r.proposed_title)||case when $3 then '.pdf' else '' end,
             c.size,c.sha256 from wiki_revision r join document d on d.id=r.document_id

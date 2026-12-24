@@ -1,3 +1,4 @@
+import { isSelectableWorkspace } from "@core/utils/resourceScope";
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
 
@@ -51,10 +52,16 @@ function SpaceSwitcherContent({ identity, spaceId }: Props) {
   const available = memberships.isError
     ? []
     : (memberships.currentData ?? []).filter(
-        (space) => space.organization_id === organizationId && space.roles.length > 0,
+        (space) => space.organization_id === organizationId && isSelectableWorkspace(space),
       );
   const personal = available.find((space) => space.kind === "personal");
-  const canOpenPersonal = !me.isError && !!me.currentData && available.some((space) => space.kind !== "personal");
+  const canOpenPersonal =
+    !memberships.isError &&
+    !me.isError &&
+    !!me.currentData &&
+    (memberships.currentData ?? []).some(
+      (space) => space.organization_id === organizationId && space.roles.length > 0 && space.kind !== "personal",
+    );
   // Space kinds are conveyed by icons only: no type subtitle or grouping label.
   const options: SelectOption<string>[] = [
     { key: HOME, value: HOME, label: t("rework.mainNav.home"), icon: { category: "outlined", type: "home" } },
@@ -105,7 +112,7 @@ function SpaceSwitcherContent({ identity, spaceId }: Props) {
       const space = await openPersonal({ createPersonalSpace: { organization_id: organizationId } }).unwrap();
       if (active.current !== openingContext) return;
       const refreshed = await memberships.refetch().unwrap();
-      if (!refreshed.some((membership) => membership.id === space.id && membership.roles.length > 0))
+      if (!refreshed.some((membership) => membership.id === space.id && isSelectableWorkspace(membership)))
         throw new Error("Opened space is not in current memberships");
       if (active.current === openingContext) navigate(`/team/${space.id}/agents`);
     } catch {

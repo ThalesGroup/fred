@@ -47,8 +47,9 @@ vi.mock("react-i18next", () => {
 
 const fetchPrompt = vi.hoisted(() => vi.fn());
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  usePromptCatalogQuery: () => ({
-    currentData: { items: [{ prompt_id: "p1", display_name: "Prompt 1" }], next_cursor: null },
+  useMySpacesQuery: () => ({ currentData: [] }),
+  usePromptCatalogQuery: ({ spaceId }: { spaceId: string }) => ({
+    currentData: { items: [{ prompt_id: "p1", space_id: spaceId, display_name: "Prompt 1" }], next_cursor: null },
   }),
   useListPromptCategoriesQuery: () => ({ currentData: { items: [], next_cursor: null } }),
   useLazyGetPromptQuery: () => [fetchPrompt, { isLoading: false }],

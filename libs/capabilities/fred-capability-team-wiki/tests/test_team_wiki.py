@@ -2809,7 +2809,7 @@ def test_an_unnamed_listing_points_to_the_other_wiki() -> None:
     port = _NamedTwoWikiPort()
     text = _call(port, "wiki_list_pages", {}).content
     assert "- Roadmap" in text and "Policy" not in text
-    assert 'wiki="agent" (team "Tech Board"), has entries of its own' in text
+    assert 'Also available: wiki="agent" (team "Tech Board")' in text
     named = _call(port, "wiki_list_pages", {"wiki": "agent"}).content
     assert "- Policy / Stacks" in named
     assert "entries of its own" not in named
@@ -3222,3 +3222,30 @@ async def test_prompt_403_does_not_hide_a_concurrent_run_stop(monkeypatch):
     with pytest.raises(AuthorityLostError) as raised:
         await _TeamWikiPromptMiddleware(port, can_write=False)._compose()
     assert raised.value is stop
+
+
+@pytest.mark.asyncio
+async def test_inherited_wiki_is_discovered_without_inheriting_its_rules() -> None:
+    class InheritedPort(_NamedTwoWikiPort):
+        def wikis(self) -> tuple[Any, ...]:
+            return ("conversation", "agent", "organization")
+
+        def wiki_space(self, wiki: Any = "conversation") -> WikiSpace | None:
+            if wiki == "organization":
+                return WikiSpace(space_id="org-1", kind="organization", name="Common")
+            return super().wiki_space(wiki)
+
+    port = InheritedPort()
+    port.pages_by_wiki["organization"] = (_page("common", "Common policy"),)
+    port.hits_by_wiki["organization"] = _hits(
+        "common", "Common policy", next_offset=None
+    )
+    block, _ = await _TeamWikiPromptMiddleware(port, can_write=True)._compose()
+    assert 'wiki="organization" (organization "Common")' in block
+    assert ("read_rules", "organization") not in port.wiki_calls
+    port.wiki_calls.clear()
+    result = await _tools(port)["wiki_search"].ainvoke({"query": "policy"})
+    assert {wiki for method, wiki in port.wiki_calls if method == "search"} == set(
+        port.wikis()
+    )
+    assert "Common policy" in str(result)

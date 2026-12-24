@@ -30,7 +30,7 @@ import { RichInputField } from "@shared/molecules/RichInputField/RichInputField"
 import { InlineDrawer } from "@shared/molecules/InlineDrawer/InlineDrawer";
 import { useComposerCommands } from "./useComposerCommands";
 import { promptFixture, promptSummaryFixture } from "../PromptsPage/weaverPromptFixtures";
-import type { PromptSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type { MySpace, PromptSummary } from "../../../../slices/controlPlane/controlPlaneOpenApi";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -71,6 +71,8 @@ const PROMPT_TEXT: Record<string, string> = {
 const fetchPrompt = vi.fn();
 let listResult: { data?: typeof PROMPTS; currentData?: typeof PROMPTS } = { data: PROMPTS };
 let personalResult: typeof listResult = { data: [] };
+let scopeSpaces: MySpace[] = [];
+let ancestorPrompts: Record<string, PromptSummary[]> = {};
 let commandsFetching = false;
 let commandsFailed = false;
 let personalFetching = false;
@@ -125,18 +127,33 @@ const readPrompt = (args: { spaceId: string; promptId: string }, preferCache: bo
   };
 };
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useMySpacesQuery: () => ({ currentData: scopeSpaces }),
+  useListPromptCategoriesQuery: () => ({ currentData: { items: [] }, refetch: vi.fn() }),
   usePromptCatalogQuery: (args: { spaceId: string }, options: { skip: boolean }) => {
     listCommands(args, options);
-    const result = args.spaceId === "personal-1" ? personalResult : listResult;
+    const result = ancestorPrompts[args.spaceId]
+      ? { data: ancestorPrompts[args.spaceId] }
+      : args.spaceId === "personal-1"
+        ? personalResult
+        : listResult;
     const current = options.skip ? undefined : "currentData" in result ? result.currentData : result.data;
     return {
       data: result.data && { items: result.data, next_cursor: null },
-      currentData: current && { items: current, next_cursor: null },
+      currentData: current && {
+        items: current.map((prompt) => ({ ...prompt, space_id: args.spaceId })),
+        next_cursor: null,
+      },
       isFetching: !options.skip && (args.spaceId === "personal-1" ? personalFetching : commandsFetching),
       isError: !options.skip && (args.spaceId === "personal-1" ? personalFailed : commandsFailed),
       refetch: async () => {
         const answer = await refetchCommands(args.spaceId);
-        return { data: answer.data && { items: answer.data, next_cursor: null }, isError: !answer.data };
+        return {
+          data: answer.data && {
+            items: answer.data.map((prompt) => ({ ...prompt, space_id: args.spaceId })),
+            next_cursor: null,
+          },
+          isError: !answer.data,
+        };
       },
     };
   },
@@ -248,6 +265,8 @@ beforeEach(() => {
   skillCatalog = undefined;
   listResult = { data: PROMPTS };
   personalResult = { data: [] };
+  scopeSpaces = [];
+  ancestorPrompts = {};
   getMentions.mockReturnValue(undefined);
   commandsFetching = false;
   commandsFailed = false;
@@ -620,6 +639,8 @@ describe("with nothing to offer", () => {
 
     listResult = { data: [] };
     personalResult = { data: [] };
+    scopeSpaces = [];
+    ancestorPrompts = {};
     commandsFetching = false;
     act(() => root.render(<Host skillsEnabled personalTeamId="personal-1" />));
     expect(container.textContent).toContain("chatbot.commandMenu.none");
@@ -1828,19 +1849,20 @@ describe("personal and team prompt commands", () => {
       expect(onRunSkill).not.toHaveBeenCalled();
     },
   );
-  it("preserves team precedence for a typed command and uses a unique personal command", async () => {
+  it("requires a source for homonyms and resolves a unique personal command", async () => {
     fetchPrompt.mockImplementation(({ spaceId }: { spaceId: string }) => ({
       unwrap: async () => ({ text: spaceId === "personal-1" ? "Personal instructions" : "Team instructions" }),
     }));
     mountReact();
     type("/summary notes");
     await pressAsync("Enter");
-    expect(onRunCommand.mock.calls[0][0].command.prompt_id).toBe("p-summary");
+    expect(onRunCommand).not.toHaveBeenCalled();
+    expect(onResolveError).toHaveBeenLastCalledWith("ambiguous", "summary");
     personalResult = { data: [{ ...personalPrompt, logical_name: "private-summary" }] };
     act(() => root.render(<Host skillsEnabled personalTeamId="personal-1" />));
     type("/private-summary notes");
     await pressAsync("Enter");
-    expect(onRunCommand.mock.calls[1][0]).toMatchObject({
+    expect(onRunCommand.mock.calls[0][0]).toMatchObject({
       text: "Personal instructions\n\nnotes",
       command: expect.objectContaining({ prompt_id: "personal-summary" }),
     });
@@ -1888,6 +1910,8 @@ describe("personal and team prompt commands", () => {
     press("ArrowDown");
     press("Tab");
     personalResult = { data: [] };
+    scopeSpaces = [];
+    ancestorPrompts = {};
     act(() => root.render(<Host skillsEnabled personalTeamId="personal-1" />));
     await pressAsync("Enter");
     expect(renders[renders.length - 1]?.selectedPrompts).toEqual([]);
@@ -1915,11 +1939,8 @@ describe("personal and team prompt commands", () => {
     type("/");
     expect(labels()).toEqual(["/summary"]);
     expect(sections()).toEqual([["chatbot.commandMenu.sections.personal", ["/summary"]]]);
-    const calls = listCommands.mock.calls.slice(-2);
-    expect(calls).toEqual([
-      [{ spaceId: "personal-1" }, { skip: false }],
-      [{ spaceId: "personal-1" }, { skip: true }],
-    ]);
+    const queried = listCommands.mock.calls.slice(-4).filter(([, options]) => !options.skip);
+    expect(queried.map(([args]) => args)).toEqual([{ spaceId: "personal-1" }]);
   });
   it("skips the personal source while the personal space is unknown", () => {
     personalResult = { data: [personalPrompt] };
@@ -1972,10 +1993,10 @@ describe("personal and team prompt commands", () => {
     act(() => root.render(<Host skillsEnabled personalTeamId="personal-1" />));
     type("/summary notes");
     await pressAsync("Enter");
-    // The typed command takes the team's match, not the personal one already there.
+    // Both catalogs have now answered: require an explicit source for the homonym.
     expect(refetchCommands.mock.calls).toEqual([["team-1"]]);
-    expect(onResolveError).not.toHaveBeenCalled();
-    expect(onRunCommand.mock.calls[0][0].command.prompt_id).toBe("p-summary");
+    expect(onResolveError).toHaveBeenLastCalledWith("ambiguous", "summary");
+    expect(onRunCommand).not.toHaveBeenCalled();
   });
   it("allows an explicit personal selection while the team catalog is pending", async () => {
     fetchPrompt.mockImplementation(() => ({ unwrap: async () => ({ text: "Personal instructions" }) }));
@@ -2535,38 +2556,27 @@ describe("several prompt commands in one message", () => {
     expect(onRunCommand.mock.calls[0][0].command.prompts).toHaveLength(16);
   });
 
-  it("resolves hand-typed names one by one, the team's command before the personal one", async () => {
+  it("requires a source for each hand-typed homonym before any prompt read", async () => {
     mount([TONE, { ...TONE, prompt_id: "personal-summary", logical_name: "summary", display_name: "Mine" }]);
     cmAppend("/summary and /tone then /summary now");
-    expect(tokens()).toEqual([
-      ["summary", "team-1", 0],
-      ["tone", "personal-1", 13],
-      ["summary", "team-1", 24],
-    ]);
+    expect(tokens()).toEqual([["tone", "personal-1", 13]]);
     fetchPrompt.mockClear();
     await submit();
-
-    expect(fetchPrompt.mock.calls.map(([arg]) => arg)).toEqual([
-      { spaceId: "team-1", promptId: "p-summary" },
-      { spaceId: "personal-1", promptId: "p-tone" },
-    ]);
-    expect(
-      onRunCommand.mock.calls[0][0].command.prompts.map((entry: { prompt_id: string }) => entry.prompt_id),
-    ).toEqual(["p-summary", "p-tone", "p-summary"]);
+    expect(onResolveError).toHaveBeenLastCalledWith("ambiguous", "summary");
+    expect(fetchPrompt).not.toHaveBeenCalled();
+    expect(onRunCommand).not.toHaveBeenCalled();
   });
 
-  it("mixes a picked personal homonym with the same name typed by hand", async () => {
+  it("keeps a picked personal homonym but asks for the following typed source", async () => {
     mount([{ ...TONE, prompt_id: "personal-summary", logical_name: "summary", display_name: "Mine" }]);
     cmAppend("/summ");
     cmPress("ArrowDown");
     cmPress("Tab");
     cmAppend("then /summary now");
     await submit();
-
-    expect(
-      onRunCommand.mock.calls[0][0].command.prompts.map((entry: { prompt_id: string }) => entry.prompt_id),
-    ).toEqual(["personal-summary", "p-summary"]);
-    expect(onRunCommand.mock.calls[0][0].text).toBe("My own summary.\n\nthen\n\nSummarise the document.\n\nnow");
+    expect(onResolveError).toHaveBeenLastCalledWith("ambiguous", "summary");
+    expect(onRunCommand).not.toHaveBeenCalled();
+    expect(tokens()).toEqual([["summary", "personal-1", 0]]);
   });
 
   it("waits for the team's catalog for a typed name next to a picked personal prompt", async () => {
@@ -3301,4 +3311,68 @@ it.each(["clear", "fork"])("keeps dollar skill homonym %s invocable", (command) 
   act(() => renders[renders.length - 1].submit());
   expect(onChatAction).not.toHaveBeenCalled();
   expect(onRunSkill).toHaveBeenCalledWith(expect.objectContaining({ text: `$${command} ` }));
+});
+
+describe("readable ancestor prompt sources", () => {
+  function sharedScope() {
+    const base = {
+      organization_id: "org",
+      description: null,
+      personal_owner: null,
+      has_process: false,
+      roles: ["member"] as MySpace["roles"],
+    };
+    scopeSpaces = [
+      {
+        ...base,
+        id: "org",
+        name: "Organization",
+        kind: "organization",
+        parent_id: null,
+        path: ["org"],
+        selectable: false,
+      },
+      {
+        ...base,
+        id: "team-1",
+        name: "Team",
+        kind: "team",
+        parent_id: "org",
+        path: ["org", "team-1"],
+        selectable: true,
+      },
+    ];
+    ancestorPrompts.org = [
+      promptSummaryFixture({
+        prompt_id: "org-summary",
+        logical_name: "summary",
+        space_id: "org",
+        display_name: "Shared summary",
+      }),
+    ];
+  }
+  it("shows source headings and reads the selected organization prompt without changing the working space", async () => {
+    sharedScope();
+    fetchPrompt.mockImplementation(() => ({ unwrap: async () => ({ text: "Organization instructions" }) }));
+    act(() => root.render(<Host skillsEnabled />));
+    type("/summ");
+    expect(sections()).toEqual([
+      ["Team", ["/summary"]],
+      ["Organization", ["/summary"]],
+    ]);
+    press("ArrowDown");
+    press("Tab");
+    await pressAsync("Enter");
+    expect(fetchPrompt).toHaveBeenLastCalledWith({ spaceId: "org", promptId: "org-summary" }, false);
+    expect(onRunCommand).toHaveBeenCalledOnce();
+  });
+  it("does not silently prefer the local prompt over an inherited homonym", async () => {
+    sharedScope();
+    act(() => root.render(<Host skillsEnabled />));
+    type("/summary notes");
+    await pressAsync("Enter");
+    expect(onResolveError).toHaveBeenLastCalledWith("ambiguous", "summary");
+    expect(fetchPrompt).not.toHaveBeenCalled();
+    expect(onRunCommand).not.toHaveBeenCalled();
+  });
 });

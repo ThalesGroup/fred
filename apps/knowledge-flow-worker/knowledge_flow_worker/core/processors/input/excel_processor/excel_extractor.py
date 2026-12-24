@@ -599,7 +599,7 @@ class ExcelExtractor:
         for declared in self.wb_formulas[sheet_name].tables.values():
             min_col, min_row, max_col, max_row = range_boundaries(declared.ref)
             if min_col is None or min_row is None or max_col is None or max_row is None:
-                raise ValueError(f"Excel table {declared.name!r} must have a bounded cell range")
+                raise ValueError(f"Table {declared.name!r} must have a bounded cell range, got {declared.ref!r}")
             r0, c0 = min_row - 1, min_col - 1
             full_r1, c1 = min(max_row, grid.shape[0]) - 1, min(max_col, grid.shape[1]) - 1
             r1 = min(full_r1, max_row - 1 - (declared.totalsRowCount or 0))
