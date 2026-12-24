@@ -48,31 +48,25 @@ erDiagram
 "control_plane.application" }o--|| "control_plane.capability_offer" : "source_id, capability_id"
 "control_plane.application" }o--|| "control_plane.application_service" : "api_origin, organization_id"
 "control_plane.application" }o--|| "control_plane.application_service" : "ui_origin, organization_id"
-"control_plane.organization_capability" }o--|| "control_plane.space" : "organization_id"
-"control_plane.organization_capability" }o--|| "control_plane.capability_offer" : "source_id, capability_id"
 "control_plane.space_capability_policy" }o--|| "control_plane.space" : "space_id"
 "control_plane.space_capability_policy" }o--|| "control_plane.capability_source" : "source_id"
 "control_plane.space_capability_permission" }o--|| "control_plane.capability_offer" : "source_id, capability_id"
 "control_plane.space_capability_permission" }o--|| "control_plane.space_capability_policy" : "space_id, source_id"
 "control_plane.space_role_grant" }o--|| "control_plane.space" : "space_id"
-"control_plane.agent_template_policy" }o--|| "control_plane.space" : "organization_id"
 "control_plane.team_join_link" |o--|| "control_plane.space" : "space_id"
 "control_plane.space_context" |o--|| "control_plane.space" : "space_id"
 "control_plane.model_source_observation" |o--|| "control_plane.model_source" : "source_id"
 "control_plane.model_offer" }o--|| "control_plane.model_source" : "source_id"
 "control_plane.organization_model_policy" |o--|| "control_plane.space" : "organization_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, creation_assistant_source_id, creation_assistant_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, default_source_id, default_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, embedding_source_id, embedding_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, fallback_source_id, fallback_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, reranker_source_id, reranker_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, title_source_id, title_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, transcription_source_id, transcription_upstream_model_id"
-"control_plane.organization_model_policy" }o--|| "control_plane.organization_model_permission" : "organization_id, vision_source_id, vision_upstream_model_id"
 "control_plane.organization_model_policy" }o--|| "control_plane.organization_vector_reindex" : "organization_id, corpus_generation"
-"control_plane.organization_model_permission" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
-"control_plane.organization_model_permission" }o--|| "control_plane.organization_model_policy" : "organization_id"
-"control_plane.organization_model_permission" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, creation_assistant_source_id, creation_assistant_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, default_source_id, default_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, embedding_source_id, embedding_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, fallback_source_id, fallback_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, reranker_source_id, reranker_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, title_source_id, title_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, transcription_source_id, transcription_upstream_model_id, activation_enabled"
+"control_plane.organization_model_policy" }o--|| "control_plane.organization_resource_activation" : "organization_id, vision_source_id, vision_upstream_model_id, activation_enabled"
 "control_plane.organization_model_source" }o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_model_source" }o--|| "control_plane.model_source" : "source_id"
 "control_plane.organization_model_initialization" |o--|| "control_plane.space" : "organization_id"
@@ -86,9 +80,6 @@ erDiagram
 "control_plane.organization_model_metadata" }o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
 "control_plane.organization_model_metadata" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
-"control_plane.organization_model_scope" }o--|| "control_plane.space" : "team_id, organization_id"
-"control_plane.organization_model_scope" }o--|| "control_plane.model_offer" : "source_id, upstream_model_id"
-"control_plane.organization_model_scope" }o--|| "control_plane.organization_model_source" : "organization_id, source_id"
 "control_plane.organization_vector_reindex" }o--|| "control_plane.space" : "organization_id"
 "control_plane.session_metadata" }o--o| "control_plane.deletion" : "deletion_id"
 "control_plane.embedded_agent_conversation" |o--|| "control_plane.session_metadata" : "session_id"
@@ -177,6 +168,16 @@ erDiagram
 "control_plane.project_team_agent" }o--|| "control_plane.agent_instance" : "agent_instance_id, team_space_id"
 "control_plane.project_team_agent" }o--|| "control_plane.space" : "project_space_id, team_space_id"
 "control_plane.agent_action" }o--|| "control_plane.session_metadata" : "session_id, space_id"
+"control_plane.agent_template_offer" }o--|| "control_plane.runtime_catalog" : "runtime_id"
+"control_plane.organization_resource_activation" }o--|| "control_plane.space" : "organization_id"
+"control_plane.organization_resource_activation" }o--o| "control_plane.capability_offer" : "capability_source_id, capability_id"
+"control_plane.organization_resource_activation" }o--o| "control_plane.model_offer" : "model_source_id, upstream_model_id"
+"control_plane.organization_resource_activation" }o--|| "control_plane.organization_model_source" : "organization_id, model_source_id"
+"control_plane.organization_resource_activation" }o--o| "control_plane.agent_template_offer" : "template_runtime_id, template_source_agent_id"
+"control_plane.organization_resource_activation_team" }o--|| "control_plane.space" : "team_id, organization_id"
+"control_plane.organization_resource_activation_team" }o--|| "control_plane.organization_resource_activation" : "activation_id, organization_id"
+"control_plane.organization_capability_setting" }o--|| "control_plane.space" : "organization_id"
+"control_plane.organization_capability_setting" |o--|| "control_plane.organization_resource_activation" : "organization_id, source_id, capability_id"
 
 "control_plane.deletion" {
   uuid id
@@ -559,7 +560,6 @@ erDiagram
   text runtime_id FK
   text source_agent_id
   text capability_id FK
-  boolean default_selected
 }
 "control_plane.application_service" {
   text origin
@@ -580,14 +580,6 @@ erDiagram
   uuid organization_id FK
   text ui_origin FK
   text api_origin FK
-}
-"control_plane.organization_capability" {
-  uuid organization_id FK
-  text source_id FK
-  text capability_id FK
-  text enabled_by
-  timestamp_with_time_zone enabled_at
-  boolean auto_add
 }
 "control_plane.space_capability_policy" {
   uuid space_id FK
@@ -611,10 +603,6 @@ erDiagram
   text subject
   text role
   timestamp_with_time_zone granted_at
-}
-"control_plane.agent_template_policy" {
-  uuid organization_id FK
-  uuid template_id
 }
 "control_plane.team_join_link" {
   uuid space_id FK
@@ -678,12 +666,7 @@ erDiagram
   text transcription_upstream_model_id FK
   text reranker_source_id FK
   text reranker_upstream_model_id FK
-}
-"control_plane.organization_model_permission" {
-  uuid organization_id FK
-  text source_id FK
-  text upstream_model_id FK
-  boolean reasoning_enabled
+  boolean activation_enabled FK
 }
 "control_plane.organization_model_source" {
   uuid organization_id FK
@@ -724,15 +707,6 @@ erDiagram
   text upstream_model_id FK
   jsonb complements
   bigint revision
-}
-"control_plane.organization_model_scope" {
-  uuid organization_id FK
-  text source_id FK
-  text upstream_model_id FK
-  uuid team_id FK
-  boolean enabled
-  text updated_by
-  timestamp_with_time_zone updated_at
 }
 "control_plane.organization_vector_reindex" {
   uuid id
@@ -1414,4 +1388,38 @@ erDiagram
   timestamp_with_time_zone cleaned_at
   timestamp_with_time_zone replaced_at
   boolean current
+}
+"control_plane.agent_template_offer" {
+  boolean supports_capabilities
+  text__ default_capability_ids
+  text runtime_id FK
+  text source_agent_id
+  boolean advertised
+}
+"control_plane.organization_resource_activation" {
+  uuid id
+  uuid organization_id FK
+  boolean enabled
+  text team_scope
+  boolean personal_enabled
+  bigint revision
+  text updated_by
+  timestamp_with_time_zone updated_at
+  text capability_source_id FK
+  text capability_id FK
+  text model_source_id FK
+  text upstream_model_id FK
+  text template_runtime_id FK
+  text template_source_agent_id FK
+}
+"control_plane.organization_resource_activation_team" {
+  uuid activation_id FK
+  uuid organization_id FK
+  uuid team_id FK
+}
+"control_plane.organization_capability_setting" {
+  uuid organization_id FK
+  text source_id FK
+  text capability_id FK
+  boolean auto_add
 }

@@ -8,14 +8,13 @@ import Switch from "@shared/atoms/Switch/Switch";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
 import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
-import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { applicationLocaleText } from "@rework/features/applications/applicationI18n";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
+import { ResourceAvailability } from "../admin/FeaturesPage/ResourceAvailability";
 import {
   useMySpacesQuery,
   useOrganizationCapabilitiesQuery,
-  useSetOrganizationCapabilityDefaultMutation,
   useSpaceCapabilityPoliciesQuery,
   useReplaceSpaceCapabilityPolicyMutation,
 } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -52,10 +51,8 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
   );
   const query = organization ? organizationQuery : localQuery;
   const [replace] = useReplaceSpaceCapabilityPolicyMutation();
-  const [setOrganizationPermission] = useSetOrganizationCapabilityDefaultMutation();
   const [error, setError] = useState<string>();
   const [info, setInfo] = useState(false);
-  const [pending, setPending] = useState<OfferRow | null>(null);
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const writing = useRef(false);
   const busy = savingKey !== null || query.isFetching || query.isError || !access.allowed;
@@ -88,7 +85,7 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
           })),
       );
   const save = async (key: string, write: () => Promise<unknown>, failureKey = "failed") => {
-    if (busy || writing.current || (!organization && !local)) return;
+    if (busy || writing.current || !local) return;
     writing.current = true;
     setSavingKey(key);
     setError(undefined);
@@ -118,20 +115,12 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
         permitted_ids: permittedIds,
       },
     }).unwrap();
-  const toggle = (row: OfferRow, authorized: boolean) =>
-    save(rowKey(row), () => {
-      if (!row.policy) {
-        return setOrganizationPermission({
-          organizationId: spaceId,
-          sourceId: row.sourceId,
-          capabilityId: row.id,
-          setCapabilityPolicyRequest: { default_on: authorized },
-        }).unwrap();
-      }
-      const ids = row.policy.restricted
-        ? row.policy.permitted_ids
-        : row.policy.offers.filter((offer) => offer.permitted && offer.advertised).map((offer) => offer.capability_id);
-      return replacePolicy(row.policy, authorized ? [...ids, row.id] : ids.filter((id) => id !== row.id));
+  const toggle = (policy: SpaceCapabilityPolicy, id: string, authorized: boolean) =>
+    save(JSON.stringify([policy.source_id, id]), () => {
+      const ids = policy.restricted
+        ? policy.permitted_ids
+        : policy.offers.filter((offer) => offer.permitted && offer.advertised).map((offer) => offer.capability_id);
+      return replacePolicy(policy, authorized ? [...ids, id] : ids.filter((item) => item !== id));
     });
   const inherit = () =>
     save(
@@ -199,21 +188,29 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
               },
               {
                 label: t("rework.toolGovernance.allowed"),
-                size: "8rem",
-                cellRenderer: (row) => (
-                  <Switch
-                    size="small"
-                    checked={row.authorized}
-                    aria-label={t("rework.toolGovernance.allowLabel", { name: name(row) })}
-                    aria-disabled={busy || undefined}
-                    disabled={(busy && savingKey !== rowKey(row)) || (!row.available && !row.authorized)}
-                    onChange={(event) => {
-                      if (busy) return;
-                      if (organization && !event.target.checked) setPending(row);
-                      else void toggle(row, event.target.checked);
-                    }}
-                  />
-                ),
+                size: organization ? "15rem" : "8rem",
+                cellRenderer: (row) =>
+                  // The organization activates offers through the shared resource activation contract.
+                  !row.policy ? (
+                    <ResourceAvailability
+                      organizationId={spaceId}
+                      target={{ kind: "capability", source_id: row.sourceId, resource_id: row.id }}
+                      name={name(row)}
+                      canEnable={row.available}
+                    />
+                  ) : (
+                    <Switch
+                      size="small"
+                      checked={row.authorized}
+                      aria-label={t("rework.toolGovernance.allowLabel", { name: name(row) })}
+                      aria-disabled={busy || undefined}
+                      disabled={(busy && savingKey !== rowKey(row)) || (!row.available && !row.authorized)}
+                      onChange={(event) => {
+                        const policy = row.policy;
+                        if (!busy && policy) void toggle(policy, row.id, event.target.checked);
+                      }}
+                    />
+                  ),
               },
             ]}
           />
@@ -235,20 +232,6 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
           <p>{t("rework.toolGovernance.help.effects")}</p>
         </div>
       </Dialog>
-      <ConfirmationDialog
-        open={pending !== null}
-        title={t("rework.toolGovernance.disableTitle", { name: pending ? name(pending) : "" })}
-        message={t("rework.toolGovernance.disableMessage")}
-        confirmLabel={t("rework.admin.capabilities.defaultOffConfirm.confirm")}
-        cancelLabel={t("common.cancel")}
-        criticalAction
-        confirmDisabled={busy}
-        onCancel={() => setPending(null)}
-        onConfirm={() => {
-          if (pending) void toggle(pending, false);
-          setPending(null);
-        }}
-      />
     </div>
   );
 }

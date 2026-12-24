@@ -178,15 +178,14 @@ The existing Administration Console -> Features -> Agents tab reads this same
 catalog through `GET /control-plane/v1/organizations/{organization_id}/agents`.
 Admission, a direct role in that organization, active lifecycle and `can_manage` on an
 organization are required; neither organization attachment alone nor platform
-roles bypass this check. The page reads projected template identities and their organization defaults.
-Its existing switch writes `PUT /organizations/{organization_id}/agents/{agent_id}/default-on`.
-The default starts off and is stored in `agent_template_policy`. No enrollment or
-instance state is inferred. The write reuses platform/organization locks after discovery; no
-runtime call holds a SQL transaction. Templates declaring tool dependencies cannot
-be enabled by this initial integration. The supplied local configuration disables the
-external fred-agents source; with no enabled external source the embedded catalog
-requires no fred-agents process. An explicitly enabled source still fails the
-whole discovery if unavailable.
+roles bypass this check. The page reads projected template identities and uses the
+shared `GET/PUT /organizations/{organization_id}/resource-activation` contract.
+Activation starts off. All/selected teams and explicit personal-space access follow
+[common resource governance](../../docs/architecture/A13-models.md#common-activation-and-audiences).
+Fixed templates require their tools to cover the selected audience. No enrollment
+or instance state is inferred; discovery runs outside authorization transactions.
+With no enabled external source, the embedded catalog requires no fred-agents
+process. The UI can retain healthy sources when another source is unavailable.
 
 This operator command uses a 10-second timeout per source and exits with an error
 if any source fails, without printing a partial catalog. It does not start the API,
@@ -195,8 +194,8 @@ poll runtimes. This command does not enroll or execute agents.
 
 ### Required native capabilities (reception pending)
 
-An organization Owner can set `auto_add` through the existing capability
-`default-on` mutation. The flag belongs to `organization_capability`: revocation
+An organization Owner can set `auto_add` through the capability
+`auto-add` mutation. The flag belongs to `organization_capability_setting`: revocation
 removes it, and reauthorization starts with automatic activation off. Only native
 offers whose owner advertises `supports_default_activation` are eligible. Managed
 MCP remains manually selected; fixed templates retain their included capabilities.
@@ -405,12 +404,11 @@ enrichment only where the provider is silent; explicit unknown and reset are
 supported. Complements are organization-owned, revision-checked, survive refresh,
 and never restore an upstream-withdrawn offer or change its wire protocol.
 
-**Teams and users** restores the per-model access matrix: one position per team
-and a single position for all personal spaces, including future personal spaces.
-Disabled, inherited and enabled positions belong to the organization Owner and
-reuse its policy revision. They never grant a model outside organization permission;
-team/project owners can further restrict it. The shared runtime projection applies
-these positions to model configuration, preparation and new turn admissions.
+**Availability** uses the same activation editor as agent templates, capabilities,
+MCP, applications and KB types. The organization Owner chooses all or selected
+teams, with a separate personal-space option off by default. Local restrictions
+still apply to preparation and new admissions. See the
+[shared rule](../../docs/architecture/A13-models.md#common-activation-and-audiences).
 Document embedding remains a single organization-wide choice.
 
 ### Chat dictation
@@ -667,11 +665,11 @@ publication of both successes and failures. Configuration equality and latest-to
 checks still fence M1 publication; an unauthorized or cancelled attempt leaves its
 token harmlessly supersedable by a later explicit refresh.
 
-Tables `organization_model_policy` and `organization_model_permission` hold the policy. Composite offer foreign keys retain diagnostic
-references; deferred membership foreign keys ensure atomic default/fallback
-consistency. A trigger restricts the policy owner to an organization. Policy and
-permissions cascade only on physical organization purge, not retirement or a user's
-departure. Model policies remain organization scoped.
+`organization_model_policy` holds model choices; `organization_resource_activation`
+owns authorization. Deferred composite foreign keys require every selected model
+to have an enabled activation in that organization, including during an atomic
+replacement. A trigger restricts the policy owner to an organization. Physical
+organization purge removes these records; retirement and a user's departure do not.
 
 Initialize the complete schema before deploying this binary; startup checks
 its fingerprint. Instance settings and resolver data are described below.

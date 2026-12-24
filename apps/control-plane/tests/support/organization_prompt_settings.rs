@@ -43,7 +43,7 @@ async fn organization_prompt_settings_permissions_isolation_and_atomic_writes() 
     .await
     .unwrap();
     sqlx::query("insert into organization_model_policy(organization_id,revision,created_by,updated_by) values($1,1,'owner','owner')").bind(org).execute(&pool).await.unwrap();
-    sqlx::query("insert into organization_model_permission(organization_id,source_id,upstream_model_id,reasoning_enabled) values($1,'fixture','chat',true)").bind(org).execute(&pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,updated_by,organization_id,model_source_id,upstream_model_id) values(gen_random_uuid(),true,'all',true,'fixture',$1,'fixture','chat')").bind(org).execute(&pool).await.unwrap();
     let identity = super::support::IdentityServer::start().await;
     let app = routes(AppState {
         pool: pool.clone(),

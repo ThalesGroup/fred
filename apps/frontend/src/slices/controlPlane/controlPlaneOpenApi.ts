@@ -774,16 +774,6 @@ const injectedRtkApi = api.injectEndpoints({
     organizationAgents: build.query<OrganizationAgentsApiResponse, OrganizationAgentsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/organizations/${queryArg.organizationId}/agents` }),
     }),
-    setOrganizationAgentDefault: build.mutation<
-      SetOrganizationAgentDefaultApiResponse,
-      SetOrganizationAgentDefaultApiArg
-    >({
-      query: (queryArg) => ({
-        url: `/control-plane/v1/organizations/${queryArg.organizationId}/agents/${queryArg.agentId}/default-on`,
-        method: "PUT",
-        body: queryArg.setDefaultOnRequest,
-      }),
-    }),
     organizationApplications: build.query<OrganizationApplicationsApiResponse, OrganizationApplicationsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/organizations/${queryArg.organizationId}/applications` }),
     }),
@@ -813,14 +803,14 @@ const injectedRtkApi = api.injectEndpoints({
         method: "POST",
       }),
     }),
-    setOrganizationCapabilityDefault: build.mutation<
-      SetOrganizationCapabilityDefaultApiResponse,
-      SetOrganizationCapabilityDefaultApiArg
+    setOrganizationCapabilityAutoAdd: build.mutation<
+      SetOrganizationCapabilityAutoAddApiResponse,
+      SetOrganizationCapabilityAutoAddApiArg
     >({
       query: (queryArg) => ({
-        url: `/control-plane/v1/organizations/${queryArg.organizationId}/capabilities/${queryArg.sourceId}/${queryArg.capabilityId}/default-on`,
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/capabilities/${queryArg.sourceId}/${queryArg.capabilityId}/auto-add`,
         method: "PUT",
-        body: queryArg.setCapabilityPolicyRequest,
+        body: queryArg.setCapabilityAutoAdd,
       }),
     }),
     organizationCapabilityRevokeImpact: build.query<
@@ -1110,23 +1100,6 @@ const injectedRtkApi = api.injectEndpoints({
         method: "DELETE",
       }),
     }),
-    modelAccessMatrix: build.query<ModelAccessMatrixApiResponse, ModelAccessMatrixApiArg>({
-      query: (queryArg) => ({
-        url: `/control-plane/v1/organizations/${queryArg.organizationId}/model-sources/${queryArg.sourceId}/access`,
-        params: {
-          upstream_model_id: queryArg.upstreamModelId,
-          after: queryArg.after,
-          name: queryArg.name,
-        },
-      }),
-    }),
-    setModelAccess: build.mutation<SetModelAccessApiResponse, SetModelAccessApiArg>({
-      query: (queryArg) => ({
-        url: `/control-plane/v1/organizations/${queryArg.organizationId}/model-sources/${queryArg.sourceId}/access`,
-        method: "PUT",
-        body: queryArg.setModelAccess,
-      }),
-    }),
     replaceModelComplements: build.mutation<ReplaceModelComplementsApiResponse, ReplaceModelComplementsApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/organizations/${queryArg.organizationId}/model-sources/${queryArg.sourceId}/metadata`,
@@ -1142,6 +1115,40 @@ const injectedRtkApi = api.injectEndpoints({
     }),
     organizationModels: build.query<OrganizationModelsApiResponse, OrganizationModelsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/organizations/${queryArg.organizationId}/models` }),
+    }),
+    readResourceActivation: build.query<ReadResourceActivationApiResponse, ReadResourceActivationApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/resource-activation`,
+        params: {
+          kind: queryArg.kind,
+          source_id: queryArg.sourceId,
+          resource_id: queryArg.resourceId,
+        },
+      }),
+    }),
+    replaceResourceActivation: build.mutation<ReplaceResourceActivationApiResponse, ReplaceResourceActivationApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/resource-activation`,
+        method: "PUT",
+        body: queryArg.replaceResourceActivation,
+      }),
+    }),
+    listActivationTeams: build.query<ListActivationTeamsApiResponse, ListActivationTeamsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/resource-activation/teams`,
+        params: {
+          after: queryArg.after,
+          name: queryArg.name,
+        },
+      }),
+    }),
+    listResourceActivations: build.query<ListResourceActivationsApiResponse, ListResourceActivationsApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/organizations/${queryArg.organizationId}/resource-activations`,
+        params: {
+          after: queryArg.after,
+        },
+      }),
     }),
     organizationResources: build.query<OrganizationResourcesApiResponse, OrganizationResourcesApiArg>({
       query: (queryArg) => ({
@@ -3208,12 +3215,6 @@ export type OrganizationAgentsApiResponse = /** status 200 undefined */ AgentEna
 export type OrganizationAgentsApiArg = {
   organizationId: string;
 };
-export type SetOrganizationAgentDefaultApiResponse = /** status 200 undefined */ AgentDefaultOnResult;
-export type SetOrganizationAgentDefaultApiArg = {
-  organizationId: string;
-  agentId: string;
-  setDefaultOnRequest: SetDefaultOnRequest;
-};
 export type OrganizationApplicationsApiResponse = /** status 200 undefined */ Application[];
 export type OrganizationApplicationsApiArg = {
   organizationId: string;
@@ -3238,12 +3239,12 @@ export type RefreshOrganizationCapabilitiesApiArg = {
   organizationId: string;
   sourceId: string;
 };
-export type SetOrganizationCapabilityDefaultApiResponse = unknown;
-export type SetOrganizationCapabilityDefaultApiArg = {
+export type SetOrganizationCapabilityAutoAddApiResponse = unknown;
+export type SetOrganizationCapabilityAutoAddApiArg = {
   organizationId: string;
   sourceId: string;
   capabilityId: string;
-  setCapabilityPolicyRequest: SetCapabilityPolicyRequest;
+  setCapabilityAutoAdd: SetCapabilityAutoAdd;
 };
 export type OrganizationCapabilityRevokeImpactApiResponse =
   /** status 200 Instances usable now that disabling this offer would stop */ AffectedAgentInstance[];
@@ -3464,20 +3465,6 @@ export type DeleteModelCatalogApiArg = {
   organizationId: string;
   sourceId: string;
 };
-export type ModelAccessMatrixApiResponse = /** status 200 undefined */ ModelAccessMatrix;
-export type ModelAccessMatrixApiArg = {
-  organizationId: string;
-  sourceId: string;
-  upstreamModelId: string;
-  after?: string;
-  name?: string;
-};
-export type SetModelAccessApiResponse = unknown;
-export type SetModelAccessApiArg = {
-  organizationId: string;
-  sourceId: string;
-  setModelAccess: SetModelAccess;
-};
 export type ReplaceModelComplementsApiResponse = /** status 200 undefined */ ModelMetadata;
 export type ReplaceModelComplementsApiArg = {
   organizationId: string;
@@ -3492,6 +3479,29 @@ export type RefreshModelSourceApiArg = {
 export type OrganizationModelsApiResponse = /** status 200 undefined */ OrganizationModelInventory;
 export type OrganizationModelsApiArg = {
   organizationId: string;
+};
+export type ReadResourceActivationApiResponse = /** status 200 undefined */ ResourceActivation;
+export type ReadResourceActivationApiArg = {
+  organizationId: string;
+  kind: ResourceKind;
+  sourceId: string;
+  resourceId: string;
+};
+export type ReplaceResourceActivationApiResponse = /** status 200 undefined */ ResourceActivation;
+export type ReplaceResourceActivationApiArg = {
+  organizationId: string;
+  replaceResourceActivation: ReplaceResourceActivation;
+};
+export type ListActivationTeamsApiResponse = /** status 200 undefined */ ActivationTeams;
+export type ListActivationTeamsApiArg = {
+  organizationId: string;
+  after?: string;
+  name?: string;
+};
+export type ListResourceActivationsApiResponse = /** status 200 undefined */ ResourceActivations;
+export type ListResourceActivationsApiArg = {
+  organizationId: string;
+  after?: string;
 };
 export type OrganizationResourcesApiResponse = /** status 200 undefined */ ResourceDirectoryPage;
 export type OrganizationResourcesApiArg = {
@@ -6334,13 +6344,6 @@ export type AgentEnablement = {
   team_scope: AgentScopePolicy;
   version: string;
 };
-export type AgentDefaultOnResult = {
-  capability_id: string;
-  default_on: boolean;
-};
-export type SetDefaultOnRequest = {
-  default_on: boolean;
-};
 export type ApplicationMetadata = {
   description: string;
   description_by_lang?: {
@@ -6373,7 +6376,6 @@ export type CreateApplication = ApplicationMetadata & {
 };
 export type UpdateApplication = ApplicationMetadata & {
   api_base_url?: string | null;
-  enabled: boolean;
   entry_permission: SpacePermission;
   expected_revision: number;
   ui_base_url: string;
@@ -6475,10 +6477,8 @@ export type CapabilityInventory = {
   /** Links from the last successful snapshot, all scoped to this runtime. */
   template_capabilities: PodTemplateCapability[];
 };
-export type SetCapabilityPolicyRequest = {
-  /** Omitted preserves the decision; revocation resets it to false. */
-  auto_add?: boolean | null;
-  default_on: boolean;
+export type SetCapabilityAutoAdd = {
+  auto_add: boolean;
 };
 export type TraceContentAccess = "masked" | "shared" | "local";
 export type TraceAvailability = "metadata_only" | "captured" | "partial" | "history_only";
@@ -6826,9 +6826,10 @@ export type OrganizationModelPolicy = {
   embedding_locked: boolean;
   fallback?: ModelOfferKey | null;
   organization_id: string;
+  /** Enabled offers derived from organization resource activations. */
   permitted: ModelOfferKey[];
   reranker?: ModelOfferKey | null;
-  /** Zero means no saved policy: no permissions or implicit selections. */
+  /** Zero means no saved selection policy. Activations remain independent. */
   revision: number;
   title?: ModelOfferKey | null;
   transcription?: ModelOfferKey | null;
@@ -6842,7 +6843,6 @@ export type ReplaceModelPolicy = {
   embedding: ModelOfferKey | null;
   expected_revision: number;
   fallback: ModelOfferKey | null;
-  permitted: ModelOfferKey[];
   reranker: ModelOfferKey | null;
   title: ModelOfferKey | null;
   transcription?: ModelOfferKey | null;
@@ -6915,31 +6915,6 @@ export type UpdateModelCatalogWrite = {
     account/namespace; another account must be registered as another catalogue. */
   token?: string | null;
   wire?: ModelWire | null;
-};
-export type ModelScopeChoice = "disabled" | "default" | "enabled";
-export type ModelTeamAccess = {
-  choice: ModelScopeChoice;
-  /** Organization permission and the team's own restriction, not provider readiness. */
-  effective: boolean;
-  locally_disabled: boolean;
-  name: string;
-  team_id: string;
-};
-export type ModelAccessMatrix = {
-  next_cursor?: string | null;
-  organization_permitted: boolean;
-  personal: ModelScopeChoice;
-  personal_effective: boolean;
-  /** Shared organization policy revision; all administrative writes serialize there. */
-  revision: number;
-  teams: ModelTeamAccess[];
-};
-export type SetModelAccess = {
-  choice: ModelScopeChoice;
-  expected_revision: number;
-  /** Null explicitly addresses all personal spaces; no individual-user overrides. */
-  team_id: string | null;
-  upstream_model_id: string;
 };
 export type ChatProvenance = "source_guarantee" | "api_metadata";
 export type ModelLicense = {
@@ -7046,6 +7021,42 @@ export type OrganizationModelInventory = {
   policy: OrganizationModelPolicy;
   /** Assigned source observations. Presence/chat/discovery are independent of permission. */
   sources: ModelInventory[];
+};
+export type ResourceKind = "capability" | "model" | "agent";
+export type ResourceTarget = {
+  kind: ResourceKind;
+  resource_id: string;
+  source_id: string;
+};
+export type TeamScope = "all" | "selected";
+export type ResourceActivation = {
+  enabled: boolean;
+  personal_enabled: boolean;
+  personal_supported: boolean;
+  revision: number;
+  target: ResourceTarget;
+  team_ids: string[];
+  team_scope: TeamScope;
+};
+export type ReplaceResourceActivation = {
+  enabled: boolean;
+  expected_revision: number;
+  personal_enabled: boolean;
+  target: ResourceTarget;
+  team_ids: string[];
+  team_scope: TeamScope;
+};
+export type ActivationTeam = {
+  id: string;
+  name: string;
+};
+export type ActivationTeams = {
+  next_cursor?: string | null;
+  teams: ActivationTeam[];
+};
+export type ResourceActivations = {
+  items: ResourceActivation[];
+  next_cursor?: string | null;
 };
 export type DiscoverableResourceKind = "prompt" | "skill" | "agent";
 export type DiscoverableResource = {
@@ -9557,7 +9568,6 @@ export const {
   useLazyMySpacesQuery,
   useOrganizationAgentsQuery,
   useLazyOrganizationAgentsQuery,
-  useSetOrganizationAgentDefaultMutation,
   useOrganizationApplicationsQuery,
   useLazyOrganizationApplicationsQuery,
   useCreateApplicationMutation,
@@ -9565,7 +9575,7 @@ export const {
   useOrganizationCapabilitiesQuery,
   useLazyOrganizationCapabilitiesQuery,
   useRefreshOrganizationCapabilitiesMutation,
-  useSetOrganizationCapabilityDefaultMutation,
+  useSetOrganizationCapabilityAutoAddMutation,
   useOrganizationCapabilityRevokeImpactQuery,
   useLazyOrganizationCapabilityRevokeImpactQuery,
   useListConversationTracesQuery,
@@ -9621,13 +9631,17 @@ export const {
   useCreateModelCatalogMutation,
   useUpdateModelCatalogMutation,
   useDeleteModelCatalogMutation,
-  useModelAccessMatrixQuery,
-  useLazyModelAccessMatrixQuery,
-  useSetModelAccessMutation,
   useReplaceModelComplementsMutation,
   useRefreshModelSourceMutation,
   useOrganizationModelsQuery,
   useLazyOrganizationModelsQuery,
+  useReadResourceActivationQuery,
+  useLazyReadResourceActivationQuery,
+  useReplaceResourceActivationMutation,
+  useListActivationTeamsQuery,
+  useLazyListActivationTeamsQuery,
+  useListResourceActivationsQuery,
+  useLazyListResourceActivationsQuery,
   useOrganizationResourcesQuery,
   useLazyOrganizationResourcesQuery,
   useOrganizationSupervisionQuery,

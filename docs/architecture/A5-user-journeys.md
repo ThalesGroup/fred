@@ -97,17 +97,10 @@ a loading or unavailable admission response is not treated as permission.
 The platform admin has governance authority, not implicit content access. The
 current frontend directs platform admins to Organizations, including accounts
 that also carry business roles. An organization owner also has the
-existing Features entry, governed by that organization role: its Agents tab reads
-Rust template discovery and organization defaults without global legacy catalog
-calls. Its existing default switch and withdrawal confirmation write only the
-organization's SQL default; team/personal exception editing and managed
-instances are not connected by this operation. Its Capabilities tab
-([`OrganizationCapabilities.tsx`](../../apps/frontend/src/rework/components/pages/admin/FeaturesPage/OrganizationCapabilities.tsx))
-reads the stored per-pod inventory (`organization_capabilities`), refreshes it
-once on opening for an enabled pod never observed, and on request
-(`refresh_organization_capabilities`). Each offer's existing default switch and
-withdrawal confirmation write only the organization's SQL enablement
-(`set_organization_capability_default`); team management stays disabled. Other business destinations
+existing Features entry, governed by that organization role. Its resource catalogs
+use the shared [activation contract](A13-models.md#common-activation-and-audiences);
+catalog discovery itself grants no permission. That contract's component checks
+are separate from this browser journey's reception. Other business destinations
 retain their existing area boundary. The browser journey above therefore uses a
 separate business account after provisioning. This is the current navigation,
 not a claim that the platform-admin role authorizes document access.

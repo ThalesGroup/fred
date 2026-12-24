@@ -921,10 +921,11 @@ async fn marketplace_native_ralph_uses_local_owner_and_independent_installation(
         fred_rust_agent::DEFINITION.provider,
         fred_rust_agent::AGENT_ID,
     );
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        template,
+        fred_rust_agent::DEFINITION.provider,
+        fred_rust_agent::AGENT_ID,
         true,
     )
     .await
@@ -1105,10 +1106,11 @@ async fn marketplace_native_ralph_uses_local_owner_and_independent_installation(
         .0,
         403
     );
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        template,
+        fred_rust_agent::DEFINITION.provider,
+        fred_rust_agent::AGENT_ID,
         false,
     )
     .await
@@ -1126,10 +1128,11 @@ async fn marketplace_native_ralph_uses_local_owner_and_independent_installation(
         .0,
         404
     );
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        template,
+        fred_rust_agent::DEFINITION.provider,
+        fred_rust_agent::AGENT_ID,
         true,
     )
     .await

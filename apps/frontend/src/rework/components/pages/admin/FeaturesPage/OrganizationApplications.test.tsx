@@ -1,3 +1,15 @@
+vi.mock("./ResourceAvailability", () => ({
+  ResourceAvailability: (props: {
+    target: { kind: string; source_id: string; resource_id: string };
+    organizationId: string;
+    canEnable?: boolean;
+    canDisable?: boolean;
+  }) => (
+    <button data-availability={JSON.stringify(props)} disabled={props.canEnable === false}>
+      availability
+    </button>
+  ),
+}));
 // @vitest-environment happy-dom
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
@@ -137,7 +149,6 @@ it("edits settings without changing authorization, preserving translations and r
     applicationId: "uuid",
     updateApplication: expect.objectContaining({
       expected_revision: 7,
-      enabled: false,
       ui_base_url: "http://new-ui/apps/evaluation/",
       entry_permission: "run_evaluations",
       display_name_by_lang: { fr: "Évaluer", de: "Bewertung" },
@@ -155,39 +166,6 @@ it("keeps a stale edit open and requires reloading its revision", async () => {
   expect(button("common.save").disabled).toBe(true);
 });
 
-it("authorizes directly from the list without opening settings or changing metadata", async () => {
-  h.apps = [application];
-  render();
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('[aria-label="rework.applications.authorizeNamed"]')!.click(),
-  );
-  expect(document.querySelector('[role="dialog"]')).toBeNull();
-  expect(h.update).toHaveBeenCalledWith({
-    organizationId: "org",
-    applicationId: "uuid",
-    updateApplication: expect.objectContaining({
-      enabled: true,
-      expected_revision: 7,
-      icon: "widgets",
-      ui_base_url: application.ui_base_url,
-      entry_permission: "run_evaluations",
-      display_name_by_lang: { fr: "Évaluation", de: "Bewertung" },
-    }),
-  });
-  expect(h.update.mock.calls[0][0].updateApplication).not.toHaveProperty("logical_name");
-});
-it("keeps the server authorization state when a concurrent update fails", async () => {
-  h.apps = [{ ...application, enabled: true }];
-  h.conflict = true;
-  render();
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('[aria-label="rework.applications.authorizeNamed"]')!.click(),
-  );
-  expect(document.querySelector<HTMLInputElement>('[aria-label="rework.applications.authorizeNamed"]')!.checked).toBe(
-    true,
-  );
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain("rework.applications.authorizationConflict");
-});
 it("returns to the missing required field's section instead of silently disabling Save", async () => {
   render();
   act(() => button("rework.applications.create").click());
@@ -218,15 +196,6 @@ it("offers supported icons visually and saves the selected icon", async () => {
   await act(async () => button("common.save").click());
   expect(h.update.mock.calls[0][0].updateApplication.icon).toBe("fact_check");
 });
-it("preserves an absent API when authorizing a UI-only application", async () => {
-  h.apps = [{ ...application, api_base_url: null }];
-  render();
-  await act(async () =>
-    document.querySelector<HTMLInputElement>('[aria-label="rework.applications.authorizeNamed"]')!.click(),
-  );
-  expect(h.update.mock.calls[0][0].updateApplication.api_base_url).toBeNull();
-});
-
 it("saves an application from Enter in a text field without duplicate submissions", async () => {
   h.apps = [application];
   render();
@@ -240,5 +209,15 @@ it("saves an application from Enter in a text field without duplicate submission
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   });
   expect(h.update).toHaveBeenCalledTimes(1);
-  expect(h.update.mock.calls[0][0].updateApplication.enabled).toBe(false);
+  expect(h.update.mock.calls[0][0].updateApplication).not.toHaveProperty("enabled");
+});
+
+it("uses common availability with the registered offer identity", () => {
+  h.apps = [application];
+  render();
+  expect(JSON.parse(host.querySelector("[data-availability]")!.getAttribute("data-availability")!)).toMatchObject({
+    organizationId: "org",
+    target: { kind: "capability", source_id: "$applications", resource_id: "application:uuid" },
+  });
+  expect(h.update).not.toHaveBeenCalled();
 });

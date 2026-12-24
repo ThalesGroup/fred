@@ -55,12 +55,15 @@ impl Fixture {
         let catalog = tokio::spawn(async move { axum::serve(listener, catalog).await.unwrap() });
         let template =
             control_plane::agents::template_id(team.organization, "fixture", "fork-agent");
-        sqlx::query("insert into agent_template_policy(organization_id,template_id) values($1,$2)")
-            .bind(team.organization)
-            .bind(template)
-            .execute(&e.pool)
-            .await
-            .unwrap();
+        super::agent_enablement::activate_template(
+            &mut e.pool.acquire().await.unwrap(),
+            team.organization,
+            "fixture",
+            "fork-agent",
+            true,
+        )
+        .await
+        .unwrap();
         let agent = Uuid::new_v4();
         sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,'fixture','fork-agent','Agent','{}','alice','fork-agent')")
             .bind(agent).bind(team.id).bind(template).execute(&e.pool).await.unwrap();

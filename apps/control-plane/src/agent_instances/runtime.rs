@@ -251,13 +251,13 @@ pub(crate) async fn callable_profiles(
 ) -> AppResult<Vec<AgentProfile>> {
     let readable = authorization::readable_path(&mut *conn, subject, &space.path, None).await?;
     let mut rows: Vec<AgentProfileRow> = sqlx::query_as(
-        "select a.agent_instance_id, a.display_name, a.description,
+        concat!("select a.agent_instance_id, a.display_name, a.description,
             coalesce(a.tuning ->> 'role', a.display_name) as role,
             a.source_runtime_id as runtime_id, s.id as space_id, s.name as space_name,
             s.kind as space_kind, a.tuning -> 'selected_capability_ids' as selected
          from agent_instance a join space s on s.id = a.space_id
-         join agent_template_policy policy
-            on policy.template_id = a.template_id and policy.organization_id = $2
+         join organization_resource_activation policy
+            on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $2 and ", crate::activation_audience_sql!("$5"), "
          where a.space_id = any($1) and s.deletion_id is null
             and ($3::uuid[] is null or a.agent_instance_id = any($3))
             and a.enabled and a.platform_role is null
@@ -265,7 +265,7 @@ pub(crate) async fn callable_profiles(
             and (a.space_id = $5 or a.space_id = $2 or not $6 or exists(select 1 from project_team_agent l
                 where l.project_space_id = $5 and l.agent_instance_id = a.agent_instance_id))
          order by array_position($1, s.id) desc, a.display_name, a.agent_instance_id
-         limit $4",
+         limit $4"),
     )
     .bind(&readable)
     .bind(space.organization)

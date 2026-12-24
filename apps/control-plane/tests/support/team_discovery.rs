@@ -36,9 +36,7 @@ async fn unchanged_agent_discovery_setting_keeps_the_explicit_failed_preparation
     .await;
     let file = Uuid::new_v4();
     let failed = Uuid::new_v4();
-    authorization::set_agent_default_on(&mut e.pool.acquire().await.unwrap(), org.id, agent, true)
-        .await
-        .unwrap();
+    activate_stored_agent(&e, org.id, agent).await;
     // Seed the already accepted original and failed durable job; this HTTP test
     // needs no object store, worker, or external capability validation call.
     sqlx::query("insert into document_storage(namespace,endpoint,bucket,prefix) values($1,'http://unused','fixture','fixture') on conflict(singleton) do nothing")
@@ -230,9 +228,7 @@ async fn resource_discovery_discloses_only_opted_in_metadata_with_current_space_
             .unwrap()
             .can_read
     );
-    authorization::set_agent_default_on(&mut e.pool.acquire().await.unwrap(), org.id, agent, true)
-        .await
-        .unwrap();
+    activate_stored_agent(&e, org.id, agent).await;
     assert!(
         team_discovery::resources(&e.pool, "bob", org.id, &query)
             .await
@@ -1263,4 +1259,23 @@ async fn team_owner_creates_a_configured_project_with_its_initial_members() {
     );
     // Sibling names stay unique.
     assert_eq!(create("alice", body("Tender", both)).await.0, 409);
+}
+
+async fn activate_stored_agent(e: &Env, org: Uuid, id: Uuid) {
+    let (runtime, key): (String, String) = sqlx::query_as(
+        "select source_runtime_id,source_agent_id from agent_instance where agent_instance_id=$1",
+    )
+    .bind(id)
+    .fetch_one(&e.pool)
+    .await
+    .unwrap();
+    super::agent_enablement::activate_template(
+        &mut e.pool.acquire().await.unwrap(),
+        org,
+        &runtime,
+        &key,
+        true,
+    )
+    .await
+    .unwrap();
 }

@@ -30,6 +30,7 @@ pub mod agents;
 pub mod analytics;
 pub mod api;
 pub mod applications;
+pub mod resource_activation;
 #[cfg(test)]
 #[path = "../tests/support/database.rs"]
 mod test_database;

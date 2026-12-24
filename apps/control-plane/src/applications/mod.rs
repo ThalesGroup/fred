@@ -71,7 +71,7 @@ struct StoredApplication {
     metadata: Json<ApplicationMetadata>,
 }
 
-const SELECT: &str = "select a.id,a.organization_id,a.logical_name,a.ui_base_url,a.api_base_url,a.entry_permission,a.revision,exists(select 1 from organization_capability c where c.organization_id=a.organization_id and c.source_id=a.source_id and c.capability_id=a.capability_id) as enabled,a.metadata from application a";
+const SELECT: &str = "select a.id,a.organization_id,a.logical_name,a.ui_base_url,a.api_base_url,a.entry_permission,a.revision,exists(select 1 from organization_resource_activation c where c.organization_id=a.organization_id and c.capability_source_id=a.source_id and c.capability_id=a.capability_id and c.enabled) as enabled,a.metadata from application a";
 
 impl TryFrom<StoredApplication> for Application {
     type Error = AppError;

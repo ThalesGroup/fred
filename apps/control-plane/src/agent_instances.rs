@@ -480,15 +480,15 @@ pub(super) async fn list_by_space<'e>(
     after: Option<&str>,
 ) -> sqlx::Result<Vec<AgentInstance>> {
     sqlx::query_as(
-        "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
+        concat!("select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
             a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
             a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at,
             a.usage_validated_by, a.usage_validated_at
         from agent_instance a cross join agent_readiness(a.agent_instance_id, a.configuration_revision) r
-        join agent_template_policy policy
-            on policy.template_id = a.template_id and policy.organization_id = $2
+        join organization_resource_activation policy
+            on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $2 and ", crate::activation_audience_sql!("$1"), "
         where a.space_id = $1 and a.platform_role is null and a.logical_name > coalesce($3, '')
-        order by a.logical_name limit $4",
+        order by a.logical_name limit $4"),
     )
     .bind(space.id)
     .bind(space.organization)
@@ -508,18 +508,18 @@ pub(super) async fn list_inherited<'e>(
     candidates: bool,
 ) -> sqlx::Result<Vec<AgentInstance>> {
     sqlx::query_as(
-        "select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
+        concat!("select a.agent_instance_id, a.space_id, a.template_id, a.source_runtime_id, a.source_agent_id,
             a.logical_name, a.display_name, a.description, a.discoverable, a.enabled, a.created_by, a.updated_by,
             a.tuning, a.configuration_revision, r.preparation_state, r.preparation_error, a.created_at, a.updated_at,
             a.usage_validated_by, a.usage_validated_at
         from agent_instance a cross join agent_readiness(a.agent_instance_id, a.configuration_revision) r
-        join agent_template_policy policy
-            on policy.template_id = a.template_id and policy.organization_id = $2
+        join organization_resource_activation policy
+            on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $2 and ", crate::activation_audience_sql!("$3"), "
         where a.space_id = any($1) and a.enabled and a.platform_role is null
             and (not $4 or (a.space_id = $2 and $5)
                 or (a.space_id = $7 and $5 = exists(select 1 from project_team_agent l
                     where l.project_space_id = $3 and l.agent_instance_id = a.agent_instance_id)))
-        order by array_position($1, a.space_id) desc, a.logical_name limit $6",
+        order by array_position($1, a.space_id) desc, a.logical_name limit $6"),
     )
     .bind(ancestors)
     .bind(space.organization)
@@ -569,12 +569,12 @@ pub(crate) async fn link_to_project(
         return Err(AppError::NotFound);
     }
     let inserted = sqlx::query(
-        "insert into project_team_agent (project_space_id, team_space_id, agent_instance_id)
+        concat!("insert into project_team_agent (project_space_id, team_space_id, agent_instance_id)
          select $1, a.space_id, a.agent_instance_id
-         from agent_instance a join agent_template_policy policy
-            on policy.template_id = a.template_id and policy.organization_id = $4
+         from agent_instance a join organization_resource_activation policy
+            on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $4 and ", crate::activation_audience_sql!("$1"), "
          where a.agent_instance_id = $3 and a.space_id = $2 and a.enabled and a.platform_role is null
-         on conflict do nothing",
+         on conflict do nothing"),
     )
     .bind(project.id)
     .bind(team)
@@ -651,14 +651,15 @@ pub(crate) async fn team_agent_names(
         return Ok(Vec::new());
     }
     sqlx::query_scalar(
-        "select a.logical_name from agent_instance a join agent_template_policy policy
-            on policy.template_id = a.template_id and policy.organization_id = $3
+        concat!("select a.logical_name from agent_instance a join organization_resource_activation policy
+            on policy.template_runtime_id = a.source_runtime_id and policy.template_source_agent_id = a.source_agent_id and policy.organization_id = $3 and ", crate::activation_audience_sql!("$4"), "
          where a.space_id = $1 and a.logical_name = any($2) and a.enabled
-            and a.platform_role is null",
+            and a.platform_role is null"),
     )
     .bind(team)
     .bind(logical_names)
     .bind(project.organization)
+    .bind(project.id)
     .fetch_all(&mut *conn)
     .await
 }

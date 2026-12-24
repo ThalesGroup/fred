@@ -4,72 +4,28 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import TextInput from "@shared/atoms/TextInput/TextInput";
-import Switch from "@shared/atoms/Switch/Switch";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import DataTable from "@shared/molecules/DataTable/LocalizedDataTable";
-import { useConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider";
-import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import {
   useOrganizationKnowledgeBaseServicesQuery,
   useRegisterKnowledgeBaseServiceMutation,
   useUpdateKnowledgeBaseServiceMutation,
   useOrganizationCapabilitiesQuery,
-  useSetOrganizationCapabilityDefaultMutation,
 } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type {
   KnowledgeBaseService,
   RegisterKnowledgeBaseService,
-  CapabilityInventoryOffer,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./FeaturesPage.module.css";
+import { ResourceAvailability } from "./ResourceAvailability";
 const prefix = "rework.knowledgeBases.registry";
 
 export default function OrganizationKnowledgeBases({ organizationId }: { organizationId: string }) {
   const { t } = useTranslation();
-  const { showError } = useToast();
-  const { showConfirmationDialog } = useConfirmationDialog();
   const services = useOrganizationKnowledgeBaseServicesQuery({ organizationId }, { refetchOnMountOrArgChange: true });
   const inventory = useOrganizationCapabilitiesQuery({ organizationId }, { refetchOnMountOrArgChange: true });
   const [form, setForm] = useState<KnowledgeBaseService | "create" | null>(null);
-  const [setDefault, mutation] = useSetOrganizationCapabilityDefaultMutation();
-  const changing = useRef(false);
-  const [changingId, setChangingId] = useState<string | null>(null);
-  const toggle = async (offer: CapabilityInventoryOffer) => {
-    if (changing.current) return;
-    changing.current = true;
-    setChangingId(offer.capability_id);
-    try {
-      await setDefault({
-        organizationId,
-        sourceId: offer.source_id,
-        capabilityId: offer.capability_id,
-        setCapabilityPolicyRequest: { default_on: !offer.default_on },
-      }).unwrap();
-    } catch (error) {
-      showError({
-        summary: t("rework.admin.capabilities.defaultToggleError"),
-        detail: normalizeApiError(error).detail,
-      });
-    } finally {
-      changing.current = false;
-      setChangingId(null);
-    }
-  };
-  const authorize = (offer: CapabilityInventoryOffer) => {
-    if (!offer.default_on) {
-      void toggle(offer);
-      return;
-    }
-    showConfirmationDialog({
-      criticalAction: true,
-      title: t(`${prefix}.disableTitle`),
-      message: t(`${prefix}.disableMessage`),
-      confirmButtonLabel: t("rework.admin.capabilities.defaultOffConfirm.confirm"),
-      cancelButtonLabel: t("common.cancel"),
-      onConfirm: () => toggle(offer),
-    });
-  };
   return (
     <div>
       <p>{t(`${prefix}.hint`)}</p>
@@ -123,16 +79,13 @@ export default function OrganizationKnowledgeBases({ organizationId }: { organiz
                   rowKey={(offer) => offer.capability_id}
                   columns={[
                     {
-                      label: t("rework.admin.capabilities.col.defaultOn"),
+                      label: t("rework.admin.capabilities.availability.title"),
                       cellRenderer: (offer) => (
-                        <Switch
-                          checked={offer.default_on}
-                          disabled={
-                            (mutation.isLoading && changingId !== offer.capability_id) ||
-                            (!offer.advertised && !offer.default_on)
-                          }
-                          aria-label={t(`${prefix}.authorize`, { name: offer.descriptor.name })}
-                          onChange={() => authorize(offer)}
+                        <ResourceAvailability
+                          organizationId={organizationId}
+                          name={offer.descriptor.name}
+                          target={{ kind: "capability", source_id: offer.source_id, resource_id: offer.capability_id }}
+                          canEnable={offer.advertised}
                         />
                       ),
                     },

@@ -1,3 +1,15 @@
+vi.mock("./ResourceAvailability", () => ({
+  ResourceAvailability: (props: {
+    target: { kind: string; source_id: string; resource_id: string };
+    organizationId: string;
+    canEnable?: boolean;
+    canDisable?: boolean;
+  }) => (
+    <button data-availability={JSON.stringify(props)} disabled={props.canEnable === false}>
+      availability
+    </button>
+  ),
+}));
 // @vitest-environment happy-dom
 // Copyright Thales 2026
 //
@@ -62,7 +74,7 @@ vi.mock("react-i18next", () => ({
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useOrganizationAgentsQuery: () => ({ currentData: undefined, isLoading: false, isError: false }),
   useSetOrganizationAgentDefaultMutation: () => [() => ({ unwrap: async () => ({}) }), { isLoading: false }],
-  useSetOrganizationCapabilityDefaultMutation: () => [
+  useSetOrganizationCapabilityAutoAddMutation: () => [
     (args: unknown) => ({ unwrap: async () => h.writes(args) }),
     { isLoading: false },
   ],
@@ -229,14 +241,14 @@ it("requires only eligible authorized native offers through the existing policy 
     organizationId: "org-a",
     sourceId: "pod-b",
     capabilityId: "ppt_builder",
-    setCapabilityPolicyRequest: { default_on: true, auto_add: true },
+    setCapabilityAutoAdd: { auto_add: true },
   });
   h.autoAdd = true;
   act(() => root.render(<FeaturesPage organizationId="org-a" />));
   await act(async () => toggle().click());
   expect(h.writes).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      setCapabilityPolicyRequest: { default_on: true, auto_add: false },
+      setCapabilityAutoAdd: { auto_add: false },
     }),
   );
   h.defaultOn = false;

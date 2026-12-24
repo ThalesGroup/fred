@@ -1077,7 +1077,9 @@
     }
   },
   "chatbot": {
-    "links": { "unverified": "Link not provided by Fred" },
+    "links": {
+      "unverified": "Link not provided by Fred"
+    },
     "fork": {
       "queued": "Branching will start after the current turn and earlier queued messages finish. Stop cancels this request.",
       "latestUnavailable": "The latest reply is unavailable for branching. No branch was created.",
@@ -3039,7 +3041,6 @@
         "loading": "Loading features…",
         "loadError": "Could not load the feature catalog.",
         "empty": "No features are advertised by any runtime pod yet.",
-        "manageTeams": "Manage by team",
         "kindFilter": {
           "mcp": "MCP",
           "tool": "Capabilities",
@@ -3140,46 +3141,6 @@
           "impactPublished_one": "{{count}} of them is published: it will be removed from the marketplace.",
           "impactPublished_other": "{{count}} of them are published: they will be removed from the marketplace."
         },
-        "matrix": {
-          "title": "{{name}} — team access",
-          "subtitle": "Set each team's access: enable with settings, disable explicitly, or leave it on the platform default. Dimmed teams cannot use this feature right now.",
-          "searchPlaceholder": "Search teams...",
-          "clearSearch": "Clear search",
-          "teamsLoading": "Loading teams…",
-          "teamsError": "Could not load the team registry.",
-          "noTeams": "No teams exist in the registry yet.",
-          "searchEmpty": "No team matches your search.",
-          "enable": "Enable",
-          "disable": "Disable",
-          "cancel": "Cancel",
-          "saveEnable": "Save & enable",
-          "enabledToast": "Feature enabled for {{team}}.",
-          "enableError": "Could not enable the feature.",
-          "disabledToast": "Feature disabled for {{team}}.",
-          "disabledSuspendedToast": "Disabled for {{team}} — {{count}} instance(s) suspended.",
-          "disableError": "Could not disable the feature.",
-          "default": "Default",
-          "defaultToast": "{{team}} now follows the platform default.",
-          "defaultSuspendedToast": "{{team}} now follows the platform default — {{count}} instance(s) suspended.",
-          "defaultError": "Could not reset the feature to the platform default.",
-          "rowControlAria": "Access for {{team}}",
-          "dependencyHint": "Requires {{deps}} to be enabled for this team first.",
-          "dependencyConflict": "This agent needs {{deps}} enabled for this team first.",
-          "personal": {
-            "label": "All personal spaces",
-            "hint": "Applies to every user's personal space at once — past, future, and users who never log in.",
-            "enabledToast": "Enabled for all personal spaces.",
-            "enableError": "Could not enable the feature for personal spaces.",
-            "disabledToast": "Disabled for all personal spaces.",
-            "disabledSuspendedToast": "Disabled for all personal spaces — {{count}} instance(s) suspended.",
-            "disableError": "Could not disable the feature for personal spaces.",
-            "defaultToast": "Personal spaces now follow the platform default.",
-            "defaultSuspendedToast": "Personal spaces now follow the platform default — {{count}} instance(s) suspended.",
-            "defaultError": "Could not reset the personal-space default.",
-            "dependencyHint": "Requires {{deps}} to be enabled for all personal spaces (or on by default) first.",
-            "dependencyConflict": "This agent needs {{deps}} enabled for all personal spaces (or on by default) first."
-          }
-        },
         "defaultOnRequiresSettingsHint": "This feature has required team settings, so it cannot be on by default - enable it team by team instead.",
         "defaultOnConflict": "This feature has required team settings, so it cannot be on by default. Enable it team by team instead.",
         "reasoningToggleError": "Could not change this model's reasoning setting.",
@@ -3221,17 +3182,6 @@
           "reset": "Reset to default URL",
           "saveError": "Could not save or check the discovery URL.",
           "formatLimit": "Discovery accepts OpenAI-compatible GET /models responses with data[].id. Other formats need a gateway adapter."
-        },
-        "grantAllConfirm": {
-          "title": "Enable required features too?",
-          "messageTeam": "{{agent}} needs {{deps}} to work. This team cannot use it yet, so enabling the agent alone would leave it non-functional.",
-          "messagePersonal": "{{agent}} needs {{deps}} to work. Personal spaces cannot use it yet, so enabling the agent alone would leave it non-functional.",
-          "messagePlatform": "{{agent}} needs {{deps}} to work. It is not on by default, so every team would inherit an agent it cannot use.",
-          "confirm": "Enable all",
-          "cancel": "Cancel",
-          "depFailed": "Could not enable {{dep}} — {{agent}} was left unchanged.",
-          "depNeedsSettings": "{{dep}} needs its own settings for this team — enable it from its own row first.",
-          "thenSettingsForm": "You will then be asked to fill in {{agent}}'s settings before it is enabled."
         },
         "emptyKnowledgeBases": "No Knowledge Base definition has been published into this deployment yet.",
         "organizationModels": {
@@ -3435,25 +3385,6 @@
             "hint": "Capabilities reported by the provider or completed in properties. Listing them does not mean Fred supports every use.",
             "unknownHint": "You can use this model. Check with the provider that it supports the intended use.",
             "unverifiedHint": "Use not reported. Check that this model supports this use before choosing it."
-          },
-          "access": {
-            "manage": "Teams and users",
-            "hint": "Choose the teams and personal spaces that may use this model. Inherited follows the organization's permission. A team's own restrictions still apply.",
-            "personal": "All personal spaces",
-            "filter": "Filter teams",
-            "scope": "Team / users",
-            "choice": "Access",
-            "effective": "Effective access",
-            "disabled": "Disabled",
-            "default": "Inherited",
-            "enabled": "Enabled",
-            "saved": "Model access saved",
-            "saveFailed": "Could not update model access",
-            "organizationDenied": "The organization does not permit this model. Permit it in the catalogue before making it available here.",
-            "localRestriction": "Restricted in the team's settings",
-            "sharedEmbedding": "The embedding model is shared by the whole organization.",
-            "disableTitle": "Disable access to this model?",
-            "disableWarning": "This model will no longer be available to {{name}}. Future requests from assistants selecting it may be blocked and require another permitted model. Saved conversations are retained."
           }
         },
         "organizationCapabilities": {
@@ -3483,6 +3414,34 @@
           "label": "Required for agents",
           "hint": "Automatically include this tool on compatible, authorized agents. Authors can configure it but cannot remove it.",
           "updated": "Required tools updated."
+        },
+        "availability": {
+          "title": "Availability",
+          "editNamed": "Availability - {{name}}",
+          "enabled": "Enabled",
+          "disabled": "Disabled",
+          "allTeams": "All teams",
+          "selectedTeams": "Selected teams",
+          "teams": "Teams",
+          "teamCount_one": "{{count}} team",
+          "teamCount_other": "{{count}} teams",
+          "personalSummary": "personal spaces",
+          "personal": "Allow in personal spaces",
+          "allHint": "Includes current and future teams. Projects follow their parent team.",
+          "selectedHint": "Only selected teams and their projects. Future teams are not included.",
+          "restrictionsHint": "Personal access is independent of team membership. Local restrictions and content permissions still apply.",
+          "search": "Search teams",
+          "clearSelection": "Clear selection",
+          "noTeams": "No matching teams",
+          "loadError": "Availability could not be loaded.",
+          "saveError": "Availability could not be saved.",
+          "conflict": "Availability changed since you opened it. Your edits are preserved. Reload the saved version before making a new change.",
+          "reload": "Reload saved version and discard my edits",
+          "locked": "This model is used by the indexed corpus and must remain enabled.",
+          "notReady": "Complete the technical configuration before enabling this resource.",
+          "disableHint": "Disabling this resource prevents new uses and can make dependent assistants unavailable.",
+          "ownerRequired": "Organization Owner required",
+          "impactError": "Affected assistants could not be checked. Disabling may make them unavailable."
         }
       },
       "platformModelBindings": {
@@ -7531,8 +7490,6 @@
       "unavailable": "Unavailable",
       "loadFailed": "Unable to load tools and applications. Reload this page to try again.",
       "inheritFailed": "Not all parent permissions could be restored. Review the list and try again.",
-      "disableTitle": "Stop allowing {{name}}?",
-      "disableMessage": "This tool or application will no longer be allowed in the organization, its teams or its projects. Agents that depend on it may stop working. Exchanges already in progress may finish.",
       "help": {
         "title": "Tool and application permissions",
         "organization": "The tools and applications catalogue is managed in the organization's administration area. In the organization's settings, a person with the Owner role chooses which tools and applications are allowed for the organization, its teams and their projects.",
@@ -7756,7 +7713,7 @@
       "authorizationPending": "The connection is active. Its usage still needs to be authorized in the organization.",
       "ready": "Connection ready",
       "authorized": "Authorized in the organization",
-      "readyHint": "Select this connection in the configuration of agents that need its tools.",
+      "readyHint": "In permitted spaces, select this connection in the configuration of agents that need its tools.",
       "continue": "Continue",
       "manage": "Manage connection",
       "oauth": {

@@ -1,3 +1,15 @@
+vi.mock("./ResourceAvailability", () => ({
+  ResourceAvailability: (props: {
+    target: { kind: string; source_id: string; resource_id: string };
+    organizationId: string;
+    canEnable?: boolean;
+    canDisable?: boolean;
+  }) => (
+    <button data-availability={JSON.stringify(props)} disabled={props.canEnable === false}>
+      availability
+    </button>
+  ),
+}));
 // @vitest-environment happy-dom
 // Copyright Thales 2026
 // SPDX-License-Identifier: Apache-2.0
@@ -219,23 +231,6 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     { isLoading: false, isSuccess: h.refreshSucceeded, error: h.refreshError },
   ],
   useReplaceOrganizationModelPolicyMutation: () => [h.save, { isLoading: false }],
-  useModelAccessMatrixQuery: (args: unknown) => {
-    h.access(args);
-    return {
-      currentData: {
-        revision: 4,
-        organization_permitted: true,
-        personal: "default",
-        personal_effective: true,
-        teams: [],
-        next_cursor: null,
-      },
-      isError: false,
-      isFetching: false,
-      refetch: h.refetch,
-    };
-  },
-  useSetModelAccessMutation: () => [vi.fn(), { isLoading: false }],
 }));
 let root: Root;
 let container: HTMLDivElement;
@@ -650,27 +645,8 @@ it.each([true, false])(
     expect(container.textContent).not.toContain("catalogs.modelsDevUnavailable");
     expect(h.refresh).not.toHaveBeenCalled();
     const row = modelRows().find((row) => modelName(row) === "mistral-ocr-latest")!;
-    const authorization = row.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(authorization.disabled).toBe(false);
-    await act(async () => authorization.click());
-    const dialog = () => document.querySelector<HTMLElement>('[role="alertdialog"]')!;
-    const button = (key: string) =>
-      [...dialog().querySelectorAll("button")].find((item) => item.textContent?.endsWith(key))!;
-    expect(dialog().textContent).toContain("authorizeUnverifiedTitle");
-    expect(dialog().textContent).toContain("mistral-ocr-latest");
+    expect(row.querySelector<HTMLButtonElement>("[data-availability]")!.disabled).toBe(false);
     expect(h.save).not.toHaveBeenCalled();
-    await act(async () => button("defaultOffConfirm.cancel").click());
-    expect(dialog()).toBeNull();
-    expect(h.save).not.toHaveBeenCalled();
-    await act(async () => authorization.click());
-    await act(async () => button("authorizeUnverifiedConfirm").click());
-    expect(h.save).toHaveBeenCalledTimes(1);
-    expect(h.save).toHaveBeenCalledWith({
-      organizationId: "org",
-      replaceModelPolicy: expect.objectContaining({
-        permitted: expect.arrayContaining([{ source_id: "a", upstream_model_id: "mistral-ocr-latest" }]),
-      }),
-    });
   },
 );
 
@@ -744,7 +720,7 @@ it("assigns a use from the table and removes it while preserving other complemen
   root = createRoot(container);
   await act(async () => root.render(<OrganizationModels organizationId="org" />));
 
-  const usageCell = () => modelRows().find((row) => modelName(row) === "unclassified")!.children[2];
+  const usageCell = () => modelRows().find((row) => modelName(row) === "unclassified")!.children[1];
   const edit = () => usageCell().querySelector<HTMLButtonElement>('button[aria-label*="usages.editForModel"]')!;
   const checkbox = (field: string) => {
     const label = [...catalogDialog().querySelectorAll("label")].find((item) =>
@@ -799,7 +775,7 @@ it("labels file and live transcription separately and finds both by STT", async 
   const usage = (name: string) =>
     modelRows()
       .find((row) => modelName(row) === name)
-      ?.children[2]?.querySelector("span")?.textContent;
+      ?.children[1]?.querySelector("span")?.textContent;
   expect(usage("recorder")).toBe(transcriptionLabel);
   expect(usage("live-caption")).toBe(realtimeTranscriptionLabel);
   expect(usage("audio-chat")).toContain("usages.chat");
@@ -838,46 +814,25 @@ it("offers only file transcription models for dictation and saves the chosen mod
   });
 });
 
-it("activates an ordinary model with the policy schema served by the running Control Plane", async () => {
-  h.dictationSupported = false;
+it("connects each model to common availability, preserving the corpus disable lock", async () => {
+  h.locked = true;
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () => root.render(<OrganizationModels organizationId="org" />));
-  const checkbox = modelRows()
-    .find((row) => modelName(row) === "A named model")!
-    .querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-  await act(async () => checkbox.click());
-  expect(h.save).toHaveBeenCalledWith({
+  const props = (name: string) =>
+    JSON.parse(
+      modelRows()
+        .find((row) => modelName(row) === name)!
+        .querySelector("[data-availability]")!
+        .getAttribute("data-availability")!,
+    );
+  expect(props("chat")).toMatchObject({
     organizationId: "org",
-    replaceModelPolicy: expect.objectContaining({
-      permitted: expect.arrayContaining([{ source_id: "a", upstream_model_id: "not-permitted" }]),
-    }),
+    target: { kind: "model", source_id: "a", resource_id: "chat" },
   });
-  expect(h.save).not.toHaveBeenCalledWith({
-    organizationId: "org",
-    replaceModelPolicy: expect.objectContaining({ transcription: null }),
-  });
-});
-
-it("opens team and personal-space access for the chosen model and keeps embedding organization-wide", async () => {
-  container = document.createElement("div");
-  container.className = "fred-ui";
-  document.body.append(container);
-  root = createRoot(container);
-  await act(async () => root.render(<OrganizationModels organizationId="org" />));
-  const button = (model: string) =>
-    [
-      ...modelRows()
-        .find((row) => modelName(row) === model)!
-        .querySelectorAll<HTMLButtonElement>("button"),
-    ].find((button) => button.textContent?.endsWith("access.manage"))!;
-  expect(button("embed").disabled).toBe(true);
-  await act(async () => button("chat").click());
-  expect(h.access).toHaveBeenCalledWith(
-    expect.objectContaining({ organizationId: "org", sourceId: "a", upstreamModelId: "chat" }),
-  );
-  expect(catalogDialog().textContent).toContain("access.personal");
+  expect(props("embed").canDisable).toBe(false);
+  expect(h.save).not.toHaveBeenCalled();
 });
 
 it("shows the model name once and keeps properties and access in separate columns", async () => {
@@ -890,29 +845,27 @@ it("shows the model name once and keeps properties and access in separate column
     (element) => element.textContent,
   );
   expect(headers).toEqual([
-    "rework.admin.capabilities.organizationModels.permitted",
     "rework.admin.capabilities.col.capability",
     "rework.admin.capabilities.organizationModels.usages.label",
     "rework.admin.capabilities.organizationModels.catalogs.wire",
     "rework.admin.capabilities.organizationModels.metadata.details",
-    "rework.admin.capabilities.organizationModels.access.manage",
+    "rework.admin.capabilities.availability.title",
   ]);
   const cells = modelRows()[0].children;
-  expect(cells[1].textContent).toBe("chat");
+  expect(cells[0].textContent).toBe("chat");
+  expect(cells[2].querySelectorAll("button")).toHaveLength(1);
+  expect(cells[2].textContent).toContain("Chat Completions");
   expect(cells[3].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[3].textContent).toContain("Chat Completions");
+  expect(cells[3].textContent).toContain("metadata.details");
   expect(cells[4].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[4].textContent).toContain("metadata.details");
-  expect(cells[5].querySelectorAll("button")).toHaveLength(1);
-  expect(cells[5].textContent).toContain("access.manage");
-  await act(async () => cells[4].querySelector<HTMLButtonElement>("button")!.click());
+  expect(cells[4].textContent).toContain("availability");
+  await act(async () => cells[3].querySelector<HTMLButtonElement>("button")!.click());
   expect(catalogDialog().querySelector('a[href="https://models-a.invalid/terms"]')?.textContent).toMatch(
     /catalogs\.platformTermsBadge$/,
   );
 });
 
 it.each([
-  ["organizationModels.permitted", ["A named model", "chat", "embed", "ranker"]],
   ["col.capability", ["A named model", "chat", "embed", "ranker"]],
   ["organizationModels.usages.label", ["chat", "A named model", "embed", "ranker"]],
 ])("sorts %s in both directions and restores catalogue order on the third click", async (suffix, ascending) => {
@@ -965,7 +918,7 @@ function modelRows() {
 }
 
 function modelName(row: HTMLElement) {
-  return row.children[1].querySelector("span")!.textContent;
+  return row.children[0].querySelector("span")!.textContent;
 }
 
 async function openDefaults() {

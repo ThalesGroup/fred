@@ -47,7 +47,6 @@ pub struct UpdateApplication {
     pub ui_base_url: String,
     pub api_base_url: Option<String>,
     pub entry_permission: SpacePermission,
-    pub enabled: bool,
     #[serde(flatten)]
     pub metadata: ApplicationMetadata,
 }
@@ -245,20 +244,11 @@ async fn update_application(
         .bind(SqlJson(descriptor(id, &body.metadata)))
         .execute(&mut *tx)
         .await?;
-    crate::agents::enablement::set_default_on(
-        &mut tx,
-        organization_id,
-        SOURCE_ID,
-        &format!("application:{id}"),
-        body.enabled,
-        &user.uid,
-    )
-    .await?;
     sqlx::query("delete from application_service s where s.organization_id=$1 and not exists(select 1 from application a where a.ui_origin=s.origin or a.api_origin=s.origin)")
         .bind(organization_id).execute(&mut *tx).await?;
     let app = super::by_name(&mut tx, organization_id, &name).await?;
     tx.commit().await?;
-    tracing::info!(target:"fred.security.audit", audit_event="application.updated", actor_uid=%user.uid, organization_id=%organization_id, application_id=%id, revision=revision+1, enabled=body.enabled);
+    tracing::info!(target:"fred.security.audit", audit_event="application.updated", actor_uid=%user.uid, organization_id=%organization_id, application_id=%id, revision=revision+1);
     Ok(Json(app))
 }
 

@@ -2,6 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 use super::*;
 
+// These existing execution fixtures explicitly authorize both shared and personal contexts.
+fn activation_input(source: &str, capability: &str, enabled: bool, revision: i64) -> Value {
+    json!({"target":{"kind":"capability","source_id":source,"resource_id":capability},
+        "expected_revision":revision,"enabled":enabled,"team_scope":"all",
+        "personal_enabled":true,"team_ids":[]})
+}
+
 async fn publish_fixture(
     e: &Env,
     app: &Router,
@@ -140,10 +147,7 @@ async fn one_central_offer_two_pods_native_collision_and_local_ceiling() {
     assert_ne!(connection["id"], foreign["id"]);
     let id = connection["id"].as_str().unwrap();
     let capability = format!("managed-mcp:{id}");
-    let policy_path = format!(
-        "/organizations/{}/capabilities/$mcp/{capability}/default-on",
-        org.id
-    );
+    let policy_path = format!("/organizations/{}/resource-activation", org.id);
     assert_eq!(
         request(
             &app,
@@ -151,7 +155,7 @@ async fn one_central_offer_two_pods_native_collision_and_local_ceiling() {
             Some("fixture-root"),
             "PUT",
             &policy_path,
-            json!({"default_on":true})
+            activation_input("$mcp", &capability, true, 0)
         )
         .await
         .0,
@@ -164,19 +168,20 @@ async fn one_central_offer_two_pods_native_collision_and_local_ceiling() {
             Some("alice"),
             "PUT",
             &policy_path,
-            json!({"default_on":true})
+            activation_input("$mcp", &capability, true, 0)
         )
         .await
         .0,
-        204
+        200
     );
     enable_capability(&e, org.id, "tool").await; // Same logical name, independent native provenance.
     let first_id = enable(&e, org.id, "custom", true).await;
     let second_id = template_id(org.id, "second", "custom");
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        second_id,
+        "second",
+        "custom",
         true,
     )
     .await
@@ -878,10 +883,7 @@ async fn native_tabular_needs_only_capability_policy_for_react_deep_and_fixed_ag
             .0,
             204
         );
-        let policy = format!(
-            "/organizations/{}/capabilities/fixture/{capability}/default-on",
-            org.id
-        );
+        let policy = format!("/organizations/{}/resource-activation", org.id);
         assert_eq!(
             request(
                 &app,
@@ -889,11 +891,11 @@ async fn native_tabular_needs_only_capability_policy_for_react_deep_and_fixed_ag
                 Some("alice"),
                 "PUT",
                 &policy,
-                json!({"default_on":true})
+                activation_input("fixture", capability, true, 0)
             )
             .await
             .0,
-            204
+            200
         );
         let templates_path = format!("/spaces/{}/agent-templates", team.id);
         let (status, templates) = request(
@@ -977,10 +979,7 @@ async fn native_tabular_needs_only_capability_policy_for_react_deep_and_fixed_ag
                 restricted
             );
         }
-        let policy = format!(
-            "/organizations/{}/capabilities/fixture/{capability}/default-on",
-            org.id
-        );
+        let policy = format!("/organizations/{}/resource-activation", org.id);
         assert_eq!(
             request(
                 &app,
@@ -988,11 +987,11 @@ async fn native_tabular_needs_only_capability_policy_for_react_deep_and_fixed_ag
                 Some("alice"),
                 "PUT",
                 &policy,
-                json!({"default_on":false})
+                activation_input("fixture", capability, false, 1)
             )
             .await
             .0,
-            204
+            200
         );
         assert_eq!(
             request(&app, &identity, Some("alice"), "GET", &runtime, Value::Null)
@@ -1109,10 +1108,7 @@ async fn space_ownership_isolates_management_credentials_catalogs_and_purge() {
         .0,
         404
     );
-    let policy = format!(
-        "/organizations/{}/capabilities/$mcp/{capability}/default-on",
-        org.id
-    );
+    let policy = format!("/organizations/{}/resource-activation", org.id);
     assert_eq!(
         request(
             &app,
@@ -1120,13 +1116,13 @@ async fn space_ownership_isolates_management_credentials_catalogs_and_purge() {
             Some("alice"),
             "PUT",
             &policy,
-            json!({"default_on":true})
+            activation_input("$mcp", &capability, true, 0)
         )
         .await
         .0,
         404
     );
-    assert!(sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) values($1,'$mcp',$2,'alice')")
+    assert!(sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'$mcp',$2,'alice')")
         .bind(org.id).bind(&capability).execute(&e.pool).await.is_err());
     sqlx::query(
         "insert into space_role_grant(space_id,subject,role) values($1,'bob','member'),($1,'bob','organization_admin') on conflict do nothing",
@@ -1231,10 +1227,7 @@ async fn space_ownership_isolates_management_credentials_catalogs_and_purge() {
     );
     // Marketplace import keeps the same organization boundary and current policy.
     let own_capability = format!("managed-mcp:{}", a["id"].as_str().unwrap());
-    let own_policy = format!(
-        "/organizations/{}/capabilities/$mcp/{own_capability}/default-on",
-        org.id
-    );
+    let own_policy = format!("/organizations/{}/resource-activation", org.id);
     assert_eq!(
         request(
             &app,
@@ -1242,11 +1235,11 @@ async fn space_ownership_isolates_management_credentials_catalogs_and_purge() {
             Some("alice"),
             "PUT",
             &own_policy,
-            json!({"default_on":true})
+            activation_input("$mcp", &own_capability, true, 0)
         )
         .await
         .0,
-        204
+        200
     );
     assert_eq!(
         request(
@@ -1327,11 +1320,11 @@ async fn space_ownership_isolates_management_credentials_catalogs_and_purge() {
             Some("alice"),
             "PUT",
             &own_policy,
-            json!({"default_on":false})
+            activation_input("$mcp", &own_capability, false, 1)
         )
         .await
         .0,
-        204
+        200
     );
     let (status, rejected) = support::request_with_headers(
         &app,
@@ -1386,15 +1379,12 @@ async fn space_ownership_isolates_management_credentials_catalogs_and_purge() {
             &identity,
             Some("alice"),
             "PUT",
-            &format!(
-                "/organizations/{}/capabilities/$mcp/{capability}/default-on",
-                other.id
-            ),
-            json!({"default_on":true})
+            &format!("/organizations/{}/resource-activation", other.id),
+            activation_input("$mcp", &capability, true, 0)
         )
         .await
         .0,
-        204
+        200
     );
     // Exercise the existing retirement and bounded purge, without external storage.
     let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
@@ -1413,7 +1403,7 @@ async fn space_ownership_isolates_management_credentials_catalogs_and_purge() {
             .await
             .unwrap();
     }
-    let remaining: (i64, i64, i64) = sqlx::query_as("select (select count(*) from mcp_connection where space_id=$1), (select count(*) from capability_offer where capability_id=$2), (select count(*) from organization_capability where capability_id=$2)")
+    let remaining: (i64, i64, i64) = sqlx::query_as("select (select count(*) from mcp_connection where space_id=$1), (select count(*) from capability_offer where capability_id=$2), (select count(*) from organization_resource_activation where capability_id=$2)")
         .bind(other.id).bind(&capability).fetch_one(&e.pool).await.unwrap();
     assert_eq!(remaining, (0, 0, 0));
     assert_eq!(

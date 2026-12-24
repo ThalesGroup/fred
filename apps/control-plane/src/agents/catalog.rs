@@ -22,7 +22,6 @@ pub struct CapabilityOffer {
 pub struct TemplateCapability {
     pub source_agent_id: String,
     pub capability_id: String,
-    pub default_selected: bool,
 }
 
 /// Complete inventory for one logical pod, including capabilities without consumers.
@@ -160,15 +159,48 @@ pub async fn replace(
     for link in &snapshot.template_capabilities {
         sqlx::query(
             "insert into runtime_template_capability
-                 (runtime_id, source_agent_id, capability_id, default_selected)
-             values ($1, $2, $3, $4)",
+                 (runtime_id, source_agent_id, capability_id)
+             values ($1, $2, $3)",
         )
         .bind(runtime_id)
         .bind(&link.source_agent_id)
         .bind(&link.capability_id)
-        .bind(link.default_selected)
         .execute(&mut *conn)
         .await?;
+    }
+    Ok(())
+}
+
+/// Retain every template identity, including those with no capability links.
+pub async fn replace_templates(
+    conn: &mut PgConnection,
+    runtime: &str,
+    templates: &[super::RuntimeTemplate],
+) -> Result<()> {
+    ensure!(
+        templates.len() <= 4096 && templates.iter().all(|t| valid_key(&t.template_agent_id)),
+        "invalid template inventory"
+    );
+    sqlx::query("insert into runtime_catalog(runtime_id,reachable) values($1,true) on conflict(runtime_id) do nothing")
+        .bind(runtime).execute(&mut *conn).await?;
+    // Serialize template snapshots without changing capability observation facts.
+    sqlx::query("select runtime_id from runtime_catalog where runtime_id=$1 for update")
+        .bind(runtime)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("update agent_template_offer set advertised=false where runtime_id=$1")
+        .bind(runtime)
+        .execute(&mut *conn)
+        .await?;
+    for template in templates {
+        let metadata: super::TemplateFormMetadata =
+            serde_json::from_value(serde_json::to_value(&template.metadata)?)?;
+        ensure!(
+            metadata.default_capability_ids.len() <= 4096,
+            "too many template dependencies"
+        );
+        sqlx::query("insert into agent_template_offer(runtime_id,source_agent_id,advertised,supports_capabilities,default_capability_ids) values($1,$2,true,$3,$4) on conflict(runtime_id,source_agent_id) do update set advertised=true,supports_capabilities=excluded.supports_capabilities,default_capability_ids=excluded.default_capability_ids")
+            .bind(runtime).bind(&template.template_agent_id).bind(metadata.supports_capabilities).bind(metadata.default_capability_ids).execute(&mut *conn).await?;
     }
     Ok(())
 }
@@ -221,8 +253,8 @@ pub async fn template_capabilities<'e>(
     runtime_id: &str,
 ) -> sqlx::Result<Vec<StoredTemplateCapability>> {
     sqlx::query_as(
-        "select runtime_id, source_agent_id, capability_id, default_selected
-         from runtime_template_capability where runtime_id = $1 order by source_agent_id, capability_id",
+        "select t.runtime_id, t.source_agent_id, t.capability_id, coalesce(t.capability_id=any(o.default_capability_ids),false) as default_selected
+         from runtime_template_capability t left join agent_template_offer o using(runtime_id,source_agent_id) where t.runtime_id = $1 order by source_agent_id, capability_id",
     )
     .bind(runtime_id)
     .fetch_all(ex)

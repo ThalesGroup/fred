@@ -171,10 +171,7 @@ async fn knowledge_base_publication_requires_exact_worker_and_reuses_offer_polic
         .collect();
     assert!(source_ids.contains(&"other-org"));
     assert!(!source_ids.contains(&"webdav"));
-    let permission_path = format!(
-        "/organizations/{}/capabilities/webdav/knowledge-base:{definition}/default-on",
-        other_org.id
-    );
+    let permission_path = format!("/organizations/{}/resource-activation", other_org.id);
     assert_eq!(
         support::request(
             &app,
@@ -182,13 +179,13 @@ async fn knowledge_base_publication_requires_exact_worker_and_reuses_offer_polic
             Some("bob"),
             "PUT",
             &permission_path,
-            json!({"default_on":true})
+            json!({"target":{"kind":"capability","source_id":"webdav","resource_id":format!("knowledge-base:{definition}")},"expected_revision":0,"enabled":true,"team_scope":"all","personal_enabled":false,"team_ids":[]})
         )
         .await
         .0,
         404
     );
-    assert!(sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) values($1,'webdav',$2,'bob')").bind(other_org.id).bind(format!("knowledge-base:{definition}")).execute(&e.pool).await.is_err());
+    assert!(sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'webdav',$2,'bob')").bind(other_org.id).bind(format!("knowledge-base:{definition}")).execute(&e.pool).await.is_err());
     let list = format!("/spaces/{}/knowledge-base-definitions", team.id);
     assert_eq!(
         support::request(&app, &identity, Some("alice"), "GET", &list, json!(null))
@@ -196,7 +193,7 @@ async fn knowledge_base_publication_requires_exact_worker_and_reuses_offer_polic
             .1,
         json!([])
     );
-    sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) values($1,'webdav',$2,'alice')").bind(org.id).bind(format!("knowledge-base:{definition}")).execute(&e.pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'webdav',$2,'alice')").bind(org.id).bind(format!("knowledge-base:{definition}")).execute(&e.pool).await.unwrap();
     let (status, available) =
         support::request(&app, &identity, Some("alice"), "GET", &list, json!(null)).await;
     assert_eq!(status, 200, "{available}");

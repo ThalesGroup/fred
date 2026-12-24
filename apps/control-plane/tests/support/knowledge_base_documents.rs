@@ -313,7 +313,7 @@ async fn knowledge_base_concurrent_run_replays_one_admission() {
         .execute(&p.pool)
         .await
         .unwrap();
-    sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) select organization_id,'kb-fixture','knowledge-base:test','owner' from space where id=$1")
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) select gen_random_uuid(),true,'all',true,organization_id,'kb-fixture','knowledge-base:test','owner' from space where id=$1")
         .bind(d.folder.space_id).execute(&p.pool).await.unwrap();
     let path = format!("/knowledge-bases/{instance}/runs");
     let body = json!({"request_key":"concurrent-replay"});
@@ -344,7 +344,7 @@ async fn knowledge_base_ui_collection_uses_owned_definition_and_secret_reference
     sqlx::query("update capability_offer set descriptor='{\"name\":\"WebDAV\",\"description\":\"Mirror\"}' where source_id='kb-fixture'").execute(&p.pool).await.unwrap();
     sqlx::query("update kb_definition set config_schema='{\"fields\":[{\"key\":\"url\",\"type\":\"url\",\"required\":true},{\"key\":\"password\",\"type\":\"secret\",\"required\":true}]}' where id='test'").execute(&p.pool).await.unwrap();
     sqlx::query("update kb_service set credential_bindings=array['source-password'] where runtime_id='kb-fixture'").execute(&p.pool).await.unwrap();
-    sqlx::query("insert into organization_capability(organization_id,source_id,capability_id,enabled_by) select organization_id,'kb-fixture','knowledge-base:test','owner' from space where id=$1").bind(d.folder.space_id).execute(&p.pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) select gen_random_uuid(),true,'all',true,organization_id,'kb-fixture','knowledge-base:test','owner' from space where id=$1").bind(d.folder.space_id).execute(&p.pool).await.unwrap();
     let path = format!("/spaces/{}/knowledge-bases", d.folder.space_id);
     let mut body = json!({"definition_id":"test","name":"Wiki mirror","config":{"url":"https://wiki.example/source"},"credential_refs":{"password":"unapproved"},"profile":"medium","interval_seconds":3600,"paused":true});
     assert_eq!(d.json("owner", "POST", &path, body.clone()).await.0, 403);

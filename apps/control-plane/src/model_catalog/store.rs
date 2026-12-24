@@ -337,8 +337,8 @@ pub(super) async fn read_inventory(
          left join organization_model_metadata m on m.organization_id=$2 and m.source_id=o.source_id and m.upstream_model_id=o.upstream_model_id
          cross join lateral (select effective_model_metadata($2,o.source_id,o.upstream_model_id) as metadata) effective
          where o.source_id=any($1)
-             and ($2::uuid is null or o.advertised or exists(select 1 from organization_model_permission p
-                 where p.organization_id=$2 and p.source_id=o.source_id and p.upstream_model_id=o.upstream_model_id))
+             and ($2::uuid is null or o.advertised or exists(select 1 from organization_resource_activation p
+                 where p.organization_id=$2 and p.model_source_id=o.source_id and p.upstream_model_id=o.upstream_model_id))
          order by o.source_id,o.upstream_model_id",
     )
     .bind(observations.iter().map(|source| &source.observation.source_id).collect::<Vec<_>>())

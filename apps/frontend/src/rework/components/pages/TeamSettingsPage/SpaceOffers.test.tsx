@@ -27,7 +27,6 @@ vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed:
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useMySpacesQuery: () => ({ currentData: [{ id: "project", kind: "project" }] }),
   useOrganizationCapabilitiesQuery: () => ({}),
-  useSetOrganizationCapabilityDefaultMutation: () => [vi.fn(), { isLoading: false }],
   useSpaceCapabilityPoliciesQuery: (args: unknown, options: unknown) => {
     h.query(args, options);
     return { currentData: h.policies, refetch: h.refresh };

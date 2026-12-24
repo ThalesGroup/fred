@@ -139,14 +139,14 @@ async fn available(
         .map(|r| r.runtime_id.as_str())
         .collect();
     runtimes.push(fred_rust_agent::DEFINITION.provider);
-    let mut items: Vec<HomeAgent> = sqlx::query_as(concat!(subject_spaces!(), "select a.template_id,a.agent_instance_id,a.space_id,s.name as space_name,a.display_name,a.description,
+    let mut items: Vec<HomeAgent> = sqlx::query_as(concat!(subject_spaces!(), concat!("select a.template_id,a.agent_instance_id,a.space_id,s.name as space_name,a.display_name,a.description,
         coalesce(a.tuning->>'role','') as role
         from agent_instance a join subject_spaces s on s.id=a.space_id
-        join agent_template_policy policy on policy.template_id=a.template_id and policy.organization_id=s.organization_id
+        join organization_resource_activation policy on policy.template_runtime_id=a.source_runtime_id and policy.template_source_agent_id=a.source_agent_id and policy.organization_id=s.organization_id and ", crate::activation_audience_sql!("s.id"), "
         where s.organization_id=$3 and s.active and (s.kind in ('organization','team','project') or ($8 and s.kind='personal' and exists(select 1 from organization_participants p where p.organization_id=s.organization_id))) and s.direct_roles && $4::text[]
         and a.platform_role is null and a.enabled and (select preparation_state from agent_readiness(a.agent_instance_id,a.configuration_revision))='ready' and a.source_runtime_id=any($5)
         and ($6::uuid[] is null or a.agent_instance_id=any($6)) and a.agent_instance_id > $7
-        order by case when $8 then (select max(sm.updated_at) from session_metadata sm where sm.space_id in (select id from subject_spaces) and sm.agent_space_id=a.space_id and sm.user_id=$1 and sm.agent_instance_id=a.agent_instance_id and sm.deletion_id is null and sm.parent_session_id is null) end desc nulls last,a.agent_instance_id limit case when $8 then 6 else 101 end"))
+        order by case when $8 then (select max(sm.updated_at) from session_metadata sm where sm.space_id in (select id from subject_spaces) and sm.agent_space_id=a.space_id and sm.user_id=$1 and sm.agent_instance_id=a.agent_instance_id and sm.deletion_id is null and sm.parent_session_id is null) end desc nulls last,a.agent_instance_id limit case when $8 then 6 else 101 end")))
         .bind(subject).bind(authorization::roles_granting(SpacePermission::CreatePersonalSpace)).bind(organization)
         .bind(authorization::roles_granting(SpacePermission::Read)).bind(runtimes).bind(ids).bind(after.unwrap_or(Uuid::nil())).bind(recent)
         .fetch_all(&mut *conn).await?;

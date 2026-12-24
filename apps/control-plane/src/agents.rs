@@ -34,7 +34,6 @@ use crate::{
     authorization,
     domain::Permission,
     error::{AppError, AppResult},
-    spaces,
 };
 
 const READ_CONCURRENCY: usize = 8;
@@ -524,19 +523,6 @@ pub(crate) async fn process_agent_template(
     )))
 }
 
-/// Organization "enabled for all" decision, shared by agents and capability offers.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub struct SetDefaultOnRequest {
-    pub default_on: bool,
-}
-
-#[derive(Serialize, ToSchema)]
-pub struct AgentDefaultOnResult {
-    pub capability_id: Uuid,
-    pub default_on: bool,
-}
-
 /// Organization namespace and unambiguous provenance determine the template identity.
 pub fn template_id(organization: Uuid, runtime: &str, template: &str) -> Uuid {
     let runtime_id = Uuid::new_v5(&organization, runtime.as_bytes());
@@ -594,7 +580,6 @@ pub fn routes() -> utoipa_axum::router::OpenApiRouter<crate::api::AppState> {
         .merge(inventory::routes())
         .routes(utoipa_axum::routes!(space_agent_templates))
         .routes(utoipa_axum::routes!(organization_agents))
-        .routes(utoipa_axum::routes!(set_organization_agent_default))
 }
 
 #[utoipa::path(
@@ -695,92 +680,49 @@ async fn organization_agents(
 ) -> crate::error::AppResult<axum::Json<Vec<AgentEnablement>>> {
     authorization::authorize_organization(&s.pool, &user.uid, organization_id, Permission::Manage)
         .await?;
+    let catalogs = available_catalogs(&s.agent_catalog).await?;
+    for observed in &catalogs {
+        let mut tx = s.pool.begin().await?;
+        catalog::replace_templates(&mut tx, &observed.runtime_id, &observed.templates).await?;
+        tx.commit().await?;
+    }
     let mut items = project(
         organization_id,
-        available_catalogs(&s.agent_catalog).await?,
+        catalogs,
         &crate::mcp_connections::available_offers(&s.pool, organization_id).await?,
     )?;
-    for item in &mut items {
-        item.default_on =
-            authorization::agent_default_on(&s.pool, organization_id, item.id).await?;
-    }
-    Ok(axum::Json(items))
-}
-
-#[utoipa::path(
-    put, path = "/organizations/{organization_id}/agents/{agent_id}/default-on",
-    params(("organization_id" = Uuid, Path), ("agent_id" = Uuid, Path)),
-    request_body = SetDefaultOnRequest,
-    responses(
-        (status = 200, body = AgentDefaultOnResult),
-        (status = 401, body = crate::error::ErrorBody),
-        (status = 403, body = crate::error::ErrorBody),
-        (status = 404, body = crate::error::ErrorBody),
-        (status = 409, body = crate::error::ErrorBody),
-        (status = 500, body = crate::error::ErrorBody),
-        (status = 503, body = crate::error::ErrorBody)
-    )
-)]
-async fn set_organization_agent_default(
-    axum::extract::State(s): axum::extract::State<crate::api::AppState>,
-    crate::onboarding::AdmittedUser(user): crate::onboarding::AdmittedUser,
-    crate::extract::ApiPath((organization_id, agent_id)): crate::extract::ApiPath<(Uuid, Uuid)>,
-    crate::extract::ApiJson(body): crate::extract::ApiJson<SetDefaultOnRequest>,
-) -> AppResult<axum::Json<AgentDefaultOnResult>> {
-    authorization::authorize_organization(&s.pool, &user.uid, organization_id, Permission::Manage)
-        .await?;
-    // Revocation is an idempotent SQL decision, independent of runtime availability.
-    // Enabling still requires a current advertised template, outside the transaction.
-    let item = if body.default_on {
-        let (runtime_id, template) =
-            find_template(&s.agent_catalog, organization_id, agent_id).await?;
-        project(
-            organization_id,
-            vec![RuntimeCatalog {
-                runtime_id,
-                templates: vec![template],
-            }],
-            &crate::mcp_connections::available_offers(&s.pool, organization_id).await?,
-        )?
-        .pop()
-    } else {
-        None
-    };
-    let (mut tx, _) = spaces::governance_mutation(
-        &s.pool,
-        &user.uid,
-        spaces::MutationTarget::Organization(organization_id),
-        Permission::Manage,
-    )
-    .await?;
-    if let Some(item) = item {
-        // Read under the organization lock, which offer default-off also takes.
-        let policy = enablement::Policy::load(&mut *tx, organization_id).await?;
-        if let Some(missing) = item
-            .default_capability_ids
+    // Keep an administered identity revocable when its owning runtime is offline
+    // or has withdrawn the template. User pickers still use live discovery only.
+    let retained:Vec<(String,String,Vec<String>)>=sqlx::query_as("select o.runtime_id,o.source_agent_id,o.default_capability_ids from agent_template_offer o join organization_resource_activation a on a.template_runtime_id=o.runtime_id and a.template_source_agent_id=o.source_agent_id where a.organization_id=$1 order by o.runtime_id,o.source_agent_id")
+        .bind(organization_id).fetch_all(&s.pool).await?;
+    for (runtime, source, dependencies) in retained {
+        if !items
             .iter()
-            .find(|id| !policy.default_on(enablement::selection_source(&item.runtime_id, id), id))
+            .any(|item| item.runtime_id == runtime && item.source_id == source)
         {
-            return Err(AppError::problem(
-                axum::http::StatusCode::CONFLICT,
-                "agent_dependencies_unavailable",
-                format!("Tool dependency {missing} is not enabled in this organization."),
-            ));
+            items.push(AgentEnablement {
+                id: template_id(organization_id, &runtime, &source),
+                runtime_id: runtime,
+                source_id: source.clone(),
+                name: source,
+                description: "Template unavailable from the current runtime catalog.".into(),
+                version: "1".into(),
+                public_version: None,
+                icon: "smart_toy".into(),
+                kind: AgentCapabilityKind::Agent,
+                team_scope: AgentScopePolicy::AdminGated,
+                default_on: false,
+                default_capability_ids: dependencies,
+            });
         }
     }
-    let changed =
-        authorization::set_agent_default_on(&mut tx, organization_id, agent_id, body.default_on)
-            .await?;
-    tx.commit().await?;
-    if changed {
-        tracing::info!(target: "fred.security.audit", audit_event="agent.default_changed",
-            actor_uid=%user.uid, organization_id=%organization_id, agent_id=%agent_id,
-            default_on=body.default_on, "Organization agent default changed");
+    let enabled:Vec<(String,String)>=sqlx::query_as("select template_runtime_id,template_source_agent_id from organization_resource_activation where organization_id=$1 and enabled and template_runtime_id is not null")
+        .bind(organization_id).fetch_all(&s.pool).await?;
+    let enabled: std::collections::HashSet<_> = enabled.into_iter().collect();
+    for item in &mut items {
+        item.default_on = enabled.contains(&(item.runtime_id.clone(), item.source_id.clone()));
     }
-    Ok(axum::Json(AgentDefaultOnResult {
-        capability_id: agent_id,
-        default_on: body.default_on,
-    }))
+    Ok(axum::Json(items))
 }
 
 pub(crate) fn catalog_client() -> Result<reqwest::Client> {
@@ -796,7 +738,7 @@ pub(crate) fn catalog_client() -> Result<reqwest::Client> {
     Ok(client)
 }
 
-async fn fetch_runtime_templates(
+pub(super) async fn fetch_runtime_templates(
     client: &reqwest::Client,
     source: &RuntimeCatalogSource,
 ) -> Result<Vec<RuntimeTemplate>> {

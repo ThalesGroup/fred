@@ -175,6 +175,14 @@ impl Provider {
 fn key(source: &str) -> Value {
     json!({"source_id":source,"upstream_model_id":"chat"})
 }
+async fn activate_model_fixture(e: &Env, organization: Uuid, key: &Value) {
+    sqlx::query("insert into organization_resource_activation
+        (id,organization_id,model_source_id,upstream_model_id,enabled,team_scope,personal_enabled,updated_by)
+        values($1,$2,$3,$4,true,'all',false,'fixture') on conflict do nothing")
+        .bind(Uuid::new_v4()).bind(organization).bind(key["source_id"].as_str().unwrap())
+        .bind(key["upstream_model_id"].as_str().unwrap()).execute(&e.pool).await.unwrap();
+}
+
 fn declaration(name: &str, sources: &[&str]) -> OrganizationModels {
     serde_json::from_value(json!({"organization":name,"sources":sources,
         "permitted":sources.iter().map(|s| key(s)).collect::<Vec<_>>(),
@@ -283,11 +291,11 @@ async fn a_declared_list_follows_the_published_path_without_discovery_or_permiss
     let identity = support::IdentityServer::start().await;
     let app = model_app(&e, &identity, platform.clone()).await;
     let refresh = format!("/organizations/{}/model-sources/d/refresh", org.id);
-    let policy_path = format!("/organizations/{}/model-policy", org.id);
+    let policy_path = format!("/organizations/{}/resource-activation", org.id);
     let offer = |id: &str| json!({"source_id":"d","upstream_model_id":id});
-    let policy = |revision, permitted: Value| {
-        json!({"expected_revision":revision,"permitted":permitted,
-            "default":null,"fallback":null,"title":null,"creation_assistant":null,"embedding":null,"vision":null,"reranker":null})
+    let activation = || {
+        json!({"target":{"kind":"model","source_id":"d","resource_id":"chat"},
+        "expected_revision":0,"enabled":true,"team_scope":"all","personal_enabled":false,"team_ids":[]})
     };
 
     // Declared is not yet observed: nothing is published or selectable before a refresh.
@@ -300,10 +308,10 @@ async fn a_declared_list_follows_the_published_path_without_discovery_or_permiss
         Some("alice"),
         "PUT",
         &policy_path,
-        policy(1, json!([offer("chat")])),
+        activation(),
     )
     .await;
-    assert_eq!(status, 422, "{body}");
+    assert_eq!(status, 404, "{body}");
 
     let (status, body) = request(
         &app,
@@ -337,7 +345,7 @@ async fn a_declared_list_follows_the_published_path_without_discovery_or_permiss
         Some("alice"),
         "PUT",
         &policy_path,
-        policy(1, json!([offer("chat")])),
+        activation(),
     )
     .await;
     assert_eq!(status, 200, "{body}");
@@ -553,12 +561,12 @@ async fn sources_isolate_inventory_refresh_policy_recommendation_and_admission()
     assert_eq!(body["code"], "model_source_not_assigned");
     assert_eq!(calls, provider.response.lock().await.2);
     let policy_path = format!("/organizations/{}/model-policy", org.id);
-    let policy = json!({"expected_revision":1,"permitted":[key("b")],"default":key("b"),"fallback":null,"title":null,"creation_assistant":null,"embedding":null,"vision":null,"reranker":null});
+    let policy = json!({"expected_revision":1,"default":key("b"),"fallback":null,"title":null,"creation_assistant":null,"embedding":null,"vision":null,"reranker":null});
     assert_eq!(
         request(&app, &identity, Some("alice"), "PUT", &policy_path, policy)
             .await
             .0,
-        403
+        422
     );
     // The technical organization administrator does not acquire Manage.
     assert_eq!(
@@ -665,7 +673,7 @@ async fn seed_replay_preserves_ui_empty_deleted_policy_and_source_rotation() {
     let identity = support::IdentityServer::start().await;
     let app = model_app(&e, &identity, platform.clone()).await;
     let policy_path = format!("/organizations/{}/model-policy", org.id);
-    let empty = json!({"expected_revision":1,"permitted":[],"default":null,"fallback":null,"title":null,"creation_assistant":null,"embedding":null,"vision":null,"reranker":null});
+    let empty = json!({"expected_revision":1,"default":null,"fallback":null,"title":null,"creation_assistant":null,"embedding":null,"vision":null,"reranker":null});
     assert_eq!(
         request(&app, &identity, Some("alice"), "PUT", &policy_path, empty)
             .await
@@ -676,12 +684,21 @@ async fn seed_replay_preserves_ui_empty_deleted_policy_and_source_rotation() {
     initialize(&e.pool, &platform, true).await.unwrap();
     assert_eq!(
         inventory(&app, &identity, org.id).await["policy"]["permitted"],
-        json!([])
+        json!([key("a")])
     );
     assert_eq!(
         inventory(&app, &identity, org.id).await["policy"]["revision"],
         2
     );
+    let disabled = request(&app,&identity,Some("alice"),"PUT",
+        &format!("/organizations/{}/resource-activation",org.id),
+        json!({"target":{"kind":"model","source_id":"a","resource_id":"chat"},
+            "expected_revision":1,"enabled":false,"team_scope":"selected","team_ids":[],"personal_enabled":false})).await;
+    assert_eq!(disabled.0, 200, "{disabled:?}");
+    initialize(&e.pool, &platform, true).await.unwrap();
+    let replayed = inventory(&app, &identity, org.id).await;
+    assert_eq!(replayed["policy"]["permitted"], json!([]));
+    assert_eq!(replayed["policy"]["revision"], 3);
     sqlx::query("delete from organization_model_policy where organization_id=$1")
         .bind(org.id)
         .execute(&e.pool)
@@ -969,7 +986,7 @@ async fn seed_failure_retry_validation_and_concurrent_replicas() {
         1
     );
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("select count(*) from organization_model_permission")
+        sqlx::query_scalar::<_, i64>("select count(*) from organization_resource_activation where model_source_id is not null")
             .fetch_one(&e.pool)
             .await
             .unwrap(),
@@ -1002,7 +1019,7 @@ async fn initialization_preserves_administered_and_deleted_policies() {
         .await
         .unwrap();
     sqlx::query("insert into organization_model_policy (organization_id,revision,created_by,updated_by) values ($1,7,'owner','owner')").bind(org).execute(&e.pool).await.unwrap();
-    assert!(sqlx::query("insert into organization_model_permission (organization_id,source_id,upstream_model_id) values ($1,'a','extra')")
+    assert!(sqlx::query("insert into organization_resource_activation (id,organization_id,model_source_id,upstream_model_id,enabled,team_scope,personal_enabled,updated_by) values (gen_random_uuid(),$1,'a','extra',true,'all',false,'fixture')")
         .bind(org).execute(&e.pool).await.is_err());
     sqlx::query(
         "insert into organization_model_source (organization_id,source_id) values ($1,'a')",
@@ -1011,7 +1028,7 @@ async fn initialization_preserves_administered_and_deleted_policies() {
     .execute(&e.pool)
     .await
     .unwrap();
-    sqlx::query("insert into organization_model_permission (organization_id,source_id,upstream_model_id) values ($1,'a','extra')").bind(org).execute(&e.pool).await.unwrap();
+    sqlx::query("insert into organization_resource_activation (id,organization_id,model_source_id,upstream_model_id,enabled,team_scope,personal_enabled,updated_by) values (gen_random_uuid(),$1,'a','extra',true,'all',false,'fixture')").bind(org).execute(&e.pool).await.unwrap();
     let deleted_policy_org = Uuid::new_v4();
     sqlx::query("insert into space (id,kind,name,organization_id) values ($1,'organization','Deleted policy',$1)")
         .bind(deleted_policy_org).execute(&e.pool).await.unwrap();
@@ -1039,7 +1056,7 @@ async fn initialization_preserves_administered_and_deleted_policies() {
     );
     assert_eq!(
         sqlx::query_scalar::<_, String>(
-            "select upstream_model_id from organization_model_permission where organization_id=$1"
+            "select upstream_model_id from organization_resource_activation where organization_id=$1 and model_source_id is not null"
         )
         .bind(org)
         .fetch_one(&e.pool)
@@ -1113,10 +1130,11 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     };
     let app = routes(state.clone());
     let native = template_id(org.id, "control-plane", fred_rust_agent::AGENT_ID);
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        native,
+        "control-plane",
+        fred_rust_agent::AGENT_ID,
         true,
     )
     .await
@@ -1713,7 +1731,7 @@ async fn common_admission_drives_managed_rig_and_delegated_python_contract() {
     sqlx::query("update organization_model_policy set default_source_id=null, default_upstream_model_id=null, fallback_source_id=null, fallback_upstream_model_id=null, revision=revision+1 where organization_id=$1")
         .bind(org.id).execute(&mut *tx).await.unwrap();
     sqlx::query(
-        "delete from organization_model_permission where organization_id=$1 and source_id='a'",
+        "update organization_resource_activation set enabled=false where organization_id=$1 and model_source_id='a'",
     )
     .bind(org.id)
     .execute(&mut *tx)
@@ -1783,10 +1801,11 @@ async fn dictation_uses_the_authorized_file_model_and_its_bound_credential() {
         .unwrap();
     initialize(&e.pool, &platform, true).await.unwrap();
     let native = template_id(org.id, "control-plane", fred_rust_agent::AGENT_ID);
-    control_plane::authorization::set_agent_default_on(
+    super::agent_enablement::activate_template(
         &mut e.pool.acquire().await.unwrap(),
         org.id,
-        native,
+        "control-plane",
+        fred_rust_agent::AGENT_ID,
         true,
     )
     .await
@@ -1888,6 +1907,9 @@ async fn dictation_uses_the_authorized_file_model_and_its_bound_credential() {
 
     let speech = json!({"source_id":source,"upstream_model_id":"speech"});
     let live = json!({"source_id":source,"upstream_model_id":"live"});
+    for key in [&whisper, &speech, &live] {
+        activate_model_fixture(&e, org.id, key).await;
+    }
     let replace = |revision: i64, model: Value| {
         request(
             &app,
@@ -1896,7 +1918,7 @@ async fn dictation_uses_the_authorized_file_model_and_its_bound_credential() {
             "PUT",
             &policy_path,
             json!({
-                "expected_revision":revision,"permitted":[key("local"),whisper,speech],
+                "expected_revision":revision,
                 "default":key("local"),"fallback":null,"title":null,"creation_assistant":null,
                 "embedding":null,"vision":null,"reranker":null,"transcription":model
             }),
@@ -1910,7 +1932,7 @@ async fn dictation_uses_the_authorized_file_model_and_its_bound_credential() {
         "PUT",
         &policy_path,
         json!({
-            "expected_revision":1,"permitted":[key("local"),live],
+            "expected_revision":1,
             "default":key("local"),"fallback":null,"title":null,"creation_assistant":null,
             "embedding":null,"vision":null,"reranker":null,"transcription":live
         }),
@@ -1946,7 +1968,7 @@ async fn dictation_uses_the_authorized_file_model_and_its_bound_credential() {
         "PUT",
         &policy_path,
         json!({
-            "expected_revision":saved.1["revision"],"permitted":[key("local"),whisper,speech],
+            "expected_revision":saved.1["revision"],
             "default":key("local"),"fallback":null,"title":null,
             "creation_assistant":null,"embedding":null,"vision":null,"reranker":null
         }),
@@ -2005,7 +2027,7 @@ async fn title_model_policy_uses_organization_offers_and_survives_reload() {
         .unwrap();
     assert_eq!(offer["selectable"], true);
     let path = format!("/organizations/{}/model-policy", org.id);
-    let mut body = json!({"expected_revision":1,"permitted":[key("a")],"default":key("a"),"fallback":null,"title":key("a"),"creation_assistant":null,"embedding":null,"vision":null,"reranker":null});
+    let mut body = json!({"expected_revision":1,"default":key("a"),"fallback":null,"title":key("a"),"creation_assistant":null,"embedding":null,"vision":null,"reranker":null});
     let (status, saved) = request(&app, &identity, Some("alice"), "PUT", &path, body.clone()).await;
     assert_eq!(status, 200, "{saved}");
     assert_eq!(saved["title"], key("a"));
@@ -2095,6 +2117,9 @@ async fn document_models_need_their_aptitude_and_the_indexed_corpus_keeps_its_em
     let identity = support::IdentityServer::start().await;
     let app = model_app(&e, &identity, platform).await;
     let offer = |id: &str| json!({"source_id":"a","upstream_model_id":id});
+    for key in [offer("see"), offer("embed")] {
+        activate_model_fixture(&e, org.id, &key).await;
+    }
     let offers = inventory(&app, &identity, org.id).await["sources"][0]["offers"].clone();
     let embed = offers
         .as_array()
@@ -2112,7 +2137,7 @@ async fn document_models_need_their_aptitude_and_the_indexed_corpus_keeps_its_em
     );
     let path = format!("/organizations/{}/model-policy", org.id);
     let body = |revision: i64, embedding: Value, vision: Value| {
-        json!({"expected_revision":revision,"permitted":[offer("chat"),offer("see"),offer("embed")],
+        json!({"expected_revision":revision,
             "default":offer("chat"),"fallback":null,"title":null,"creation_assistant":null,
             "embedding":embedding,"vision":vision,"reranker":null})
     };
@@ -2190,10 +2215,88 @@ async fn document_models_need_their_aptitude_and_the_indexed_corpus_keeps_its_em
             "{error}"
         );
     }
+    let disabled=request(&app,&identity,Some("alice"),"PUT",
+        &format!("/organizations/{}/resource-activation",org.id),
+        json!({"target":{"kind":"model","source_id":"a","resource_id":"embed"},
+            "expected_revision":1,"enabled":false,"team_scope":"all","team_ids":[],"personal_enabled":false})).await;
+    assert_eq!(disabled.0, 409, "{disabled:?}");
+    assert!(sqlx::query("update organization_resource_activation set enabled=false where organization_id=$1 and model_source_id='a' and upstream_model_id='embed'")
+        .bind(org.id).execute(&e.pool).await.is_err(),"SQL must retain the selected embedding activation");
     // A withdrawn corpus model is published as unavailable, never replaced.
     sqlx::query("update model_offer set advertised=false, withdrawn_at=now() where upstream_model_id='embed'")
         .execute(&e.pool).await.unwrap();
     assert_eq!(projected("embedding").await, Some(("embed".into(), false)));
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn every_organization_model_slot_requires_an_enabled_activation_at_commit() {
+    let e = env().await;
+    let (org, _) = org_and_team(&e).await;
+    let provider = Provider::start().await;
+    let platform = PlatformConfig {
+        model_sources: vec![provider.source("a")],
+        organization_models: vec![declaration("TSN", &["a"])],
+        ..Default::default()
+    };
+    model_catalog::configure_sources(&e.pool, &platform.model_sources)
+        .await
+        .unwrap();
+    initialize(&e.pool, &platform, true).await.unwrap();
+    sqlx::query("update organization_model_policy set default_source_id=null,default_upstream_model_id=null where organization_id=$1")
+        .bind(org.id).execute(&e.pool).await.unwrap();
+    for (slot, statement) in [
+        (
+            "default",
+            "update organization_model_policy set default_source_id='a',default_upstream_model_id='chat' where organization_id=$1",
+        ),
+        (
+            "fallback",
+            "update organization_model_policy set fallback_source_id='a',fallback_upstream_model_id='chat' where organization_id=$1",
+        ),
+        (
+            "title",
+            "update organization_model_policy set title_source_id='a',title_upstream_model_id='chat' where organization_id=$1",
+        ),
+        (
+            "creation_assistant",
+            "update organization_model_policy set creation_assistant_source_id='a',creation_assistant_upstream_model_id='chat' where organization_id=$1",
+        ),
+        (
+            "embedding",
+            "update organization_model_policy set embedding_source_id='a',embedding_upstream_model_id='chat' where organization_id=$1",
+        ),
+        (
+            "vision",
+            "update organization_model_policy set vision_source_id='a',vision_upstream_model_id='chat' where organization_id=$1",
+        ),
+        (
+            "reranker",
+            "update organization_model_policy set reranker_source_id='a',reranker_upstream_model_id='chat' where organization_id=$1",
+        ),
+        (
+            "transcription",
+            "update organization_model_policy set transcription_source_id='a',transcription_upstream_model_id='chat' where organization_id=$1",
+        ),
+    ] {
+        let mut tx = e.pool.begin().await.unwrap();
+        sqlx::query(statement)
+            .bind(org.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query("update organization_resource_activation set enabled=false where organization_id=$1 and model_source_id='a' and upstream_model_id='chat'")
+            .bind(org.id).execute(&mut *tx).await.unwrap();
+        let error = tx.commit().await.unwrap_err();
+        assert_eq!(
+            error
+                .as_database_error()
+                .and_then(|error| error.code())
+                .as_deref(),
+            Some("23503"),
+            "{slot}: {error}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -2348,8 +2451,8 @@ async fn local_model_policy_preserves_roles_parent_ceiling_and_retained_recommen
 
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
-async fn organization_model_scopes_govern_teams_and_personal_spaces_without_granting_parent_rights()
-{
+async fn organization_model_activations_govern_audiences_without_changing_policy_or_local_restrictions()
+ {
     let e = env().await;
     let (org, team) = org_and_team(&e).await;
     grant(&e, team.id, Role::Editor, "alice").await;
@@ -2401,118 +2504,107 @@ async fn organization_model_scopes_govern_teams_and_personal_spaces_without_gran
     initialize(&e.pool, &platform, true).await.unwrap();
     let identity = support::IdentityServer::start().await;
     let app = model_app(&e, &identity, platform).await;
-    let path = format!("/organizations/{}/model-sources/a/access", org.id);
-    let view = format!("{path}?upstream_model_id=chat");
-    let matrix = request(&app, &identity, Some("alice"), "GET", &view, Value::Null).await;
-    assert_eq!(matrix.0, 200, "{matrix:?}");
-    let revision = matrix.1["revision"].as_i64().unwrap();
-    assert_eq!(matrix.1["teams"].as_array().unwrap().len(), 2);
-    assert!(
-        matrix.1["teams"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["team_id"] == second.id.to_string())
-    );
-    assert_eq!(matrix.1["personal"], "default");
-    // A team owner or organization member does not gain organization governance.
-    assert_eq!(
-        request(&app, &identity, Some("bob"), "GET", &view, Value::Null)
-            .await
-            .0,
-        403
-    );
-    let position = |revision, team: Option<Uuid>, choice: &str, model: &str| json!({"expected_revision":revision,"upstream_model_id":model,"team_id":team,"choice":choice});
-    assert_eq!(
-        request(
-            &app,
-            &identity,
-            Some("bob"),
-            "PUT",
-            &path,
-            position(revision, Some(second.id), "disabled", "chat")
-        )
-        .await
-        .0,
-        403
-    );
+    let path = format!("/organizations/{}/resource-activation", org.id);
+    let view = format!("{path}?kind=model&source_id=a&resource_id=chat");
+    let activation = request(&app, &identity, Some("alice"), "GET", &view, Value::Null).await;
+    assert_eq!(activation.0, 200, "{activation:?}");
+    assert_eq!(activation.1["revision"], 1);
+    assert_eq!(activation.1["team_scope"], "all");
+    assert_eq!(activation.1["personal_enabled"], false);
     assert_eq!(
         request(
             &app,
             &identity,
             Some("alice"),
-            "PUT",
-            &path,
-            position(revision, Some(foreign.id), "disabled", "chat")
+            "GET",
+            &format!(
+                "/organizations/{}/model-sources/a/access?upstream_model_id=chat",
+                org.id
+            ),
+            Value::Null
         )
         .await
         .0,
         404
     );
-    assert_eq!(
-        request(
-            &app,
-            &identity,
-            Some("alice"),
-            "PUT",
-            &path,
-            position(revision, None, "enabled", "extra")
-        )
-        .await
-        .0,
-        422
-    );
+    let position = |revision, enabled, scope: &str, teams: Vec<Uuid>, personal| {
+        json!({
+        "target":{"kind":"model","source_id":"a","resource_id":"chat"},
+        "expected_revision":revision,"enabled":enabled,"team_scope":scope,
+        "team_ids":teams,"personal_enabled":personal})
+    };
+    let put = |body| request(&app, &identity, Some("alice"), "PUT", &path, body);
+    for user in ["bob", "alice-owner"] {
+        assert_eq!(
+            request(&app, &identity, Some(user), "GET", &view, Value::Null)
+                .await
+                .0,
+            403
+        );
+        assert_eq!(
+            request(
+                &app,
+                &identity,
+                Some(user),
+                "PUT",
+                &path,
+                position(1, true, "all", vec![], false)
+            )
+            .await
+            .0,
+            403
+        );
+    }
+    for invalid in [foreign.id, project.id, personal.id] {
+        assert_eq!(
+            put(position(1, true, "selected", vec![invalid], false))
+                .await
+                .0,
+            422
+        );
+    }
+    // Defaults must first be cleared or replaced; a failed write preserves both revisions.
+    assert_eq!(put(position(1, false, "all", vec![], false)).await.0, 409);
     let template = enable(&e, org.id, "custom", true).await;
     let mut creation = creation(template, "Scoped model");
     creation["recommended_model"] = key("a");
     let agent = create(&app, &identity, team.id, creation).await;
-    let response = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "PUT",
-        &path,
-        position(revision, Some(team.id), "disabled", "chat"),
-    )
-    .await;
-    assert_eq!(response.0, 204, "{response:?}");
-    // Stale writes cannot overwrite another scope's decision.
-    assert_eq!(
-        request(
-            &app,
-            &identity,
-            Some("alice"),
-            "PUT",
-            &path,
-            position(revision, None, "disabled", "chat")
-        )
-        .await
-        .0,
-        409
-    );
+    let saved = put(position(1, true, "selected", vec![second.id], false)).await;
+    assert_eq!(saved.0, 200, "{saved:?}");
+    assert_eq!(saved.1["revision"], 2);
+    assert_eq!(put(position(1, true, "all", vec![], true)).await.0, 409);
     let model_permitted = |view: &Value| {
         view["models"]["offers"]
             .as_array()
             .unwrap()
             .iter()
             .find(|offer| offer["key"] == key("a"))
-            .unwrap()["permitted"]
-            .as_bool()
-            .unwrap()
+            .is_some_and(|offer| offer["permitted"] == true)
     };
-    for space in [team.id, project.id] {
-        let response = request(
-            &app,
-            &identity,
-            Some("alice"),
-            "GET",
-            &format!("/spaces/{space}/models"),
-            Value::Null,
-        )
-        .await;
+    let models = |user, space| {
+        let (app, identity) = (&app, &identity);
+        async move {
+            request(
+                app,
+                identity,
+                Some(user),
+                "GET",
+                &format!("/spaces/{space}/models"),
+                Value::Null,
+            )
+            .await
+        }
+    };
+    for space in [team.id, project.id, personal.id] {
+        let response = models("alice", space).await;
         assert_eq!(response.0, 200, "{response:?}");
         assert!(!model_permitted(&response.1));
     }
+    assert!(
+        model_permitted(&models("alice", org.id).await.1),
+        "organization context ignores audiences"
+    );
+    assert!(model_permitted(&models("bob", second.id).await.1));
     let prepared = request(
         &app,
         &identity,
@@ -2524,118 +2616,121 @@ async fn organization_model_scopes_govern_teams_and_personal_spaces_without_gran
     .await;
     assert_eq!(prepared.0, 200, "{prepared:?}");
     assert_eq!(prepared.1["model_error"]["code"], "offer_forbidden");
-    let response = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "PUT",
-        &format!("/spaces/{}/model-policy", team.id),
-        json!({"expected_revision":0,"default":key("a"),"disabled":[],"reasoning_default_on":[]}),
-    )
-    .await;
-    assert_eq!(response.0, 422, "{response:?}");
-    // Personal-class changes cover existing and future personal spaces, independently of teams.
-    let response = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "PUT",
-        &path,
-        position(revision + 1, None, "disabled", "chat"),
-    )
-    .await;
-    assert_eq!(response.0, 204, "{response:?}");
-    let (future, _) = spaces::create_personal_space(&e.pool, "bob", org.id)
-        .await
-        .unwrap();
-    for (user, space) in [("alice", personal.id), ("bob", future.id)] {
-        let response = request(
+    let local_path = format!("/spaces/{}/model-policy", team.id);
+    assert_eq!(request(&app,&identity,Some("alice"),"PUT",&local_path,
+        json!({"expected_revision":0,"default":key("a"),"disabled":[],"reasoning_default_on":[]})).await.0,422);
+    // A policy editor opened before the activation change must reload.
+    let policy_path = format!("/organizations/{}/model-policy", org.id);
+    let policy = |revision| {
+        json!({"expected_revision":revision,"default":key("b"),"fallback":null,"title":null,
+        "creation_assistant":null,"embedding":null,"vision":null,"reranker":null})
+    };
+    assert_eq!(
+        request(
             &app,
             &identity,
-            Some(user),
-            "GET",
-            &format!("/spaces/{space}/models"),
-            Value::Null,
+            Some("alice"),
+            "PUT",
+            &policy_path,
+            policy(1)
         )
-        .await;
-        assert_eq!(response.0, 200, "{response:?}");
-        assert!(!model_permitted(&response.1));
+        .await
+        .0,
+        409
+    );
+    let mut obsolete = policy(2);
+    obsolete["permitted"] = json!([]);
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &policy_path,
+            obsolete
+        )
+        .await
+        .0,
+        422
+    );
+    let selected = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "PUT",
+        &policy_path,
+        policy(2),
+    )
+    .await;
+    assert_eq!(selected.0, 200, "{selected:?}");
+    let unchanged = request(&app, &identity, Some("alice"), "GET", &view, Value::Null).await;
+    assert_eq!(
+        unchanged.1, saved.1,
+        "selection saves cannot erase audiences or their revision"
+    );
+    let disabled = put(position(2, false, "selected", vec![second.id], false)).await;
+    assert_eq!(disabled.0, 200, "{disabled:?}");
+    assert!(!model_permitted(&models("bob", second.id).await.1));
+    let mut forbidden = policy(4);
+    forbidden["default"] = key("a");
+    assert_eq!(
+        request(
+            &app,
+            &identity,
+            Some("alice"),
+            "PUT",
+            &policy_path,
+            forbidden
+        )
+        .await
+        .0,
+        422
+    );
+    let saved_policy = request(
+        &app,
+        &identity,
+        Some("alice"),
+        "PUT",
+        &policy_path,
+        policy(4),
+    )
+    .await;
+    assert_eq!(saved_policy.0, 200, "{saved_policy:?}");
+    let retained = request(&app, &identity, Some("alice"), "GET", &view, Value::Null).await;
+    assert_eq!(
+        retained.1, disabled.1,
+        "selection saves cannot reactivate a model"
+    );
+    // All covers future teams; personal is a separate explicit audience.
+    assert_eq!(put(position(3, true, "all", vec![], true)).await.0, 200);
+    let future = spaces::create_space(
+        &e.pool,
+        "alice",
+        SpaceKind::Team,
+        org.id,
+        "Future".into(),
+        "bob",
+    )
+    .await
+    .unwrap();
+    let (future_personal, _) = spaces::create_personal_space(&e.pool, "bob", org.id)
+        .await
+        .unwrap();
+    for (user, space) in [
+        ("bob", future.id),
+        ("bob", future_personal.id),
+        ("alice", personal.id),
+        ("alice", project.id),
+    ] {
+        assert!(model_permitted(&models(user, space).await.1));
     }
-    let second_models = request(
-        &app,
-        &identity,
-        Some("bob"),
-        "GET",
-        &format!("/spaces/{}/models", second.id),
-        Value::Null,
-    )
-    .await;
-    assert_eq!(second_models.0, 200, "{second_models:?}");
-    assert!(model_permitted(&second_models.1));
-    assert_eq!(
-        request(
-            &app,
-            &identity,
-            Some("alice"),
-            "PUT",
-            &path,
-            position(revision + 2, None, "default", "chat")
-        )
-        .await
-        .0,
-        204
-    );
-    let personal_models = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "GET",
-        &format!("/spaces/{}/models", personal.id),
-        Value::Null,
-    )
-    .await;
-    assert!(model_permitted(&personal_models.1));
-    // A central enable does not erase the team's own restrictions or authorize its contents.
-    assert_eq!(
-        request(
-            &app,
-            &identity,
-            Some("alice"),
-            "PUT",
-            &path,
-            position(revision + 3, Some(team.id), "enabled", "chat")
-        )
-        .await
-        .0,
-        204
-    );
-    let response = request(&app,&identity,Some("alice"),"PUT",&format!("/spaces/{}/model-policy",team.id),json!({"expected_revision":0,"default":key("b"),"disabled":[key("a")],"reasoning_default_on":[]})).await;
-    assert_eq!(response.0, 204, "{response:?}");
-    let matrix = request(&app, &identity, Some("alice"), "GET", &view, Value::Null).await;
-    let row = matrix.1["teams"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|row| row["team_id"] == team.id.to_string())
-        .unwrap();
-    assert_eq!(row["choice"], "enabled");
-    assert_eq!(row["effective"], false);
-    assert_eq!(row["locally_disabled"], true);
+    let local=request(&app,&identity,Some("alice"),"PUT",&local_path,
+        json!({"expected_revision":0,"default":key("b"),"disabled":[key("a")],"reasoning_default_on":[]})).await;
+    assert_eq!(local.0, 204, "{local:?}");
+    assert_eq!(put(position(4, true, "all", vec![], true)).await.0, 200);
+    assert!(!model_permitted(&models("alice", team.id).await.1));
+    assert!(!model_permitted(&models("alice", project.id).await.1));
     assert!(!reads(&e, "alice", second.id).await);
-    let filtered = request(
-        &app,
-        &identity,
-        Some("alice"),
-        "GET",
-        &format!("{view}&name=Second"),
-        Value::Null,
-    )
-    .await;
-    assert_eq!(filtered.1["teams"].as_array().unwrap().len(), 1);
-    assert_eq!(filtered.1["teams"][0]["team_id"], second.id.to_string());
-    let invalid = sqlx::query("insert into organization_model_scope(organization_id,source_id,upstream_model_id,team_id,enabled,updated_by) values($1,'a','chat',$2,false,'fixture')")
-        .bind(org.id).bind(foreign.id).execute(&e.pool).await;
-    assert!(invalid.is_err());
 }
 
 #[tokio::test]
@@ -2985,7 +3080,10 @@ async fn managed_catalogues_preserve_credentials_ownership_metadata_and_file_sou
     assert!(unknown.selectable && unknown.uses.unverified && unknown.uses.chat);
     let policy_path = format!("/organizations/{}/model-policy", org.id);
     let managed_key = |id| json!({"source_id":source,"upstream_model_id":id});
-    let mut policy = json!({"expected_revision":1,"permitted":[key("file"),managed_key("chat"),managed_key("embed"),managed_key("unclassified"),managed_key("no-chat")],"default":managed_key("chat"),"fallback":null,"title":null,"creation_assistant":null,"embedding":managed_key("embed"),"vision":null,"reranker":null});
+    for id in ["chat", "embed", "unclassified", "no-chat"] {
+        activate_model_fixture(&e, org.id, &managed_key(id)).await;
+    }
+    let mut policy = json!({"expected_revision":1,"default":managed_key("chat"),"fallback":null,"title":null,"creation_assistant":null,"embedding":managed_key("embed"),"vision":null,"reranker":null});
     let (status, body) = request(
         &app,
         &identity,

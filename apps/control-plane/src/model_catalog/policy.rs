@@ -19,8 +19,9 @@ pub use fred_rust_sdk::inference::ModelOfferKey;
 #[derive(Serialize, ToSchema)]
 pub struct OrganizationModelPolicy {
     pub organization_id: Uuid,
-    /// Zero means no saved policy: no permissions or implicit selections.
+    /// Zero means no saved selection policy. Activations remain independent.
     pub revision: i64,
+    /// Enabled offers derived from organization resource activations.
     pub permitted: Vec<ModelOfferKey>,
     pub default: Option<ModelOfferKey>,
     pub fallback: Option<ModelOfferKey>,
@@ -50,8 +51,6 @@ pub struct OrganizationModelPolicy {
 pub struct ReplaceModelPolicy {
     #[schema(minimum = 0)]
     pub expected_revision: i64,
-    #[schema(max_items = 4096)]
-    pub permitted: Vec<ModelOfferKey>,
     /// Required; null explicitly clears the choice. This is a complete replacement.
     #[serde(deserialize_with = "Option::deserialize")]
     #[schema(required = true)]
@@ -134,9 +133,9 @@ pub(super) async fn read(
          from organization_model_policy where organization_id = $1",
     ).bind(organization_id).fetch_optional(&mut *conn).await?;
     let permissions: Vec<(String, String)> = sqlx::query_as(
-        "select p.source_id, p.upstream_model_id from organization_model_permission p
-         join organization_model_source a using (organization_id, source_id)
-         where p.organization_id = $1 order by p.source_id, p.upstream_model_id",
+        "select model_source_id, upstream_model_id from organization_resource_activation
+         where organization_id = $1 and model_source_id is not null and enabled
+         order by model_source_id, upstream_model_id",
     )
     .bind(organization_id)
     .fetch_all(conn)
@@ -195,42 +194,16 @@ pub(super) async fn read(
 }
 
 impl ReplaceModelPolicy {
-    pub(super) fn validate(&self) -> AppResult<BTreeSet<ModelOfferKey>> {
-        let permitted: BTreeSet<_> = self.permitted.iter().cloned().collect();
-        if self.expected_revision < 0
-            || self.permitted.len() > 4096
-            || permitted.len() != self.permitted.len()
-        {
-            return Err(AppError::Unprocessable(
-                "invalid revision, duplicate keys or too many permitted offers".into(),
-            ));
+    pub(super) fn validate(&self) -> AppResult<()> {
+        if self.expected_revision < 0 {
+            return Err(AppError::Unprocessable("invalid revision".into()));
         }
-        for offer in &permitted {
-            if !super::config::bounded_text(&offer.source_id, 64)
-                || !offer
-                    .source_id
-                    .starts_with(|c: char| c.is_ascii_alphanumeric())
-                || !offer
-                    .source_id
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
-                || !super::config::bounded_text(&offer.upstream_model_id, 256)
-            {
-                return Err(AppError::Unprocessable("invalid offer identity".into()));
+        for (_, choice) in self.choices() {
+            if let Some(offer) = choice {
+                validate_key(offer)?;
             }
         }
-        if self
-            .choices()
-            .into_iter()
-            .flat_map(|(_, choice)| choice)
-            .any(|choice| !permitted.contains(choice))
-        {
-            return Err(AppError::Unprocessable(
-                "Selected models must be permitted; clear or replace revoked choices explicitly"
-                    .into(),
-            ));
-        }
-        Ok(permitted)
+        Ok(())
     }
 
     /// Every single-model choice with the aptitude its use requires.
@@ -251,9 +224,67 @@ impl ReplaceModelPolicy {
     }
 }
 
+pub(super) fn validate_key(offer: &ModelOfferKey) -> AppResult<()> {
+    if !super::config::bounded_text(&offer.source_id, 64)
+        || !offer
+            .source_id
+            .starts_with(|c: char| c.is_ascii_alphanumeric())
+        || !offer
+            .source_id
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+        || !super::config::bounded_text(&offer.upstream_model_id, 256)
+    {
+        return Err(AppError::Unprocessable("invalid offer identity".into()));
+    }
+    Ok(())
+}
+
+/// The caller holds the organization lock shared by activation and policy writes.
+pub(crate) async fn require_deactivatable(
+    conn: &mut PgConnection,
+    organization: Uuid,
+    key: &ModelOfferKey,
+) -> AppResult<()> {
+    let policy = read(conn, organization).await?;
+    if [
+        policy.default,
+        policy.fallback,
+        policy.title,
+        policy.creation_assistant,
+        policy.embedding,
+        policy.vision,
+        policy.reranker,
+        policy.transcription,
+    ]
+    .iter()
+    .flatten()
+    .any(|choice| choice == key)
+    {
+        return Err(AppError::Conflict(
+            "Clear or replace this model's organization policy selections before disabling it."
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Activation changes invalidate policy editors under the same organization lock.
+pub(crate) async fn invalidate_revision(
+    conn: &mut PgConnection,
+    organization: Uuid,
+    uid: &str,
+) -> AppResult<()> {
+    sqlx::query("insert into organization_model_policy(organization_id,revision,created_by,updated_by)
+        values($1,1,$2,$2) on conflict(organization_id) do update
+        set revision=organization_model_policy.revision+1,updated_by=excluded.updated_by,updated_at=clock_timestamp()")
+        .bind(organization).bind(uid).execute(conn).await?;
+    Ok(())
+}
+
 /// What a selected offer is used for, and therefore which aptitude it needs.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Use {
+pub(crate) enum Use {
     Chat,
     Embedding,
     Vision,
@@ -332,9 +363,9 @@ pub(super) async fn require_assigned(
     Ok(())
 }
 
-/// Locks only newly permitted/selected offers and their sources, in source/key order.
+/// Locks only newly activated/selected offers and their sources, in source/key order.
 /// Publication and configuration cannot invalidate the facts before this policy commits.
-pub(super) async fn require_selectable(
+pub(crate) async fn require_selectable(
     conn: &mut PgConnection,
     organization_id: Uuid,
     candidates: &BTreeSet<ModelOfferKey>,
@@ -377,7 +408,7 @@ pub(super) async fn require_selectable(
         return Err(AppError::problem(
             StatusCode::UNPROCESSABLE_ENTITY,
             "unknown_model_offer",
-            "A newly permitted or selected offer does not exist.",
+            "A newly activated or selected offer does not exist.",
         ));
     }
     if rows
@@ -387,7 +418,7 @@ pub(super) async fn require_selectable(
         return Err(AppError::problem(
             StatusCode::CONFLICT,
             "model_offer_not_selectable",
-            "New permissions and selections require an offer advertised by the current enabled source.",
+            "New activations and selections require an offer advertised by the current enabled source.",
         ));
     }
     for (use_, key) in uses {
@@ -420,13 +451,7 @@ pub(super) async fn replace(
     if request.transcription.is_none() {
         request.transcription = Some(current.transcription.clone());
     }
-    let permitted = request.validate()?;
-    require_assigned(
-        conn,
-        organization_id,
-        &permitted.iter().map(|k| k.source_id.clone()).collect(),
-    )
-    .await?;
+    request.validate()?;
     if current.revision != request.expected_revision {
         return Err(AppError::problem(
             StatusCode::CONFLICT,
@@ -434,6 +459,23 @@ pub(super) async fn replace(
             "Model policy changed; reload it before replacing it.",
         ));
     }
+    let permitted: BTreeSet<_> = current.permitted.iter().cloned().collect();
+    if request
+        .choices()
+        .into_iter()
+        .flat_map(|(_, choice)| choice)
+        .any(|choice| !permitted.contains(choice))
+    {
+        return Err(AppError::Unprocessable(
+            "Selected models must be enabled for the organization.".into(),
+        ));
+    }
+    require_assigned(
+        conn,
+        organization_id,
+        &permitted.iter().map(|k| k.source_id.clone()).collect(),
+    )
+    .await?;
     if current.embedding_locked && request.embedding != current.embedding {
         return Err(AppError::problem(
             StatusCode::CONFLICT,
@@ -444,8 +486,7 @@ pub(super) async fn replace(
     if request.embedding != current.embedding {
         crate::processing::reindex::require_writable(conn, organization_id).await?;
     }
-    let previous: BTreeSet<_> = current.permitted.iter().cloned().collect();
-    let mut candidates: BTreeSet<_> = permitted.difference(&previous).cloned().collect();
+    let mut candidates = BTreeSet::new();
     let current_choices = [
         current.default.as_ref(),
         current.fallback.as_ref(),
@@ -521,22 +562,6 @@ pub(super) async fn replace(
     .bind(uid)
     .execute(&mut *conn)
     .await?;
-    let payload = Json(&permitted);
-    sqlx::query(
-        "delete from organization_model_permission p where organization_id = $1
-         and not exists (select 1 from jsonb_to_recordset($2) as x(source_id text, upstream_model_id text)
-             where (p.source_id, p.upstream_model_id) = (x.source_id, x.upstream_model_id))",
-    ).bind(organization_id).bind(payload).execute(&mut *conn).await?;
-    sqlx::query(
-        "insert into organization_model_permission (organization_id, source_id, upstream_model_id)
-         select $1, x.source_id, x.upstream_model_id
-         from jsonb_to_recordset($2) as x(source_id text, upstream_model_id text)
-         on conflict do nothing",
-    )
-    .bind(organization_id)
-    .bind(payload)
-    .execute(&mut *conn)
-    .await?;
     read(conn, organization_id).await
 }
 
@@ -546,6 +571,7 @@ pub(super) async fn initialize(
     conn: &mut PgConnection,
     organization: Uuid,
     source_ids: &[String],
+    permitted: &[ModelOfferKey],
     request: ReplaceModelPolicy,
 ) -> AppResult<()> {
     request.validate()?;
@@ -559,22 +585,20 @@ pub(super) async fn initialize(
     if receipt.as_ref().is_some_and(Option::is_some) {
         return Ok(());
     }
-    let missing: bool = sqlx::query_scalar(
-        "select exists(select 1 from organization_model_permission
-         where organization_id = $1 and not (source_id = any($2)))",
-    )
-    .bind(organization)
-    .bind(source_ids)
-    .fetch_one(&mut *conn)
-    .await?;
-    if missing {
-        return Err(AppError::problem(
-            StatusCode::CONFLICT,
-            "historical_model_source_mapping_missing",
-            "Explicit source mapping must cover every retained permission.",
-        ));
-    }
     if receipt.is_none() {
+        require_selectable(
+            conn,
+            organization,
+            &permitted.iter().cloned().collect(),
+            &[],
+        )
+        .await?;
+        sqlx::query("insert into organization_resource_activation
+            (id,organization_id,model_source_id,upstream_model_id,enabled,team_scope,personal_enabled,updated_by)
+            select gen_random_uuid(),$1,x.source_id,x.upstream_model_id,true,'all',false,'deployment:model-initialization'
+            from jsonb_to_recordset($2) as x(source_id text,upstream_model_id text)
+            on conflict(organization_id,model_source_id,upstream_model_id) do nothing")
+            .bind(organization).bind(Json(permitted)).execute(&mut *conn).await?;
         replace(
             conn,
             organization,

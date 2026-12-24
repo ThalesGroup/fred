@@ -30,7 +30,6 @@ export function modelPolicyUpdate(
 ): ReplaceModelPolicy {
   return {
     expected_revision: policy.revision,
-    permitted: policy.permitted,
     default: policy.default ?? null,
     fallback: policy.fallback ?? null,
     title: policy.title ?? null,
