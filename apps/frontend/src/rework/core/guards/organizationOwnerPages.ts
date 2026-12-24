@@ -33,12 +33,6 @@ const PAGES: OrganizationAdminPage[] = [
     requires: "admin",
   },
   {
-    to: "/admin/tasks",
-    labelKey: "rework.sidebar.admin.menu.tasks",
-    icon: { category: "outlined", type: "build", filled: false },
-    requires: "admin",
-  },
-  {
     to: "/admin/conversation-traces",
     labelKey: "rework.admin.conversationTraces.title",
     icon: { category: "outlined", type: "search", filled: false },
@@ -91,18 +85,6 @@ const PAGES: OrganizationAdminPage[] = [
     labelKey: "rework.uiSettings.home.title",
     icon: { category: "outlined", type: "home", filled: false },
     requires: "features",
-  },
-  {
-    to: "/admin/migration",
-    labelKey: "rework.sidebar.admin.menu.migration",
-    icon: { category: "outlined", type: "sync_alt", filled: false },
-    requires: "admin",
-  },
-  {
-    to: "/admin/corpus-audit",
-    labelKey: "rework.sidebar.admin.menu.corpusAudit",
-    icon: { category: "outlined", type: "find_in_page", filled: false },
-    requires: "admin",
   },
   {
     to: "/admin/platform-access",

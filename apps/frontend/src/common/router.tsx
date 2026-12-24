@@ -106,7 +106,6 @@ const TeamKnowledgeBasesPage = lazy(
 const KnowledgeBaseDocumentsPage = lazy(
   () => import("../rework/components/pages/TeamKnowledgeBasesPage/KnowledgeBaseDocumentsPage"),
 );
-const WeaverFeaturePage = lazy(() => import("@rework/features/weaver/WeaverFeaturePage"));
 const PlatformAccessDeniedPage = lazy(() => import("@components/pages/PlatformAccessPage/PlatformAccessDeniedPage"));
 const FreeEnrollmentPage = lazy(() => import("@components/pages/PlatformAccessPage/FreeEnrollmentPage"));
 const TaskPlayground = lazy(() => import("../pages/TaskPlayground"));
@@ -378,14 +377,6 @@ const applicationRoutes: RouteObject[] = [
             ),
           },
           {
-            path: "admin/tasks",
-            element: (
-              <Protected requires="admin">
-                <WeaverFeaturePage feature="tasks" />
-              </Protected>
-            ),
-          },
-          {
             path: "admin/conversation-traces/settings",
             element: (
               <Protected requires="conversationTraceSettings">
@@ -471,25 +462,6 @@ const applicationRoutes: RouteObject[] = [
           {
             path: "admin/self-test",
             element: <WeaverSelfTests />,
-          },
-          {
-            // Corpus audit (#2112): platform-admin-only surface over the document
-            // store audit/fix endpoints (`CAN_MANAGE_PLATFORM`) — same gate as the
-            // other admin-only pages above.
-            path: "admin/corpus-audit",
-            element: (
-              <Protected requires="admin">
-                <WeaverFeaturePage feature="audit" />
-              </Protected>
-            ),
-          },
-          {
-            path: "admin/migration",
-            element: (
-              <Protected requires="admin">
-                <WeaverFeaturePage feature="migration" />
-              </Protected>
-            ),
           },
           {
             path: "dev/tasks",

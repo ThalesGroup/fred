@@ -46,12 +46,12 @@ function collectPaths(items: RouteObject[]): string[] {
   ]);
 }
 
-describe("Fred UI parity during manager reconstruction", () => {
+describe("Fred product routes", () => {
   it("registers the error screen above all routes", () => {
     expect(router.routes).toHaveLength(1);
     expect(router.routes[0].errorElement).toEqual(<RouteError />);
   });
-  it("retains all product routes instead of removing features without Rust APIs", () => {
+  it("registers the supported product routes", () => {
     expect(collectPaths(routes)).toEqual([
       "/platform-access-denied",
       "/join/:token",
@@ -95,7 +95,6 @@ describe("Fred UI parity during manager reconstruction", () => {
       "admin/teams",
       "admin/platform-access",
       "admin/platform-roles",
-      "admin/tasks",
       "admin/conversation-traces/settings",
       "admin/observers",
       "admin/conversation-traces",
@@ -107,8 +106,6 @@ describe("Fred UI parity during manager reconstruction", () => {
       "admin/home-settings",
       "admin/marketplaces",
       "admin/self-test",
-      "admin/corpus-audit",
-      "admin/migration",
       "dev/tasks",
       "dev/library",
       "*",

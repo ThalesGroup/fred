@@ -17,8 +17,8 @@ import { taskBackendFor } from "./taskKinds";
 
 // ── taskBackendFor ────────────────────────────────────────────────────────────
 //
-// TaskActivity and useTaskAcknowledgement share this routing: a mismatch
-// sends the task list or acknowledgement POST to the wrong backend
+// useTaskAcknowledgement relies on this routing: a mismatch
+// sends the acknowledgement POST to the wrong backend
 // (#2123 review: ack always called control-plane regardless of kind).
 
 describe("taskBackendFor", () => {

@@ -176,7 +176,9 @@ at the top of navigation, including global views; only Home selects a global
 destination there, while other global views show no active space.
 There is no synthetic Python team or permission mapping. Non-migrated service
 consumers such as announcements keep their original calls;
-service failure does not remove routes. Theme presentation uses startup configuration.
+service failure does not remove routes. The router and administration menu exclude
+the Swift task, corpus-audit and migration placeholders. Theme presentation uses
+startup configuration.
 
 ## Frontend team membership management
 

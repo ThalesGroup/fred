@@ -42,12 +42,9 @@ describe("organizationOwnerPages", () => {
       "/admin/supervision",
       "/admin/teams",
       "/admin/platform-roles",
-      "/admin/tasks",
       "/admin/analytics",
       "/admin/annonces",
       "/admin/interface",
-      "/admin/migration",
-      "/admin/corpus-audit",
       "/admin/platform-access",
     ]);
   });

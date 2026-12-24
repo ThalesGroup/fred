@@ -18,7 +18,6 @@ import SpaceHeader, { type SpaceHeaderProps } from "@shared/molecules/SpaceHeade
 import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
 import type { NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenuItem/NavigationMenuItem.tsx";
 import { useTranslation } from "react-i18next";
-import { useSelector } from "react-redux";
 import { useLocation } from "react-router-dom";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import { isOrganizationAdminRoute } from "@core/utils/adminRoutes";
@@ -29,7 +28,6 @@ import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
 import { useSelfTestAccess } from "@core/hooks/useSelfTestAccess";
 import { useUserCapabilities } from "@hooks/useUserCapabilities.ts";
 import { organizationOwnerPages } from "@core/guards/organizationOwnerPages";
-import { selectActiveCount } from "../../../../../features/tasks/taskSlice";
 import AdminSpaceSwitcher, { type AdminSpace } from "./AdminSpaceSwitcher";
 import styles from "./AdminNavbar.module.css";
 
@@ -37,7 +35,6 @@ import styles from "./AdminNavbar.module.css";
 // hidden rather than left as a link to `/unauthorized`.
 function BusinessAdminNavbar() {
   const { t } = useTranslation();
-  const activeTaskCount = useSelector(selectActiveCount);
   const { pathname } = useLocation();
   const capabilities = useUserCapabilities(isOrganizationAdminRoute(pathname));
   const organization = useOrganizationOwner();
@@ -58,7 +55,6 @@ function BusinessAdminNavbar() {
     label: t(page.labelKey),
     icon: page.icon,
     linkProps: { to: page.to },
-    badge: page.to === "/admin/tasks" && activeTaskCount > 0 ? activeTaskCount : undefined,
   }));
   return <NavigationMenu items={navigationItems} />;
 }

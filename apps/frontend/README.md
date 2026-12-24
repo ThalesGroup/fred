@@ -1,8 +1,9 @@
 # Fred Frontend
 
 On `weaver`, the [manager first-user journey](#manager-provisioning)
-requires control-plane while preserving the complete existing UI. Non-migrated
-features keep their existing service calls and ordinary loading/error states.
+requires control-plane. Retained non-migrated features keep their existing service
+calls and ordinary loading/error states. The Swift gallery and the administration
+placeholders for tasks, corpus audit and migration are not available.
 
 Fred frontend is a node React/Typescript application. It uses vite.js.
 
@@ -656,7 +657,7 @@ current controls and model offers, and reports a fallback to the recommended mod
 when necessary. A fork's first new turn does not regenerate its copied title.
 
 `node tests/fork-browser.mjs` exercises the real chat and list components in
-Chromium with isolated HTTP fixtures. It does not call deployed services and does
+Chromium with isolated HTTP fixtures and `vite.fork-browser.config.ts`. It does not call deployed services and does
 not replace the operator's end-to-end reception.
 
 ## Weaver conversation titles

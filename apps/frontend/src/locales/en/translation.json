@@ -3513,42 +3513,6 @@
           "save": "Save",
           "cancel": "Cancel"
         }
-      },
-      "corpusAudit": {
-        "title": "Corpus audit",
-        "subtitle": "Compares each document's processing-stage record against what is actually present in the content store and vector store, and lets you clean up orphan data.",
-        "loading": "Loading the corpus audit…",
-        "loadError": "Could not load the corpus audit.",
-        "refresh": "Refresh",
-        "fix": "Repair documents",
-        "fixing": "Repairing…",
-        "empty": "No anomalies to show.",
-        "noAnomalies": "No anomalies found — the content store, vector store, and metadata are in sync.",
-        "anomaliesFound_one": "{{count}} anomaly found.",
-        "anomaliesFound_other": "{{count}} anomalies found.",
-        "fixSuccess_one": "Repair complete — {{count}} document's processing status was reset. Nothing was deleted.",
-        "fixSuccess_other": "Repair complete — {{count}} documents' processing status was reset. Nothing was deleted.",
-        "fixError": "Could not repair the documents.",
-        "stats": {
-          "metadata": "Metadata records",
-          "vectors": "Vector-store documents",
-          "content": "Content-store documents"
-        },
-        "col": {
-          "document": "Document",
-          "sourceTag": "Source",
-          "metadata": "Metadata",
-          "vectorStore": "Vector store",
-          "contentStore": "Content store",
-          "vectorChunks": "Chunks",
-          "issues": "Issues"
-        },
-        "fixConfirm": {
-          "title": "Repair documents with a stale processing status?",
-          "message": "Resets the processing stage of documents whose status claims done when the content or vector store disagrees, so they become honestly re-processable. Nothing is deleted — orphan vector/content-store records with no matching document are left as-is for you to review or remove by hand.",
-          "confirm": "Repair documents",
-          "cancel": "Cancel"
-        }
       }
     },
     "agentCard": {
@@ -5116,12 +5080,9 @@
         },
         "menu": {
           "analytics": "Analytics",
-          "corpusAudit": "Corpus audit",
           "features": "Features",
-          "migration": "Platform data",
           "platformRoles": "Platform roles",
           "selftest": "Self-test",
-          "tasks": "Activity",
           "teams": "Teams",
           "platformPrompt": "Organization prompts",
           "announcements": "Announcements",
@@ -7324,46 +7285,6 @@
         "deadline_exceeded": "Processing exceeded the allowed time. You can retry.",
         "superseded": "A new version replaced this content before its processing finished.",
         "worker_failed": "Processing failed. The original is preserved and can be processed again."
-      }
-    },
-    "weaver": {
-      "pending": "Pending migration",
-      "previewTitle": "Swift preview — fictional data",
-      "previewStart": "Locally, run make swift-preview in apps/frontend, then open a preview.",
-      "openPreview": "Open Swift screen (local development)",
-      "previewDisclaimer": "No real data. Audit, renaming and acknowledgement use in-memory fixtures. Unmodelled interactions return an explicit error. Reload resets the examples.",
-      "dictationHint": "The microphone stays local; transcription always returns a fictional sentence without sending audio.",
-      "dictatedText": "This is a fictional transcription for revisiting dictation.",
-      "choose": "Choose a feature above.",
-      "features": {
-        "audit": {
-          "title": "Corpus audit",
-          "next": "Read anomalies first, then authorized repair in a separate increment."
-        },
-        "tasks": {
-          "title": "Tasks and activity",
-          "next": "List scoped Weaver operations and their states; then add acknowledgement and cancellation."
-        },
-        "migration": {
-          "title": "Platform import and export",
-          "next": "Define export scope; port reads before write operations."
-        },
-        "knowledge-bases": {
-          "title": "Knowledge Bases",
-          "next": "Connect the catalog, then source configuration and permissions."
-        },
-        "knowledge-documents": {
-          "title": "Knowledge Base documents",
-          "next": "Connect a library to a read-only Control Plane folder."
-        },
-        "documents": {
-          "title": "Advanced document actions",
-          "next": "Separate increments: renaming, ZIP, import replacement and folder totals. Control Plane browsing and imports stay active outside preview."
-        },
-        "dictation": {
-          "title": "Dictation",
-          "next": "Define and connect transcription; verify errors and cancellation."
-        }
       }
     },
     "monitor": {

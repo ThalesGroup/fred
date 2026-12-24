@@ -23,10 +23,10 @@ import { taskAcknowledged, type TasksState } from "./taskSlice";
  * Shared per-task acknowledgement — `POST /tasks/{id}/ack`
  * (TASK-EVENT-STREAM-RFC.md §2.10), a server-persisted record visible to
  * every other admin of that scope, replacing the old per-browser
- * `failuresAcknowledged` bulk flag. Shared by task detail and migration
- * surfaces so the call and local store update happen in one place.
+ * `failuresAcknowledged` bulk flag. Task detail surfaces share the call
+ * and local store update in one place.
  *
- * Routed by `taskBackendFor`, also used by TaskActivity.
+ * Routed by `taskBackendFor`.
  * Previously this always called control-plane regardless of which
  * backend actually owns the task, so a failed ingestion task's ack 404'd
  * and silently left the button visible (#2123 review).
