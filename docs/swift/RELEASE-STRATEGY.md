@@ -157,6 +157,10 @@ A release uses **two Git tags on the same commit**. Each triggers its own CI job
 
 A bare `vX.Y.Z` publishes nothing.
 
+Both workflows also publish `compatibility-matrix.yaml`, which lists the server
+versions the release supports. It is derived from the locked client libraries; see
+[`deploy/compatibility/README.md`](../../deploy/compatibility/README.md).
+
 After the release-preparation PR is reviewed and merged, verify its contents on
 `swift` and obtain explicit tag approval:
 
