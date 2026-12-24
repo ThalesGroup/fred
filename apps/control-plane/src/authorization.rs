@@ -40,6 +40,18 @@ pub fn workspace_selectable(kind: SpaceKind, roles: &[Role]) -> bool {
     roles.iter().any(|role| grants(*role, permission))
 }
 
+/// Only for active direct memberships returned by memberships(). Its SQL already
+/// checks the organization, parent lifecycle and personal-space participation.
+pub(crate) fn membership_permissions(kind: SpaceKind, roles: &[Role]) -> Vec<SpacePermission> {
+    SpacePermission::ALL
+        .into_iter()
+        .filter(|permission| {
+            let permission = workspace_permission(kind, *permission);
+            roles.iter().any(|role| grants(*role, permission))
+        })
+        .collect()
+}
+
 impl From<Permission> for SpacePermission {
     fn from(value: Permission) -> Self {
         match value {
@@ -277,6 +289,7 @@ pub async fn write_role(
         "delete from space_role_grant where space_id=$1 and subject=$2 and role=$3"
     };
     let implied = (grant && role != Role::Member).then_some(Role::Member);
+    let mut dirty = false;
     for role in implied.into_iter().chain([role]) {
         let changed = sqlx::query(query)
             .bind(space)
@@ -287,6 +300,7 @@ pub async fn write_role(
             .rows_affected()
             > 0;
         if changed {
+            dirty = true;
             crate::logging::audit_relation(
                 actor,
                 subject,
@@ -295,6 +309,9 @@ pub async fn write_role(
                 grant,
             );
         }
+    }
+    if dirty {
+        crate::access_events::notify(conn, subject).await?;
     }
     Ok(())
 }
@@ -309,11 +326,16 @@ pub async fn write_platform(
     } else {
         "delete from platform_role_grant where subject=$1 and role=$2"
     };
-    sqlx::query(query)
+    if sqlx::query(query)
         .bind(subject)
         .bind(role.relation())
-        .execute(conn)
-        .await?;
+        .execute(&mut *conn)
+        .await?
+        .rows_affected()
+        > 0
+    {
+        crate::access_events::notify(conn, subject).await?;
+    }
     Ok(())
 }
 pub async fn roles_of<'e>(
@@ -344,6 +366,24 @@ pub async fn check_platform<'e>(
         _ => PlatformRole::PlatformAdmin,
     };
     Ok(platform_roles(ex, user).await?.contains(&required))
+}
+
+/// Only for retained project deletion. This does not confer access to the project's contents.
+pub(crate) async fn owns_project_or_team(
+    conn: &mut sqlx::PgConnection,
+    actor: &str,
+    project: Uuid,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "select exists(select 1 from space p join space t on t.id = p.parent_id
+         join space_role_grant g on g.space_id in (p.id, t.id)
+         where p.id = $1 and p.kind = 'project' and t.kind = 'team'
+           and g.subject = $2 and g.role = 'owner')",
+    )
+    .bind(project)
+    .bind(actor)
+    .fetch_one(conn)
+    .await
 }
 
 pub async fn direct_roles_on<'e>(

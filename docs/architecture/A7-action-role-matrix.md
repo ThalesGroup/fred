@@ -143,6 +143,7 @@ conversation.
 | --- | --- | --- | --- | --- | --- | --- |
 | Create team - `POST /spaces` | No | No | Yes, on parent organization | No | No | None |
 | Create project - `POST /spaces` | No | No | Yes, on parent non-personal team | No | No | None |
+| Request project deletion under normal retention - `DELETE /spaces/{id}` | No | No | Yes, on project or direct parent team | No | No | platform_admin. Requires real authentication, CGU, enabled lifecycle and no remaining source documents or pending source uploads |
 | Grant/revoke `member`, `editor`, `analyst` - `PUT/DELETE /spaces/{id}/roles/{role}/{user}` | No | No | Yes, on target | No | No | None; revoking `member` while other roles remain is 409 `membership_removal_required` |
 | Remove a person and all their roles - `DELETE /spaces/{id}/members/{user}` | No | No | Yes, on target, plus the authority over each removed role | No | No | None; self-departure from a team or project needs no role authority. 409 while the person holds roles in dependent spaces or is the last owner/admin |
 | Grant/revoke team/project `owner` - same role routes | No | No | Yes, on target | No | No | None |
@@ -185,7 +186,7 @@ Conditions are part of these rights:
 
 ## Platform operations
 
-Space roles grant none of these operations.
+The project deletion exception in the governance table applies only to requests under normal retention.
 
 | Action and HTTP entry | platform_admin | platform_observer | feature_manager | prompt_editor | Extra condition |
 | --- | --- | --- | --- | --- | --- |

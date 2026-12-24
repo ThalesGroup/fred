@@ -36,7 +36,7 @@ import styles from "./SkillsPage.module.css";
 export default function SkillsPage() {
   const { teamId } = useParams();
   const { t } = useTranslation();
-  const spaces = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: true });
+  const spaces = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const space = spaces.currentData?.find((s) => (teamId === "personal" ? s.kind === "personal" : s.id === teamId));
   if (spaces.isError) return <ServiceNotice icon="info" title={t("rework.manager.unavailable")} />;
   if (!spaces.currentData) return <p role="status">{t("common.loading")}</p>;
@@ -53,11 +53,11 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
   const list = useSkillScopeQuery(
     { spaceId },
     {
-      ...crossSessionRefreshOptions(!read.allowed),
+      ...crossSessionRefreshOptions(!read.visible),
       refetchOnMountOrArgChange: true,
     },
   );
-  useRefetchOnWindowFocus(list.refetch, !read.allowed);
+  useRefetchOnWindowFocus(list.refetch, !read.visible);
   const [params] = useSearchParams();
   const [selected, setSelected] = useState<string | undefined>(params.get("resource") ?? undefined);
   const [creating, setCreating] = useState(false);
@@ -69,7 +69,7 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
   const inherited = selectedSkill && selectedSkill.space_id !== spaceId;
   const detail = useGetSkillQuery(
     { spaceId: selectedSkill?.space_id ?? spaceId, skillId: selected ?? "" },
-    { skip: !selectedSkill || !read.allowed, refetchOnMountOrArgChange: true },
+    { skip: !selectedSkill || !read.visible, refetchOnMountOrArgChange: true },
   );
   const [remove, removing] = useDeleteSkillMutation();
   const [error, setError] = useState(false);
@@ -79,9 +79,10 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
       value.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
     ),
   );
-  const editable = read.allowed && write.allowed && !inherited;
+  const editable = read.visible && write.visible && !inherited;
+  const canWrite = read.allowed && write.allowed;
   const removeSelected = () => {
-    if (!editable || !selectedSkill) return;
+    if (!editable || !canWrite || !selectedSkill) return;
     showConfirmationDialog({
       title: t("rework.spaceSkills.remove"),
       message: t("rework.spaceSkills.removeConfirm", { name: selectedSkill.name }),
@@ -104,12 +105,13 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
         title={t("rework.spaceSkills.title")}
         actions={
           <>
-            {read.allowed && write.allowed && (
+            {read.visible && write.visible && (
               <Button
                 size="small"
                 variant="filled"
                 color="primary"
                 icon={{ category: "outlined", type: "add" }}
+                disabled={!canWrite}
                 onClick={() => setCreating(true)}
               >
                 {t("rework.spaceSkills.new")}
@@ -130,9 +132,9 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
       {error && <p role="alert">{t("rework.spaceSkills.failed")}</p>}
       {read.error || list.isError ? (
         <ServiceNotice icon="info" title={t("rework.manager.unavailable")} />
-      ) : !read.settled ? (
+      ) : !read.settled && !read.visible ? (
         <p role="status">{t("common.loading")}</p>
-      ) : !read.allowed ? (
+      ) : !read.visible ? (
         <ServiceNotice icon="lock" title={t("rework.spaceMembers.forbidden")} />
       ) : !list.currentData ? (
         <p role="status">{t("common.loading")}</p>
@@ -185,7 +187,7 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
               )}
               {!selectedSkill || detail.isError ? (
                 <ServiceNotice icon="info" title={t("rework.manager.unavailable")} />
-              ) : !detail.currentData || detail.isFetching ? (
+              ) : !detail.currentData ? (
                 <p role="status">{t("common.loading")}</p>
               ) : (
                 <SkillFiles
@@ -196,6 +198,7 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
                   files={detail.currentData.files}
                   revision={detail.currentData.expected_revision ?? null}
                   editable={editable}
+                  canWrite={canWrite && !detail.isFetching}
                   discoverable={detail.currentData.discoverable ?? false}
                   collectiveSpace={collectiveSpace}
                   refresh={async () => {
@@ -209,7 +212,7 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
                   size="small"
                   variant="text"
                   color="error"
-                  disabled={removing.isLoading}
+                  disabled={!canWrite || removing.isLoading}
                   onClick={removeSelected}
                 >
                   {t("rework.spaceSkills.remove")}
@@ -217,7 +220,7 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
               )}
             </div>
           </FullPageModal>
-          {write.allowed && (
+          {write.visible && (
             <FullPageModal
               isOpen={creating}
               onClose={() => setCreating(false)}
@@ -225,6 +228,7 @@ function SpaceSkills({ space, sources }: { space: MySpace; sources: MySpace[] })
               background="scrim"
             >
               <NewSkill
+                canWrite={canWrite}
                 spaceId={spaceId}
                 onClose={() => setCreating(false)}
                 onCreated={async () => {
@@ -245,11 +249,13 @@ export function skillDocument(name: string, description: string, instructions: s
 }
 
 function NewSkill({
+  canWrite,
   spaceId,
   onCreated,
   onClose,
 }: {
   spaceId: string;
+  canWrite: boolean;
   onCreated: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -287,7 +293,7 @@ function NewSkill({
           size="small"
           variant="filled"
           color="primary"
-          disabled={creating.isLoading || !name || !description.trim() || !instructions.trim()}
+          disabled={!canWrite || creating.isLoading || !name || !description.trim() || !instructions.trim()}
           onClick={async () => {
             setError(false);
             try {
@@ -322,6 +328,7 @@ function SkillFiles({
   files,
   revision,
   editable,
+  canWrite,
   discoverable,
   collectiveSpace,
   refresh,
@@ -332,6 +339,7 @@ function SkillFiles({
   files: Record<string, string>;
   revision: string | null;
   editable: boolean;
+  canWrite: boolean;
   discoverable: boolean;
   collectiveSpace: boolean;
   refresh: () => Promise<void>;
@@ -417,7 +425,7 @@ function SkillFiles({
             size="small"
             color="primary"
             variant="text"
-            disabled={editing || !revision}
+            disabled={!canWrite || editing || !revision}
             onClick={() => setProposing(true)}
           >
             {t("rework.localMarketplace.propose")}
@@ -441,7 +449,7 @@ function SkillFiles({
               size="small"
               variant="filled"
               color="primary"
-              disabled={saving.isLoading}
+              disabled={!canWrite || saving.isLoading}
               onClick={async () => {
                 setError(false);
                 try {

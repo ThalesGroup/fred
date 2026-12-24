@@ -25,24 +25,40 @@ import { useEffect } from "react";
 export const CROSS_SESSION_REFRESH_INTERVAL_MS = 60_000;
 
 /** Query options for a subscription that must survive a cross-session change. */
-export function crossSessionRefreshOptions(skip: boolean) {
+export function crossSessionRefreshOptions(skip: boolean, interval = CROSS_SESSION_REFRESH_INTERVAL_MS) {
   return {
     skip,
-    pollingInterval: skip ? 0 : CROSS_SESSION_REFRESH_INTERVAL_MS,
+    pollingInterval: skip ? 0 : interval,
     refetchOnMountOrArgChange: CROSS_SESSION_REFRESH_INTERVAL_MS / 1000,
   };
 }
 
+// Role notifications normally trigger a fresh read. Poll only as a fallback,
+// keeping the shorter cache age for navigation and the normal catalog cadence.
+export function accessRefreshOptions(skip: boolean) {
+  return crossSessionRefreshOptions(skip, 5 * 60_000);
+}
+
 /** Refetch on focus, optionally also when the browser reconnects. */
-export function useRefetchOnWindowFocus(refetch: () => unknown, skip: boolean, reconnect = false) {
+export function useRefetchOnWindowFocus(refetch: () => unknown, skip: boolean, reconnect = false, coalesceMs = 0) {
   useEffect(() => {
     if (skip || typeof window === "undefined") return;
-    const onFocus = () => void refetch();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onFocus = () => {
+      if (!coalesceMs) {
+        void refetch();
+        return;
+      }
+      // Always recheck after the last signal, even during rapid tab switches.
+      clearTimeout(timer);
+      timer = setTimeout(() => void refetch(), coalesceMs);
+    };
     window.addEventListener("focus", onFocus);
     if (reconnect) window.addEventListener("online", onFocus);
     return () => {
+      clearTimeout(timer);
       window.removeEventListener("focus", onFocus);
       if (reconnect) window.removeEventListener("online", onFocus);
     };
-  }, [refetch, skip, reconnect]);
+  }, [refetch, skip, reconnect, coalesceMs]);
 }

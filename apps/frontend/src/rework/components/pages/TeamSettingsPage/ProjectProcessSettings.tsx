@@ -56,7 +56,8 @@ export function ProjectProcessSettings({ spaceId }: { spaceId: string }) {
 
   const renderBody = () => {
     if (access.error || (failed && !none)) return <span role="alert">{t("rework.manager.unavailable")}</span>;
-    if (!access.settled || !spaces.currentData) return <span role="status">{t("common.loading")}</span>;
+    if ((!access.settled && !access.visible) || !spaces.currentData)
+      return <span role="status">{t("common.loading")}</span>;
     if (!access.offered) return <span role="alert">{t("rework.spaceMembers.forbidden")}</span>;
     if (query.currentData)
       return (
@@ -99,6 +100,7 @@ export function ProjectProcessSettings({ spaceId }: { spaceId: string }) {
       {renderBody()}
       {associating && (
         <ProcessAssociation
+          confirmDisabled={!access.allowed}
           spaceId={spaceId}
           onClose={() => setAssociating(false)}
           onAssociated={associated}

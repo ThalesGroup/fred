@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import Switch from "@shared/atoms/Switch/Switch";
@@ -43,13 +44,14 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
   const access = useSpaceAccess(spaceId, "manage");
   const localQuery = useSpaceCapabilityPoliciesQuery(
     { spaceId },
-    { skip: !local || !access.allowed, refetchOnMountOrArgChange: true },
+    { ...crossSessionRefreshOptions(!local || !access.visible), refetchOnMountOrArgChange: true },
   );
   const organizationQuery = useOrganizationCapabilitiesQuery(
     { organizationId: spaceId },
-    { skip: !organization || !access.allowed, refetchOnMountOrArgChange: true },
+    { ...crossSessionRefreshOptions(!organization || !access.visible), refetchOnMountOrArgChange: true },
   );
   const query = organization ? organizationQuery : localQuery;
+  useRefetchOnWindowFocus(query.refetch, !access.visible || (!organization && !local));
   const [replace] = useReplaceSpaceCapabilityPolicyMutation();
   const [error, setError] = useState<string>();
   const [info, setInfo] = useState(false);
@@ -149,7 +151,7 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
         }
         actions={
           local &&
-          access.allowed &&
+          access.visible &&
           restricted.length > 0 && (
             <Button color="primary" variant="text" size="small" disabled={busy} onClick={() => void inherit()}>
               {t("rework.toolGovernance.followParent")}
@@ -160,9 +162,9 @@ export function SpaceOffers({ spaceId }: { spaceId: string }) {
       {error && <p role="alert">{t(`rework.toolGovernance.${error}`)}</p>}
       {memberships.isError || access.error || query.isError ? (
         <p role="alert">{t("rework.toolGovernance.loadFailed")}</p>
-      ) : !memberships.currentData || !access.settled ? (
+      ) : !memberships.currentData || (!access.settled && !access.visible) ? (
         <p role="status">{t("common.loading")}</p>
-      ) : !access.allowed || (!organization && !local) ? (
+      ) : !access.visible || (!organization && !local) ? (
         <p role="alert">{t("rework.spaceMembers.forbidden")}</p>
       ) : !query.currentData ? (
         <p role="status">{t("common.loading")}</p>

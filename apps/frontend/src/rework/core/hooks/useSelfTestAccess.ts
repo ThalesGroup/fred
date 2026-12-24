@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useMySpacesQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
+import { accessRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
 import { useManagerPlatformAdmin } from "./useManagerPlatformAdmin";
 
 export function useSelfTestAccess(skip = false) {
   const manager = useManagerPlatformAdmin(skip, true);
   const skipMemberships = skip || !manager.isAdmin;
-  const spaces = useMySpacesQuery(undefined, crossSessionRefreshOptions(skipMemberships));
+  const spaces = useMySpacesQuery(undefined, accessRefreshOptions(skipMemberships));
   useRefetchOnWindowFocus(spaces.refetch, skipMemberships);
   const loading =
     !skip &&

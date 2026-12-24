@@ -411,7 +411,21 @@ describe("CreationAssistantDialog", () => {
     expect(onApply).not.toHaveBeenCalled();
   });
 
-  it("closes alone on Escape, leaving the agent form open", () => {
+  it("keeps the generated prompt on backdrop click and Escape until explicitly cancelled", async () => {
+    const { onClose, onApply } = await draftWith(DRAFT);
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
+    act(() => {
+      dialog.parentElement!.click();
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onApply).not.toHaveBeenCalled();
+    expect(dialog.textContent).toContain(DRAFT.system_prompt);
+    await click("rework.cancel");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the description and parent form open on backdrop click and Escape", () => {
     const formClose = vi.fn();
     const dialogClose = vi.fn();
     act(() => {
@@ -430,10 +444,13 @@ describe("CreationAssistantDialog", () => {
         </FullPageModal>,
       );
     });
+    type("Explain the platform");
     act(() => {
+      textarea().closest('[role="dialog"]')!.parentElement!.click();
       textarea().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     });
-    expect(dialogClose).toHaveBeenCalledTimes(1);
+    expect(dialogClose).not.toHaveBeenCalled();
     expect(formClose).not.toHaveBeenCalled();
+    expect(textarea().value).toBe("Explain the platform");
   });
 });

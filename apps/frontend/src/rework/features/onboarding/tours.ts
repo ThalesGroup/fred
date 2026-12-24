@@ -702,7 +702,23 @@ export const INHERITED_RESOURCES_TOUR: TourDefinition = {
   ],
 };
 
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [INHERITED_RESOURCES_TOUR];
+export const PROCESS_PLAN_TOUR: TourDefinition = {
+  id: "process-plan",
+  version: 1,
+  group: "discover",
+  icon: "account_tree",
+  page: TOUR_ANCHORS.processAddPhase,
+  whereKey: "rework.onboarding.process-plan.where",
+  steps: [
+    { key: "addPhase", anchor: TOUR_ANCHORS.processAddPhase, side: "bottom", lookOnly: true },
+    { key: "phase", anchor: TOUR_ANCHORS.processPhase, side: "bottom", lookOnly: true },
+    { key: "activity", anchor: TOUR_ANCHORS.processActivity, side: "bottom", lookOnly: true },
+    { key: "addActivity", anchor: TOUR_ANCHORS.processAddActivity, side: "top", lookOnly: true },
+    { key: "yaml", anchor: TOUR_ANCHORS.processYaml, side: "bottom", lookOnly: true },
+  ],
+};
+
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [INHERITED_RESOURCES_TOUR, PROCESS_PLAN_TOUR];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

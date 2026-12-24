@@ -20,7 +20,7 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock("@core/hooks/useSpaceAccess", () => ({
   useSpaceAccess: (id: string, permission: string) => {
     h.access(id, permission);
-    return { allowed: h.allowed, settled: true, refetch: h.refetch };
+    return { allowed: h.allowed, visible: h.allowed, settled: true, refetch: h.refetch };
   },
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApi", () => ({ sessionQueryArgs: (args: unknown) => args }));

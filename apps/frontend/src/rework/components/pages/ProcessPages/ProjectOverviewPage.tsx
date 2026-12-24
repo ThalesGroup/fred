@@ -156,6 +156,7 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
       },
       onError: (error) => notifyApiError(error, { summary: t("rework.processes.errors.save"), fallbackDetail: retry }),
     },
+    access.allowed,
   );
 
   // The assistant edits the project's saved draft.
@@ -411,7 +412,7 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
       <Button color="primary" variant="text" size="small" onClick={closeEditor}>
         {t("rework.processes.project.closeEditor")}
       </Button>
-      {mode === "edit" && access.allowed && <AssistantToggle assistant={assistant} />}
+      {mode === "edit" && access.visible && <AssistantToggle assistant={assistant} />}
       {mode === "edit" ? (
         <Button
           color="primary"
@@ -453,21 +454,22 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
         <div className={styles.workspace}>
           <ProcessEditorPanel
             yaml={draft}
+            parsed={parsedDraft}
             onChange={(text, source) => {
               setDraft(text);
               if (mode === "edit") engine.change(text, source === "view");
             }}
             agents={editorAgents}
             diagnostics={checks.diagnostics}
-            readOnly={!access.allowed || assistant.busy}
+            readOnly={!access.visible || assistant.busy}
           />
-          {mode === "edit" && access.allowed && (
+          {mode === "edit" && access.visible && (
             <ProcessAssistantPanel
               spaceId={spaceId}
               open={assistant.open}
               onClose={assistant.close}
               onBusyChange={assistant.onBusyChange}
-              beforeTurn={assistant.beforeTurn}
+              beforeTurn={access.allowed ? assistant.beforeTurn : async () => false}
               onLeave={assistant.leave}
             />
           )}
@@ -494,14 +496,14 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
           agents={toAgentDirectory(process.agents)}
           roleAssignments={process.role_assignments}
           personName={personName}
-          roleEditing={{ members: roleHolders, onAssign: assignRole, busy: assigning.isLoading }}
-          readOnly={!access.allowed}
-          busy={acting.isLoading || openingPage.isLoading}
+          roleEditing={{ members: roleHolders, onAssign: assignRole, busy: assigning.isLoading || !access.allowed }}
+          readOnly={!access.visible}
+          busy={!access.allowed || acting.isLoading || openingPage.isLoading}
           fresh={!query.isFetching}
           onAction={(input, onDone) => runAction(input, onDone)}
           onAdjust={() => void adjust()}
           onShowHistory={process.journal.length > 0 ? () => setShowingHistory(true) : undefined}
-          onLaunchAgent={launchAgent}
+          onLaunchAgent={access.allowed ? launchAgent : undefined}
           onOpenAgent={openAgent}
           onLinkDeliverable={(key, inputsOf) => setLinking({ key, inputsOf })}
           onUnlinkDeliverable={(key) => runAction({ action: "link_deliverable", target: key })}
@@ -525,7 +527,7 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
             title={parsedDraft.definition?.name || applied?.name || t("rework.processes.editor.untitled")}
             status={processEditorStatus(t, {
               invalid: draft.trim() !== "" && !(parsedDraft.ok && checks.valid),
-              saveStatus: mode === "edit" && access.allowed ? status : undefined,
+              saveStatus: mode === "edit" && access.visible ? status : undefined,
               assistantBusy: assistant.busy,
             })}
             actions={editorActions}
@@ -541,6 +543,7 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
           options={[]}
           process={ownProcessOption(parsedDraft.definition)}
           members={roleHolders}
+          confirmDisabled={!access.allowed}
           busy={association.isLoading}
           error={dialogError}
           onCancel={() => setConfirmingOwn(false)}
@@ -575,6 +578,7 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
                 ? deliverableFolderId(applied, process.folders, linking.key)
                 : undefined
           }
+          confirmDisabled={!access.allowed}
           busy={acting.isLoading}
           onCancel={() => setLinking(null)}
           onLink={(documentId) =>
@@ -590,6 +594,7 @@ function ProjectOverview({ spaceId }: { spaceId: string }) {
           projectName={projectName ?? t("rework.processes.project.title")}
           sourceName={process?.source_definition_id ? applied?.name : undefined}
           plan={toApplyPlan(preview.plan, preview.corpus, labels, t)}
+          confirmDisabled={!access.allowed}
           busy={applying.isLoading}
           error={dialogError}
           onCancel={() => setPreview(null)}

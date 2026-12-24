@@ -14,11 +14,7 @@ import { formatBytes } from "@shared/utils/formatBytes";
 import { formatDateTime } from "@rework/utils/formatDateTime";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { useOrganizationSupervisionAccess } from "@core/hooks/useOrganizationSupervisionAccess";
-import {
-  enhancedControlPlaneApi,
-  useOrganizationSupervisionQuery,
-  useTeamSupervisionQuery,
-} from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import { enhancedControlPlaneApi } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import SupervisionCountsView, { SupervisionSummary } from "./SupervisionCountsView";
 import styles from "./OrganizationSupervisionPage.module.css";
 
@@ -51,14 +47,18 @@ function SupervisionPage() {
   const [cursors, setCursors] = useState<(string | undefined)[]>([undefined]);
   const [teamId, setTeamId] = useState<string>();
   const organizationId = access.organizationId ?? "";
-  const summary = useOrganizationSupervisionQuery(
-    { organizationId, after: cursors[cursors.length - 1] },
-    { skip: !access.allowed, refetchOnMountOrArgChange: true },
-  );
-  const detail = useTeamSupervisionQuery(
-    { organizationId, teamId: teamId ?? "" },
-    { skip: !access.allowed || !teamId, refetchOnMountOrArgChange: true },
-  );
+  const summaryArgs = { organizationId, after: cursors[cursors.length - 1] };
+  const detailArgs = { organizationId, teamId: teamId ?? "" };
+  // Keep the exact cache entry visible during checks, without fetching metrics
+  // until access is confirmed. Never borrow another cursor, team or organization.
+  const { organizationSupervision, teamSupervision } = enhancedControlPlaneApi.endpoints;
+  organizationSupervision.useQuerySubscription(summaryArgs, { skip: !access.allowed, refetchOnMountOrArgChange: true });
+  teamSupervision.useQuerySubscription(detailArgs, {
+    skip: !access.allowed || !teamId,
+    refetchOnMountOrArgChange: true,
+  });
+  const summary = organizationSupervision.useQueryState(summaryArgs, { skip: !access.visible });
+  const detail = teamSupervision.useQueryState(detailArgs, { skip: !access.visible || !teamId });
   // Refreshing context suspends metric subscriptions; successful authorization
   // resubscribes with refetchOnMountOrArgChange, including the open detail.
   const refresh = () => {
@@ -106,8 +106,8 @@ function SupervisionPage() {
   }, [access.loading, access.allowed]);
   const label = (key: string) => t(`rework.supervision.${key}`);
   const number = (value: number) => value.toLocaleString(i18n.language);
-  const page = access.allowed && !summary.isError && !summary.isFetching ? summary.currentData : undefined;
-  const team = access.allowed && !detail.isError && !detail.isFetching ? detail.currentData : undefined;
+  const page = access.visible && !summary.isError ? summary.currentData : undefined;
+  const team = access.visible && !detail.isError ? detail.currentData : undefined;
   const busy = access.loading || summary.isFetching || (!!teamId && detail.isFetching);
   const lastSuccess = (timestamp?: number) =>
     timestamp
@@ -126,16 +126,16 @@ function SupervisionPage() {
     <div className={styles.page}>
       <PageHeader
         title={label("title")}
-        subtitle={access.allowed ? lastSuccess(summary.fulfilledTimeStamp) : undefined}
+        subtitle={access.visible ? lastSuccess(summary.fulfilledTimeStamp) : undefined}
         actions={refreshAction}
       />
       {access.error ? (
         <ErrorNotice error={access.error} />
-      ) : access.loading ? (
+      ) : access.loading && !access.visible ? (
         <p role="status">{t("common.loading")}</p>
       ) : !access.organizationId ? (
         <p role="alert">{label("contextUnavailable")}</p>
-      ) : !access.allowed ? (
+      ) : !access.visible ? (
         <p role="alert">{label("forbidden")}</p>
       ) : (
         <>

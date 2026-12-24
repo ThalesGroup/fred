@@ -147,7 +147,7 @@ type ActivePushDrawer =
 export default function ManagedChatPage() {
   const { t } = useTranslation();
   const { teamId, agentInstanceId } = useParams<{ teamId: string; agentInstanceId: string }>();
-  const context = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: true });
+  const context = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const space = !isAccessRefusal(context.error) ? resolveAgentSpace(context.currentData, teamId) : undefined;
   if (context.isFetching && !context.currentData) return <div>{t("rework.sidebar.chatList.loading")}</div>;
   if (!space || !agentInstanceId)
@@ -175,6 +175,10 @@ export interface EmbeddedChat {
   agent: ManagedAgentInstanceSummary;
   /** Shown instead of the welcome block of an empty conversation. */
   welcome: ReactNode;
+  /** A full-width welcome uses the same centered composer and examples as the chat page. */
+  starterPrompts?: string[];
+  /** A folded panel must not intercept pastes elsewhere in the editor. */
+  hidden?: boolean;
   /** The composer's placeholder: there are no commands to announce. */
   placeholder: string;
   /** Registers the conversation the first message opens, linked to what the page edits. */
@@ -415,6 +419,7 @@ export function ManagedChatContent({
   const fileTraceEntry =
     activePushDrawer?.kind === "skill-file" ? findTraceEntry(chat.messages, activePushDrawer.entryKey) : null;
   const previewFile = fileTraceEntry ? skillFileReadOf(fileTraceEntry) : null;
+  const inPanel = embedded && !embedded.starterPrompts;
   const isInitialState =
     chat.threadMessages.length === 0 &&
     !chat.waitResponse &&
@@ -768,7 +773,10 @@ export function ManagedChatContent({
 
   // Page-wide like drop: a paste event only reaches the focused element, so
   // the composer alone would miss every Ctrl+V made with the focus elsewhere.
-  usePastedFiles({ enabled: allowChatAttachments, onFiles: (files) => addAttachments(files, "paste") });
+  usePastedFiles({
+    enabled: allowChatAttachments && !embedded?.hidden,
+    onFiles: (files) => addAttachments(files, "paste"),
+  });
 
   const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (!allowChatAttachments) return;
@@ -1269,7 +1277,7 @@ export function ManagedChatContent({
           data-shell-inset={embedded ? undefined : "none"}
           data-shell-card={embedded ? undefined : "none"}
           // A narrow side panel: the shared conversation pieces use the whole width.
-          data-chat-layout={embedded ? "panel" : undefined}
+          data-chat-layout={inPanel ? "panel" : undefined}
           onDragEnter={handleDragOver}
           onDragOver={handleDragOver}
           onDragLeave={(event) => {
@@ -1381,18 +1389,18 @@ export function ManagedChatContent({
                       role="region"
                       aria-label={t("chatbot.conversationAriaLabel")}
                     >
-                      {isInitialState && embedded ? (
+                      {isInitialState && inPanel ? (
                         // A narrow panel keeps its composer at the bottom from the start.
                         <div className={styles.initialStage}>{embedded.welcome}</div>
                       ) : isInitialState ? (
                         <div className={styles.initialStage}>
-                          <ManagedChatWelcome agent={chat.agentInstance} />
+                          {embedded?.welcome ?? <ManagedChatWelcome agent={chat.agentInstance} />}
                           {conversationNotice}
                           <div className={styles.initialComposer} data-tour={selectedPromptAnchor}>
                             {composerArea}
                             <div className={styles.aiDisclaimer}>{t("chatbot.aiDisclaimer")}</div>
                             <StarterPromptTiles
-                              prompts={chat.agentInstance?.starter_prompts}
+                              prompts={embedded?.starterPrompts ?? chat.agentInstance?.starter_prompts}
                               onPick={insertStarterPrompt}
                               disabled={chat.executionDisabled}
                             />
@@ -1455,7 +1463,7 @@ export function ManagedChatContent({
                     </div>
                   )}
 
-                  {(!isInitialState || embedded) && (
+                  {(!isInitialState || inPanel) && (
                     <div className={styles.inputOverlay} data-tour={selectedPromptAnchor}>
                       {conversationNotice}
                       {composerArea}

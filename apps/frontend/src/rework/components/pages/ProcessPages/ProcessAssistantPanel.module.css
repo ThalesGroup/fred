@@ -15,6 +15,26 @@
   overflow: hidden;
 }
 
+.panel[data-primary] {
+  flex: 1;
+  min-width: 0;
+}
+
+.panel[data-primary] .content {
+  min-width: 0;
+}
+
+.panel[data-primary] .welcome {
+  margin-inline: auto;
+  max-width: 560px;
+}
+
+.question {
+  margin: 0;
+  color: var(--on-surface);
+  font: var(--font-headline-small);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .panel {
     transition: var(--duration-medium-2) var(--easing-emphasized);

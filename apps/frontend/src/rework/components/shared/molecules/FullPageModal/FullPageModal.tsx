@@ -23,7 +23,8 @@ interface FullPageModalProps {
   onConfirm?: () => void;
   confirmDisabled?: boolean;
   isOpen: boolean;
-  onClose: () => void;
+  /** Omit to require an explicit action instead of Escape or a backdrop click. */
+  onClose?: () => void;
   children: ReactNode;
   id: string;
   /** Backdrop background token. Defaults to "main" (--surface-main). "scrim" is
@@ -73,7 +74,7 @@ export const FullPageModal = ({
   // to click and shouldn't lose in-progress input to a stray click.
   const handleBackdropClick = (e: React.MouseEvent<HTMLDivElement>) => {
     if (background === "scrim" && e.target === e.currentTarget) {
-      onClose();
+      onClose?.();
     }
   };
 

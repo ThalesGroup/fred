@@ -742,6 +742,9 @@ const injectedRtkApi = api.injectEndpoints({
     me: build.query<MeApiResponse, MeApiArg>({
       query: () => ({ url: `/control-plane/v1/me` }),
     }),
+    accessEvents: build.query<AccessEventsApiResponse, AccessEventsApiArg>({
+      query: () => ({ url: `/control-plane/v1/me/access-events` }),
+    }),
     marketplaceProposalSpaces: build.query<MarketplaceProposalSpacesApiResponse, MarketplaceProposalSpacesApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/me/marketplace-proposal-spaces`,
@@ -3193,6 +3196,8 @@ export type McpOauthCredentialApiArg = {
 };
 export type MeApiResponse = /** status 200 Success */ Me;
 export type MeApiArg = void;
+export type AccessEventsApiResponse = /** status 200 Permission refresh hints for the signed-in person */ string;
+export type AccessEventsApiArg = void;
 export type MarketplaceProposalSpacesApiResponse = /** status 200 undefined */ ProposalSpacePage;
 export type MarketplaceProposalSpacesApiArg = {
   after?: string;
@@ -6331,6 +6336,8 @@ export type MySpace = Space & {
     landing page. Always false for other kinds. */
   has_process: boolean;
   organization_id: string;
+  /** Effective space permissions for navigation. Each operation still checks authorization. */
+  permissions?: SpacePermission[];
   /** Roles held directly on this space. */
   roles: Role[];
   /** Whether this space may be selected as the working context. */
@@ -9565,6 +9572,8 @@ export const {
   useMcpOauthCredentialMutation,
   useMeQuery,
   useLazyMeQuery,
+  useAccessEventsQuery,
+  useLazyAccessEventsQuery,
   useMarketplaceProposalSpacesQuery,
   useLazyMarketplaceProposalSpacesQuery,
   useMarketplacesQuery,

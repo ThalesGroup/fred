@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import { ResourceAvailability } from "../FeaturesPage/ResourceAvailability";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
@@ -283,11 +284,16 @@ export default function McpConnectionsPage({ spaceId }: { spaceId: string }) {
 function Connections({ spaceId }: { spaceId: string }) {
   const { t } = useTranslation();
   const access = useSpaceAccess(spaceId, "manage");
-  const query = useMcpConnectionsQuery({ spaceId }, { skip: !access.allowed, refetchOnMountOrArgChange: true });
+  const query = useMcpConnectionsQuery(
+    { spaceId },
+    { ...crossSessionRefreshOptions(!access.visible), refetchOnMountOrArgChange: true },
+  );
   const inventory = useOrganizationCapabilitiesQuery(
     { organizationId: spaceId },
-    { skip: !access.allowed, refetchOnMountOrArgChange: true },
+    { ...crossSessionRefreshOptions(!access.visible), refetchOnMountOrArgChange: true },
   );
+  useRefetchOnWindowFocus(query.refetch, !access.visible);
+  useRefetchOnWindowFocus(inventory.refetch, !access.visible);
   const source = inventory.currentData?.find((item) => item.origin === "managed_mcp");
   const [editing, setEditing] = useState<McpConnectionView | null | undefined>();
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -299,7 +305,7 @@ function Connections({ spaceId }: { spaceId: string }) {
   const [test] = useTestMcpConnectionMutation();
   const [publish] = usePublishMcpConnectionMutation();
   const [update] = useUpdateMcpConnectionMutation();
-  const rows = access.offered && !query.isError ? (query.currentData ?? []) : [];
+  const rows = access.visible && !query.isError ? (query.currentData ?? []) : [];
   const selected = rows.find((row) => row.id === selectedId);
   const changes = selected?.tool_changes;
   const hasChanges = changes && !!(changes.added.length + changes.modified.length + changes.removed.length);
@@ -394,8 +400,14 @@ function Connections({ spaceId }: { spaceId: string }) {
         title={t(`${key}.title`)}
         subtitle={t(`${key}.scope`)}
         actions={
-          access.allowed && (
-            <Button color="primary" variant="filled" size="medium" onClick={() => setEditing(null)}>
+          access.visible && (
+            <Button
+              disabled={!access.allowed}
+              color="primary"
+              variant="filled"
+              size="medium"
+              onClick={() => setEditing(null)}
+            >
               {t(`${key}.add`)}
             </Button>
           )
@@ -405,8 +417,8 @@ function Connections({ spaceId }: { spaceId: string }) {
         <p role="alert">{error || t(`${key}.error`)}</p>
       )}
       {access.settled && !access.allowed && <p role="alert">{t("rework.spaceMembers.forbidden")}</p>}
-      {(!access.settled || query.isFetching) && <p role="status">{t("common.loading")}</p>}
-      {access.allowed && !query.isError && !query.isFetching && !rows.length && (
+      {!query.currentData && (!access.settled || query.isFetching) && <p role="status">{t("common.loading")}</p>}
+      {access.visible && !query.isError && query.currentData && !rows.length && (
         <PageEmptyState icon="extension" message={t(`${key}.empty`)} />
       )}
       {access.offered && rows.length > 0 && (

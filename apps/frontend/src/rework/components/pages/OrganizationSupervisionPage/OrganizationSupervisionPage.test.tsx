@@ -253,6 +253,22 @@ it.each([401, 403])(
     await denied();
   },
 );
+it("keeps the same summary on screen through the authorization check and background read", async () => {
+  await authorize();
+  await reply("/organizations/org/supervision", summary());
+  await loaded();
+  const totals = container.querySelector('[aria-label="rework.supervision.totals"]');
+  expect(totals).not.toBeNull();
+  click("rework.supervision.refresh");
+  await waitFor(() => expect(access.allowed).toBe(false));
+  expect(container.querySelector('[aria-label="rework.supervision.totals"]')).toBe(totals);
+  await authorize();
+  await waitFor(() => expect(requests.some((r) => r.path.endsWith("/supervision"))).toBe(true));
+  expect(container.querySelector('[aria-label="rework.supervision.totals"]')).toBe(totals);
+  await reply("/organizations/org/supervision", summary());
+  await loaded();
+});
+
 it("ignores a historical team refusal when reopening detail after renewed authorization", async () => {
   await authorize();
   await reply("/organizations/org/supervision", summary());

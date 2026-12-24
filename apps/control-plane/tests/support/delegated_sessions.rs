@@ -891,6 +891,170 @@ fn ids_of(body: &Value) -> Vec<String> {
         .collect()
 }
 
+async fn check_navigation_permissions(f: &Fixture, subject: &str, space: &Value) {
+    let id = Uuid::parse_str(space["id"].as_str().unwrap()).unwrap();
+    for permission in control_plane::roles::SpacePermission::ALL {
+        let allowed = control_plane::authorization::authorize(&f.pool, subject, id, permission)
+            .await
+            .is_ok();
+        assert_eq!(
+            space["permissions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(permission)),
+            allowed,
+            "{subject} {id} {permission:?}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn navigation_permissions_match_each_space_and_exclude_retired_subtrees() {
+    let f = Fixture::new().await;
+    let team = spaces::load(&f.pool, f.space).await.unwrap();
+    let project = spaces::create_space(
+        &f.pool,
+        "alice",
+        SpaceKind::Project,
+        f.space,
+        "Project".into(),
+        "alice",
+    )
+    .await
+    .unwrap();
+    let personal = spaces::create_personal_space(&f.pool, "alice", team.organization)
+        .await
+        .unwrap()
+        .0;
+    let (status, before) = f.get("/me/spaces", "alice").await;
+    assert_eq!(status, 200);
+    for id in [team.organization, team.id, project.id, personal.id] {
+        let space = before
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|space| space["id"] == json!(id))
+            .unwrap();
+        check_navigation_permissions(&f, "alice", space).await;
+    }
+    let mut lifecycle = control_plane::lifecycle::Lifecycle::default();
+    lifecycle.config.enabled = true;
+    lifecycle
+        .accept(&f.pool, "fixture-root", team.id, false)
+        .await
+        .unwrap();
+    let (status, after) = f.get("/me/spaces", "alice").await;
+    assert_eq!(status, 200);
+    let ids: Vec<_> = after
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|space| space["id"].as_str().unwrap())
+        .collect();
+    for id in [team.id, project.id] {
+        assert!(!ids.contains(&id.to_string().as_str()));
+        assert!(
+            control_plane::authorization::authorize(&f.pool, "alice", id, Permission::Read)
+                .await
+                .is_err()
+        );
+    }
+    for id in [team.organization, personal.id] {
+        assert!(ids.contains(&id.to_string().as_str()));
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: make test-integration"]
+async fn access_events_follow_commits_and_never_grant_a_permission() {
+    use control_plane::authorization::write_role;
+    use futures::StreamExt;
+    use tokio::time::{Duration, timeout};
+    let f = Fixture::new().await;
+    let org: Uuid = sqlx::query_scalar("select organization_id from space where id=$1")
+        .bind(f.space)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    let user = "access-test";
+    write_role(
+        &mut f.pool.acquire().await.unwrap(),
+        None,
+        user,
+        Role::Member,
+        org,
+        true,
+    )
+    .await
+    .unwrap();
+    let response = f
+        .app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/me/access-events")
+                .header(
+                    "authorization",
+                    format!("Bearer {}", f._identity.token(user)),
+                )
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let mut stream = response.into_body().into_data_stream();
+    let mut tx = f.pool.begin().await.unwrap();
+    write_role(&mut tx, None, user, Role::Editor, org, true)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    write_role(
+        &mut f.pool.acquire().await.unwrap(),
+        None,
+        "someone-else",
+        Role::Editor,
+        org,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(
+        timeout(Duration::from_millis(100), stream.next())
+            .await
+            .is_err()
+    );
+    for grant in [true, false] {
+        let mut tx = f.pool.begin().await.unwrap();
+        write_role(&mut tx, None, user, Role::Editor, org, grant)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        let event = timeout(Duration::from_secs(3), stream.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(event.as_ref(), b"data: true\n\n");
+        let (status, spaces) = f.get("/me/spaces", user).await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            spaces[0]["permissions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("write")),
+            grant
+        );
+        assert_eq!(
+            control_plane::authorization::authorize(&f.pool, user, org, Permission::Write)
+                .await
+                .is_ok(),
+            grant
+        );
+    }
+}
+
 #[tokio::test]
 #[ignore = "needs disposable Postgres: make test-integration"]
 async fn inherited_workspace_selection_preserves_readable_organization_sources() {
@@ -923,6 +1087,7 @@ async fn inherited_workspace_selection_preserves_readable_organization_sources()
         let (status, spaces) = f.get("/me/spaces", &subject).await;
         assert_eq!(status, 200, "{spaces}");
         assert_eq!(spaces[0]["selectable"], selectable);
+        check_navigation_permissions(&f, &subject, &spaces[0]).await;
         assert!(
             control_plane::authorization::authorize(&f.pool, &subject, org, Permission::Read)
                 .await

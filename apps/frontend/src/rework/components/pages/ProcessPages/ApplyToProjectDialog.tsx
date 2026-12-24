@@ -17,6 +17,7 @@ export interface ApplyToProjectDialogProps {
   sourceName?: string;
   plan: ProcessApplyPlan;
   busy?: boolean;
+  confirmDisabled?: boolean;
   error?: string;
   onCancel: () => void;
   /** Keys of the `process/` agents still listed: the server creates them in the project. */
@@ -49,6 +50,7 @@ export function ApplyToProjectDialog({
   sourceName,
   plan,
   busy = false,
+  confirmDisabled = false,
   error,
   onCancel,
   onApply,
@@ -66,6 +68,7 @@ export function ApplyToProjectDialog({
       cancelLabel={t("rework.processes.backToEditor")}
       onConfirm={() => onApply(agents.map((agent) => agent.key))}
       onCancel={onCancel}
+      confirmDisabled={confirmDisabled}
       busy={busy}
       maxWidth={640}
       dividers

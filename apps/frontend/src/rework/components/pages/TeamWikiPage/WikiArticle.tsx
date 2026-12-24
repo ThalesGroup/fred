@@ -47,6 +47,7 @@ interface WikiArticleProps {
   detail: WikiPageDetail;
   pages: readonly WikiPageSummary[];
   canEdit: boolean;
+  editOffered?: boolean;
   inheritedFrom?: ResourceOrigin;
   pageHref?: (slug: string, hash?: string) => string;
   isRules: boolean;
@@ -69,6 +70,7 @@ export function WikiArticle({
   detail,
   pages,
   canEdit,
+  editOffered = canEdit,
   inheritedFrom,
   pageHref,
   isRules,
@@ -161,10 +163,11 @@ export function WikiArticle({
         disabled={file.page_id === page.page_id && !detail.revision_id}
         onClick={() => void download(file)}
       />
-      {canEdit && (
+      {editOffered && (
         <IconButtonMenu
           iconButton={{
             variant: "icon",
+            disabled: !canEdit,
             size: "small",
             icon: { category: "outlined", type: "more_vert" },
             title: t("rework.resources.action.more"),
@@ -249,8 +252,15 @@ export function WikiArticle({
                 />
               )}
             </div>
-            {canEdit && !isFile && (
-              <Button color="primary" variant="filled" size="small" onClick={onEdit} data-tour={TOUR_ANCHORS.wikiEdit}>
+            {editOffered && !isFile && (
+              <Button
+                color="primary"
+                variant="filled"
+                size="small"
+                disabled={!canEdit}
+                onClick={onEdit}
+                data-tour={TOUR_ANCHORS.wikiEdit}
+              >
                 {t("rework.wiki.article.edit")}
               </Button>
             )}
@@ -412,7 +422,7 @@ export function WikiArticle({
                 },
                 {
                   label: "",
-                  size: canEdit ? "8rem" : "6rem",
+                  size: editOffered ? "8rem" : "6rem",
                   cellRenderer: fileActions,
                 },
               ]}

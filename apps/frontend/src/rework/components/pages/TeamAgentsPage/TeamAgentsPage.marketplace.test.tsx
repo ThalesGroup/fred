@@ -80,6 +80,7 @@ let router: ReturnType<typeof createMemoryRouter>;
 let rows: ManagedAgentInstanceSummary[];
 let spaces: MySpace[];
 let writable: boolean;
+let pendingAccess: Promise<boolean> | undefined;
 let catalogEmpty: boolean;
 let emptyContext: boolean;
 let failure: { target: "list" | "catalog" | "write" | "authorize" | "get"; status: number | "network" } | undefined;
@@ -102,6 +103,7 @@ beforeEach(() => {
   rows = [structuredClone(INSTANCE)];
   spaces = SPACES;
   writable = true;
+  pendingAccess = undefined;
   catalogEmpty = false;
   emptyContext = false;
   failure = undefined;
@@ -173,7 +175,8 @@ beforeEach(() => {
           },
         });
       if (path.endsWith("/me/spaces")) return json(emptyContext ? [] : spaces);
-      if (target === "authorize") return json({ allowed: writable });
+      if (target === "authorize") return json({ allowed: pendingAccess ? await pendingAccess : writable });
+      if (path.endsWith("/creation-assistant/draft")) return json({ system_prompt: "Explain the platform." });
       if (target === "catalog") return json(catalogEmpty ? [] : [TEMPLATE]);
       if (path.endsWith("/prompts") || path.endsWith("/prompt-categories"))
         return json({ items: [], next_cursor: null });
@@ -311,6 +314,19 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
       await click(text);
     }
     expect(writes()).toHaveLength(0);
+  });
+  it("uses grouped permissions and removes write controls after a server revocation without a separate probe", async () => {
+    spaces = spaces.map((space) => ({ ...space, permissions: ["read", "write"] }));
+    await mount();
+    expect(button("rework.teams.agents.create")).toBeDefined();
+    spaces = spaces.map((space) => ({ ...space, permissions: ["read"] }));
+    await act(async () => {
+      store.dispatch(api.util.invalidateTags(["MySpaces"]));
+    });
+    await settle();
+    expect(button("rework.teams.agents.create")).toBeUndefined();
+    expect(host.textContent).toContain("Saved Agent");
+    expect(calls.filter((call) => call.path.endsWith("/authorize/space"))).toHaveLength(0);
   });
   it("does not read the creation catalog or expose management to a reader", async () => {
     writable = false;
@@ -462,6 +478,52 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     await mount();
     await click("rework.teams.agents.create");
     expect(formScopes[formScopes.length - 1]).toBe(SPACE_A);
+  });
+  it("keeps the creation assistant and its proposal through access checks until access is denied", async () => {
+    await mount();
+    const key = "rework.teams.formAgent.creationAssistant";
+    await act(async () => {
+      store.dispatch(
+        api.util.updateQueryData("spaceAgentTemplates", { spaceId: SPACE_A }, (templates) => {
+          templates[0].creation_assistant_prompt_key = "prompt";
+        }),
+      );
+    });
+    await settle();
+    await click("rework.teams.agents.create");
+    await click(`${key}.open`);
+    await input(`${key}.descriptionLabel`, "Help me understand the platform");
+    const suggest = button(`${key}.generate`);
+    expect(suggest.disabled).toBe(false);
+    let allow!: (allowed: boolean) => void;
+    const refresh = async () => {
+      pendingAccess = new Promise((resolve) => {
+        allow = resolve;
+      });
+      await act(async () => {
+        store.dispatch(api.util.invalidateTags(["MySpaces"]));
+      });
+      await settle();
+    };
+    await refresh();
+    expect(button(`${key}.generate`)).toBe(suggest);
+    expect(button(`${key}.generate`)?.disabled).toBe(true);
+    await act(async () => allow(true));
+    await settle();
+    expect(button(`${key}.generate`).disabled).toBe(false);
+    await click(`${key}.generate`);
+    expect(document.body.textContent).toContain("Explain the platform.");
+    await refresh();
+    expect(button(`${key}.apply`)?.disabled).toBe(true);
+    await act(async () => allow(true));
+    await settle();
+    expect(button(`${key}.apply`).disabled).toBe(false);
+    expect(document.body.textContent).toContain("Explain the platform.");
+    await refresh();
+    await act(async () => allow(false));
+    await settle();
+    expect(document.body.textContent).not.toContain("Explain the platform.");
+    expect(button(`${key}.apply`)).toBeUndefined();
   });
   it("passes the canonical space when reopening an agent", async () => {
     await mount();

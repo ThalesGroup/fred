@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "@core/hooks/crossSessionRefresh";
 import Button from "@shared/atoms/Button/Button";
 import TextInput from "@shared/atoms/TextInput/TextInput";
 import Select from "@shared/molecules/Select/Select";
@@ -82,7 +83,12 @@ export function RetentionFields({
 
 export default function TeamConversationRetention({ spaceId, allowed }: { spaceId: string; allowed: boolean }) {
   const { t } = useTranslation();
-  const query = useTeamConversationRetentionQuery({ id: spaceId }, { skip: !allowed, refetchOnMountOrArgChange: true });
+  // The parent mounts this section only after Manage is confirmed. Keep the draft during rechecks.
+  const query = useTeamConversationRetentionQuery(
+    { id: spaceId },
+    { ...crossSessionRefreshOptions(false), refetchOnMountOrArgChange: true },
+  );
+  useRefetchOnWindowFocus(query.refetch, false);
   const [replace, mutation] = useReplaceTeamConversationRetentionMutation();
   const [draftMode, setMode] = useState<RetentionMode>();
   const [draftSeconds, setSeconds] = useState<string>();

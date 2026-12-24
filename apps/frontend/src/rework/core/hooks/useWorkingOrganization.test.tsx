@@ -6,6 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useMySpacesQuery, useMarketplacesQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { MySpace } from "../../../slices/controlPlane/controlPlaneOpenApi";
 import { WorkingOrganizationProvider, useWorkingOrganization } from "./useWorkingOrganization";
 import WorkingOrganizationRoute from "../guards/WorkingOrganizationRoute";
@@ -24,18 +25,19 @@ vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: h.t }) }));
 vi.mock("../../../security/KeycloakService", () => ({ KeyCloakService: { GetSessionIdentity: () => h.identity } }));
 vi.mock("../../../slices/controlPlane/controlPlaneApi", () => ({ sessionQueryArgs: (args: unknown) => args }));
 vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
-  useMySpacesQuery: () => ({
+  useAccessEventsQuery: vi.fn(),
+  useMySpacesQuery: vi.fn(() => ({
     currentData: h.spaces,
     isLoading: h.loading,
     isError: !!h.error,
     error: h.error,
     refetch: h.refetch,
-  }),
-  useMarketplacesQuery: () => ({
+  })),
+  useMarketplacesQuery: vi.fn(() => ({
     currentData: { items: h.catalogues },
     isLoading: h.loading || h.cataloguesLoading,
     refetch: h.refetch,
-  }),
+  })),
 }));
 
 let root: Root;
@@ -97,6 +99,21 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("polls memberships every five minutes and keeps catalog refresh independent", () => {
+  render();
+  expect(useMySpacesQuery).toHaveBeenLastCalledWith(
+    undefined,
+    expect.objectContaining({
+      pollingInterval: 300_000,
+      refetchOnMountOrArgChange: true,
+    }),
+  );
+  expect(useMarketplacesQuery).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({ pollingInterval: 60_000 }),
+  );
+});
+
 it("shares one selection, restores it on reload, and does not follow other tabs", () => {
   render();
   expect(context.organizationId).toBe("Acme");
@@ -114,6 +131,29 @@ it("shares one selection, restores it on reload, and does not follow other tabs"
   act(() => root.render(null));
   render();
   expect(context.organizationId).toBe("Globex");
+});
+
+it("blocks a mounted team draft during a transient outage and discards it on a refusal", () => {
+  h.spaces = [space("Acme"), space("team", "Acme", "team")];
+  const route = "/team/team/wiki";
+  render(route);
+  const draft = host.querySelector("[data-resource]");
+  expect(draft).not.toBeNull();
+  h.error = { status: 503 };
+  render(route);
+  expect(host.querySelector("[data-resource]")).toBe(draft);
+  expect(host.querySelector("dialog")?.open).toBe(true);
+  h.refetch.mockClear();
+  act(() => host.querySelector<HTMLButtonElement>("dialog button")!.click());
+  expect(h.refetch).toHaveBeenCalledOnce();
+  h.error = undefined;
+  render(route);
+  expect(host.querySelector("dialog")).toBeNull();
+  expect(host.querySelector("[data-resource]")).toBe(draft);
+  h.error = { status: 403 };
+  render(route);
+  expect(host.querySelector("[data-resource]")).toBeNull();
+  h.error = undefined;
 });
 
 it("never falls back to another organization after revocation or a transient failure", () => {

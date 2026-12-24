@@ -30,6 +30,7 @@ export interface AssociateProcessDialogProps {
   /** Project members who can be given a role. */
   members: ProcessMember[];
   busy?: boolean;
+  confirmDisabled?: boolean;
   error?: string;
   onCancel: () => void;
   onAssociate: (input: AssociateProcessInput) => void;
@@ -47,6 +48,7 @@ export function AssociateProcessDialog({
   process,
   members,
   busy = false,
+  confirmDisabled = false,
   error,
   onCancel,
   onAssociate,
@@ -80,7 +82,7 @@ export function AssociateProcessDialog({
       confirmLabel={
         selected === OWN ? t("rework.processes.associate.createOwnConfirm") : t("rework.processes.associate.confirm")
       }
-      confirmDisabled={!selected}
+      confirmDisabled={confirmDisabled || !selected}
       onConfirm={() => {
         if (selected === OWN) onCreateOwn?.();
         else if (chosen)

@@ -16,7 +16,9 @@ const h = vi.hoisted(() => ({
   refetch: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: true, settled: true }) }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({
+  useSpaceAccess: () => ({ allowed: true, visible: true, offered: true, settled: true }),
+}));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useSpaceModelsQuery: () => ({ currentData: h.data, refetch: h.refetch }),
   useListAgentInstancesQuery: () => ({ currentData: { items: [] } }),

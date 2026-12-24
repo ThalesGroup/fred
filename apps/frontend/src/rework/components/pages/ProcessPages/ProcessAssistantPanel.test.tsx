@@ -62,7 +62,7 @@ afterEach(() => {
 
 const agent = { agent_instance_id: "assistant-1" };
 
-async function render(open = true, entry = "/process") {
+async function render(open = true, entry = "/process", primary = false) {
   await act(async () =>
     root.render(
       <MemoryRouter initialEntries={[entry]}>
@@ -70,6 +70,7 @@ async function render(open = true, entry = "/process") {
           spaceId="team-1"
           processId="p-1"
           open={open}
+          primary={primary}
           onClose={() => {}}
           onBusyChange={() => {}}
         />
@@ -78,6 +79,20 @@ async function render(open = true, entry = "/process") {
     ),
   );
 }
+
+it("offers editable examples in the main workspace and keeps the chat when the flow appears", async () => {
+  state.assistant = { currentData: { agent, session_id: null } };
+  await render(true, "/process", true);
+  const chat = container.querySelector('[data-testid="chat"]');
+  expect(chat).not.toBeNull();
+  expect(container.querySelector('[role="separator"]')).toBeNull();
+  expect(state.chat.mock.lastCall![0].embedded.starterPrompts).toHaveLength(4);
+  expect(state.create).not.toHaveBeenCalled();
+  await render();
+  expect(container.querySelector('[data-testid="chat"]')).toBe(chat);
+  expect(container.querySelector('[role="separator"]')).not.toBeNull();
+  expect(state.chat.mock.lastCall![0].embedded.starterPrompts).toBeUndefined();
+});
 
 it("resumes the draft's latest conversation", async () => {
   state.assistant = { currentData: { agent, session_id: "s-latest" } };

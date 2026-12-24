@@ -26,7 +26,7 @@ vi.mock("react-i18next", () => ({
       key + (args?.count !== undefined ? `:${args.count}` : args?.name ? `:${args.name}` : ""),
   }),
 }));
-vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: h.allowed }) }));
+vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: h.allowed, visible: h.allowed }) }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useListResourceActivationsQuery: () => ({
     currentData: h.state ? { items: h.persisted ? [h.state] : [], next_cursor: null } : undefined,

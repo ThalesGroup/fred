@@ -13,11 +13,13 @@ import styles from "./AddSpaceMembersDialog.module.scss";
 export default function AddSpaceMembersDialog({
   spaceId,
   kind,
+  disabled = false,
   onClose,
 }: {
   spaceId: string;
   /** Observers are added to their organization with that role only. */
   kind: "team" | "project" | "organization" | "observers";
+  disabled?: boolean;
   onClose: () => void;
 }) {
   const { t } = useTranslation();
@@ -29,16 +31,24 @@ export default function AddSpaceMembersDialog({
   const base: Role = kind === "observers" ? "organization_observer" : "member";
 
   const confirm = async () => {
-    if (submitting || pending.length === 0) return;
+    if (disabled || submitting || pending.length === 0) return;
     setSubmitting(true);
     setError(undefined);
     let failure: unknown;
     const remaining: PendingMember[] = [];
+    let remainingGrants = pending.reduce((total, item) => total + Math.max(1, item.roles.length), 0);
     for (const item of pending) {
       const failed: Role[] = [];
       for (const role of item.roles.length ? item.roles : [base]) {
         try {
-          await grant({ id: spaceId, user: item.user.id, role }).unwrap();
+          // Local cache hint only. The generated request sends just the three path parameters.
+          const args = {
+            id: spaceId,
+            user: item.user.id,
+            role,
+            ...(--remainingGrants > 0 ? { deferRoster: true } : {}),
+          };
+          await grant(args).unwrap();
         } catch (caught) {
           failure ??= caught;
           failed.push(role);
@@ -60,7 +70,7 @@ export default function AddSpaceMembersDialog({
       maxWidth={640}
       title={t("rework.teamSettings.members.addMembersDialog.title")}
       confirmLabel={t("rework.teamSettings.members.addMembersDialog.confirm")}
-      confirmDisabled={submitting || pending.length === 0}
+      confirmDisabled={disabled || submitting || pending.length === 0}
       dismissible={!submitting}
       onConfirm={() => void confirm()}
       onCancel={() => {
@@ -75,7 +85,7 @@ export default function AddSpaceMembersDialog({
           roles={kind === "observers" ? [] : SPACE_ROLES}
           pending={pending}
           onPendingChange={setPending}
-          disabled={submitting}
+          disabled={disabled || submitting}
         />
         {error && (
           <span role="alert" className={styles.error}>

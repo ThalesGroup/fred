@@ -3956,6 +3956,13 @@
       }
     },
     "teamProjects": {
+      "rename": "Renommer le projet « {{name}} »",
+      "delete": "Supprimer le projet « {{name}} »",
+      "deleteMessage": "Tous les membres perdront immédiatement l’accès à ce projet. Son contenu, y compris les conversations, sera effacé après le délai de conservation. Cette action est irréversible.",
+      "deleted": "Suppression du projet « {{name}} » demandée.",
+      "deleteFailed": "Impossible de supprimer ce projet. Vérifiez vos droits et réessayez.",
+      "deleteDocuments": "Ce projet contient encore des documents sources. Déplacez-les ou supprimez-les avant de demander la suppression du projet.",
+      "deleteConflict": "La suppression est bloquée. Vérifiez les documents sources et attendez la fin des imports ou des suppressions en cours.",
       "title": "Projets",
       "subtitle": "Les projets de l'équipe que vous pouvez ouvrir ou rejoindre.",
       "empty": "Aucun projet à afficher.",
@@ -7234,6 +7241,8 @@
       }
     },
     "manager": {
+      "checkingAccess": "Vérification des droits en cours. Les envois sont en pause.",
+      "interruptedAccess": "Impossible de vérifier vos droits. Gardez cette page ouverte et réessayez pour reprendre votre travail.",
       "notAdmitted": "Votre compte n'a pas encore accès à Weaver. Contactez le responsable de votre organisation.",
       "spaces": "Vos espaces",
       "empty": "Vous n'appartenez à aucune organisation ni à aucun espace.",
@@ -8019,6 +8028,31 @@
         "summary": "Poser une question, ajouter du contexte et retrouver les panneaux de la conversation."
       },
       "gotIt": "Compris",
+      "process-plan": {
+        "label": "Modifier le plan d’un processus",
+        "summary": "Ajouter, modifier ou supprimer des phases et des activités depuis la vue graphique.",
+        "where": "Ouvrez un processus que vous pouvez modifier et affichez sa vue graphique. Le parcours commence dès qu’une phase est visible.",
+        "addPhase": {
+          "title": "Ajouter une phase",
+          "body": "Donnez un titre à la phase. Placez-la après les étapes existantes ou au début du plan pour la mener en parallèle."
+        },
+        "phase": {
+          "title": "Modifier une phase",
+          "body": "Le crayon ouvre le titre et la description. Enregistrer met à jour le brouillon. La corbeille demande confirmation avant de retirer la phase et ses activités."
+        },
+        "activity": {
+          "title": "Ajuster une activité",
+          "body": "Cliquez sur le crayon pour déplacer une activité. Choisissez « Sous une activité, en parallèle » pour partager ses prérequis ou « À droite des étapes choisies » pour sélectionner une ou plusieurs dépendances."
+        },
+        "addActivity": {
+          "title": "Décomposer le travail",
+          "body": "Ajoutez une activité dans cette phase. La première reprend les agents et livrables de la phase. Une activité peut elle-même contenir des sous-activités."
+        },
+        "yaml": {
+          "title": "Vérifier le brouillon",
+          "body": "Le bouton YAML affiche le même brouillon. Vue vous ramène au plan. Vérifiez vos modifications avant de publier une nouvelle version."
+        }
+      },
       "tutorial-menu": {
         "profile": {
           "title": "Explorez la plateforme",
@@ -8620,12 +8654,38 @@
         "tabsLabel": "Affichage du processus",
         "tabView": "Vue",
         "tabYaml": "YAML",
+        "addPhase": "Ajouter une phase",
+        "addActivity": "Ajouter une activité",
+        "addSubactivity": "Ajouter une sous-activité",
+        "addActivityTo": "Ajouter une activité à « {{name}} »",
+        "position": "Position",
+        "append": "Après toutes les phases et décisions en cours",
+        "parallelPhase": "Au début du plan, en parallèle",
+        "firstColumn": "Première colonne, sans dépendance",
+        "belowActivity": "Sous une activité, en parallèle",
+        "afterSelection": "À droite des étapes choisies",
+        "columnStep": "Colonne {{column}} · {{name}}",
+        "referenceActivity": "Placer juste en dessous de",
+        "chooseSteps": "Cette activité dépend de",
+        "needSelection": "Cochez au moins une étape.",
+        "firstPreview": "Cette activité peut commencer dès le début, sans attendre une autre étape.",
+        "belowPreview": "Colonne {{column}}, juste sous « {{name}} ». Les deux activités ont les mêmes prérequis et peuvent avancer ensemble.",
+        "afterPreview": "Colonne {{column}}, après toutes les étapes cochées ({{names}}).",
+        "successorsHidden": "Les étapes qui dépendent déjà de cette activité sont exclues pour éviter une boucle.",
+        "moveResources": "Les agents, entrées et livrables de cette étape seront transférés à sa première activité.",
+        "deleteWork": "Supprimer « {{name}} »",
+        "deleteWorkMessage": "Cette étape, ses activités, ses points de décision internes et ses livrables seront retirés du brouillon. Les étapes suivantes reprendront ses dépendances.",
+        "lastPhase": "Le processus doit conserver une phase. Ajoutez une autre phase avant de supprimer celle-ci.",
+        "lastRequired": "Il faut conserver une activité obligatoire. Ajoutez-en une ou retirez les activités facultatives restantes.",
+        "orphan": "Le point de décision « {{name}} » dépend uniquement de cette étape. Supprimez-le ou modifiez ses dépendances avant de continuer.",
+        "editStep": "Modifier « {{name}} »",
+        "stepTitle": "Titre",
         "synced": "Vue et YAML synchronisés · les deux sont modifiables",
         "staleView": "Le YAML contient une erreur : la vue montre la dernière version valide, en lecture seule.",
         "noView": "Corrigez le YAML pour afficher la vue.",
         "yamlLabel": "YAML du processus",
         "roles": "Rôles",
-        "unordered": "Dans une phase, les activités se suivent de gauche à droite ; celles empilées se mènent en parallèle.",
+        "unordered": "Les activités empilées peuvent avancer en parallèle. Le crayon permet de les déplacer et de choisir leurs dépendances.",
         "parallel": "En parallèle",
         "phase": "Phase {{number}}",
         "phaseKind": "Phase",
@@ -8978,6 +9038,13 @@
         "resize": "Redimensionner l'assistant",
         "placeholder": "Décrivez ce qu'il faut changer…",
         "welcomeTitle": "Décrivez votre façon de travailler",
+        "question": "Quel processus souhaitez-vous créer ?",
+        "intro": "Décrivez votre besoin ou joignez un document. L’assistant vous aidera à définir les étapes, les rôles et les livrables.",
+        "describe": "Décrivez votre processus…",
+        "tender": "Préparer une réponse à un appel d’offres, de l’analyse du dossier au dépôt de l’offre.",
+        "onboarding": "Organiser l’arrivée d’un collaborateur, de la préparation des accès au bilan du premier mois.",
+        "incident": "Gérer un incident de production, de l’alerte au retour d’expérience.",
+        "review": "Faire relire un document et valider les corrections avant sa diffusion.",
         "welcomeTeam": "L'assistant écrit le processus avec vous : phases, activités, rôles, livrables et agents. Joignez vos documents de référence, il s'en sert pour proposer. Chaque modification apparaît aussitôt dans la vue.",
         "welcomeProject": "L'assistant adapte le processus de ce projet avec vous. Joignez vos documents, il s'en sert pour proposer. Chaque modification apparaît aussitôt dans la vue ; l'application au projet reste votre décision.",
         "documentsRead": "Documents lus",

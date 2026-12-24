@@ -14,14 +14,21 @@ const h = vi.hoisted(() => ({
   query: vi.fn(),
   refetch: vi.fn(),
   manager: false,
+  admin: false,
+  remove: vi.fn(),
+  owner: true,
+  rename: vi.fn(),
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("react-router-dom", () => ({ useParams: () => ({ teamId: "team-1" }) }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApi", () => ({ sessionQueryArgs: (args: unknown) => args }));
+vi.mock("@core/hooks/useManagerPlatformAdmin", () => ({ useManagerPlatformAdmin: () => ({ isAdmin: h.admin }) }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showSuccess: vi.fn() }) }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({
   useSpaceAccess: (id: string, permission: string) => ({
     offered: h.manager && id === "team-1" && permission === "manage",
     allowed: h.manager,
+    settled: !h.refreshing,
   }),
 }));
 vi.mock("../TeamSettingsPage/SpaceCreationDialog", () => ({
@@ -32,10 +39,12 @@ vi.mock("../TeamSettingsPage/SpaceCreationDialog", () => ({
   ),
 }));
 vi.mock("../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useUpdateTeamParametersMutation: () => [h.rename, { isLoading: false }],
+  useDeleteSpaceMutation: () => [h.remove, { isLoading: false }],
   useMySpacesQuery: () => ({
     currentData: [
       { id: "team-1", name: "Bid" },
-      { id: "beta", name: "Beta", roles: ["member", "owner"] },
+      { id: "beta", name: "Beta", roles: h.owner ? ["member", "owner"] : ["member"] },
     ],
   }),
   useTeamProjectsQuery: (...args: unknown[]) => {
@@ -105,6 +114,10 @@ beforeEach(() => {
   h.refreshing = false;
   h.projects = [];
   h.manager = false;
+  h.owner = true;
+  h.rename.mockReturnValue({ unwrap: async () => ({}) });
+  h.admin = false;
+  h.remove.mockReturnValue({ unwrap: async () => ({}) });
   vi.clearAllMocks();
   container = document.createElement("div");
   document.body.append(container);
@@ -122,7 +135,10 @@ it("lists the person's projects first, then the team's others, in server order, 
   expect(h.query).toHaveBeenCalledWith({ id: "team-1" }, expect.objectContaining({ skip: false }));
   const sections = Array.from(container.querySelectorAll("section")).map((section) => [
     section.querySelector("h2")?.textContent,
-    Array.from(section.querySelectorAll("li button")).map((row) => [row.textContent, row.getAttribute("data-roles")]),
+    Array.from(section.querySelectorAll("li button[data-roles]")).map((row) => [
+      row.textContent,
+      row.getAttribute("data-roles"),
+    ]),
   ]);
   expect(sections).toEqual([
     ["rework.teamProjects.mine", [["Beta", "member,owner"]]],
@@ -145,7 +161,7 @@ it("sorts each section by creation by default, by latest activity with untouched
     project("zeta", "Zeta", { last_activity_at: "2026-12-08T10:00:00Z", created_at: "2026-11-01T10:00:00Z" }),
   ];
   await render();
-  const names = () => Array.from(container.querySelectorAll("li button")).map((row) => row.textContent);
+  const names = () => Array.from(container.querySelectorAll("li button[data-roles]")).map((row) => row.textContent);
   expect(names()).toEqual(["Beta", "Zeta", "Atlas"]);
   const select = container.querySelector<HTMLSelectElement>("[data-sort]")!;
   const pick = async (value: string) =>
@@ -170,6 +186,110 @@ it("hides an empty section", async () => {
   expect(Array.from(container.querySelectorAll("h2")).map((title) => title.textContent)).toEqual([
     "rework.teamProjects.others",
   ]);
+});
+
+it("only offers deletion for owned projects, and confirms with fresh rights and normal retention", async () => {
+  h.projects = [project("atlas", "Atlas"), project("beta", "Beta", { is_member: true })];
+  await render();
+  const buttons = () =>
+    container.querySelectorAll<HTMLButtonElement>('button[aria-label="rework.teamProjects.delete"]');
+  expect(buttons()).toHaveLength(1);
+  expect(buttons()[0].closest("li")?.textContent).toContain("Beta");
+  act(() => buttons()[0].click());
+  const confirm = [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+    (button) => button.textContent === "common.delete",
+  )!;
+  expect(h.remove).not.toHaveBeenCalled();
+  h.refreshing = true;
+  await render();
+  expect(confirm.disabled).toBe(true);
+  h.refreshing = false;
+  await render();
+  await act(async () => confirm.click());
+  expect(h.remove).toHaveBeenCalledExactlyOnceWith({ id: "beta" });
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+it.each(["manager", "admin"] as const)(
+  "lets the %s request deletion without joining, and preserves the dialog on failure",
+  async (permission) => {
+    h.projects = [project("atlas", "Atlas")];
+    h[permission] = true;
+    h.remove.mockReturnValue({
+      unwrap: async () => {
+        throw { status: 403 };
+      },
+    });
+    await render();
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.teamProjects.delete"]')!.click());
+    const action = (label: string) =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find(
+        (button) => button.textContent === label,
+      )!;
+    await act(async () => action("common.delete").click());
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("rework.teamProjects.deleteFailed");
+    act(() => action("common.cancel").click());
+    expect(h.remove).toHaveBeenCalledExactlyOnceWith({ id: "atlas" });
+  },
+);
+
+it("only renames directly owned projects, retains edits during rechecks and blocks revoked access", async () => {
+  h.projects = [project("atlas", "Atlas"), project("beta", "Beta", { is_member: true })];
+  h.manager = true;
+  h.admin = true;
+  await render();
+  const pencils = () =>
+    container.querySelectorAll<HTMLButtonElement>('button[aria-label="rework.teamProjects.rename"]');
+  expect(pencils()).toHaveLength(1);
+  expect(pencils()[0].closest("li")?.textContent).toContain("Beta");
+  act(() => pencils()[0].click());
+  const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+  expect(input.value).toBe("Beta");
+  const save = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(
+    (button) => button.textContent === "common.save",
+  )!;
+  expect(save.disabled).toBe(true);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "  Nouveau nom  ");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  h.refreshing = true;
+  await render();
+  expect(save.disabled).toBe(true);
+  h.refreshing = false;
+  h.owner = false;
+  await render();
+  expect(pencils()).toHaveLength(0);
+  expect(save.disabled).toBe(true);
+  expect(h.rename).not.toHaveBeenCalled();
+  h.owner = true;
+  await render();
+  h.rename.mockReturnValueOnce({
+    unwrap: async () => {
+      throw { status: 409 };
+    },
+  });
+  await act(async () => save.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "rework.projectParameters.name.alreadyTaken",
+  );
+  expect(input.value).toBe("  Nouveau nom  ");
+  await act(async () => save.click());
+  expect(h.rename).toHaveBeenLastCalledWith({ id: "beta", teamParameters: { name: "Nouveau nom" } });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it("explains the document guard before a project can be retired", async () => {
+  h.manager = true;
+  h.projects = [project("atlas", "Atlas", { document_count: 1 })];
+  await render();
+  act(() => container.querySelector<HTMLButtonElement>('button[aria-label="rework.teamProjects.delete"]')!.click());
+  const dialog = document.querySelector('[role="alertdialog"]')!;
+  expect(dialog.textContent).toContain("rework.teamProjects.deleteDocuments");
+  expect(
+    [...dialog.querySelectorAll("button")].find((button) => button.textContent === "common.delete")?.disabled,
+  ).toBe(true);
+  expect(h.remove).not.toHaveBeenCalled();
 });
 
 it("shows an empty state without projects", async () => {

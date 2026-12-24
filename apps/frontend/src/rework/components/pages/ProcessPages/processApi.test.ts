@@ -212,6 +212,27 @@ it("saves after a pause with the latest revision, and reports a conflict once", 
   expect(handlers.onError).not.toHaveBeenCalled();
 });
 
+it("retains the latest local edit across a check, never flushing while paused", async () => {
+  const save = vi.fn().mockResolvedValue({ draft_revision: 3, draft_valid: true, diagnostics: [] });
+  const engine = new DraftAutosave(save, { onSaved: vi.fn(), onConflict: vi.fn(), onError: vi.fn() });
+  engine.reset(2);
+  engine.change("first", false);
+  engine.setPaused(true);
+  engine.change("latest", true);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(await engine.flush()).toBeNull();
+  expect(save).not.toHaveBeenCalled();
+  engine.setPaused(false);
+  await vi.advanceTimersByTimeAsync(800);
+  expect(save).toHaveBeenCalledExactlyOnceWith("latest", 2);
+  expect(engine.baseRevision).toBe(3);
+  engine.setPaused(true);
+  engine.change("revoked", true);
+  engine.dispose();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(save).toHaveBeenCalledOnce();
+});
+
 it("retries a failed save on flush, and resolves to null after a conflict", async () => {
   const save = vi
     .fn()

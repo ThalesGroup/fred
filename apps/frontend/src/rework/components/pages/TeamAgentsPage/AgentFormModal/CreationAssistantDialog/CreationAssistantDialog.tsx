@@ -44,6 +44,7 @@ const KEY = "rework.teams.formAgent.creationAssistant";
 
 type CreationAssistantDialogProps = {
   open: boolean;
+  checkingAccess?: boolean;
   spaceId: string;
   templateId: string;
   /** The template's capabilities this team may enable; offered to the assistant. */
@@ -59,6 +60,7 @@ type CreationAssistantDialogProps = {
 /** Two steps: describe the agent in plain words, then pick which drafted values to apply. */
 export function CreationAssistantDialog({
   open,
+  checkingAccess = false,
   spaceId,
   templateId,
   capabilities,
@@ -185,10 +187,11 @@ export function CreationAssistantDialog({
     <>
       <Dialog
         open={open}
+        dismissible={false}
         title={t(`${KEY}.title`)}
         confirmLabel={reviewing ? t(`${KEY}.apply`) : t(`${KEY}.generate`)}
         confirmIcon={reviewing ? undefined : { category: "outlined", type: "auto_awesome" }}
-        confirmDisabled={loading || (reviewing ? nothingTicked : !description.trim())}
+        confirmDisabled={checkingAccess || loading || (reviewing ? nothingTicked : !description.trim())}
         onConfirm={() => {
           if (reviewing) apply();
           else void runDraft();
@@ -316,6 +319,7 @@ export function CreationAssistantDialog({
           </ul>
         }
         confirmLabel={t(`${KEY}.overwrite.confirm`)}
+        confirmDisabled={checkingAccess}
         cancelLabel={t("rework.cancel")}
         onConfirm={() => {
           setToConfirm(null);

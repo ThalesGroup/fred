@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button";
 import IconButton from "@shared/atoms/IconButton/IconButton";
@@ -81,6 +82,7 @@ export default function ProcessEditorPage() {
     valid: false,
     diagnostics: [],
   });
+  const [yamlOpen, setYamlOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string>();
 
@@ -131,6 +133,7 @@ export default function ProcessEditorPage() {
           fallbackDetail: t("rework.processes.errors.retry"),
         }),
     },
+    access.allowed,
   );
 
   function load(detail: ProcessDetail) {
@@ -146,7 +149,7 @@ export default function ProcessEditorPage() {
     if (!target) return Promise.resolve();
     return fetchDraft({ spaceId: teamId, processId: target }, false).unwrap().then(load);
   };
-  const assistant = useProcessAssistant(engine, reload);
+  const assistant = useProcessAssistant(engine, reload, isNew);
   const yamlRef = useRef(yaml);
   yamlRef.current = yaml;
   // A first message to the assistant needs the draft it edits: the autosave creates
@@ -199,6 +202,19 @@ export default function ProcessEditorPage() {
     [teamAgents.currentData],
   );
 
+  const definition = parsed.ok ? parsed.definition : undefined;
+  // The first message already has a draft id, but there may be several turns before a flow exists.
+  // Keep the panel's last valid view available in read-only mode during a YAML syntax error.
+  const lastHasView = useRef(false);
+  if (definition) lastHasView.current = !!(definition.phases.length || definition.checkpoints.length);
+  const hasView = lastHasView.current;
+  const primary = yaml !== null && access.visible && !hasView && !yamlOpen;
+  const showYaml = yamlOpen || (!hasView && !access.visible);
+  const { show } = assistant;
+  useEffect(() => {
+    if (primary) show();
+  }, [primary, show]);
+
   if (query.isError && !info) {
     return (
       <div className={styles.page}>
@@ -224,7 +240,6 @@ export default function ProcessEditorPage() {
     );
   }
 
-  const definition = parsed.ok ? parsed.definition : undefined;
   const version = (info.versions[0]?.version ?? 0) + 1;
   const canPublish = access.allowed && !!definition && checks.valid && status !== "failed";
 
@@ -236,7 +251,7 @@ export default function ProcessEditorPage() {
   };
   const confirmPublish = async () => {
     try {
-      if (!id) return;
+      if (!id || !canPublish) return;
       const detail = await publish({
         spaceId: teamId,
         processId: id,
@@ -258,11 +273,15 @@ export default function ProcessEditorPage() {
   return (
     <div className={`${styles.page} ${styles.editorPage}`} data-shell-scroll="contained">
       <ProcessEditorHead
-        title={definition?.name || info.name || t("rework.processes.editor.untitled")}
+        title={
+          definition?.name ||
+          info.name ||
+          t(primary ? "rework.processes.list.create" : "rework.processes.editor.untitled")
+        }
         status={processEditorStatus(t, {
           invalid: yaml.trim() !== "" && !(definition && checks.valid),
           // Nothing to say before the draft exists.
-          saveStatus: access.allowed && id ? status : undefined,
+          saveStatus: access.visible && id ? status : undefined,
           assistantBusy: assistant.busy,
         })}
         leading={
@@ -277,8 +296,24 @@ export default function ProcessEditorPage() {
         }
         actions={
           <>
-            {access.allowed && <AssistantToggle assistant={assistant} />}
-            {access.offered && (
+            {(hasView || access.visible) && (
+              <Button
+                data-tour={!showYaml ? TOUR_ANCHORS.processYaml : undefined}
+                variant="text"
+                size="small"
+                color="secondary"
+                onClick={() => {
+                  if (primary) assistant.close();
+                  setYamlOpen(!showYaml);
+                }}
+              >
+                {!showYaml
+                  ? t("rework.processes.editor.tabYaml")
+                  : t(hasView ? "rework.processes.editor.tabView" : "rework.processes.assistant.title")}
+              </Button>
+            )}
+            {access.visible && hasView && <AssistantToggle assistant={assistant} />}
+            {access.offered && hasView && (
               <Button
                 color="primary"
                 variant="filled"
@@ -293,25 +328,30 @@ export default function ProcessEditorPage() {
         }
       />
       <div className={styles.workspace}>
-        <ProcessEditorPanel
-          yaml={yaml}
-          onChange={(text, source) => {
-            setYaml(text);
-            engine.change(text, source === "view");
-          }}
-          agents={agents}
-          diagnostics={checks.diagnostics}
-          readOnly={!access.allowed || assistant.busy}
-        />
-        {access.allowed && (
+        {!primary && (
+          <ProcessEditorPanel
+            mode={showYaml ? "yaml" : "view"}
+            yaml={yaml}
+            parsed={parsed}
+            onChange={(text, source) => {
+              setYaml(text);
+              engine.change(text, source === "view");
+            }}
+            agents={agents}
+            diagnostics={checks.diagnostics}
+            readOnly={!access.visible || assistant.busy}
+          />
+        )}
+        {access.visible && (primary || assistant.mounted) && (
           <ProcessAssistantPanel
             spaceId={teamId}
             processId={id ?? undefined}
             ensureProcess={ensureProcess}
-            open={assistant.open}
+            primary={primary}
+            open={primary || assistant.open}
             onClose={assistant.close}
             onBusyChange={assistant.onBusyChange}
-            beforeTurn={assistant.beforeTurn}
+            beforeTurn={access.allowed ? assistant.beforeTurn : async () => false}
             onLeave={assistant.leave}
           />
         )}
@@ -324,6 +364,7 @@ export default function ProcessEditorPage() {
           changes={diffProcesses(published, definition)}
           agentsToProposeCount={definition.agents.length}
           projectsOnPrevious={summary?.projects_count ?? 0}
+          confirmDisabled={!canPublish}
           busy={publication.isLoading}
           error={publishError}
           onCancel={() => setPublishing(false)}

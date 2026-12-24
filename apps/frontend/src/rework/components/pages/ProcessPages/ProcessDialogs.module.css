@@ -103,3 +103,18 @@
 .memberSelect {
   min-width: 180px;
 }
+
+.predecessors {
+  margin: 0;
+  border: 1px solid var(--outline-variant);
+  border-radius: var(--radius-s);
+  padding: var(--spacing-xs);
+  min-width: 0;
+  max-height: 10rem;
+  overflow-y: auto;
+}
+
+.predecessors label {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}

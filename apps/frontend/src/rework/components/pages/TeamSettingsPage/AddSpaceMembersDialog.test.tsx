@@ -105,8 +105,8 @@ it("adds people as members, with the roles chosen in addition, only on the expli
   expect(confirm().disabled).toBe(false);
   await act(async () => confirm().click());
   expect(h.grant.mock.calls.map(([args]) => args)).toEqual([
-    { id: "pilote", user: "alice", role: "member" },
-    { id: "pilote", user: "bob", role: "editor" },
+    { id: "pilote", user: "alice", role: "member", deferRoster: true },
+    { id: "pilote", user: "bob", role: "editor", deferRoster: true },
     { id: "pilote", user: "bob", role: "owner" },
   ]);
   expect(onClose).toHaveBeenCalledOnce();

@@ -39,7 +39,7 @@ export function ResourceAvailability({
 }) {
   const { t } = useTranslation();
   const access = useSpaceAccess(organizationId, "manage");
-  const query = useListResourceActivationsQuery({ organizationId }, { skip: !access.allowed });
+  const query = useListResourceActivationsQuery({ organizationId }, { skip: !access.visible });
   const [open, setOpen] = useState(false);
   const activation = query.currentData?.items.find((item) => activationKey(item.target) === activationKey(target));
   const label = !activation?.enabled

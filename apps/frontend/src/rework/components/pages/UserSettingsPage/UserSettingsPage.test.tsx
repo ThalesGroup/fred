@@ -319,7 +319,7 @@ it.each(["member", "owner", "organization_admin"] as const)(
     expect(container.textContent).toContain(`rework.supervision.roleNames.${role}`);
     state.spacesFetching = true;
     render();
-    expect(container.textContent).not.toContain("Demo");
+    expect(container.textContent).toContain("Demo");
     state.spacesFetching = false;
     state.spacesError = true;
     render();

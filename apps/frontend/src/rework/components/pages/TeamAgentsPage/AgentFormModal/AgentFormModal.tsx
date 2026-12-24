@@ -85,6 +85,7 @@ export type AgentFormPayload = {
 type AgentFormModalProps = {
   isOpen: boolean;
   isSubmitting: boolean;
+  checkingAccess?: boolean;
   loadErrorMessage?: string;
   mode: "create" | "edit";
   teamName?: string;
@@ -201,6 +202,7 @@ const NO_NAMES: ReadonlySet<string> = new Set();
 export default function AgentFormModal({
   isOpen,
   isSubmitting,
+  checkingAccess = false,
   loadErrorMessage,
   mode,
   teamName,
@@ -215,6 +217,8 @@ export default function AgentFormModal({
 }: AgentFormModalProps) {
   const { t, i18n } = useTranslation();
   const { showWarn } = useToast();
+  // Keep the assistant's local draft during a recheck, but pause all writes.
+  const actionsDisabled = isSubmitting || checkingAccess;
   const { agentsNicknameSingular } = useFrontendProperties();
 
   // step 1 = choose template, step 2 = configure. Edit mode always starts at 2.
@@ -453,7 +457,7 @@ export default function AgentFormModal({
     draftRevision !== null &&
     editInstance !== undefined &&
     draftRevision !== editInstance.configuration_revision;
-  const canSave = isFormValid && !isSubmitting && !revisionChanged && !submissionInFlight;
+  const canSave = isFormValid && !actionsDisabled && !revisionChanged && !submissionInFlight;
 
   // Every section holding a blocking problem, computed once: the tab badges
   // (after a submit attempt) and the tab the failed submit jumps to read it.
@@ -517,7 +521,7 @@ export default function AgentFormModal({
   };
   const assistantAvailable = !!teamId && !!promptKey && selectedTemplate?.status !== "dependency_unavailable";
   const applyDraft = (draft: AppliedDraft) => {
-    if (!assistantAvailable || isSubmitting || revisionChanged) return;
+    if (!assistantAvailable || actionsDisabled || revisionChanged) return;
     setForm((previous) => {
       const selection = draft.capabilityIds
         ? applyRecommendedCapabilities(
@@ -558,7 +562,7 @@ export default function AgentFormModal({
       title={!assistantAvailable ? t("rework.teams.formAgent.creationAssistant.errors.unsupported") : undefined}
       onClick={() => setAssistantOpen(true)}
       data-tour={TOUR_ANCHORS.agentAssistant}
-      disabled={!assistantAvailable || isSubmitting || revisionChanged || isRagCreation || isAgentCreationTour}
+      disabled={!assistantAvailable || actionsDisabled || revisionChanged || isRagCreation || isAgentCreationTour}
     >
       {t("rework.teams.formAgent.creationAssistant.open")}
     </Button>
@@ -577,7 +581,7 @@ export default function AgentFormModal({
     <>
       <SettingsModal
         isOpen={isOpen}
-        onClose={handleClose}
+        onClose={mode === "create" ? undefined : handleClose}
         id="agent-form-modal"
         tourAnchor={TOUR_ANCHORS.agentModal}
         cardClassName={styles.card}
@@ -603,7 +607,11 @@ export default function AgentFormModal({
                 size="medium"
                 data-tour={TOUR_ANCHORS.agentSubmit}
                 disabled={
-                  showNameTaken || isSubmitting || revisionChanged || submissionInFlight || missingRequiredTeamDocuments
+                  showNameTaken ||
+                  actionsDisabled ||
+                  revisionChanged ||
+                  submissionInFlight ||
+                  missingRequiredTeamDocuments
                 }
                 onClick={handleSubmit}
               >
@@ -659,7 +667,7 @@ export default function AgentFormModal({
             selectedCapabilityIds={activeCapabilityIds}
             capabilityConfigValues={form.capabilityConfigValues}
             capabilityAssetFiles={form.capabilityAssetFiles}
-            isSubmitting={isSubmitting}
+            isSubmitting={actionsDisabled}
             submitAttempted={submitAttempted}
             activeSection={activeSection}
             onSectionChange={setActiveSection}
@@ -707,6 +715,7 @@ export default function AgentFormModal({
         <CreationAssistantDialog
           key={`${teamId}/${form.templateId}/${mode}/${editInstance?.agent_instance_id ?? ""}`}
           open={assistantOpen}
+          checkingAccess={checkingAccess}
           spaceId={teamId}
           templateId={form.templateId}
           capabilities={selectedTemplate.supports_capabilities ? selectedTemplate.available_capabilities : []}

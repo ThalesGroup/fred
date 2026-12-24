@@ -5,16 +5,12 @@ import { createContext, useCallback, useContext, useEffect, useState, type Props
 import { useMySpacesQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { useLocalStorageState } from "../../../hooks/useLocalStorageState";
 import { KeyCloakService } from "../../../security/KeycloakService";
-import { crossSessionRefreshOptions } from "./crossSessionRefresh";
 import { useSpaceAccess } from "./useSpaceAccess";
 
 /** The administered organization: its own choice, independent of the working organization. */
 function useAccess() {
   // The working organization provider already refetches this query on window focus.
-  const context = useMySpacesQuery(undefined, {
-    ...crossSessionRefreshOptions(false),
-    refetchOnMountOrArgChange: true,
-  });
+  const context = useMySpacesQuery();
   const [selectedId, selectOrganization] = useLocalStorageState<string | undefined>(
     `admin.organization:${KeyCloakService.GetSessionIdentity()}`,
     undefined,
@@ -47,6 +43,7 @@ function useAccess() {
     organization,
     selectOrganization,
     organizationId,
+    visible: !!organizationId && access.visible && revoked !== check,
     allowed: !!organizationId && access.allowed && revoked !== check,
     offered: !!organizationId && access.offered,
     loading: !context.isError && (context.isFetching || context.isLoading || (!!organizationId && !access.settled)),

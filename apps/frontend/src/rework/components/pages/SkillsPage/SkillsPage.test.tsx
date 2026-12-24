@@ -9,6 +9,7 @@ import SkillsPage, { skillDocument } from "./SkillsPage";
 
 const h = vi.hoisted(() => ({
   read: true,
+  checking: false,
   write: false,
   create: vi.fn(),
   refetch: vi.fn(),
@@ -29,8 +30,9 @@ vi.mock("react-i18next", () => ({
 }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({
   useSpaceAccess: (_: string, permission: string) => ({
-    settled: true,
-    allowed: permission === "write" ? h.write : h.read,
+    settled: !h.checking,
+    visible: permission === "write" ? h.write : h.read,
+    allowed: !h.checking && (permission === "write" ? h.write : h.read),
   }),
 }));
 vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider", () => ({
@@ -86,6 +88,7 @@ beforeEach(() => {
   h.detail.mockClear();
   h.put.mockReset();
   h.read = true;
+  h.checking = false;
   h.write = false;
   h.create.mockReset();
   h.refetch.mockReset();
@@ -125,6 +128,12 @@ describe("space-owned skill catalog", () => {
       type(description, "Notes: decisions and actions");
       type(dialog.querySelector("textarea")!, "# Notes\n\nList the decisions.");
     });
+    h.checking = true;
+    act(() => root.render(<SkillsPage />));
+    expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+    expect(button("rework.spaceSkills.create").disabled).toBe(true);
+    h.checking = false;
+    act(() => root.render(<SkillsPage />));
     await act(async () => button("rework.spaceSkills.create").click());
     expect(h.create).toHaveBeenCalledWith({
       spaceId: "space-1",

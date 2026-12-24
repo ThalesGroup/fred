@@ -58,3 +58,12 @@
   padding: 0;
   list-style: none;
 }
+
+.project {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-columns: auto;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: var(--spacing-xs);
+}

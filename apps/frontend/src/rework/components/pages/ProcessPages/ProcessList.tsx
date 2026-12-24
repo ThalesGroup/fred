@@ -19,11 +19,12 @@ interface ProcessListProps {
   processes: ProcessSummary[];
   onOpen: (id: string) => void;
   /** Offered to the team's editors: deleting a process, after a confirmation. */
+  deleteDisabled?: boolean;
   onDelete?: (process: ProcessSummary) => void;
 }
 
 /** The team's processes (E1): a filter, then one row per process; a row opens the editor. */
-export function ProcessList({ processes, onOpen, onDelete }: ProcessListProps) {
+export function ProcessList({ processes, onOpen, onDelete, deleteDisabled }: ProcessListProps) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<ProcessFilter>("all");
   const shown = processes.filter((process) => matches(process, filter));
@@ -108,6 +109,7 @@ export function ProcessList({ processes, onOpen, onDelete }: ProcessListProps) {
                             label: t("rework.processes.list.menuDelete"),
                             icon: { category: "outlined", type: "delete" },
                             destructive: true,
+                            disabled: deleteDisabled,
                           },
                         ]}
                         onSelect={() => onDelete(process)}

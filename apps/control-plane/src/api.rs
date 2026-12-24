@@ -306,6 +306,9 @@ struct MySpace {
     space: Space,
     /// Roles held directly on this space.
     roles: Vec<Role>,
+    /// Effective space permissions for navigation. Each operation still checks authorization.
+    #[schema(required = false)]
+    permissions: Vec<SpacePermission>,
     /// Whether this space may be selected as the working context.
     selectable: bool,
     /// A project following a business process: its overview shows it and is its
@@ -331,6 +334,7 @@ async fn my_spaces(
             .await?
             .into_iter()
             .map(|m| MySpace {
+                permissions: authorization::membership_permissions(m.space.kind, &m.roles),
                 selectable: authorization::workspace_selectable(m.space.kind, &m.roles),
                 organization_id: m.space.organization,
                 space: m.space,
@@ -1300,6 +1304,7 @@ impl FromRef<AppState> for AdmissionState {
 /// Every API route, without the base URL prefix, CORS or request logging.
 pub fn routes(state: AppState) -> Router {
     registrations()
+        .layer(axum::Extension(crate::access_events::Feed::default()))
         .with_state(state.clone())
         .split_for_parts()
         .0
@@ -1311,6 +1316,7 @@ pub fn routes(state: AppState) -> Router {
 /// One registration list serves both the runtime router and the OpenAPI contract.
 fn registrations() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
+        .routes(routes!(crate::access_events::access_events))
         .routes(routes!(health))
         .merge(crate::embedded_agent::routes())
         .merge(crate::agents::routes())

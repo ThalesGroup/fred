@@ -21,11 +21,13 @@ import { toAvailableOption, toRoleHolders } from "./processApi";
 /** The dialog opens once the published processes are loaded; a failed load closes it with an error. */
 export function ProcessAssociation({
   spaceId,
+  confirmDisabled,
   onClose,
   onAssociated,
   onCreateOwn,
 }: {
   spaceId: string;
+  confirmDisabled: boolean;
   onClose: () => void;
   onAssociated: (created: ProjectProcess) => void;
   /** The person chose to write the project's own process. */
@@ -48,6 +50,7 @@ export function ProcessAssociation({
   }, [available.isError]);
 
   const submit = async (input: AssociateProcessInput) => {
+    if (confirmDisabled || association.isLoading) return;
     setError(undefined);
     try {
       const created = await associate({
@@ -70,6 +73,7 @@ export function ProcessAssociation({
       open
       options={available.currentData.map(toAvailableOption)}
       members={roleHolders}
+      confirmDisabled={confirmDisabled}
       busy={association.isLoading}
       error={error}
       onCancel={onClose}

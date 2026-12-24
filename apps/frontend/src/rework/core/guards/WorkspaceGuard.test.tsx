@@ -9,6 +9,8 @@ import WorkspaceGuard from "./WorkspaceGuard";
 const h = vi.hoisted(() => ({
   memberships: {
     currentData: undefined as { id: string; selectable?: boolean }[] | undefined,
+    fulfilledTimeStamp: undefined as number | undefined,
+    refetch: vi.fn(),
     isFetching: false,
     isError: false,
     error: undefined as { status: number | string } | undefined,
@@ -48,6 +50,8 @@ beforeEach(() => {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   h.memberships = {
     error: undefined,
+    fulfilledTimeStamp: undefined,
+    refetch: vi.fn(),
     currentData: [{ id: "org", selectable: true }],
     isFetching: false,
     isError: false,
@@ -71,6 +75,19 @@ it("waits for membership loading and then refuses an unknown source", async () =
   await act(async () => root.render(<View />));
   expect(host.textContent).toBe("Home");
 });
+it("checks a cached workspace on entry, then reuses that check between its tabs", async () => {
+  h.memberships.fulfilledTimeStamp = 1;
+  await act(async () => root.render(<View />));
+  expect(h.memberships.refetch).toHaveBeenCalledOnce();
+  expect(host.textContent).not.toContain("editor");
+  h.memberships.fulfilledTimeStamp = Date.now();
+  await act(async () => root.render(<View />));
+  expect(host.textContent).toBe("editor");
+  await act(async () => navigate("/team/org/agents"));
+  expect(h.memberships.refetch).toHaveBeenCalledOnce();
+  expect(host.textContent).toBe("editor");
+});
+
 it("preserves a mounted draft through refresh, then closes the workspace after revocation", async () => {
   await act(async () => root.render(<View />));
   await act(async () => host.querySelector("button")!.click());
@@ -79,6 +96,8 @@ it("preserves a mounted draft through refresh, then closes the workspace after r
   expect(host.textContent).toBe("unsaved draft");
   h.memberships = {
     error: undefined,
+    fulfilledTimeStamp: undefined,
+    refetch: vi.fn(),
     currentData: [{ id: "org", selectable: false }],
     isFetching: false,
     isError: false,

@@ -190,6 +190,22 @@ describe("TeamWikiPage — interactions", () => {
     await settle();
   };
 
+  it("keeps the wiki actions in place during a permission recheck and removes them on refusal", async () => {
+    mount();
+    await settle();
+    const create = () =>
+      [...container.querySelectorAll("button")].find((item) => item.textContent?.includes("rework.wiki.newPage"));
+    const button = create()!;
+    expect(button.disabled).toBe(false);
+    h.access = { offered: true, allowed: false };
+    mount();
+    expect(create()).toBe(button);
+    expect(button.disabled).toBe(true);
+    h.access = { offered: false, allowed: false };
+    mount();
+    expect(create()).toBeUndefined();
+  });
+
   it.each([true, false])(
     "retains the import preview during access refresh, then handles allowed=%s",
     async (allowed) => {

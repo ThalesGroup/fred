@@ -18,6 +18,7 @@ export interface PublishProcessDialogProps {
   /** Projects associated with the previous version; they stay on it. */
   projectsOnPrevious: number;
   busy?: boolean;
+  confirmDisabled?: boolean;
   error?: string;
   onCancel: () => void;
   onPublish: () => void;
@@ -32,6 +33,7 @@ export function PublishProcessDialog({
   agentsToProposeCount,
   projectsOnPrevious,
   busy = false,
+  confirmDisabled = false,
   error,
   onCancel,
   onPublish,
@@ -46,6 +48,7 @@ export function PublishProcessDialog({
       cancelLabel={t("rework.processes.backToEditor")}
       onConfirm={onPublish}
       onCancel={onCancel}
+      confirmDisabled={confirmDisabled}
       busy={busy}
       maxWidth={560}
     >

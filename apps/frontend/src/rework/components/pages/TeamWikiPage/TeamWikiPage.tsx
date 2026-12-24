@@ -323,7 +323,7 @@ function WikiWorkspace() {
 
   const handleCreate = async () => {
     const title = newTitle.trim();
-    if (!title) return;
+    if (!canEdit || !title) return;
     try {
       const created = await createPage({
         spaceId,
@@ -433,12 +433,13 @@ function WikiWorkspace() {
             </span>
             {/* Not while a draft is open: creating a page navigates to it, and
                 the prompt would come after the page already existed. */}
-            {canEdit && !editing && (
+            {editOffered && !editing && (
               <Button
                 color="primary"
                 variant="text"
                 size="small"
                 icon={{ category: "outlined", type: "add" }}
+                disabled={!canEdit}
                 onClick={() => openCreate(null)}
                 data-tour={TOUR_ANCHORS.wikiNewPage}
               >
@@ -449,8 +450,8 @@ function WikiWorkspace() {
           <Button color="primary" variant="text" size="small" onClick={() => setProposalsSpace(spaceId)}>
             {t("rework.wiki.proposals.title")}
           </Button>
-          {canEdit && !editing && (
-            <Button color="primary" variant="text" size="small" onClick={() => setImporting(true)}>
+          {editOffered && !editing && (
+            <Button color="primary" variant="text" size="small" disabled={!canEdit} onClick={() => setImporting(true)}>
               {t("rework.wiki.import.title")}
             </Button>
           )}
@@ -555,8 +556,12 @@ function WikiWorkspace() {
         ) : !hasPages && !isRules && !slug && !treeError ? (
           <PageEmptyState
             icon="book_2"
-            message={t(canEdit ? "rework.wiki.empty.editor" : "rework.wiki.empty.member")}
-            action={canEdit ? { label: t("rework.wiki.newPage"), onClick: () => openCreate(null) } : undefined}
+            message={t(editOffered ? "rework.wiki.empty.editor" : "rework.wiki.empty.member")}
+            action={
+              editOffered
+                ? { label: t("rework.wiki.newPage"), disabled: !canEdit, onClick: () => openCreate(null) }
+                : undefined
+            }
           />
         ) : (pageLoading || rulesLoading) && !detail ? (
           <div className={styles.state}>
@@ -573,6 +578,7 @@ function WikiWorkspace() {
             detail={detail}
             pages={pages}
             canEdit={canEdit && !inherited}
+            editOffered={editOffered && !inherited}
             isRules={isRules}
             onDelete={setDeleteTarget}
             onEdit={() => {
@@ -625,7 +631,7 @@ function WikiWorkspace() {
           }
           confirmLabel={t("rework.wiki.newPageDialog.confirm")}
           tourAnchor={TOUR_ANCHORS.wikiNewPageDialog}
-          confirmDisabled={!newTitle.trim() || creatingPage}
+          confirmDisabled={!canEdit || !newTitle.trim() || creatingPage}
           onConfirm={() => void handleCreate()}
           onCancel={() => {
             cancelRequestedTour(WIKI_TOUR.id);
@@ -665,7 +671,7 @@ function WikiWorkspace() {
             deleteTarget?.kind === "file" ? "rework.resources.action.delete" : "rework.wiki.deleteDialog.confirm",
           )}
           cancelLabel={t("common.cancel")}
-          confirmDisabled={deleting}
+          confirmDisabled={!canEdit || deleting}
           dismissible={!deleting}
           criticalAction
           onConfirm={() => void handleDelete()}

@@ -417,6 +417,79 @@ describe("edit helpers", () => {
     ).toEqual([]);
   });
 
+  it("edits a phase without changing its key, dependencies, comments or nested work", () => {
+    const next = applyProcessEdit(SPEC_EXAMPLE_YAML, {
+      kind: "set_step_details",
+      key: "qualification",
+      name: "  Analyse : décision #1  ",
+      description: "",
+    });
+    const expected = definitionOf(SPEC_EXAMPLE_YAML);
+    expected.phases[0].name = "Analyse : décision #1";
+    expected.phases[0].description = undefined;
+    expect(definitionOf(next)).toEqual(expected);
+    expect(next).toContain("# spécifié ci-dessus");
+    expect(next).not.toContain("Décider si l'on répond");
+  });
+
+  it.each(["map_people", "review"])("can add a multiline description to %s", (key) => {
+    const details = { name: "Réunion", description: "Première ligne\nDeuxième ligne" };
+    const next = applyProcessEdit(NESTED_EXAMPLE_YAML, { kind: "set_step_details", key, ...details });
+    const expected = definitionOf(NESTED_EXAMPLE_YAML);
+    const step = [...workItems(expected).map((item) => item.work), ...expected.checkpoints].find(
+      (step) => step.key === key,
+    )!;
+    Object.assign(step, details);
+    expect(definitionOf(next)).toEqual(expected);
+  });
+
+  it("ignores an empty title or an unknown step", () => {
+    const edit = { kind: "set_step_details", key: "qualification", name: " ", description: "" } as const;
+    expect(applyProcessEdit(SPEC_EXAMPLE_YAML, edit)).toBe(SPEC_EXAMPLE_YAML);
+    expect(applyProcessEdit(SPEC_EXAMPLE_YAML, { ...edit, key: "unknown", name: "New" })).toBe(SPEC_EXAMPLE_YAML);
+  });
+
+  it("appends phases after every terminal branch, or in parallel", () => {
+    const source = addCheckpoint(NESTED_EXAMPLE_YAML, "submit", "Approved");
+    const add = { kind: "add_work", name: "Debrief", description: "Review", parallel: false } as const;
+    const appended = definitionOf(applyProcessEdit(source, add)).phases[2]!;
+    expect(appended).toMatchObject({ name: "Debrief", description: "Review", needs: ["submit_review"] });
+    expect(definitionOf(applyProcessEdit(source, { ...add, parallel: true })).phases[2]?.needs).toEqual([]);
+  });
+
+  it("keeps a leaf's resources on its first activity and chains a second one", () => {
+    const add = { kind: "add_work", name: "First", parentKey: "submit", description: "", parallel: false } as const;
+    const next = applyProcessEdit(NESTED_EXAMPLE_YAML, add);
+    const parent = phase(next, "submit")!;
+    expect(parent.agent).toEqual([]);
+    expect(parent.deliverables).toEqual([]);
+    expect(parent.activities[0].agent).toEqual(["team/submitter"]);
+    expect(parent.activities[0].deliverables[0].key).toBe("offer");
+    const activities = phase(applyProcessEdit(next, { ...add, name: "Second" }), "submit")!.activities;
+    expect(activities[1].needs).toEqual([activities[0].key]);
+    expect(activities[0].key).not.toBe(activities[1].key);
+  });
+
+  it("removes a branch, preserves unrelated work and cleans up its output references", () => {
+    const next = applyProcessEdit(SPEC_EXAMPLE_YAML, { kind: "remove_work", key: "memoire" });
+    expect(phase(next, "memoire")).toBeUndefined();
+    expect(checkpoint(next, "revue_offre")?.needs).not.toContain("memoire");
+    expect(checkpoint(next, "revue_offre")?.requires).not.toContain("memoire");
+    expect(definitionOf(next).completion?.deliverables).not.toContain("memoire");
+    expect(phase(next, "chiffrage")).toEqual(phase(SPEC_EXAMPLE_YAML, "chiffrage"));
+    expect(next).toContain("# spécifié ci-dessus");
+  });
+
+  it("reconnects nested work and lets a phase return to a leaf", () => {
+    const source = "phases: [{key: p, name: P, activities: [{key: a}, {key: b, needs: [a]}, {key: c, needs: [b]}]}]";
+    const next = applyProcessEdit(source, { kind: "remove_work", key: "b" });
+    expect(activity(next, "c")?.needs).toEqual(["a"]);
+    const leaf = applyProcessEdit(SPEC_EXAMPLE_YAML, { kind: "remove_work", key: "analyser_dce" });
+    expect(phase(leaf, "qualification")?.activities).toEqual([]);
+    expect(checkpoint(leaf, "go_no_go")?.requires).toEqual([]);
+    expect(applyProcessEdit(source, { kind: "remove_work", key: "p" })).toBe(source);
+  });
+
   it("applies a view edit through the dispatcher", () => {
     const next = applyProcessEdit(SPEC_EXAMPLE_YAML, {
       kind: "set_checkpoint_by",
@@ -429,6 +502,69 @@ describe("edit helpers", () => {
   it("leaves invalid YAML untouched", () => {
     const broken = "phases:\n  - key: a\n   name: b\n";
     expect(setCheckpointBy(broken, "a", ["x"])).toBe(broken);
+  });
+});
+
+describe("activity placement", () => {
+  const flow = `phases:
+  - key: phase
+    name: Prepare
+    activities:
+      - {key: a, name: Read}
+      - {key: b, name: Review, needs: [a]}
+      - {key: c, name: Price, needs: [a]}
+      - {key: d, name: Submit, needs: [b, c]}
+      - {key: e, name: Notes, agent: team/notes} # preserve
+`;
+  const add = { kind: "add_work", parentKey: "phase", name: "Check", description: "" } as const;
+  const move = { kind: "set_step_details", key: "e", name: "Notes", description: "" } as const;
+
+  it("places new and existing activities directly below the chosen card in its column", () => {
+    for (const change of [add, move]) {
+      const next = applyProcessEdit(flow, { ...change, position: { mode: "below", key: "b" } });
+      const phase = definitionOf(next).phases[0];
+      const columns = activityColumns(phase);
+      expect(columns[1].map((s) => s.key)).toEqual(["b", phase.activities[2].key, "c"]);
+      expect(phase.activities[2]).toMatchObject({ name: change.name, needs: ["a"] });
+      expect(activity(next, "e")?.agent).toEqual(["team/notes"]);
+      expect(next).toContain("# preserve");
+      expect(activity(next, "d")?.needs).toEqual(["b", "c"]);
+    }
+  });
+
+  it("selects several prerequisites, or removes them to return to the first column", () => {
+    const next = applyProcessEdit(flow, { ...add, position: { mode: "after", keys: ["b", "e"] } });
+    const added = definitionOf(next).phases[0].activities[5];
+    expect(added.needs).toEqual(["b", "e"]);
+    const first = applyProcessEdit(next, { ...move, key: added.key, position: { mode: "first" } });
+    expect(activityColumns(definitionOf(first).phases[0])[0].map((s) => s.key)).toContain(added.key);
+    expect(activity(first, added.key)?.needs).toEqual([]);
+  });
+
+  it("keeps activity numbering in dependency order after moving behind a later sibling", () => {
+    const next = applyProcessEdit(flow, { ...move, key: "b", position: { mode: "after", keys: ["e"] } });
+    const keys = definitionOf(next).phases[0].activities.map((a) => a.key);
+    expect(keys.indexOf("e")).toBeLessThan(keys.indexOf("b"));
+    expect(keys.indexOf("b")).toBeLessThan(keys.indexOf("d"));
+    expect(activity(next, "d")?.needs).toEqual(["b", "c"]);
+  });
+
+  it("rejects cross-level targets, self-dependencies and cycles through checkpoints", () => {
+    for (const key of ["review", "qa", "technical", "finalize"]) {
+      expect(
+        applyProcessEdit(NESTED_CHECKPOINTS_EXAMPLE_YAML, {
+          ...move,
+          key: "technical",
+          position: { mode: "after", keys: [key] },
+        }),
+      ).toBe(NESTED_CHECKPOINTS_EXAMPLE_YAML);
+    }
+    const next = applyProcessEdit(NESTED_CHECKPOINTS_EXAMPLE_YAML, {
+      ...add,
+      parentKey: "write_offer",
+      position: { mode: "after", keys: ["qa"] },
+    });
+    expect(workItems(definitionOf(next)).find((item) => item.work.name === "Check")?.work.needs).toEqual(["qa"]);
   });
 });
 

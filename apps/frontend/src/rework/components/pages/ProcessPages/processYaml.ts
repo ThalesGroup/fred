@@ -422,8 +422,37 @@ export function resolveAgent(
 // Edits on the YAML Document. Each helper takes the YAML text and returns the
 // new text; a target that does not exist leaves the text unchanged.
 
+export type ActivityPosition = { mode: "first" } | { mode: "below"; key: string } | { mode: "after"; keys: string[] };
+
+type Dependency = { key: string; needs: string[] };
+
+/** A successor cannot become a predecessor, including through a decision. */
+export function predecessorOptions<T extends Dependency>(steps: T[], current?: string): T[] {
+  if (!current) return steps;
+  const excluded = new Set([current]);
+  for (const key of excluded) {
+    for (const step of steps) if (step.needs.includes(key)) excluded.add(step.key);
+  }
+  return steps.filter((step) => !excluded.has(step.key));
+}
+
+export function terminalKeys(steps: Dependency[]) {
+  const previous = new Set(steps.flatMap((step) => step.needs));
+  return steps.filter((step) => !previous.has(step.key)).map((step) => step.key);
+}
+
 /** An edit the Vue tab emits; `applyProcessEdit` turns it into new YAML text. */
 export type ProcessViewEdit =
+  | {
+      kind: "add_work";
+      parentKey?: string;
+      name: string;
+      description: string;
+      parallel?: boolean;
+      position?: ActivityPosition;
+    }
+  | { kind: "remove_work"; key: string }
+  | { kind: "set_step_details"; key: string; name: string; description: string; position?: ActivityPosition }
   /** `after`: the phase, or the activity among its siblings, the checkpoint comes after. */
   | { kind: "add_checkpoint"; after: string; name: string }
   | { kind: "remove_checkpoint"; checkpointKey: string }
@@ -529,6 +558,89 @@ function repoint(document: Document, works: YAMLMap[], from: string, to: string[
   }
 }
 
+function uniqueKey(document: Document, base: string) {
+  const taken = new Set(producers(document).map(keyOf));
+  let key = base;
+  for (let n = 2; taken.has(key); n += 1) key = `${base}_${n}`;
+  return key;
+}
+
+function dependency(node: YAMLMap) {
+  return { node, key: keyOf(node) ?? "", needs: referenceItems(node, "needs").map((item) => String(item.value)) };
+}
+
+/** The graph sets the column. YAML order sets the vertical order within a column. */
+function positionActivity(document: Document, entry: YAMLMap, position: ActivityPosition) {
+  const parent = work(document).find((map) => mapsOf(map.get("activities")).includes(entry));
+  const list = parent?.get("activities", true);
+  if (!parent || !isSeq(list)) return false;
+  const siblings = mapsOf(list);
+  const decisions = mapsOf(parent.get("checkpoints"));
+  const options = predecessorOptions([...siblings, ...decisions].map(dependency), keyOf(entry));
+  let needs: string[] = [];
+  if (position.mode === "below") {
+    const target = options.find((step) => step.key === position.key && siblings.includes(step.node));
+    if (!target) return false;
+    needs = target.needs;
+    list.items.splice(list.items.indexOf(entry), 1);
+    list.items.splice(list.items.indexOf(target.node) + 1, 0, entry);
+  } else if (position.mode === "after") {
+    needs = position.keys;
+    if (!needs.length || needs.some((key) => !options.some((step) => step.key === key))) return false;
+  }
+  if (needs.length) setAfter(document, entry, "needs", document.createNode(needs, { flow: true }), "name");
+  else entry.delete("needs");
+
+  // If a move puts a prerequisite later in the file, align numbering with the new flow.
+  const ordered = mapsOf(list);
+  const indices = new Map(ordered.map((node, index) => [keyOf(node), index]));
+  const outOfOrder = ordered
+    .map(dependency)
+    .some((step, index) => step.needs.some((key) => (indices.get(key) ?? -1) > index));
+  if (outOfOrder && ordered.length === list.items.length) {
+    const columns = layered([...ordered, ...decisions].map(dependency), (step) => step.needs);
+    list.items = columns
+      .flat()
+      .filter((step) => ordered.includes(step.node))
+      .map((step) => step.node);
+  }
+  return true;
+}
+
+/** By default append after every terminal branch, including any decision at its end. */
+function addWork(text: string, change: Extract<ProcessViewEdit, { kind: "add_work" }>) {
+  return edit(text, (document) => {
+    const name = change.name.trim();
+    const parent =
+      change.parentKey === undefined
+        ? document.contents
+        : work(document).find((map) => keyOf(map) === change.parentKey);
+    if (!isMap(parent) || !name) return false;
+    const field = parent === document.contents ? "phases" : "activities";
+    const list = parent.get(field, true);
+    if (list && !isSeq(list)) return false;
+    const siblings = mapsOf(list);
+    const steps = [...siblings, ...mapsOf(parent.get("checkpoints"))];
+    const needs = change.parallel || change.position ? [] : terminalKeys(steps.map(dependency));
+    // Never recycle a removed step's identity on the next project upgrade.
+    const key = uniqueKey(document, `${field === "phases" ? "phase" : "activity"}_${crypto.randomUUID().slice(0, 12)}`);
+    const entry: YAMLMap = document.createNode({ key, name });
+    if (change.description.trim()) entry.set("description", change.description);
+    if (needs.length) entry.set("needs", document.createNode(needs, { flow: true }));
+    // Only leaves carry these fields. Preserve their YAML nodes, including comments.
+    if (field === "activities" && !siblings.length) {
+      for (const field of ["agent", "inputs", "deliverables", "updates"]) {
+        if (!parent.has(field)) continue;
+        entry.set(field, parent.get(field, true));
+        parent.delete(field);
+      }
+    }
+    if (isSeq(list)) list.items.push(entry);
+    else parent.set(field, document.createNode([entry]));
+    return !change.position || positionActivity(document, entry, change.position);
+  });
+}
+
 /**
  * Adds a checkpoint right after a phase, an activity or a checkpoint, at its level: it
  * needs that element, and the work beside it that needed it needs the checkpoint
@@ -545,13 +657,7 @@ export function addCheckpoint(text: string, after: string, name: string): string
     const besides = mapsOf(place.holder.get("checkpoints"));
     const afterCheckpoint = besides.some((map) => keyOf(map) === after);
     // Keys are unique across phases, activities and checkpoints.
-    const taken = new Set(
-      producers(document)
-        .map(keyOf)
-        .filter((key) => key !== undefined),
-    );
-    let key = `${after}_review`;
-    for (let n = 2; taken.has(key); n += 1) key = `${after}_review_${n}`;
+    const key = uniqueKey(document, `${after}_review`);
     repoint(document, afterCheckpoint ? [...place.works, ...besides] : place.works, after, [key]);
     const entry = document.createNode({ key, name: checkpointName, needs: [after] }, { flow: true });
     const list = place.holder.get("checkpoints", true);
@@ -564,24 +670,36 @@ export function addCheckpoint(text: string, after: string, name: string): string
   });
 }
 
-/** Removes a checkpoint, at any level: the work and the checkpoints beside it that
- *  needed it need what it needed again, and nothing refers to its deliverables any more. */
-export function removeCheckpoint(text: string, checkpointKey: string): string {
+/** Remove the subtree, reconnect its neighbours and prune references to all its deliverables. */
+function removeStep(text: string, key: string, checkpoint: boolean) {
   return edit(text, (document) => {
-    const place = checkpointHolders(document).find(({ holder }) => findByKey(holder.get("checkpoints"), checkpointKey));
-    const list = place?.holder.get("checkpoints", true);
-    const checkpoint = findByKey(list, checkpointKey);
-    if (!place || !isSeq(list) || !checkpoint) return false;
-    const needs = referenceItems(checkpoint, "needs").map((item) => String(item.value));
-    const owned = mapsOf(checkpoint.get("deliverables"))
-      .map(keyOf)
-      .filter((key) => key !== undefined);
-    list.items = list.items.filter((item) => item !== checkpoint);
-    repoint(document, [...place.works, ...mapsOf(list)], checkpointKey, needs);
-    if (list.items.length === 0) place.holder.delete("checkpoints");
-    for (const key of owned) pruneDeliverable(document, key);
+    const place = checkpointHolders(document).find(({ holder, works }) =>
+      checkpoint ? findByKey(holder.get("checkpoints"), key) : works.some((item) => keyOf(item) === key),
+    );
+    if (!place) return false;
+    const field = checkpoint ? "checkpoints" : place.holder === document.contents ? "phases" : "activities";
+    const list = place.holder.get(field, true);
+    const step = findByKey(list, key);
+    if (!isSeq(list) || !step || (field === "phases" && list.items.length === 1)) return false;
+    const needs = referenceItems(step, "needs").map((item) => String(item.value));
+    const removed = new Set(producers(document));
+    list.items = list.items.filter((item) => item !== step);
+    if (!list.items.length) place.holder.delete(field);
+    const remaining = producers(document);
+    repoint(document, remaining, key, needs);
+    for (const item of remaining) removed.delete(item);
+    for (const item of removed) {
+      for (const deliverable of mapsOf(item.get("deliverables"))) {
+        const ref = keyOf(deliverable);
+        if (ref) pruneDeliverable(document, ref);
+      }
+    }
     return true;
   });
+}
+
+export function removeCheckpoint(text: string, checkpointKey: string): string {
+  return removeStep(text, checkpointKey, true);
 }
 
 /** Sets a checkpoint's decider roles, at any level: one is written as a scalar, none
@@ -659,6 +777,22 @@ function pruneDeliverable(document: Document, deliverableKey: string) {
 /** Applies an edit emitted by the Vue tab. */
 export function applyProcessEdit(text: string, change: ProcessViewEdit): string {
   switch (change.kind) {
+    case "add_work":
+      return addWork(text, change);
+    case "remove_work":
+      return removeStep(text, change.key, false);
+    case "set_step_details":
+      return edit(text, (document) => {
+        // Retain the stable key and only move an activity when explicitly requested.
+        const matches = producers(document).filter((map) => keyOf(map) === change.key);
+        const name = change.name.trim();
+        if (!name || matches.length !== 1) return false;
+        const step = matches[0];
+        setAfter(document, step, "name", name, "key");
+        if (change.description.trim()) setAfter(document, step, "description", change.description, "name");
+        else step.delete("description");
+        return !change.position || positionActivity(document, step, change.position);
+      });
     case "add_checkpoint":
       return addCheckpoint(text, change.after, change.name);
     case "remove_checkpoint":
