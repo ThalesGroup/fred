@@ -252,6 +252,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | Method | Path | Operation | Authentication |
 | --- | --- | --- | --- |
 | GET | `/me` | `me` | Required |
+| GET | `/me/access-events` | `access_events` | Required |
 | GET | `/me/marketplace-proposal-spaces` | `marketplace_proposal_spaces` | Required |
 | GET | `/me/marketplaces` | `marketplaces` | Required |
 | GET | `/me/onboarding` | `onboarding_status` | Required |
@@ -305,6 +306,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | PUT | `/organizations/{organization_id}/model-sources/{source_id}/metadata` | `replace_model_complements` | Required |
 | POST | `/organizations/{organization_id}/model-sources/{source_id}/refresh` | `refresh_model_source` | Required |
 | GET | `/organizations/{organization_id}/models` | `organization_models` | Required |
+| POST | `/organizations/{organization_id}/models/reasoning-test/runtime` | `admit_reasoning_probe` | Required |
 | GET | `/organizations/{organization_id}/resource-activation` | `read_resource_activation` | Required |
 | PUT | `/organizations/{organization_id}/resource-activation` | `replace_resource_activation` | Required |
 | GET | `/organizations/{organization_id}/resource-activation/teams` | `list_activation_teams` | Required |
