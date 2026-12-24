@@ -280,7 +280,7 @@ export function activitySummaryLabel(entries: readonly TraceEntry[], t: TFunctio
   if (content.length > 0) {
     const creation = content.find((group) => group.kinds.has("create"));
     if (content.length > 1 || content[0].formats.size > 2) {
-      return t(creation ? `${LABEL_PREFIX}.createdDeliverables` : `${LABEL_PREFIX}.editedContent`);
+      return t(creation ? `${LABEL_PREFIX}.creatingDeliverables` : `${LABEL_PREFIX}.editingContent`);
     }
     if (creation) return formatGroup(creation, ["create"]);
     const group = content[0];

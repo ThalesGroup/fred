@@ -400,20 +400,20 @@ describe("categorized tool labels", () => {
     ["read_template", "Part 1 (current state):\n[P1] Budget"],
     ["select_template_2", 'Template "Budget" selected for this session.'],
   ]);
-  const summary = (names: readonly string[], language: "en" | "fr") => {
+  const summary = (names: readonly string[], language: "en" | "fr", i18n = instances[language]) => {
     const entries = groupTraceEntries(
       names.flatMap((name, index) => [
         toolCallMsg(String(index), name),
         toolResultMsg(String(index), outputs.get(name) ?? "result"),
       ]),
     );
-    return activitySummaryLabel(entries, instances[language].t, language);
+    return activitySummaryLabel(entries, i18n.t, language);
   };
 
   it.each([
     [["web_search", "fetch_url", "web_search"], "A recherché et lu sur le web"],
     [["read_document", "read_document"], "A lu des documents"],
-    [["read_template", "read_document"], "A lu des documents"],
+    [["read_template"], "A lu des documents"],
     [["read_file", "edit_file", "read_file_page"], "A lu et modifié des fichiers"],
     [["read_file", "delete_file"], "A lu et supprimé des fichiers"],
     [["read_file", "upload_file"], "A lu et envoyé des fichiers"],
@@ -449,6 +449,16 @@ describe("categorized tool labels", () => {
     [["read_file", "mcp__github__create_issue"], "Used Create Issue (GitHub)"],
   ] as const)("uses past tense for completed activity %j in English", (names, expected) => {
     expect(summary(names, "en")).toBe(expected);
+  });
+
+  it("respects existing theme overrides for mixed file activity", async () => {
+    const translation = structuredClone(en);
+    translation.rework.chatTrace.activitySummary.creatingDeliverables = "Files ready";
+    translation.rework.chatTrace.activitySummary.editingContent = "Changes applied";
+    const theme = i18next.createInstance();
+    await theme.init({ lng: "en", resources: { en: { translation } } });
+    expect(summary(["build_presentation", "edit_document"], "en", theme)).toBe("Files ready");
+    expect(summary(["edit_technical_diagram", "edit_document"], "en", theme)).toBe("Changes applied");
   });
 
   it("only credits files from successful calls, including a successful retry", () => {

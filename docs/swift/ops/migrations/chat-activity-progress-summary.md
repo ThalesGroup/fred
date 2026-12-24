@@ -35,3 +35,9 @@ Use the normal rollback procedure. No data migration is involved.
 ## Limitations
 
 The preparation hint depends on the model announcing the tool before it starts.
+
+Existing theme translation keys still work. A theme that overrides individual
+words in `rework.chatTrace.activitySummary` can mix tenses or articles with
+the new defaults. In those themes, check a mixed title such as "Read and wrote
+files". English actions use the past tense. French actions follow "A" and
+take subjects such as "des fichiers". The bundled themes use the defaults.
