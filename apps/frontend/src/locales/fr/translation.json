@@ -8571,7 +8571,7 @@
         },
         "sources": {
           "title": "Les sources",
-          "body": "Chaque carte est un passage du document sur lequel la réponse s'appuie. Après le parcours, cliquez sur une carte pour lire le passage exact et vérifier la réponse."
+          "body": "Chaque carte identifie un document consulté ou un passage retrouvé. Après le parcours, cliquez sur une carte pour ouvrir le document et consulter l'extrait disponible."
         },
         "trace": {
           "title": "La recherche de l'agent",

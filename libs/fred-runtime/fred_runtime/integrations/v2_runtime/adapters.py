@@ -150,7 +150,10 @@ from fred_runtime.app.conversation_trace_otel import (
     build_trace_provider,
 )
 from fred_runtime.common.kf_base_client import reported_failure
-from fred_runtime.common.kf_document_client import KfDocumentClient
+from fred_runtime.common.kf_document_client import (
+    KfDocumentClient,
+    MarkdownDocumentResult,
+)
 from fred_runtime.common.kf_tag_client import KfTagClient
 from fred_runtime.common.kf_vectorsearch_client import VectorSearchClient
 from fred_runtime.common.kf_workspace_client import (
@@ -2070,7 +2073,9 @@ class DocumentMarkdownAdapter(DocumentMarkdownPort):
                 credentials=self._credentials,
             )
         )
-        self._cache: dict[tuple[str, DocumentAccessContext], str] = {}
+        self._cache: dict[
+            tuple[str, DocumentAccessContext], MarkdownDocumentResult
+        ] = {}
 
     async def fetch_markdown(
         self,
@@ -2093,14 +2098,17 @@ class DocumentMarkdownAdapter(DocumentMarkdownPort):
             except httpx.HTTPError as exc:
                 raise _wrap_document_port_error(exc) from exc
             self._cache[cache_key] = full
+        source = _document_source(document_uid, document_context)
+        if full.file_name:
+            source = source.model_copy(
+                update={"title": full.file_name, "file_name": full.file_name}
+            )
         return paginate_markdown(
             document_uid=document_uid,
-            full=full,
+            full=full.content,
             offset=offset,
             max_chars=max_chars,
-        ).model_copy(
-            update={"source": _document_source(document_uid, document_context)}
-        )
+        ).model_copy(update={"source": source})
 
 
 class DocumentExtractionAdapter(DocumentExtractionPort):

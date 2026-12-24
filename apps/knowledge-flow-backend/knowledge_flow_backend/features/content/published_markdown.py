@@ -18,7 +18,12 @@ from knowledge_flow_backend.features.document_scope import document_access_conte
 from knowledge_flow_backend.security.weaver_admission import _space_error, delegated_person
 
 
-async def published_markdown(person: AssertedUser, document_uid: str, access: DocumentAccessContext) -> str:
+class MarkdownResponse(BaseModel):
+    content: str = Field(description="Full UTF-8 text of the authorized published output.md artifact; no pagination or response-size limit is imposed here.")
+    file_name: str | None = Field(default=None, description="Current authorized document filename.")
+
+
+async def published_markdown(person: AssertedUser, document_uid: str, access: DocumentAccessContext) -> MarkdownResponse:
     context = ApplicationContext.get_instance()
     try:
         async with context.get_pg_async_engine().connect() as conn:
@@ -42,11 +47,7 @@ async def published_markdown(person: AssertedUser, document_uid: str, access: Do
         if exc.code in ("NoSuchKey", "NoSuchObject"):
             raise HTTPException(status_code=404, detail="document_not_found") from None
         raise
-    return content.decode("utf-8")
-
-
-class MarkdownResponse(BaseModel):
-    content: str = Field(description="Full UTF-8 text of the authorized published output.md artifact; no pagination or response-size limit is imposed here.")
+    return MarkdownResponse(content=content.decode("utf-8"), file_name=artifact.file_name)
 
 
 class MarkdownController:
@@ -64,4 +65,4 @@ class MarkdownController:
             context: DocumentAccessContext = Depends(document_access_context),
             person: AssertedUser = Depends(delegated_person),
         ) -> MarkdownResponse:
-            return MarkdownResponse(content=await published_markdown(person, document_uid, context))
+            return await published_markdown(person, document_uid, context)

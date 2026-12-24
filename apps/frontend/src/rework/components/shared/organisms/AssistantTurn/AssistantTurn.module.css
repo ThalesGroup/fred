@@ -32,10 +32,6 @@
   font: var(--font-label-medium);
 }
 
-.sources {
-  /* HorizontalScrollRow defaults handle the scroll + gradient fade */
-}
-
 /* Tighter than the turn's own gap: the actions belong to the block just above. */
 .footer {
   display: flex;

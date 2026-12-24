@@ -8571,7 +8571,7 @@
         },
         "sources": {
           "title": "The sources",
-          "body": "Each card is a passage of the document the answer relies on. After the tour, click a card to read the exact passage and check the answer."
+          "body": "Each card identifies a consulted document or a retrieved passage. After the tour, click a card to open the document and inspect any available excerpt."
         },
         "trace": {
           "title": "The agent's search",
