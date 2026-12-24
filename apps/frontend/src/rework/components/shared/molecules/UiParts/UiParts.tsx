@@ -12,8 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { CitationLinkChip } from "@shared/molecules/ArtifactLinks/CitationLinkChip";
+import { LoadErrorBoundary } from "@shared/molecules/LoadErrorBoundary/LoadErrorBoundary";
 import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon";
 import { hostOf, safeHttpUrl } from "@rework/utils/externalUrl";
 import { isSafeRootPath, resolveSourceHref } from "@rework/utils/frontendPath";
@@ -61,7 +64,18 @@ export function UiParts({ parts }: UiPartsProps) {
     <div className={styles.parts} aria-label={t("chatbot.uiParts.ariaLabel")}>
       {renderable.map(({ part, index, Renderer }) => {
         const PartRenderer = Renderer!;
-        return <PartRenderer key={`${part.type}-${index}`} part={part} />;
+        // Code-split renderers (map, chart, ...) suspend only while their chunk loads;
+        // one that cannot load or render fails alone, not the whole page.
+        return (
+          <LoadErrorBoundary
+            key={`${part.type}-${index}`}
+            fallback={<span role="alert">{t("chatbot.uiParts.partLoadFailed")}</span>}
+          >
+            <Suspense fallback={<Spinner statusText={t("app.loading.generic")} />}>
+              <PartRenderer part={part} />
+            </Suspense>
+          </LoadErrorBoundary>
+        );
       })}
       {citations.length > 0 && (
         <details className={styles.citations}>

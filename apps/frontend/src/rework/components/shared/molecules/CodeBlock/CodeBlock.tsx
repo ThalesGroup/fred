@@ -12,13 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { memo, useState } from "react";
+import { lazy, memo, Suspense, useState, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import type { SyntaxHighlighterProps } from "react-syntax-highlighter";
 import { oneDark, oneLight } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useIsDark } from "../../../../core/hooks/useIsDark";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
+import { LoadErrorBoundary } from "@shared/molecules/LoadErrorBoundary/LoadErrorBoundary";
 import styles from "./CodeBlock.module.css";
+
+// Prism and its grammars load with the first code block; until then the code
+// shows as plain text in the same frame.
+const SyntaxHighlighter = lazy<ComponentType<SyntaxHighlighterProps>>(async () => ({
+  default: (await import("react-syntax-highlighter")).Prism,
+}));
 
 interface CodeBlockProps {
   code: string;
@@ -58,6 +65,13 @@ export const CodeBlock = memo(function CodeBlock({
     });
   }
 
+  // Same box, wrapping and scrolling as the highlighted block, so nothing moves when colors arrive.
+  const plainCode = (
+    <pre className={styles.plainSource}>
+      <code>{code}</code>
+    </pre>
+  );
+
   return (
     <div className={styles.block}>
       <div className={styles.header} data-clipboard-ignore>
@@ -74,23 +88,36 @@ export const CodeBlock = memo(function CodeBlock({
           <pre className={styles.streamingSource}>{code || " "}</pre>
         </div>
       ) : (
-        <SyntaxHighlighter
-          language={language ?? "plaintext"}
-          style={isDark ? oneDark : oneLight}
-          customStyle={{
-            margin: 0,
-            padding: "var(--spacing-m)",
-            background: "var(--surface-container)",
-            fontSize: "0.875rem",
-            lineHeight: "1.6",
-            fontFamily: '"Geist Mono", "Fira Code", ui-monospace, monospace',
-            overflowX: "auto",
-            borderRadius: 0,
-          }}
-          codeTagProps={{ style: { fontFamily: "inherit" } }}
+        <LoadErrorBoundary
+          fallback={
+            <>
+              <p className={styles.highlightFailed} role="alert">
+                {t("common.codeHighlightFailed")}
+              </p>
+              {plainCode}
+            </>
+          }
         >
-          {code}
-        </SyntaxHighlighter>
+          <Suspense fallback={plainCode}>
+            <SyntaxHighlighter
+              language={language ?? "plaintext"}
+              style={isDark ? oneDark : oneLight}
+              customStyle={{
+                margin: 0,
+                padding: "var(--spacing-m)",
+                background: "var(--surface-container)",
+                fontSize: "0.875rem",
+                lineHeight: "1.6",
+                fontFamily: '"Geist Mono", "Fira Code", ui-monospace, monospace',
+                overflowX: "auto",
+                borderRadius: 0,
+              }}
+              codeTagProps={{ style: { fontFamily: "inherit" } }}
+            >
+              {code}
+            </SyntaxHighlighter>
+          </Suspense>
+        </LoadErrorBoundary>
       )}
     </div>
   );

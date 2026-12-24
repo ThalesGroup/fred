@@ -34,6 +34,11 @@ vi.mock("react-router-dom", async (importOriginal) => {
 
 const { router, routes } = await import("./router");
 
+// The sidebar layout's pages sit under one pathless Suspense route.
+function mainPages(): RouteObject[] | undefined {
+  return routes[0].children?.find((route) => route.path === "/")?.children?.[0]?.children;
+}
+
 function collectPaths(items: RouteObject[]): string[] {
   return items.flatMap((route) => [
     ...(route.path !== undefined ? [route.path] : []),
@@ -122,12 +127,12 @@ describe("Fred UI parity during manager reconstruction", () => {
   it("keeps account/legal pages outside the sidebar while retaining admission guards", () => {
     const guarded = routes[0];
     expect(guarded.element).toBeDefined();
-    const main = guarded.children?.find((route) => route.path === "/");
+    const pages = mainPages();
     for (const path of ["/settings", "/gcu", "/gdpr", "/release-notes"]) {
       expect(guarded.children?.some((route) => route.path === path)).toBe(true);
-      expect(main?.children?.some((route) => route.path === path)).toBe(false);
+      expect(pages?.some((route) => route.path === path)).toBe(false);
     }
-    expect(main?.children?.find((route) => route.path === "*")?.element).toEqual(<PageError />);
+    expect(pages?.find((route) => route.path === "*")?.element).toEqual(<PageError />);
   });
 });
 
@@ -140,14 +145,14 @@ it("serves a team's projects page under Weaver admission only", () => {
 });
 
 it("activates diagnostic routes under their distinct native organization guards", () => {
-  const main = routes[0].children?.find((route) => route.path === "/");
+  const pages = mainPages();
   for (const [path, requires] of [
     ["admin/conversation-traces", "conversationTraces"],
     ["admin/conversation-traces/:sessionId", "conversationTraces"],
     ["admin/conversation-traces/settings", "conversationTraceSettings"],
     ["admin/observers", "conversationTraceSettings"],
   ]) {
-    const element = main?.children?.find((route) => route.path === path)?.element;
+    const element = pages?.find((route) => route.path === path)?.element;
     expect(isValidElement<{ requires: string }>(element) && element.type).toBe(Protected);
     expect(isValidElement<{ requires: string }>(element) && element.props.requires).toBe(requires);
   }

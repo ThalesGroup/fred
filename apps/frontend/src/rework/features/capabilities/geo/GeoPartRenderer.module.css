@@ -24,6 +24,18 @@
   position: relative;
 }
 
+.geoLoading {
+  display: flex;
+  position: absolute;
+  justify-content: center;
+  align-items: center;
+  gap: var(--spacing-xs);
+  inset: 0;
+  pointer-events: none;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small);
+}
+
 .geoExpandButton {
   position: absolute;
   top: var(--spacing-xs);

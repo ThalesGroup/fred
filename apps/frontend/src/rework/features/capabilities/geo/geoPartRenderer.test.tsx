@@ -14,11 +14,14 @@
 
 // @vitest-environment happy-dom
 
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { CRS } from "leaflet";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, it, vi } from "vitest";
-import { builtinPartRenderers } from "../builtinPartRenderers";
+import { GeoPartRenderer } from "./GeoPartRenderer";
 
 const leaflet = vi.hoisted(() => {
   const map = {
@@ -78,15 +81,22 @@ vi.mock("leaflet", async (importOriginal) => {
 });
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
+// The basemap is fetched from its asset URL: serve the real files from disk.
+async function serveBasemap(url: string | URL | Request) {
+  const name = String(url).split("/").pop()!;
+  return new Response(await readFile(path.join(path.dirname(fileURLToPath(import.meta.url)), "offlineBasemap", name)));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubGlobal("fetch", vi.fn(serveBasemap));
   document.documentElement.dataset.theme = "light";
 });
 
 it("updates an open map when the theme changes without replacing its view", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
-  const GeoRenderer = builtinPartRenderers.geo;
+  const GeoRenderer = GeoPartRenderer;
   const geojson = {
     type: "FeatureCollection",
     features: [
@@ -99,6 +109,7 @@ it("updates an open map when the theme changes without replacing its view", asyn
   tokens.setProperty("--primary", "#6366f1");
 
   await act(async () => root.render(<GeoRenderer part={{ type: "geo", geojson }} />));
+  await vi.waitFor(() => expect(leaflet.createMap).toHaveBeenCalledOnce());
   const worldOptions = leaflet.geoJSON.mock.calls[1]?.[1] as { style: { fillColor: string } };
   expect(worldOptions.style.fillColor).toBe("#e8eadb");
 
@@ -142,7 +153,7 @@ it("mounts a geo part as a Leaflet map and removes it on unmount", async () => {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const GeoRenderer = builtinPartRenderers.geo;
+  const GeoRenderer = GeoPartRenderer;
   const geojson = {
     type: "FeatureCollection",
     features: [
@@ -167,7 +178,7 @@ it("mounts a geo part as a Leaflet map and removes it on unmount", async () => {
   expect(roadsInView.features.length).toBeGreaterThan(0);
   expect(roadsInView.features.length).toBeLessThan(100);
   expect(leaflet.imageOverlay).toHaveBeenCalledWith(
-    expect.stringMatching(/^data:image\/webp;base64,/),
+    expect.stringMatching(/offlineRelief\.webp$/),
     [
       [-85.05112878, -180],
       [85.05112878, 180],
@@ -305,7 +316,7 @@ it("mounts a geo part as a Leaflet map and removes it on unmount", async () => {
 it("uses an unclipped projection for polar locations", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
-  const GeoRenderer = builtinPartRenderers.geo;
+  const GeoRenderer = GeoPartRenderer;
   const geojson = {
     type: "FeatureCollection",
     features: [
@@ -335,7 +346,7 @@ it("uses an unclipped projection for polar locations", async () => {
 it("keeps a valid five-point zone from crossing in the map projection", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
-  const GeoRenderer = builtinPartRenderers.geo;
+  const GeoRenderer = GeoPartRenderer;
   const geojson = {
     type: "FeatureCollection",
     features: [
@@ -372,7 +383,7 @@ it("enlarges the map in Fred's dialog and restores the current view", async () =
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const GeoRenderer = builtinPartRenderers.geo;
+  const GeoRenderer = GeoPartRenderer;
   const geojson = {
     type: "FeatureCollection",
     features: [
@@ -415,7 +426,7 @@ it("enlarges the map in Fred's dialog and restores the current view", async () =
 it("passes a requested zone to Leaflet while keeping point labels and locations", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
-  const GeoRenderer = builtinPartRenderers.geo;
+  const GeoRenderer = GeoPartRenderer;
   const points = [
     { type: "Feature", geometry: { type: "Point", coordinates: [5.928, 43.1242] }, properties: { name: "Toulon" } },
     { type: "Feature", geometry: { type: "Point", coordinates: [5.95, 43.08] }, properties: { name: "At sea" } },
@@ -480,7 +491,7 @@ it("passes a requested zone to Leaflet while keeping point labels and locations"
 it("keeps feature text available if updated GeoJSON cannot be drawn", async () => {
   const host = document.createElement("div");
   const root = createRoot(host);
-  const GeoRenderer = builtinPartRenderers.geo;
+  const GeoRenderer = GeoPartRenderer;
   leaflet.geoJSON.mockImplementation((data: unknown) => {
     if ((data as { features?: { geometry?: unknown }[] } | undefined)?.features?.some((feature) => !feature.geometry)) {
       throw new Error("Invalid GeoJSON");
@@ -502,4 +513,49 @@ it("keeps feature text available if updated GeoJSON cannot be drawn", async () =
   expect(host.querySelector("details")?.open).toBe(true);
 
   await act(async () => root.unmount());
+});
+
+it("says the basemap could not be loaded, then retries it with the next map", async () => {
+  // A fresh module: earlier tests already hold the basemap in its page-load cache.
+  vi.resetModules();
+  const { GeoPartRenderer: FreshRenderer } = await import("./GeoPartRenderer");
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const part = {
+    type: "geo",
+    geojson: {
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", geometry: { type: "Point", coordinates: [5.93, 43.12] }, properties: { name: "Toulon" } },
+      ],
+    },
+  };
+  let failNext = true;
+  let release = () => {};
+  const unavailable = new Promise<Response>((resolve) => {
+    release = () => resolve(new Response(null, { status: 503 }));
+  });
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string) => (failNext ? unavailable : serveBasemap(url))),
+  );
+
+  await act(async () => root.render(<FreshRenderer part={part} />));
+  expect(host.textContent).toContain("chatbot.uiParts.geoBasemapLoading");
+  await act(async () => release());
+  await vi.waitFor(() =>
+    expect(host.querySelector("[role=status]")?.textContent).toBe("chatbot.uiParts.geoBasemapUnavailable"),
+  );
+  expect(host.textContent).not.toContain("chatbot.uiParts.geoBasemapLoading");
+  expect(host.querySelector("details")?.open).toBe(true);
+  expect(host.querySelector("ol li")?.textContent).toBe("Toulon");
+  expect(leaflet.createMap).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+
+  failNext = false;
+  const retryRoot = createRoot(host);
+  await act(async () => retryRoot.render(<FreshRenderer part={part} />));
+  await vi.waitFor(() => expect(leaflet.createMap).toHaveBeenCalledOnce());
+  expect(host.querySelector("[role=status]")).toBeNull();
+  await act(async () => retryRoot.unmount());
 });

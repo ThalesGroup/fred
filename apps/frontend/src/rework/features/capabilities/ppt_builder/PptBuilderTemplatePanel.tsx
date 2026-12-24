@@ -16,8 +16,9 @@
 // moves out of the collapsed advanced section when the analysis set slides
 // aside itself. Nothing here is mandatory.
 
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LoadErrorBoundary } from "@shared/molecules/LoadErrorBoundary/LoadErrorBoundary";
 import { Link } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip.tsx";
@@ -25,13 +26,17 @@ import Icon from "@shared/atoms/Icon/Icon";
 import { Spinner } from "@shared/atoms/Spinner/Spinner.tsx";
 import { helpLangFor } from "@rework/features/helpCenter/manifest";
 import { AdvancedSettingsSection } from "../AdvancedSettingsSection";
-import { PatternReviewDialog } from "./PatternReviewDialog";
 import { PptBuilderPlanSettings } from "./PptBuilderPlanSettings";
 import { PptBuilderVarietySettings } from "./PptBuilderVarietySettings";
 import { PptBuilderVisionSettings } from "./PptBuilderVisionSettings";
 import { hasAnalysisExclusions } from "./types";
 import { isInProgress, type PptBuilderAnalysis } from "./usePptBuilderAnalysis";
 import styles from "./PptBuilderTemplatePanel.module.css";
+
+// The review's react-pdf thumbnails load when the review opens.
+const PatternReviewDialog = lazy(async () => ({
+  default: (await import("./PatternReviewDialog")).PatternReviewDialog,
+}));
 
 interface Props {
   disabled: boolean;
@@ -170,14 +175,24 @@ export function PptBuilderTemplatePanel({ disabled, analysis, configValues, onCo
       </AdvancedSettingsSection>
 
       {reviewOpen && effective && (
-        <PatternReviewDialog
-          open={reviewOpen}
-          inventory={effective}
-          previewSource={analysis.previewSource}
-          readOnly={readOnlyReview}
-          onOverride={analysis.updateOverride}
-          onClose={() => setReviewOpen(false)}
-        />
+        <LoadErrorBoundary fallback={<p role="alert">{t("capability.ppt_builder.review.loadFailed")}</p>}>
+          <Suspense
+            fallback={
+              <p role="status">
+                <Spinner size={16} decorative /> {t("capability.ppt_builder.review.loading")}
+              </p>
+            }
+          >
+            <PatternReviewDialog
+              open={reviewOpen}
+              inventory={effective}
+              previewSource={analysis.previewSource}
+              readOnly={readOnlyReview}
+              onOverride={analysis.updateOverride}
+              onClose={() => setReviewOpen(false)}
+            />
+          </Suspense>
+        </LoadErrorBoundary>
       )}
     </div>
   );

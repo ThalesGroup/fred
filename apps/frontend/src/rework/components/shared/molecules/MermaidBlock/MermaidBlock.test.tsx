@@ -4,7 +4,7 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MermaidBlock } from "./MermaidBlock";
 import { MarkdownRenderer } from "../MarkdownRenderer/MarkdownRenderer";
 import { renderMermaid } from "./mermaidRenderer";
@@ -24,6 +24,11 @@ const svg = (label: string) =>
 const renderMock = vi.mocked(renderMermaid);
 let host: HTMLDivElement;
 let root: Root;
+
+// The block loads its SVG helpers on demand: load them once, as a first diagram would.
+beforeAll(async () => {
+  await import("./mermaidSvg");
+});
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

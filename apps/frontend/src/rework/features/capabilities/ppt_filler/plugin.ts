@@ -17,11 +17,15 @@
 // capability: custom agent-creation form widget (template upload + inline
 // analyze), the `ppt_preview` chat part, and the PDF preview side pane.
 
+import { lazy } from "react";
 import type { CapabilityUiPlugin } from "../types";
 import { PptFillerConfigForm } from "./PptFillerConfigForm";
 import { PptPreviewCardRenderer } from "./PptPreviewCardRenderer";
-import { PptPreviewPane } from "./PptPreviewPane";
 import { useHasPptPreview } from "./useSessionPptPreview";
+
+// Split out: the pane pulls react-pdf and pdf.js, which only an opened preview needs.
+// The host renders panels inside a Suspense boundary.
+const PptPreviewPane = lazy(async () => ({ default: (await import("./PptPreviewPane")).PptPreviewPane }));
 
 export const pptFillerCapability: CapabilityUiPlugin = {
   id: "ppt_filler",

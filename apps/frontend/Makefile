@@ -86,6 +86,11 @@ regen-lockfile: check-node ## Regenerate package-lock.json from scratch inside a
 build: check-node node_modules ## Production build (Vite/Rollup) into dist/ — the artifact shipped in the image
 	npm run build
 
+# Reads dist/ only: run `make build` first. The limits live in the script.
+.PHONY: bundle-budget
+bundle-budget: check-node ## Fail when startup JS+CSS or any JS chunk (gzip) exceeds its limit; needs `make build` first
+	node scripts/bundle-budget.mjs
+
 .PHONY: helm-package
 helm-package: ## Package the frontend Helm chart into a .tgz archive
 	helm package helm-chart/

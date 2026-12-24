@@ -694,6 +694,11 @@ jobs:
           cd apps/frontend/
           make build
 
+      - name: Frontend startup size budget
+        run: |
+          cd apps/frontend/
+          make bundle-budget
+
       - name: Frontend run
         run: |
           cd apps/frontend/

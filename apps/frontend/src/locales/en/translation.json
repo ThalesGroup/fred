@@ -754,6 +754,8 @@
         "retryFailed": "The analysis could not be restarted. Check your access and connection, then try again."
       },
       "review": {
+        "loading": "Loading the pattern review...",
+        "loadFailed": "The pattern review could not load. Reload the page.",
         "title": "Template slides",
         "done": "Done",
         "labelFor": "Name of {{label}}",
@@ -1186,7 +1188,10 @@
       "geoClose": "Close map",
       "geoFeature": "Point {{index}}",
       "geoLocations": "Show locations",
-      "geoUnavailable": "The map could not be displayed. Point names remain available below."
+      "geoUnavailable": "The map could not be displayed. Point names remain available below.",
+      "geoBasemapLoading": "Loading the basemap...",
+      "geoBasemapUnavailable": "The basemap could not be loaded. Point names remain available below.",
+      "partLoadFailed": "This part of the answer could not load. Reload the page."
     },
     "aiDisclaimer": "This assistant is powered by AI and can make mistakes. Please verify important information.",
     "aiDisclaimerShort": "This assistant relies on AI and can make mistakes.",
@@ -1647,6 +1652,8 @@
     "copied": "Copied",
     "copy": "Copy",
     "copyCode": "Copy code",
+    "codeHighlightFailed": "Code coloring could not load. Reload the page.",
+    "mindMapLoadFailed": "The mind map could not load. Reload the page.",
     "delete": "Delete",
     "description": "Description",
     "edit": "Edit",

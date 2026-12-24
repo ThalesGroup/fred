@@ -754,6 +754,8 @@
         "retryFailed": "Impossible de relancer la lecture. Vérifiez vos droits d'accès et votre connexion, puis réessayez."
       },
       "review": {
+        "loading": "Chargement de la revue des motifs...",
+        "loadFailed": "La revue des motifs n'a pas pu se charger. Rechargez la page.",
         "title": "Slides du template",
         "done": "Terminé",
         "labelFor": "Nom de {{label}}",
@@ -1186,7 +1188,10 @@
       "geoClose": "Fermer la carte",
       "geoFeature": "Point {{index}}",
       "geoLocations": "Voir les lieux",
-      "geoUnavailable": "La carte n'a pas pu être affichée. Les noms des points restent accessibles ci-dessous."
+      "geoUnavailable": "La carte n'a pas pu être affichée. Les noms des points restent accessibles ci-dessous.",
+      "geoBasemapLoading": "Chargement du fond de carte...",
+      "geoBasemapUnavailable": "Le fond de carte n'a pas pu être chargé. Les noms des points restent accessibles ci-dessous.",
+      "partLoadFailed": "Cet élément de la réponse n'a pas pu se charger. Rechargez la page."
     },
     "aiDisclaimer": "Cet assistant s'appuie sur l'IA et peut se tromper. Vérifiez les informations importantes.",
     "aiDisclaimerShort": "Cet assistant s'appuie sur l'IA et peut se tromper.",
@@ -1647,6 +1652,8 @@
     "copied": "Copié",
     "copy": "Copier",
     "copyCode": "Copier le code",
+    "codeHighlightFailed": "La coloration du code n'a pas pu se charger. Rechargez la page.",
+    "mindMapLoadFailed": "La carte mentale n'a pas pu se charger. Rechargez la page.",
     "delete": "Supprimer",
     "description": "Description",
     "edit": "Modifier",

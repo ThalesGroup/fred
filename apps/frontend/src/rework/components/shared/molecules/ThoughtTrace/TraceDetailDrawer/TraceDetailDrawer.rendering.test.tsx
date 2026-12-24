@@ -15,10 +15,11 @@
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { ChatMessage } from "src/slices/runtime/runtimeOpenApi";
 import type { TraceEntry } from "@rework/utils/traceUtils";
 import { TraceDetailDrawer } from "./TraceDetailDrawer";
+import { CodeBlock } from "../../CodeBlock/CodeBlock";
 import i18next from "i18next";
 import en from "src/locales/en/translation.json";
 import fr from "src/locales/fr/translation.json";
@@ -35,6 +36,15 @@ vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard: vi.fn().moc
 
 let container: HTMLDivElement;
 let root: Root;
+// Code blocks load their highlighter on demand: load it once, as a first block would,
+// so every test below sees highlighted code on its first render.
+beforeAll(async () => {
+  const host = document.createElement("div");
+  const warmup = createRoot(host);
+  act(() => warmup.render(<CodeBlock code="SELECT 1" language="sql" />));
+  await vi.waitFor(() => expect(host.querySelector("pre code .token")).not.toBeNull());
+  act(() => warmup.unmount());
+});
 beforeEach(async () => {
   vi.clearAllMocks();
   await i18next.init({ lng: "en", resources: { en: { translation: en }, fr: { translation: fr } } });

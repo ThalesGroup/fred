@@ -38,6 +38,8 @@ const baseConfig = defineConfig({
       "/control-plane": process.env.VITE_BACKEND_URL_CONTROL_PLANE || "http://localhost:8222",
     },
   },
+  // The manifest gives scripts/bundle-budget.mjs the chunk graph of startup.
+  build: { manifest: true },
   resolve: {
     alias: {
       src: path.resolve(__dirname, "./src"),

@@ -16,11 +16,15 @@
 // Capability kinds come from plugins.
 
 import type { LinkPart } from "../../../slices/runtime/runtimeOpenApi";
+import { lazy } from "react";
 import { useTranslation } from "react-i18next";
 import { CitationLinkChip } from "@shared/molecules/ArtifactLinks/CitationLinkChip";
 import type { UiPartIdentity, UiPartRenderer, UiPartRendererProps } from "./types";
-import { GeoPartRenderer } from "./geo/GeoPartRenderer";
-import { ChartPartRenderer } from "./chartPartRenderer";
+
+// Split out: Leaflet and ECharts load with the first map or chart, not with
+// the application. UiParts renders each part inside a Suspense boundary.
+const GeoPartRenderer = lazy(async () => ({ default: (await import("./geo/GeoPartRenderer")).GeoPartRenderer }));
+const ChartPartRenderer = lazy(async () => ({ default: (await import("./chartPartRenderer")).ChartPartRenderer }));
 
 // Citations open the third-party page directly; every other kind is a Fred file.
 function LinkPartRenderer({ part }: UiPartRendererProps) {

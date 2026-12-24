@@ -15,12 +15,14 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { readMermaidTheme, renderMermaid } from "./mermaidRenderer";
-import { prepareMermaidSvg, serializeMermaidSvg } from "./mermaidSvg";
 import { downloadFile } from "src/utils/downloadUtils";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { FullPageModal } from "../FullPageModal/FullPageModal";
 import styles from "./MermaidBlock.module.css";
+
+// The SVG sanitizer (css-tree) loads with the first diagram, like Mermaid itself.
+const loadMermaidSvg = () => import("./mermaidSvg");
 
 interface MermaidBlockProps {
   code: string;
@@ -55,7 +57,10 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
     try {
       // A white file needs the selected theme's light palette, including from a dark UI.
       const theme = { ...readMermaidTheme(container), dark: false };
-      const rendered = await renderMermaid(code, `${diagramId}ExportRender`, theme);
+      const [rendered, { prepareMermaidSvg, serializeMermaidSvg }] = await Promise.all([
+        renderMermaid(code, `${diagramId}ExportRender`, theme),
+        loadMermaidSvg(),
+      ]);
       container.innerHTML = prepareMermaidSvg(rendered, container.id);
       const source = container.querySelector("svg");
       if (!source) throw new Error("Diagram unavailable");
@@ -126,8 +131,8 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
 
     let cancelled = false;
     const theme = readMermaidTheme(blockRef.current!);
-    renderMermaid(code, diagramId, theme)
-      .then((rendered) => {
+    Promise.all([renderMermaid(code, diagramId, theme), loadMermaidSvg()])
+      .then(([rendered, { prepareMermaidSvg }]) => {
         if (!cancelled) {
           setSvg({
             inline: prepareMermaidSvg(rendered, `${diagramId}Inline`),

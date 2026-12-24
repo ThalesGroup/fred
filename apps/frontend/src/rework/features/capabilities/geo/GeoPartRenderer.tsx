@@ -12,21 +12,24 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Render the built-in GeoPart with the bundled offline basemap.
+// Render the built-in GeoPart with the Natural Earth basemap shipped with the
+// frontend. The basemap files are hashed assets of the same origin, fetched
+// when the first map of the page load is displayed (see offlineBasemap/README.md).
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FeatureCollection } from "geojson";
 import type * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import offlineWorldRaw from "./offlineBasemap/offlineWorld.json?raw";
-import offlineRoadsRaw from "./offlineBasemap/offlineRoads.json?raw";
-import offlineLakesRaw from "./offlineBasemap/offlineLakes.json?raw";
-import offlineRiversRaw from "./offlineBasemap/offlineRivers.json?raw";
-import offlineCitiesRaw from "./offlineBasemap/offlineCities.json?raw";
-import offlineRelief from "./offlineBasemap/offlineRelief.webp?inline";
+import offlineWorldUrl from "./offlineBasemap/offlineWorld.json?url";
+import offlineRoadsUrl from "./offlineBasemap/offlineRoads.json?url";
+import offlineLakesUrl from "./offlineBasemap/offlineLakes.json?url";
+import offlineRiversUrl from "./offlineBasemap/offlineRivers.json?url";
+import offlineCitiesUrl from "./offlineBasemap/offlineCities.json?url";
+import offlineRelief from "./offlineBasemap/offlineRelief.webp?url";
 import type { GeoPart } from "../../../../slices/runtime/runtimeOpenApi";
 import IconButton from "@shared/atoms/IconButton/IconButton";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import type { UiPartRendererProps } from "../types";
 import styles from "./GeoPartRenderer.module.css";
@@ -61,7 +64,7 @@ type StyledLayers = {
 };
 const MERCATOR_LATITUDE_LIMIT = 85.05112878;
 const MAX_ZONE_RING_LENGTH = 101; // 100 tool vertices plus the closing coordinate.
-let cachedBasemap: Basemap | undefined;
+let basemapLoad: Promise<Basemap> | undefined;
 
 type MapPoint = Pick<L.Point, "x" | "y">;
 
@@ -131,10 +134,30 @@ function featureStyle(
   };
 }
 
+async function fetchJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+  return (await response.json()) as T;
+}
+
+/** Fetch the basemap once per page load; a failed load is retried by the next map. */
+function loadBasemap(): Promise<Basemap> {
+  basemapLoad ??= fetchBasemap().catch((error: unknown) => {
+    basemapLoad = undefined;
+    throw error;
+  });
+  return basemapLoad;
+}
+
 // One compact bounds index lets each chat map draw only roads in its viewport.
-function getBasemap(): Basemap {
-  if (cachedBasemap) return cachedBasemap;
-  const roads = JSON.parse(offlineRoadsRaw) as RoadCollection;
+async function fetchBasemap(): Promise<Basemap> {
+  const [world, roads, lakes, rivers, cities] = await Promise.all([
+    fetchJson<Basemap["world"]>(offlineWorldUrl),
+    fetchJson<RoadCollection>(offlineRoadsUrl),
+    fetchJson<Basemap["lakes"]>(offlineLakesUrl),
+    fetchJson<Basemap["rivers"]>(offlineRiversUrl),
+    fetchJson<CityCollection>(offlineCitiesUrl),
+  ]);
   const roadBounds = new Float32Array(roads.features.length * 4);
   for (let i = 0; i < roads.features.length; i++) {
     const geometry = roads.features[i].geometry;
@@ -156,15 +179,7 @@ function getBasemap(): Basemap {
     }
     roadBounds.set([west, south, east, north], i * 4);
   }
-  cachedBasemap = {
-    world: JSON.parse(offlineWorldRaw) as Basemap["world"],
-    roads,
-    lakes: JSON.parse(offlineLakesRaw) as Basemap["lakes"],
-    rivers: JSON.parse(offlineRiversRaw) as Basemap["rivers"],
-    cities: JSON.parse(offlineCitiesRaw) as CityCollection,
-    roadBounds,
-  };
-  return cachedBasemap;
+  return { world, roads, lakes, rivers, cities, roadBounds };
 }
 
 function pointDetails(properties: Record<string, unknown>, popupProperty?: string) {
@@ -224,7 +239,14 @@ export function GeoPartRenderer({ part }: UiPartRendererProps) {
   const enlargeTrigger = useRef<HTMLButtonElement | null>(null);
   const [enlarged, setEnlarged] = useState(false);
   const [hasRendered, setHasRendered] = useState(false);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
+  // "basemap-error": the basemap files could not be fetched; "error": the map could not be drawn.
+  const [status, setStatus] = useState<"loading" | "ready" | "error" | "basemap-error">("loading");
+  const failed = status === "error" || status === "basemap-error";
+  const failureMessage = (
+    <p role="status">
+      {t(status === "basemap-error" ? "chatbot.uiParts.geoBasemapUnavailable" : "chatbot.uiParts.geoUnavailable")}
+    </p>
+  );
 
   function rememberView() {
     if (mapRef.current) {
@@ -269,12 +291,16 @@ export function GeoPartRenderer({ part }: UiPartRendererProps) {
     if (!container) return;
     let map: L.Map | undefined;
     let cancelled = false;
+    const basemapLoaded = loadBasemap().catch(() => undefined);
     // Leaflet reads window when imported, so load it after the map mounts.
-    void import("leaflet")
-      .then((L) => {
+    void Promise.all([import("leaflet"), basemapLoaded])
+      .then(([L, basemap]) => {
         if (cancelled) return;
+        if (!basemap) {
+          setStatus("basemap-error");
+          return;
+        }
         try {
-          const basemap = getBasemap();
           const palette = paletteRef.current ?? readMapPalette();
           const geojson = geo.geojson as Parameters<typeof L.geoJSON>[0];
           const featureBounds = L.geoJSON(geojson).getBounds();
@@ -464,7 +490,7 @@ export function GeoPartRenderer({ part }: UiPartRendererProps) {
     />
   );
   const locations = featureList.length > 0 && (
-    <details className={styles.geoDetails} open={status === "error"}>
+    <details className={styles.geoDetails} open={failed}>
       <summary>{t("chatbot.uiParts.geoLocations")}</summary>
       <ol className={styles.geoFeatureList}>
         {featureList.map((feature, index) => {
@@ -494,10 +520,16 @@ export function GeoPartRenderer({ part }: UiPartRendererProps) {
 
   return (
     <div className={styles.geoPanel}>
-      {status === "error" && !enlarged && <p role="status">{t("chatbot.uiParts.geoUnavailable")}</p>}
+      {failed && !enlarged && failureMessage}
       <div className={styles.geoMapFrame}>
         {enlarged ? <div className={styles.geoMap} aria-hidden="true" /> : mapView}
-        {hasRendered && status !== "error" && (
+        {status === "loading" && !enlarged && (
+          <div className={styles.geoLoading}>
+            <Spinner decorative />
+            <span>{t("chatbot.uiParts.geoBasemapLoading")}</span>
+          </div>
+        )}
+        {hasRendered && !failed && (
           <IconButton
             type="button"
             variant="icon"
@@ -529,7 +561,7 @@ export function GeoPartRenderer({ part }: UiPartRendererProps) {
         className={styles.geoDialog}
       >
         <div className={styles.geoLargeBody}>
-          {status === "error" && <p role="status">{t("chatbot.uiParts.geoUnavailable")}</p>}
+          {failed && failureMessage}
           {enlarged && mapView}
           <div className={styles.geoLargeLocations}>{enlarged && locations}</div>
         </div>

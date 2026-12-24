@@ -12,11 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { lazy } from "react";
 import type { CapabilityUiPlugin } from "../types";
-import { PptPreviewPane } from "../ppt_filler/PptPreviewPane";
 import { useHasPptPreview } from "../ppt_filler/useSessionPptPreview";
 import { PptBuilderPlatformPanel } from "./PptBuilderPlatformPanel";
 import { PptBuilderConfigForm } from "./PptBuilderConfigForm";
+
+// Split out: the pane pulls react-pdf and pdf.js, which only an opened preview needs.
+// The host renders panels inside a Suspense boundary.
+const PptPreviewPane = lazy(async () => ({ default: (await import("../ppt_filler/PptPreviewPane")).PptPreviewPane }));
 
 export const pptBuilderCapability: CapabilityUiPlugin = {
   id: "ppt_builder",

@@ -12,8 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import ReactECharts from "echarts-for-react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import type EChartsReact from "echarts-for-react";
+import { useTranslation } from "react-i18next";
+import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import { LoadErrorBoundary } from "@shared/molecules/LoadErrorBoundary/LoadErrorBoundary";
 import { useIsDark } from "../../../../core/hooks/useIsDark";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import styles from "./MindMapBlock.module.css";
@@ -25,6 +28,9 @@ import {
   type MindMapNode,
   type MindMapPayload,
 } from "./mindmapParser";
+
+// ECharts loads with the first mind map, not with every Markdown view.
+const ReactECharts = lazy(() => import("echarts-for-react"));
 
 interface MindMapBlockProps {
   code: string;
@@ -237,9 +243,10 @@ export function MindMapBlock({ code, language = "mindmap-json" }: MindMapBlockPr
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const isDark = useIsDark();
+  const { t } = useTranslation();
   const parsed = useMemo(() => parseMindMapPayload(code), [code]);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<ReactECharts | null>(null);
+  const chartRef = useRef<EChartsReact | null>(null);
   const highlightedNameRef = useRef<string | null>(null);
   const [chartReady, setChartReady] = useState(false);
   const theme = useMemo(() => buildMindMapTheme(rootRef.current ?? document.documentElement), [isDark]);
@@ -365,21 +372,25 @@ export function MindMapBlock({ code, language = "mindmap-json" }: MindMapBlockPr
 
       <div className={styles.content}>
         <div className={styles.chartPane} data-clipboard-diagram-label={payload.title}>
-          <ReactECharts
-            ref={chartRef}
-            className={styles.chart}
-            option={option}
-            notMerge
-            lazyUpdate
-            onChartReady={() => setChartReady(true)}
-            onEvents={{
-              click: (params: { data?: { id?: string } }) => {
-                const id = params.data?.id;
-                if (!id) return;
-                setSelectedNodeId(id);
-              },
-            }}
-          />
+          <LoadErrorBoundary fallback={<p role="alert">{t("common.mindMapLoadFailed")}</p>}>
+            <Suspense fallback={<Spinner />}>
+              <ReactECharts
+                ref={chartRef}
+                className={styles.chart}
+                option={option}
+                notMerge
+                lazyUpdate
+                onChartReady={() => setChartReady(true)}
+                onEvents={{
+                  click: (params: { data?: { id?: string } }) => {
+                    const id = params.data?.id;
+                    if (!id) return;
+                    setSelectedNodeId(id);
+                  },
+                }}
+              />
+            </Suspense>
+          </LoadErrorBoundary>
         </div>
       </div>
     </div>

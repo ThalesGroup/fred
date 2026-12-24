@@ -16,8 +16,9 @@
 // the current one stays in use; the organization write permission gates actions.
 // Without a common template, the manager reviews and corrects the Fred template.
 
-import { useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LoadErrorBoundary } from "@shared/molecules/LoadErrorBoundary/LoadErrorBoundary";
 import { useSelector } from "react-redux";
 import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip.tsx";
@@ -43,12 +44,16 @@ import { CAPABILITY_ID } from "./api/pptBuilderCapabilityApi";
 import { useGetPptBuilderBuiltinQuery, useGetPptBuilderAnalysisQuery } from "./api/pptBuilderCapabilityOpenApi";
 import type { TemplateInventory } from "./api/pptBuilderCapabilityOpenApi";
 import type { PreviewSource } from "./usePatternsPreview";
-import { PatternReviewDialog } from "./PatternReviewDialog";
 import { PptBuilderVisionSettings } from "./PptBuilderVisionSettings";
 import { effectiveInventory, summarize, upsertOverride, readOverrides } from "./types";
 import type { PatternOverride } from "./types";
 import { TemplateGuideLink } from "./PptBuilderTemplatePanel";
 import styles from "./PptBuilderTemplatePanel.module.css";
+
+// The review's react-pdf thumbnails load when the review opens.
+const PatternReviewDialog = lazy(async () => ({
+  default: (await import("./PatternReviewDialog")).PatternReviewDialog,
+}));
 
 const POLL_MS = 3000;
 const K = "capability.ppt_builder.platform";
@@ -313,14 +318,24 @@ export function PptBuilderPlatformPanel({
       )}
 
       {review && (
-        <PatternReviewDialog
-          open
-          inventory={effectiveInventory(review.inventory, draft ?? review.overrides)}
-          previewSource={review.previewSource}
-          readOnly={!canManage || saving}
-          onOverride={(patternId, patch) => setDraft(upsertOverride(draft ?? review.overrides, patternId, patch))}
-          onClose={() => void handleReviewClose()}
-        />
+        <LoadErrorBoundary fallback={<p role="alert">{t("capability.ppt_builder.review.loadFailed")}</p>}>
+          <Suspense
+            fallback={
+              <p role="status">
+                <Spinner size={16} decorative /> {t("capability.ppt_builder.review.loading")}
+              </p>
+            }
+          >
+            <PatternReviewDialog
+              open
+              inventory={effectiveInventory(review.inventory, draft ?? review.overrides)}
+              previewSource={review.previewSource}
+              readOnly={!canManage || saving}
+              onOverride={(patternId, patch) => setDraft(upsertOverride(draft ?? review.overrides, patternId, patch))}
+              onClose={() => void handleReviewClose()}
+            />
+          </Suspense>
+        </LoadErrorBoundary>
       )}
 
       <ConfirmationDialog

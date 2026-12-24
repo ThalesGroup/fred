@@ -16,6 +16,7 @@
 // a capability's card inline, and SKIPS unknown kinds without crashing.
 
 import { renderToStaticMarkup } from "react-dom/server";
+import { prerender } from "react-dom/static";
 import { describe, expect, it, vi } from "vitest";
 import type { RawUiPart } from "@rework/types/parts";
 import { UiParts } from "./UiParts";
@@ -44,14 +45,24 @@ vi.mock("@rework/features/capabilities/partRendererRegistry", async (importOrigi
       <span>{part.body}</span>
     </div>
   );
+  // A code-split renderer whose chunk never arrives: its loading state, whatever the test order.
+  const { lazy } = await import("react");
+  const PendingCard = lazy(() => new Promise<never>(() => {}));
   return {
     ...actual,
-    rendererForPartKind: (kind: string) => (kind === "probe_card" ? ProbeCard : actual.rendererForPartKind(kind)),
+    rendererForPartKind: (kind: string) =>
+      kind === "probe_card" ? ProbeCard : kind === "pending_card" ? PendingCard : actual.rendererForPartKind(kind),
   };
 });
 
 function render(parts: RawUiPart[]): string {
   return renderToStaticMarkup(<UiParts parts={parts} />);
+}
+
+/** Render once every code-split renderer (map, chart) has loaded. */
+async function renderLoaded(parts: RawUiPart[]): Promise<string> {
+  const { prelude } = await prerender(<UiParts parts={parts} />);
+  return new Response(prelude).text();
 }
 
 const LINK: RawUiPart = {
@@ -72,14 +83,21 @@ describe("UiParts (#1977)", () => {
     expect(html).not.toContain("chatbot.artifactLinks.downloadAria");
   });
 
-  it("renders a geo map through the registry", () => {
-    const html = render([GEO]);
+  it("shows a loading state while a code-split renderer loads", () => {
+    const html = render([{ type: "pending_card" }, PROBE_CARD]);
+    expect(html).toContain('role="status"');
+    expect(html).toContain("app.loading.generic");
+    expect(html).toContain("HELLO");
+  });
+
+  it("renders a geo map through the registry", async () => {
+    const html = await renderLoaded([GEO]);
     expect(html).toContain('role="region"');
     expect(html).toContain("chatbot.uiParts.geoAria");
     expect(html).toContain("chatbot.uiParts.geoLocations");
   });
 
-  it("keeps a points map and a zone map from the same turn", () => {
+  it("keeps a points map and a zone map from the same turn", async () => {
     const zone: RawUiPart = {
       type: "geo",
       geojson: {
@@ -103,7 +121,7 @@ describe("UiParts (#1977)", () => {
         ],
       },
     };
-    const html = render([GEO, zone]);
+    const html = await renderLoaded([GEO, zone]);
     expect(html.match(/role="region"/g)).toHaveLength(2);
     expect(html).toContain("Zone");
   });
@@ -127,8 +145,8 @@ describe("UiParts (#1977)", () => {
     expect(render([])).toBe("");
   });
 
-  it("renders mixed known kinds side by side", () => {
-    const html = render([LINK, GEO, PROBE_CARD]);
+  it("renders mixed known kinds side by side", async () => {
+    const html = await renderLoaded([LINK, GEO, PROBE_CARD]);
     expect(html).not.toContain("report.pdf");
     expect(html).toContain("chatbot.uiParts.geoAria");
     expect(html).toContain("HELLO");
