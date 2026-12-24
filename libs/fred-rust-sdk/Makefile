@@ -6,4 +6,5 @@ code-quality: ## Check formatting and lint every SDK target
 	$(CARGO) clippy --locked -p fred-rust-sdk --all-targets -- -D warnings
 
 test: ## Run the extracted authentication regressions offline
-	$(CARGO) test --locked -p fred-rust-sdk
+	@mkdir -p coverage
+	$(CARGO) llvm-cov --locked -p fred-rust-sdk --lcov --output-path coverage/lcov.info

@@ -6,4 +6,5 @@ code-quality: ## Check the pure process library
 	$(CARGO) clippy --locked -p fred-business-process --all-targets -- -D warnings
 
 test: ## Run process regressions without services
-	$(CARGO) test --locked -p fred-business-process
+	@mkdir -p coverage
+	$(CARGO) llvm-cov --locked -p fred-business-process --lcov --output-path coverage/lcov.info

@@ -7,4 +7,5 @@ code-quality: ## Check the pure page-format library
 	$(CARGO) tree --locked -p fred-wiki -e normal
 
 test: ## Run page-format regressions without services
-	$(CARGO) test --locked -p fred-wiki
+	@mkdir -p coverage
+	$(CARGO) llvm-cov --locked -p fred-wiki --lcov --output-path coverage/lcov.info

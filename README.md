@@ -38,6 +38,13 @@ integrations prepare their own data and local services; Docker and development
 tools are required. Tests against operator-supplied infrastructure remain
 separate. See [validation boundaries and prerequisites](validation/README.md).
 
+Unit tests report coverage for every component. Rust suites need
+`cargo-llvm-cov`, installed once:
+
+```bash
+cargo install cargo-llvm-cov --locked && rustup component add llvm-tools-preview
+```
+
 ## Components
 
 | Component | Responsibility |

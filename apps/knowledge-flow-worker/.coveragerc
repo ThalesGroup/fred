@@ -1,2 +1,7 @@
 [run]
 source = knowledge_flow_worker
+# The OpenCV loader executes its config files under these names, relative to the
+# working directory: no such source exists and coverage report would fail.
+omit =
+    config.py
+    config-*.py

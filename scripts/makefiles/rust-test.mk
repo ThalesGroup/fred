@@ -8,7 +8,8 @@ CARGO_TEST_OPTS ?=
 test: dev ## Run default/offline tests
 	@echo "************ TESTING ************"
 	# Offline unit tests only (no Keycloak/Temporal/Postgres calls).
-	$(CARGO) test $(CARGO_TEST_OPTS)
+	@mkdir -p coverage
+	$(CARGO) llvm-cov --lcov --output-path coverage/lcov.info $(CARGO_TEST_OPTS)
 
 .PHONY: list-tests
 list-tests: dev ## List all available test names using cargo
