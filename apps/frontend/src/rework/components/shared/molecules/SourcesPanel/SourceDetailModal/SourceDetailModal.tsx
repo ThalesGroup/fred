@@ -21,13 +21,27 @@ import { embeddedTitle } from "@shared/molecules/DocumentNameCell/documentNaming
 import type { VectorSearchHit } from "../../../../../../slices/runtime/runtimeOpenApi";
 import { MarkdownRenderer } from "../../MarkdownRenderer/MarkdownRenderer";
 import { Portal, uiPortalRoot } from "@shared/utils/Portal.tsx";
-import { buildDocumentViewerPath } from "../../../../../utils/documentViewerUtils";
+import { getConfig } from "src/common/config";
+import { buildDocumentViewerPath, normalizeBasename } from "../../../../../utils/documentViewerUtils";
 import styles from "./SourceDetailModal.module.css";
 
 interface SourceDetailModalProps {
   source: VectorSearchHit;
   index: number;
   onClose: () => void;
+}
+
+function resolveSourceHref(source: VectorSearchHit): string | null {
+  if (source.type === "wiki_page") {
+    if (!source.preview_url || !source.preview_url.startsWith("/") || source.preview_url.startsWith("//")) {
+      return null;
+    }
+    return `${normalizeBasename(getConfig().frontend_basename)}${source.preview_url}`;
+  }
+  if (!source.uid || source.uid === "Unknown") {
+    return null;
+  }
+  return buildDocumentViewerPath(source);
 }
 
 function MetaRow({ label, value }: { label: string; value: string | number | null | undefined }) {
@@ -46,6 +60,7 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
   const { title: name, isFileName } = sourceName(source);
   const { folderPaths, isAttachment, repository } = getSourceProvenance(source);
   const hasFolders = folderPaths.length > 0;
+  const sourceHref = resolveSourceHref(source);
   const originRef = useRef<HTMLSpanElement>(null);
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
 
@@ -117,8 +132,8 @@ export function SourceDetailModal({ source, index, onClose }: SourceDetailModalP
                 </div>
               )}
 
-              {source.uid && source.uid !== "Unknown" && (
-                <a className={styles.openDocLink} href={buildDocumentViewerPath(source)} target="_blank" rel="opener">
+              {sourceHref && (
+                <a className={styles.openDocLink} href={sourceHref} target="_blank" rel="opener">
                   Open document ↗
                 </a>
               )}

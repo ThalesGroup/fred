@@ -189,17 +189,23 @@ class _FakePort(TeamWikiPort):
         return self.publish_slug
 
 
-def _ctx(port: TeamWikiPort | None, mode: str = "read") -> Any:
+def _ctx(
+    port: TeamWikiPort | None, mode: str = "read", *, team_id: str | None = None
+) -> Any:
     return CapabilityContext(
-        identity=CapabilityIdentity(user_id="u", session_id="s"),
+        identity=CapabilityIdentity(user_id="u", session_id="s", team_id=team_id),
         config=TeamWikiConfig(mode=mode),
         turn_options=EmptyModel(),
         services=RuntimeServices(team_wiki=port),
     )
 
 
-def _tools(port: TeamWikiPort | None, mode: str = "read") -> dict[str, Any]:
-    return {t.name: t for t in TeamWikiCapability().tools(_ctx(port, mode))}
+def _tools(
+    port: TeamWikiPort | None, mode: str = "read", *, team_id: str | None = None
+) -> dict[str, Any]:
+    return {
+        t.name: t for t in TeamWikiCapability().tools(_ctx(port, mode, team_id=team_id))
+    }
 
 
 def _call(
@@ -208,13 +214,14 @@ def _call(
     args: dict[str, Any],
     tools: dict[str, Any] | None = None,
     mode: str = "read_write",
+    team_id: str | None = None,
 ) -> Any:
     """Invoke through a ToolCall, so a `content_and_artifact` tool hands back
     the ToolMessage the runtime actually sees (content + artifact), not the
     raw tuple. Pass `tools` to make several calls against ONE binding, the way
     a single turn does — a fresh binding has a fresh per-turn state."""
 
-    the_tool = (tools or _tools(port, mode))[name]
+    the_tool = (tools or _tools(port, mode, team_id=team_id))[name]
     return asyncio.run(
         the_tool.ainvoke({"type": "tool_call", "name": name, "args": args, "id": "c1"})
     )
@@ -1820,3 +1827,69 @@ def test_a_heading_line_alone_can_be_removed_with_replace() -> None:
     removed = WikiPageEdit(kind="replace_passage", anchor="# Doublon\n\n", text="")
 
     assert apply_page_edits(page, [removed]) == "# T\n\nIntro.\n\nTexte.\n"
+
+
+def test_wiki_read_page_emits_wiki_page_source_with_preview_url() -> None:
+    body = "Deployment checklist " + ("x" * (cap_module.SOURCE_EXCERPT_MAX_CHARS + 50))
+    port = _FakePort(
+        pages=(_page("onboarding-guide", "Onboarding Guide"),),
+        content=body,
+    )
+
+    message = _call(
+        port,
+        "wiki_read_page",
+        {"path": "Onboarding Guide"},
+        mode="read",
+        team_id="team 42",
+    )
+
+    assert len(message.artifact.sources) == 1
+    source = message.artifact.sources[0]
+    assert source.type == "wiki_page"
+    assert source.uid == "onboarding-guide"
+    assert source.title == "Onboarding-Guide"
+    assert source.score == 1.0
+    assert source.preview_url == "/team/team%2042/wiki/onboarding-guide"
+    assert len(source.content) <= cap_module.SOURCE_EXCERPT_MAX_CHARS
+    assert source.content.endswith("...")
+
+
+def test_wiki_read_page_continuation_does_not_emit_duplicate_source() -> None:
+    port = _FakePort(
+        pages=(_page("long-page", "Long Page"),),
+        content="a" * (PAGE_READ_MAX_CHARS + 200),
+    )
+    tools = _tools(port, mode="read", team_id="team-1")
+
+    first = _call(port, "wiki_read_page", {"path": "Long Page"}, tools=tools)
+    second = _call(
+        port,
+        "wiki_read_page",
+        {"path": "Long Page", "offset": PAGE_READ_MAX_CHARS},
+        tools=tools,
+    )
+
+    assert len(first.artifact.sources) == 1
+    assert second.artifact.sources == ()
+
+
+def test_wiki_read_page_omits_preview_url_without_team_id() -> None:
+    port = _FakePort(pages=(_page("guide", "Guide"),), content="Hello")
+
+    message = _call(port, "wiki_read_page", {"path": "Guide"}, mode="read")
+
+    assert len(message.artifact.sources) == 1
+    assert message.artifact.sources[0].preview_url is None
+
+
+def test_wiki_list_pages_and_missing_page_remain_uncited() -> None:
+    port = _FakePort(pages=(_page("guide", "Guide"),), content="Hello")
+
+    listed = _call(port, "wiki_list_pages", {}, mode="read", team_id="team-1")
+    missing = _call(
+        port, "wiki_read_page", {"path": "Unknown"}, mode="read", team_id="team-1"
+    )
+
+    assert listed.artifact.sources == ()
+    assert missing.artifact.sources == ()

@@ -56,7 +56,9 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal
+from urllib.parse import quote
 
+from fred_core.store.vector_search import VectorSearchHit
 from fred_sdk.contracts.capability import (
     AgentCapability,
     CapabilityContext,
@@ -73,6 +75,7 @@ from fred_sdk.contracts.models import FieldSpec
 from fred_sdk.contracts.runtime import (
     WIKI_RULES_MAX_CHARS,
     TeamWikiPort,
+    WikiPageContent,
     WikiPageRef,
     unwrap_run_stop_error,
 )
@@ -111,6 +114,10 @@ INDEX_MAX_CHARS = 4_000
 # prefix — the omitted pages were unreachable by any tool).
 LIST_PAGES_MAX_CHARS = 8_000
 
+# Bounded excerpt carried on wiki citation hits so the Sources panel shows a
+# snippet without duplicating up to 100k chars of page markdown in SSE payloads.
+SOURCE_EXCERPT_MAX_CHARS = 500
+
 # Appended when the same page is read twice in one turn. The content is still
 # returned — a trimmed history can legitimately cost the model a page it read —
 # but the loop this breaks is real: a model asked to edit a page, with no tool
@@ -120,6 +127,32 @@ _REREAD_NOTE = (
     "changed, and reading it again will not change it. Answer the user with "
     "what you have, or propose a change if you have a tool for that.]"
 )
+
+
+def _wiki_page_source(page: WikiPageContent, *, team_id: str | None) -> VectorSearchHit:
+    """Build a routable Sources-panel citation for a wiki page read."""
+
+    raw = page.content_md.strip()
+    excerpt = (
+        raw
+        if len(raw) <= SOURCE_EXCERPT_MAX_CHARS
+        else raw[: SOURCE_EXCERPT_MAX_CHARS - 3].rstrip() + "..."
+    )
+    clean_team = (team_id or "").strip() or None
+    preview_url = (
+        f"/team/{quote(clean_team, safe='')}/wiki/{quote(page.slug, safe='')}"
+        if clean_team
+        else None
+    )
+    return VectorSearchHit(
+        type="wiki_page",
+        uid=page.slug,
+        title=page.title,
+        content=excerpt,
+        score=1.0,
+        preview_url=preview_url,
+        modified=page.updated_at,
+    )
 
 
 def _wiki_tool_failure(
@@ -860,6 +893,7 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
         """
 
         services = ctx.services
+        team_id = ctx.identity.team_id
         # (slug, offset) segments already read this turn — see `_REREAD_NOTE`:
         # a model with no way to act on a page it has read will otherwise call
         # this again, and again, in the field.
@@ -1115,9 +1149,11 @@ class TeamWikiCapability(AgentCapability[TeamWikiConfig, TeamWikiConfig, EmptyMo
                     text += (
                         f"\n\n[End of page reached ({page.total_chars} chars total).]"
                     )
+            sources = (_wiki_page_source(page, team_id=team_id),) if offset == 0 else ()
             return text, ToolInvocationResult(
                 tool_ref=TEAM_WIKI_TOOL_REF,
                 blocks=(ToolContentBlock(kind=ToolContentKind.TEXT, text=text),),
+                sources=sources,
             )
 
         if ctx.config.mode != "read_write":
