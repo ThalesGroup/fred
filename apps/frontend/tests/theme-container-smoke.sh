@@ -60,7 +60,7 @@ with zipfile.ZipFile(f"{out}/theme.zip", "w") as z:
     z.writestr("images/acme-logo.svg", "<svg>acme-logo</svg>")
     z.writestr("images/icons/customAgent.svg", "<svg>acme-agent</svg>")
     z.writestr("gcu.md", "# theme terms")
-    z.writestr("contrib/acme/release.md", "# acme release")
+    z.writestr("contrib/acme/gcu.md", "# acme terms")
     z.writestr("theme-custom.css", '[data-ui-theme="acme"][data-theme="light"] { --primary: #123456; }')
     z.writestr("theme-properties.json", '{"siteDisplayName":"Acme","logoName":"acme-logo"}')
     z.writestr("theme-catalog.json", '{"themes":[{"id":"acme","label":"Acme","base":"pebble"}]}')
@@ -264,7 +264,7 @@ expect_body /images/fred.svg '<svg'
 refute_body /images/fred.svg theme-logo
 refute_body /gcu.md 'theme terms'
 expect_status /images/missing.svg 404
-expect_status /contrib/none/release.md 404
+expect_status /contrib/none/gcu.md 404
 expect_status /missing.md 404
 expect_body /theme-properties.json '{}'
 expect_body /theme-catalog.json '"themes"'
@@ -286,7 +286,7 @@ expect_body /images/acme-logo.svg acme-logo
 expect_body /images/icons/customAgent.svg acme-agent
 expect_body /images/locked.svg locked
 expect_body /gcu.md 'theme terms'
-expect_body /contrib/acme/release.md 'acme release'
+expect_body /contrib/acme/gcu.md 'acme terms'
 expect_body /theme-custom.css '#123456'
 expect_body /theme-properties.json '"siteDisplayName":"Acme"'
 expect_body /theme-catalog.json '"id":"acme"'

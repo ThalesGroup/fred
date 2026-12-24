@@ -11,7 +11,6 @@ Generate text to paste into patch-note announcements on Fred platforms. Each loc
 
 - Read the active checkout's `AGENTS.md`. Resolve the release endpoint from the user's request or the repository's current release workflow; do not assume a Swift branch. Accept an optional starting version. Otherwise use the highest versioned `code/v*` tag reachable from that endpoint. Never invent a tag when no matching version exists.
 - Refresh the selected remote ref and tags when possible; disclose a stale or local-only source. Check that the starting tag is an ancestor of the endpoint. Ask only when the intended release range cannot be established.
-- Read the canonical [`apps/frontend/public/release.md`](../../../apps/frontend/public/release.md) for a recap and its issue references. If it already has a draft entry for the release being announced, use that entry as a candidate inventory. An entry for the starting tag describes changes already released and must not be carried into the new note.
 - Review first-parent changes in `<tag>..<end point>` so unmerged work and feature-branch intermediate commits stay out. Use commit and PR details, changed code, and user documentation where needed to establish actual shipped behavior. Commit prefixes and file names alone do not prove that a change belongs in the note.
 - Group related commits into user-visible outcomes. Do not repeat one feature under multiple bullets or claim a feature is available when it is still gated or incomplete.
 

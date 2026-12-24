@@ -15,8 +15,8 @@
 
 // Regression coverage: keyboard (arrow/Home/End) activation of a ButtonGroup
 // item must run through the exact same path as a mouse click, so consumers
-// that only wire an item-level `onClick` (e.g. ReleaseNotesContent's version
-// tabs, UserSettingsPage's theme/language radio groups) actually update
+// that only wire an item-level `onClick` (e.g. UserSettingsPage's
+// theme/language radio groups) actually update
 // state on keyboard navigation, not just the visual selected state.
 
 import { act } from "react";

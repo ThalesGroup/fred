@@ -38,6 +38,9 @@ RUN if [ "$DIAG" = "1" ]; then \
 # ("Ineffective mark-compacts near heap limit"). Raise the ceiling explicitly so the
 # production build is deterministic regardless of the builder machine's RAM.
 ENV NODE_OPTIONS=--max-old-space-size=4096
+ARG FRED_BUILD_BRANCH
+ARG FRED_BUILD_COMMIT
+ARG FRED_BUILD_DATE
 RUN make build
 
 # -----------------------------------------------------------------------------

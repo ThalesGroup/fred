@@ -44,6 +44,33 @@ The Vite server starts on <http://localhost:5173> with hot module reload.
 In standalone mode, frontend backend URLs are overridden at runtime by env vars,
 so `frontend/public/config.json` does not need to be edited manually.
 
+## Build information
+
+`/release-notes` shows the codename card and the frontend build's branch, commit
+and UTC date. Copying includes the full commit. Vite embeds these values once;
+container startup, browser reloads and theme overlays cannot replace them.
+`make build` and `make run` read local Git metadata and record the current UTC
+build/start time. A detached checkout has no known branch. Without Git or supplied
+values, the page explicitly shows **Unknown** (or **Inconnu**).
+
+Docker builds have no Git checkout. Pass the metadata explicitly from the repository root:
+
+```bash
+docker build -f apps/frontend/dockerfiles/Dockerfile-prod \
+  --build-arg NODE_VERSION="$(cat .nvmrc)" \
+  --build-arg FRED_BUILD_BRANCH="$(git branch --show-current)" \
+  --build-arg FRED_BUILD_COMMIT="$(git rev-parse HEAD)" \
+  --build-arg FRED_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  -t fred-frontend:local .
+```
+
+Non-empty `FRED_BUILD_*` inputs override local Git discovery. Missing values
+without a Git fallback, and invalid commit/date inputs, display as unknown; the
+build still succeeds. The commit must be the full SHA, and the date must include
+its timezone (prefer UTC `Z`).
+The page does not load Markdown release histories or brand-specific release notes.
+Operator procedures remain in `deploy/release-notes/`.
+
 ## Run the Production Docker Image
 
 ```bash
@@ -250,8 +277,7 @@ acme-theme-1.0.zip
     |-- theme-translations/fr.json    # global French UI label overrides
     |-- gcu.md  gcu.fr.md  gdpr.md  gdpr.fr.md
     |-- team-admin-charter.md  team-admin-charter.fr.md
-    |-- release.md
-    `-- contrib/<brand>/...           # optional releaseBrand content
+    `-- contrib/<brand>/...           # optional branded legal markdown
 ```
 
 The installer assembles theme folders into the same public URLs as before.

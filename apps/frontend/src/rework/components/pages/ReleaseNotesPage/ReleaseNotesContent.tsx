@@ -12,140 +12,87 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Button from "@shared/atoms/Button/Button.tsx";
-import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
-import type { ButtonGroupItemProps } from "@shared/atoms/ButtonGroup/ButtonGroupItem/ButtonGroupItem.tsx";
 import CodenameModal from "@shared/molecules/CodenameModal/CodenameModal";
-import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
-import { getProperty } from "../../../../common/config";
 import { writeRichClipboard } from "@rework/utils/clipboardUtils";
 import CODENAME from "../../../../releases/weaver.json";
 import styles from "./ReleaseNotesContent.module.css";
 
-interface ReleaseCard {
-  label: string;
-  content: string;
-}
-
-async function fetchMarkdown(url: string): Promise<string | null> {
-  try {
-    const resp = await fetch(url, { cache: "no-cache" });
-    if (!resp.ok) return null;
-    const ct = resp.headers.get("content-type") ?? "";
-    const text = await resp.text();
-    const looksHtml =
-      ct.includes("text/html") || text.toLowerCase().includes("<!doctype") || text.includes("/@vite/client");
-    return looksHtml ? null : text;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Release notes content panel — renders markdown from /release.md (base) and
- * /contrib/{brand}/release.md (brand-specific) when available.
- *
- * Why this component exists:
- * - replaces the old MUI-based ReleaseNotes.tsx with a fully rework-compliant
- *   implementation that uses only design tokens, CSS modules, and rework atoms
- * - meant to be embedded inside ReleaseNotesPage which supplies the page frame
- */
 export default function ReleaseNotesContent() {
   const { t } = useTranslation();
-
-  const [cards, setCards] = useState<ReleaseCard[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [hasError, setHasError] = useState(false);
-  const [selectedIdx, setSelectedIdx] = useState(0);
   const [codenameOpen, setCodenameOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<"copied" | "copyFailed" | null>(null);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { branch, commit, date } = __FRED_BUILD_INFO__;
+  const unknown = t("rework.releaseNotes.unknown");
+  const rows = [
+    { label: t("rework.releaseNotes.branch"), value: branch, display: branch },
+    {
+      label: t("rework.releaseNotes.commit"),
+      value: commit,
+      display: commit && (
+        <a
+          className={styles.commit}
+          href={`https://github.com/ThalesGroup/fred/commit/${commit}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={commit}
+        >
+          {commit.slice(0, 9)}
+        </a>
+      ),
+    },
+    {
+      label: t("rework.releaseNotes.date"),
+      value: date,
+      display: date && <time dateTime={date}>{date.replace("T", " ").replace(/(?:\.\d+)?Z$/, " UTC")}</time>,
+    },
+  ];
 
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const toSlug = (v?: string | null) =>
-          (v ?? "")
-            .trim()
-            .toLowerCase()
-            .replace(/[^a-z0-9_-]+/g, "-")
-            .replace(/^-+|-+$/g, "");
-
-        const releaseBrand = toSlug(getProperty("releaseBrand") as string | undefined) || "fred";
-        const base = (import.meta.env?.BASE_URL as string | undefined)?.replace(/\/$/, "") ?? "";
-
-        const [baseDoc, brandDoc] = await Promise.all([
-          fetchMarkdown(`${base}/release.md`),
-          fetchMarkdown(`${base}/contrib/${releaseBrand}/release.md`),
-        ]);
-
-        const loaded: ReleaseCard[] = [];
-        if (baseDoc) loaded.push({ label: t("rework.releaseNotes.baseRelease"), content: baseDoc });
-        if (brandDoc)
-          loaded.push({ label: t("rework.releaseNotes.brandRelease", { brand: releaseBrand }), content: brandDoc });
-
-        if (loaded.length === 0) {
-          setHasError(true);
-        } else {
-          setCards(loaded);
-        }
-      } catch {
-        setHasError(true);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
-    void load();
-  }, [t]);
-
-  const tabItems: ButtonGroupItemProps[] = useMemo(
-    () => cards.map((card, idx) => ({ label: card.label, onClick: () => setSelectedIdx(idx) })),
-    [cards],
-  );
-
-  const selectedContent = cards[selectedIdx]?.content ?? "";
+  useEffect(() => () => clearTimeout(copiedTimer.current ?? undefined), []);
 
   const handleCopy = async () => {
-    if (!selectedContent) return;
-    const ok = await writeRichClipboard("", selectedContent);
-    if (ok) {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
+    const ok = await writeRichClipboard("", rows.map(({ label, value }) => `${label}: ${value ?? unknown}`).join("\n"));
+    clearTimeout(copiedTimer.current ?? undefined);
+    setCopyStatus(ok ? "copied" : "copyFailed");
+    if (ok) copiedTimer.current = setTimeout(() => setCopyStatus(null), 2000);
   };
 
   return (
-    <div className={styles.root}>
+    <section className={styles.root} aria-labelledby="build-title">
       <div className={styles.toolbar}>
-        {cards.length > 1 && (
-          <ButtonGroup
-            items={tabItems}
-            size="small"
-            color="secondary"
-            variant="tabs"
-            aria-label={t("rework.releaseNotes.versionsAria")}
-          />
-        )}
-        <div className={styles.actions}>
-          <button className={styles.codenameBadge} type="button" onClick={() => setCodenameOpen(true)}>
-            {CODENAME.codename} · {CODENAME.version}
-          </button>
-          {!isLoading && !hasError && (
-            <Button color="on-surface" variant="text" size="small" type="button" onClick={handleCopy}>
-              {copied ? t("rework.releaseNotes.copied") : t("rework.releaseNotes.copy")}
-            </Button>
-          )}
-        </div>
+        <h2 id="build-title" className={styles.title}>
+          {t("rework.releaseNotes.build")}
+        </h2>
+        <Button color="secondary" variant="outlined" size="small" onClick={() => setCodenameOpen(true)}>
+          {CODENAME.codename} · {CODENAME.version}
+        </Button>
       </div>
-
-      <div className={styles.scrollArea}>
-        {!isLoading && !hasError && <MarkdownRenderer text={selectedContent} />}
-        {!isLoading && hasError && <p className={styles.empty}>{t("rework.releaseNotes.empty")}</p>}
+      <dl className={styles.details}>
+        {rows.map(({ label, display }) => (
+          <div key={label} className={styles.row}>
+            <dt>{label}</dt>
+            <dd>{display ?? unknown}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className={styles.actions}>
+        <Button
+          color="on-surface"
+          variant="text"
+          size="small"
+          icon={{ category: "outlined", type: "content_copy" }}
+          onClick={handleCopy}
+        >
+          {t("rework.releaseNotes.copy")}
+        </Button>
+        <span className={styles.status} role="status">
+          {copyStatus && t(`rework.releaseNotes.${copyStatus}`)}
+        </span>
       </div>
-
       <CodenameModal open={codenameOpen} onClose={() => setCodenameOpen(false)} data={CODENAME} />
-    </div>
+    </section>
   );
 }

@@ -21,6 +21,7 @@ import tsconfigPaths from "vite-tsconfig-paths";
 import { visualizer } from "rollup-plugin-visualizer";
 import { loadApplicationProxyConfig } from "./scripts/application-proxy.mjs";
 import { themeOverlayPlugin } from "./scripts/theme-overlay.mjs";
+import { readBuildInfo } from "./scripts/build-info.mjs";
 
 // https://vitejs.dev/config/
 const baseConfig = defineConfig({
@@ -112,6 +113,7 @@ export default defineConfig(({ command, mode }) => {
   );
 
   return mergeConfig(baseConfig, {
+    define: { __FRED_BUILD_INFO__: JSON.stringify(readBuildInfo()) },
     server: { proxy: applications },
     plugins: [
       command === "serve" && mode !== "test"

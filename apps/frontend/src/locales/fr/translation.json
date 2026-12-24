@@ -4782,12 +4782,14 @@
       }
     },
     "releaseNotes": {
-      "baseRelease": "Version de base de la plateforme",
-      "brandRelease": "Version {{brand}}",
+      "build": "Build",
+      "branch": "Branche",
+      "commit": "Commit",
+      "date": "Date de build (UTC)",
+      "unknown": "Inconnu",
+      "copy": "Copier les informations de build",
       "copied": "Copié !",
-      "copy": "Copier",
-      "empty": "Aucune note de version disponible.",
-      "versionsAria": "Versions des notes de version"
+      "copyFailed": "Copie impossible. Sélectionnez les valeurs pour les copier manuellement."
     },
     "resources": {
       "documentsUnavailable": "L'import de documents n'est pas encore disponible dans cet espace.",

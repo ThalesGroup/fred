@@ -4782,12 +4782,14 @@
       }
     },
     "releaseNotes": {
-      "baseRelease": "Base platform release",
-      "brandRelease": "{{brand}} release",
+      "build": "Build",
+      "branch": "Branch",
+      "commit": "Commit",
+      "date": "Build date (UTC)",
+      "unknown": "Unknown",
+      "copy": "Copy build information",
       "copied": "Copied!",
-      "copy": "Copy",
-      "empty": "No release notes available.",
-      "versionsAria": "Release versions"
+      "copyFailed": "Could not copy. Select the values to copy them manually."
     },
     "resources": {
       "documentsUnavailable": "Document import is not available in this workspace yet.",

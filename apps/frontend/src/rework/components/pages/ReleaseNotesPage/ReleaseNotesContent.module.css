@@ -14,64 +14,64 @@
  * limitations under the License.
  */
 
-/* Fills the .releaseNotesContent flex container from ReleaseNotesPage */
 .root {
   display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: var(--spacing-s);
-  padding: var(--spacing-m);
-  min-height: 0;
+  gap: var(--spacing-l);
+  padding: var(--spacing-l);
+  min-width: 0;
 }
 
-/* Top bar: tab switcher (left) + actions (right) */
-.toolbar {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: var(--spacing-s);
-}
-
-/* Codename badge + copy button — always pushed to the right */
+.toolbar,
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: var(--spacing-xs);
-  margin-left: auto;
+  gap: var(--spacing-s);
 }
 
-/* Clickable codename pill — styled like the CodeBlock copy button */
-.codenameBadge {
-  transition:
-    background-color 0.15s,
-    color 0.15s;
-  cursor: pointer;
-  border: 0.5px solid var(--outline-muted);
-  border-radius: var(--radius-xs);
-  background: transparent;
-  padding: 2px var(--spacing-xs);
-  color: var(--on-surface-muted);
-  font: var(--font-label-small);
-  line-height: 1.5;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.toolbar {
+  justify-content: space-between;
 }
 
-.codenameBadge:hover {
-  background: var(--state-on-surface-hover);
-  color: var(--on-surface);
-}
-
-/* Markdown scrollable area */
-.scrollArea {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-/* Shown when no markdown files are found */
-.empty {
+.title {
   margin: 0;
+  font: var(--font-title-medium);
+}
+
+.details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-m);
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--spacing-xs) var(--spacing-l);
+}
+
+.row dt {
+  flex: 1;
   color: var(--on-surface-muted);
+  font: var(--font-label-large);
+}
+
+.row dd {
+  flex: 3;
+  margin: 0;
+  min-width: 0;
   font: var(--font-body-medium);
+  overflow-wrap: anywhere;
+}
+
+.commit {
+  color: var(--primary);
+}
+
+.status {
+  color: var(--on-surface-muted);
+  font: var(--font-body-small);
 }

@@ -60,9 +60,9 @@ from the preview, even when the operator report uses a prerelease.
   package versions, pending uploads, planned capability tags and npm changes.
   Keep the versions of individual capability manifests separate.
 
-Prepend the verified release entry to `apps/frontend/public/release.md`, preserving
-its current shape and using the actual date/version. Write concise user outcomes;
-combine related changes and omit implementation trivia. Never edit dist copies.
+The frontend release page displays immutable build metadata; it has no Markdown
+release feed to update. Supply branch, commit and UTC build date as described in
+[the frontend README](../../../apps/frontend/README.md#build-information).
 Keep operator procedures in source notes under `deploy/release-notes/changes/`,
 including a declaration for release preparation itself. Distinguish mandatory
 upgrade, optional activation and user re-ingestion. Do not request private values.
@@ -89,7 +89,7 @@ Stage explicit release-input paths only, commit on the topic branch, then run
 the release PR against the resolved target, using the PR template and a body file.
 Attach the created PR to the chat when the tool supports it.
 
-Report the proposed version and baseline, full new UI note, ordered operator
+Report the proposed version and baseline, ordered operator
 procedures, changed package/manifest versions, actual checks and limitations.
 Wait for required PR CI and developer review; merge only when authorized. No
 implicit vulnerability or load campaign belongs to preparation.
