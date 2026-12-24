@@ -16,7 +16,16 @@
 
 import type { TFunction } from "i18next";
 import { tabularToolKind } from "./tabularTrace";
-import { entryLabel, isReasoningEntry, skillLoadOf, toolLabelSlug, toolName, type TraceEntry } from "./traceUtils";
+import { unconfirmedOfficeFormat } from "./toolDetailProjection";
+import {
+  humanizeToolName,
+  isReasoningEntry,
+  skillLoadOf,
+  toolLabelSlug,
+  toolName,
+  toolStatusKey,
+  type TraceEntry,
+} from "./traceUtils";
 import { webResearchToolKind } from "./webResearchTrace";
 
 type ActionKind =
@@ -57,6 +66,7 @@ interface ToolAction {
   kind: ActionKind;
   subject?: Subject;
   format?: FileFormat;
+  summary?: string;
 }
 
 type ToolIconKind =
@@ -88,14 +98,15 @@ const specificActions = new Map<string, ToolAction>(
     extract_from_document: { kind: "extract", subject: "information" },
     get_document_chunks_ordered: { kind: "read", subject: "passages" },
     find_similar_passages: { kind: "search", subject: "passages" },
+    select_template: { kind: "other", summary: "selectedTemplate" },
     read_template: { kind: "read", subject: "documents" },
     wiki_list_pages: { kind: "search", subject: "documents" },
     wiki_read_page: { kind: "read", subject: "documents" },
-    wiki_create_page: { kind: "create", subject: "documents" },
-    wiki_edit_page: { kind: "edit", subject: "documents" },
+    wiki_create_page: { kind: "create", subject: "documents", summary: "proposedWikiChanges" },
+    wiki_edit_page: { kind: "edit", subject: "documents", summary: "proposedWikiChanges" },
     wiki_publish_proposal: { kind: "publish", subject: "documents" },
-    wiki_propose_page: { kind: "edit", subject: "documents" },
-    wiki_propose_page_text: { kind: "edit", subject: "documents" },
+    wiki_propose_page: { kind: "edit", subject: "documents", summary: "proposedWikiChanges" },
+    wiki_propose_page_text: { kind: "edit", subject: "documents", summary: "proposedWikiChanges" },
     similarity_search: { kind: "search", subject: "sources" },
     knowledge_similarity_search: { kind: "search", subject: "sources" },
     knowledge_search: { kind: "search", subject: "sources" },
@@ -112,6 +123,11 @@ const specificActions = new Map<string, ToolAction>(
     delete_resource: { kind: "delete", subject: "resources" },
     create_tag: { kind: "create", subject: "resources" },
     update_tag: { kind: "edit", subject: "resources" },
+    share_tag: { kind: "edit", summary: "sharedLibrary" },
+    unshare_tag: { kind: "edit", summary: "unsharedLibrary" },
+    task: { kind: "execute", summary: "delegatedWork" },
+    stat_file_or_directory: { kind: "other", summary: "checkedFile" },
+    test_post_success: { kind: "other", summary: "checkedService" },
     delete_tag: { kind: "delete", subject: "resources" },
     delete: { kind: "delete", subject: "files" },
     "tavily-search": { kind: "search", subject: "web" },
@@ -132,8 +148,7 @@ const fileFormats: Partial<Record<string, FileFormat>> = {
   pdf: "PDF",
 };
 
-function toolAction(name: string): ToolAction {
-  const normalized = toolLabelSlug(name);
+function toolAction(name: string, normalized = toolLabelSlug(name)): ToolAction {
   const webKind = webResearchToolKind(name) ?? webResearchToolKind(normalized);
   if (webKind) return { kind: webKind === "fetchUrl" ? "read" : "search", subject: "web" };
   const tabularKind = tabularToolKind(name);
@@ -200,23 +215,30 @@ const contentSubjects = new Set<Subject>([...fileOutputSubjects, "resources"]);
 const contentKinds: ActionKind[] = ["create", "write", "edit", "delete", "upload", "publish"];
 const retrievalKinds: ActionKind[] = ["search", "read", "extract", "image"];
 
-/** Summarize the visible activity using the same action classification as its icons. */
+/** Summarize completed actions without claiming that a failed attempt produced a file. */
 export function activitySummaryLabel(entries: readonly TraceEntry[], t: TFunction, locale: string): string {
   const groups = new Map<string, ActionGroup>();
   const otherLabels = new Map<string, ActionKind>();
+  let hasUnsuccessfulCall = false;
   for (const entry of entries) {
-    const action =
-      entry.kind === "combo"
-        ? toolAction(toolName(entry.call))
-        : skillLoadOf(entry.message)
-          ? toolAction("load_skill")
-          : undefined;
-    if (!action) continue;
-    if (!action.subject) {
-      otherLabels.set(
-        entryLabel(entry, (key) => t(key)),
-        action.kind,
-      );
+    if (entry.kind === "combo" && toolStatusKey(entry, false) !== "success") {
+      hasUnsuccessfulCall = true;
+      continue;
+    }
+    if (entry.kind === "solo" && !skillLoadOf(entry.message)) continue;
+    const name = entry.kind === "combo" ? toolName(entry.call) : "load_skill";
+    const slug = toolLabelSlug(name);
+    const format = entry.kind === "combo" && entry.result && unconfirmedOfficeFormat(slug, entry.result);
+    if (format) {
+      otherLabels.set(t(`${LABEL_PREFIX}.workedOnFormat`, { format }), "other");
+      continue;
+    }
+    const action = toolAction(name, slug);
+    if (action.summary || !action.subject) {
+      const label = action.summary
+        ? t(`${LABEL_PREFIX}.${action.summary}`)
+        : t(`${LABEL_PREFIX}.usedTool`, { tool: humanizeToolName(name, "name") });
+      otherLabels.set(label, action.kind);
       continue;
     }
     const key = action.format ? `formats:${action.kind}` : `subject:${action.subject}`;
@@ -235,6 +257,7 @@ export function activitySummaryLabel(entries: readonly TraceEntry[], t: TFunctio
     if (otherLabels.size > 1) return t(`${LABEL_PREFIX}.tools`);
     if (entries.some((entry) => entry.kind === "solo" && entry.message.channel === "error"))
       return t("rework.chatTrace.turnErrorLabel");
+    if (hasUnsuccessfulCall) return t(`${LABEL_PREFIX}.toolCalls`);
     if (entries.some(isReasoningEntry)) return t(`${LABEL_PREFIX}.reasoning`);
     return t("rework.chatTrace.details");
   }
@@ -257,7 +280,7 @@ export function activitySummaryLabel(entries: readonly TraceEntry[], t: TFunctio
   if (content.length > 0) {
     const creation = content.find((group) => group.kinds.has("create"));
     if (content.length > 1 || content[0].formats.size > 2) {
-      return t(creation ? `${LABEL_PREFIX}.creatingDeliverables` : `${LABEL_PREFIX}.editingContent`);
+      return t(creation ? `${LABEL_PREFIX}.createdDeliverables` : `${LABEL_PREFIX}.editedContent`);
     }
     if (creation) return formatGroup(creation, ["create"]);
     const group = content[0];
@@ -274,7 +297,7 @@ export function activitySummaryLabel(entries: readonly TraceEntry[], t: TFunctio
   }
   if (retrieval.length > 1) {
     const kinds = retrievalKinds.filter((kind) => retrieval.some((group) => group.kinds.has(kind))).slice(0, 2);
-    if (kinds.length > 1) return capitalize(actionText(kinds));
+    if (kinds.length > 1) return capitalize(t(`${LABEL_PREFIX}.actionsOnly`, { actions: actionText(kinds) }));
     const subject = kinds[0] === "extract" ? "information" : kinds[0] === "image" ? "images" : "sources";
     return capitalize(
       t(`${LABEL_PREFIX}.phrase`, { actions: actionText(kinds), subject: t(`${LABEL_PREFIX}.subjects.${subject}`) }),

@@ -393,54 +393,92 @@ describe("categorized tool labels", () => {
 
   const translate = (key: string): string => instances.fr.t(key);
 
-  it.each([
-    [["web_search", "fetch_url", "web_search"], "Recherche et lecture sur le web"],
-    [["read_document", "read_document"], "Lecture de documents"],
-    [["read_file", "edit_file", "read_file_page"], "Lecture et édition de fichiers"],
-    [["read_file", "delete_file"], "Lecture et suppression de fichiers"],
-    [["read_file", "upload_file"], "Lecture et envoi de fichiers"],
-    [["wiki_read_page", "wiki_edit_page"], "Lecture et édition de documents"],
-    [["wiki_list_pages", "wiki_create_page"], "Création de documents"],
-    [["list_document_tree", "write_report"], "Écriture de documents"],
-    [["write_document"], "Écriture de documents"],
-    [["edit_document"], "Édition de fichiers Word"],
-    [["create_spreadsheet", "build_presentation", "fill_ppt_template"], "Création de fichiers Excel et PowerPoint"],
-    [["create_spreadsheet", "build_presentation", "fill_ppt_template", "write_document"], "Création de livrables"],
-    [["load_skill", "read_file", "list_document_tree", "fetch_url"], "Recherche et lecture"],
-    [["fetch_url", "fetch_url"], "Lecture sur le web"],
-    [
-      ["create_technical_diagram", "edit_technical_diagram", "postgres_run_query", "build_presentation"],
-      "Création de livrables",
-    ],
-    [["read_image", "mcp__knowledge_flow__get_visual_evidence_artifact_2"], "Examen d'images"],
-    [["extract_from_document", "extract_from_document"], "Extraction d'informations"],
-  ] as const)("summarizes tool actions %j in French", (names, expected) => {
+  const outputs = new Map([
+    ["build_presentation", "Delivered: 'Budget.pptx', 3 slides."],
+    ["fill_ppt_template", "The presentation 'Budget.pptx' has been filled."],
+    ["edit_document", "Applied 1 operation(s) as edit #1."],
+    ["read_template", "Part 1 (current state):\n[P1] Budget"],
+    ["select_template_2", 'Template "Budget" selected for this session.'],
+  ]);
+  const summary = (names: readonly string[], language: "en" | "fr") => {
     const entries = groupTraceEntries(
       names.flatMap((name, index) => [
         toolCallMsg(String(index), name),
-        toolResultMsg(String(index), "result", index > 0),
+        toolResultMsg(String(index), outputs.get(name) ?? "result"),
       ]),
     );
-    expect(activitySummaryLabel(entries, instances.fr.t, "fr")).toBe(expected);
+    return activitySummaryLabel(entries, instances[language].t, language);
+  };
+
+  it.each([
+    [["web_search", "fetch_url", "web_search"], "A recherché et lu sur le web"],
+    [["read_document", "read_document"], "A lu des documents"],
+    [["read_template", "read_document"], "A lu des documents"],
+    [["read_file", "edit_file", "read_file_page"], "A lu et modifié des fichiers"],
+    [["read_file", "delete_file"], "A lu et supprimé des fichiers"],
+    [["read_file", "upload_file"], "A lu et envoyé des fichiers"],
+    [["wiki_read_page", "wiki_edit_page"], "A proposé des modifications du wiki"],
+    [["wiki_list_pages", "wiki_create_page"], "A proposé des modifications du wiki"],
+    [["wiki_create_page", "wiki_publish_proposal"], "A publié des documents"],
+    [["mcp__knowledge_flow__share_tag_2"], "A partagé une bibliothèque"],
+    [["task_2"], "A délégué une tâche à un assistant"],
+    [["list_document_tree", "write_report"], "A écrit des documents"],
+    [["write_document"], "A écrit des documents"],
+    [["edit_document"], "A modifié des fichiers Word"],
+    [["create_spreadsheet", "build_presentation", "fill_ppt_template"], "A créé des fichiers Excel et PowerPoint"],
+    [["create_spreadsheet", "build_presentation", "fill_ppt_template", "write_document"], "A créé des livrables"],
+    [["load_skill", "read_file", "list_document_tree", "fetch_url"], "A recherché et lu"],
+    [["fetch_url", "fetch_url"], "A lu sur le web"],
+    [
+      ["create_technical_diagram", "edit_technical_diagram", "postgres_run_query", "build_presentation"],
+      "A créé des livrables",
+    ],
+    [["read_image", "mcp__knowledge_flow__get_visual_evidence_artifact_2"], "A examiné des images"],
+    [["extract_from_document", "extract_from_document"], "A extrait des informations"],
+  ] as const)("summarizes tool actions %j in French", (names, expected) => {
+    expect(summary(names, "fr")).toBe(expected);
   });
 
-  it("uses localized file formats and falls back to the existing label of an unfamiliar tool", () => {
-    const entries = groupTraceEntries([
+  it.each([
+    [["read_file", "write_file"], "Read and wrote files"],
+    [["web_search", "read_document"], "Searched and read"],
+    [["create_spreadsheet", "build_presentation"], "Created Excel and PowerPoint files"],
+    [["build_presentation", "edit_document"], "Created deliverables"],
+    [["select_template_2"], "Selected a Word template"],
+    [["mcp__github__custom_operation"], "Used Custom Operation (GitHub)"],
+    [["read_file", "mcp__github__create_issue"], "Used Create Issue (GitHub)"],
+  ] as const)("uses past tense for completed activity %j in English", (names, expected) => {
+    expect(summary(names, "en")).toBe(expected);
+  });
+
+  it("only credits files from successful calls, including a successful retry", () => {
+    const attempts = [
       toolCallMsg("sheet", "create_spreadsheet"),
+      toolResultMsg("sheet", "failed", false),
       toolCallMsg("deck", "build_presentation"),
-    ]);
-    expect(activitySummaryLabel(entries, instances.en.t, "en")).toBe("Creating Excel and PowerPoint files");
-    const unknown = groupTraceEntries([toolCallMsg("external", "mcp__github__custom_operation")]);
-    expect(activitySummaryLabel(unknown, instances.en.t, "en")).toBe(
-      entryLabel(unknown[0], (key) => instances.en.t(key)),
-    );
-    const mutation = groupTraceEntries([
-      toolCallMsg("read", "read_file"),
-      toolCallMsg("issue", "mcp__github__create_issue"),
-    ]);
-    expect(activitySummaryLabel(mutation, instances.en.t, "en")).toBe(
-      entryLabel(mutation[1], (key) => instances.en.t(key)),
-    );
+      { ...toolResultMsg("deck", "cancelled", false), metadata: { extras: { cancelled_by_user: true } } },
+      toolCallMsg("unfinished", "edit_document"),
+    ];
+    expect(activitySummaryLabel(groupTraceEntries(attempts), instances.en.t, "en")).toBe("Tool calls");
+    const retried = [
+      ...attempts,
+      toolCallMsg("retry", "build_presentation"),
+      toolResultMsg("retry", "Delivered: 'Budget.pptx', 3 slides."),
+    ];
+    expect(activitySummaryLabel(groupTraceEntries(retried), instances.en.t, "en")).toBe("Created PowerPoint files");
+  });
+
+  it.each([
+    ["build_presentation", "Plan proposed: nothing was built yet.", "PowerPoint"],
+    ["build_presentation", "No deck was built: nothing changed.", "PowerPoint"],
+    ["select_template", '"Draft" is not one of the templates; nothing was selected.', "Word"],
+    ["read_template", "No template is selected for this session yet.", "Word"],
+    ["edit_document", "Nothing was applied. Fix these problems.", "Word"],
+  ])("keeps a successful %s call without an output out of the list of created files", (name, content, format) => {
+    const messages = [toolCallMsg("plan", name), toolResultMsg("plan", content)];
+    expect(activitySummaryLabel(groupTraceEntries(messages), instances.en.t, "en")).toBe(`Worked on ${format} content`);
+    messages.push(toolCallMsg("sheet", "create_spreadsheet"), toolResultMsg("sheet", "done"));
+    expect(activitySummaryLabel(groupTraceEntries(messages), instances.en.t, "en")).toBe("Created Excel files");
   });
 
   it("keeps completed reasoning and execution failures meaningful without calls", () => {

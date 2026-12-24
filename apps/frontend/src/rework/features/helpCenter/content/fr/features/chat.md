@@ -92,16 +92,18 @@ Sélectionnez-la pour déplier le détail de cette activité.
 Si le texte s'interrompt pendant plus d'une seconde et demie sans outil actif,
 **Réflexion en cours...** apparaît sous le dernier paragraphe. Quand le modèle
 prépare un livrable, un crayon accompagne le format annoncé (PowerPoint,
-Excel, Word, HTML ou diagramme). Si vous dépliez l'activité, la préparation
-apparaît aussi en bas de la liste. Cette ligne ne s'ouvre pas. Dès que
-l'outil démarre, son appel la remplace et vous pouvez en consulter le détail.
+Excel, Word, HTML ou diagramme). Après un message d'avancement, le crayon
+apparaît uniquement sous ce message. Si aucun message ne sépare les appels,
+la préparation apparaît aussi en bas de l'activité dépliée. Dès que l'outil
+démarre, sélectionnez son appel pour en consulter le détail.
 Certains modèles annoncent l'outil seulement quand son contenu est prêt.
 
 Pendant une tâche longue, l'agent peut expliquer brièvement ce qu'il a compris,
 ses décisions et la prise en compte d'une précision, tout en poursuivant le
 travail. Les outils déjà lancés restent au-dessus du message d'avancement,
-même si leurs résultats arrivent plus tard. Une fois les appels terminés, un libellé court présente ses actions principales, par
-exemple **Recherche et lecture** ou **Création de livrables**. Le prochain outil démarre
+même si leurs résultats arrivent plus tard. Une fois les appels terminés,
+le titre résume les actions réalisées, par exemple **A lu et écrit des fichiers**
+ou **A créé des livrables**. Le prochain outil démarre
 une nouvelle ligne d'activité, même s'il s'agit du même outil. Lorsque la
 réponse finale est prête, chaque message suivi d'un travail a son propre
 volet **Étapes de travail**. Vous pouvez retrouver les activités et messages
