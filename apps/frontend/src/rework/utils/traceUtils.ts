@@ -332,16 +332,8 @@ export function toolSlug(rawName: string): string {
   return slug.replace(/_\d+$/, "");
 }
 
-/**
- * Converts a raw tool name into a human-friendly label.
- *
- * Examples:
- *   mcp__tavily__web_search   → "Searching the web"
- *   mcp__github__search_issues → "Searching GitHub issues"
- *   mcp__jira__create_ticket   → "Creating Jira ticket"
- *   my_custom_tool_3           → "My Custom Tool"
- */
-export function humanizeToolName(rawName: string): string {
+/** Use "name" for a neutral tool name when the caller supplies the verb. */
+export function humanizeToolName(rawName: string, form: "action" | "name" = "action"): string {
   if (!rawName) return "Tool";
 
   let provider = "";
@@ -354,7 +346,7 @@ export function humanizeToolName(rawName: string): string {
   const slug = toolSlug(rawName);
 
   // Explicit overrides for well-known compound slugs
-  if (SLUG_OVERRIDES[slug]) return SLUG_OVERRIDES[slug];
+  if (form === "action" && SLUG_OVERRIDES[slug]) return SLUG_OVERRIDES[slug];
 
   const providerLabel = PROVIDER_DISPLAY[provider] ?? "";
   const words = slug.split("_").filter(Boolean);
@@ -364,7 +356,7 @@ export function humanizeToolName(rawName: string): string {
   // Verb at start: search_issues → "Searching [Provider] issues"
   const firstWord = words[0].toLowerCase();
   const startGerund = GERUNDS[firstWord];
-  if (startGerund) {
+  if (form === "action" && startGerund) {
     const obj = words.slice(1).join(" ").toLowerCase();
     if (providerLabel && obj) return `${startGerund} ${providerLabel} ${obj}`;
     if (providerLabel) return `${startGerund} ${providerLabel}`;
@@ -375,7 +367,7 @@ export function humanizeToolName(rawName: string): string {
   // Verb at end: code_search → "Searching code" (fallback after SLUG_OVERRIDES)
   const lastWord = words[words.length - 1].toLowerCase();
   const endGerund = GERUNDS[lastWord];
-  if (endGerund && words.length > 1) {
+  if (form === "action" && endGerund && words.length > 1) {
     const obj = words.slice(0, -1).join(" ").toLowerCase();
     if (providerLabel && obj) return `${endGerund} ${providerLabel} ${obj}`;
     if (providerLabel) return `${endGerund} ${providerLabel}`;

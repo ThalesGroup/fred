@@ -57,10 +57,8 @@ function call(callId: string, name = "lookup_record") {
   return message("tool_call", [{ type: "tool_call", call_id: callId, name, args: { query: callId } }]);
 }
 
-function result(callId: string, ok: boolean, latencyMs?: number) {
-  return message("tool_result", [
-    { type: "tool_result", call_id: callId, ok, content: "result", latency_ms: latencyMs },
-  ]);
+function result(callId: string, ok: boolean, latencyMs?: number, content = "result") {
+  return message("tool_result", [{ type: "tool_result", call_id: callId, ok, content, latency_ms: latencyMs }]);
 }
 
 function reasoning(id: string, text: string): ChatMessage {
@@ -213,7 +211,7 @@ describe("chat activity trace", () => {
     show([thought, tool, result("read", true)], { ...active, done: true });
     expect(details().className).toBe(liveClasses);
     expect(letters()).toHaveLength(0);
-    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Reading documents");
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Read documents");
   });
 
   it("keeps counts and timing out of the chat trace, including expanded calls", () => {
@@ -223,10 +221,10 @@ describe("chat activity trace", () => {
       call("retry", "create_spreadsheet"),
       result("retry", true, 200),
       call("ppt", "build_presentation"),
-      result("ppt", true, 200),
+      result("ppt", true, 200, "Delivered: 'Budget.pptx', 3 slides."),
     ];
     show(messages, { done: true, alwaysExpanded: false });
-    const title = "Creating Excel and PowerPoint files";
+    const title = "Created Excel and PowerPoint files";
     expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(title);
     expect(header().querySelector(completedTitle)?.textContent).toBe(title);
     expect(header().querySelector(animatedIcon)).toBeNull();
@@ -604,7 +602,7 @@ describe("chat activity trace", () => {
     expect(header().querySelector(glyphs)).toBeNull();
   });
 
-  it("keeps the activity wave between calls and stops it when prose follows the last result", () => {
+  it("keeps the wave between calls and summarizes settled tools as soon as prose follows", () => {
     const active = { alwaysExpanded: false };
     const first = call("first", "read_document");
     const parallel = call("parallel", "read_document");
@@ -619,7 +617,7 @@ describe("chat activity trace", () => {
     expect(header().textContent).toContain("Reading a document");
     show(completed, { ...active, replyTextVisible: true });
     expect(header().querySelector(glyphs)).toBeNull();
-    expect(header().textContent).toContain("Reading a document");
+    expect(header().querySelector(completedTitle)?.textContent).toBe("Read documents");
 
     const retry = call("retry", "read_document");
     show([...completed, retry], active);
@@ -637,7 +635,8 @@ describe("chat activity trace", () => {
       replyTextVisible: true,
     });
     expect(header().querySelector(glyphs)).toBeNull();
-    expect(header().textContent).toContain("Summarizing a document");
+    expect(header().textContent).toBe("Read documents");
+    expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Read documents");
   });
 
   it("keeps each running call and late parallel result independent", () => {

@@ -750,20 +750,20 @@ the same animation phase. The header shows one label, even when calls overlap.
 Each active row in the expanded list keeps its own wave. An open activity keeps its wave between tool calls
 until visible reply prose arrives. Parallel calls and late results keep their
 activity animated until every call has settled, even across a progress-message
-boundary. The header becomes static while the assistant writes the reply after
-the last result. Individual completed tool rows become static immediately. Reduced motion
-displays the full label immediately.
+boundary. As soon as prose follows the last result, the header shows the same
+static, past-tense summary as in history. Individual completed tool rows
+become static immediately. Reduced motion displays the full label immediately.
 
 With no outstanding call, a 1.5 second pause in provisional prose shows
 Thinking below the paragraph. Standalone Thinking starts at the message
 margin with no space reserved for a chevron. A live `preparing_content` status switches
 that line to a pencil and a format label such as Preparing PowerPoint content.
 When there are no calls to expand, the pencil starts at the message margin.
-When the activity is expanded, the same pencil and label appear after its
-last call. This row has no click target or focus stop. The header announces
-the status once. The real call replaces the row when execution starts.
-An absent or unknown format falls back to Preparing content. Without a paragraph
-the status uses the current activity header. Work steps, activity headers
+With visible prose, only the line below it shows preparation. Without a
+paragraph, the current activity header announces preparation and the open
+list repeats it after the last call. This row has no click target or focus
+stop. The real call replaces it when execution starts. An absent or unknown
+format falls back to Preparing content. Work steps, activity headers
 and expanded tool names use the large label token. Both waiting states use
 the existing wave. Neither adds a
 tool, a history entry or a duration. Text, an actual call, a confirmation
@@ -786,8 +786,9 @@ The preview alone opens reasoning during an exchange, even when a progress
 message or a clarification has closed an earlier activity. Once the exchange
 ends, **View reasoning** appears above the calls in expanded activities with
 recorded reasoning. Each call's icon and label align with the active tool's
-icon and label. The completed title uses the existing call names
-and action classification, with compact combinations for retrieval and file creation.
+icon and label. The completed title summarizes successful calls, with compact
+combinations for retrieval and file creation. Failed or cancelled attempts
+remain visible in the list.
 
 The document reading row shows the file name next to the localized action. The
 detail drawer shows it under Request. Both can use the conversation's attachment

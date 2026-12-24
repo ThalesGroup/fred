@@ -138,12 +138,12 @@ export function ThoughtTrace({
     [messages, pendingToolCallIds, activityMode, activeTurn],
   );
   const hasRunningCalls = Boolean(toolRuns?.runningCallStarts.size);
-  const running = replaySummary?.running ?? (!done || hasRunningCalls);
+  // Once prose follows settled calls, ReplyWaitStatus owns the next phase below the paragraph.
+  const running = replaySummary?.running ?? (hasRunningCalls || (!done && !replyTextVisible));
   const showLiveActivity = activityMode && activeTurn && running && !awaitingConfirmation;
   const preparing = showLiveActivity && !hasRunningCalls && !pendingToolCallIds?.length ? preparingContent : undefined;
-  const liveRun = showLiveActivity && (!preparing || replyTextVisible) ? toolRuns?.header : undefined;
-  const animateActivity =
-    showLiveActivity && !pendingToolCallIds?.length && (hasRunningCalls || (!done && !replyTextVisible));
+  const liveRun = showLiveActivity && !preparing ? toolRuns?.header : undefined;
+  const animateActivity = showLiveActivity && !pendingToolCallIds?.length;
   const locale = i18n?.resolvedLanguage ?? i18n?.language ?? "en";
   const preparationLabel = useMemo(() => {
     if (!preparing) return;
@@ -152,11 +152,9 @@ export function ThoughtTrace({
       ? t("rework.chatTrace.preparingFormat", { format: preparing.format })
       : t("rework.chatTrace.preparingContent");
   }, [preparing, t]);
-  // When prose follows the tools, ReplyWaitStatus already announces the phase below it.
-  const headerPreparation = !replyTextVisible && preparationLabel;
   const label = useMemo(() => {
     if (awaitingConfirmation) return t("rework.chatTrace.toolStatus.awaitingConfirmation");
-    if (headerPreparation) return headerPreparation;
+    if (preparationLabel) return preparationLabel;
     if (liveRun) return entryLabel({ kind: "combo", call: liveRun.call }, (key) => t(key));
     if (running && !replyTextVisible) return t("rework.chatTrace.thinking");
     if (replaySummary) return formatReplayMetrics(replaySummary, t) || t("rework.chatTrace.details");
@@ -164,7 +162,7 @@ export function ThoughtTrace({
   }, [
     awaitingConfirmation,
     replaySummary,
-    headerPreparation,
+    preparationLabel,
     liveRun,
     running,
     replyTextVisible,
@@ -269,7 +267,7 @@ export function ThoughtTrace({
     );
   };
   const summaryText =
-    liveRun || headerPreparation ? (
+    liveRun || preparationLabel ? (
       renderLiveTool(label, 0, liveRun)
     ) : animateActivity ? (
       <ToolActivityLabel key={label} label={label} className={styles.summary} depth={0} />

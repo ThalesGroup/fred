@@ -194,13 +194,14 @@ shows its current status:
 | Content generation announced in the stream | Pencil and format, e.g. Preparing Excel content, until the real tool starts |
 | Tool running | Most recently started tool that is still running |
 | Between calls in an open activity | Latest tool name, animated |
-| Calls settled, reply streaming | Latest tool name, static |
+| Calls settled, progress or reply text visible | Static summary of completed actions |
 | Approval pause | Awaiting confirmation |
 | Finished | Compact action title |
 
-An expanded activity repeats the preparation label and pencil after its
-calls. This temporary, non-interactive row shares the header's wave timing.
-It disappears when the status clears and never becomes a trace entry.
+After a paragraph, only the status below it shows the preparation pencil
+and label. Without intervening prose, the current activity repeats its
+preparation header at the end of its expanded list with the same wave timing.
+This temporary, non-interactive row never becomes a trace entry.
 
 ### 1.2 Entry Model
 
@@ -255,8 +256,8 @@ calls in an open activity before visible assistant prose arrives. When parallel
 calls finish out of order, the header falls back to the latest outstanding
 sequence and each running row keeps its animation. A
 section closed by a progress message retains its animation until its pending
-calls settle. After the last result, the tool label becomes static when the
-assistant starts writing its response. The individual call rows become static
+calls settle. After the last result, the header switches to the completed
+summary as soon as the assistant starts writing. The individual call rows become static
 on their own result. A new call resumes the wave. Approval pauses use static labels. Reduced motion
 presents each label immediately. Assistive technology receives the full
 activity label as a single update even when the visible text is truncated.
@@ -274,11 +275,14 @@ including before a clarification, the preview disappears on completion.
 The panel interleaves reasoning blocks with compact call rows in message
 order. The activity's completed title is computed from its recorded calls in
 `toolActivitySummary.ts`. The same action classification powers its icons.
-Repeated actions are combined into a concise label, favouring file creation
+Past-tense summaries combine successful actions, favouring file creation
 or editing over incidental preparatory steps. Mixed retrieval activities can
-show "Searching and reading", and multiple output types can show "Creating
-deliverables". Known file formats can be named when the list is short. No
-additional model invocation is needed.
+show "Searched and read", and multiple output types can show "Created
+deliverables". A PowerPoint plan or a refused Word operation can return
+a successful tool status. Use "Worked on PowerPoint content" or its Word
+equivalent when the result does not confirm the action. Failed attempts
+keep their outcomes in the list. With no successful calls, the summary
+falls back to "Tool calls" or the recorded execution error.
 
 ### 1.5 Expanded activity
 

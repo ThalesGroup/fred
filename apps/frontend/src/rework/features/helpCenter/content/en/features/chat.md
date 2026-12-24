@@ -87,17 +87,17 @@ the activity's execution trace.
 If the text pauses for 1.5 seconds with no tool running, **Thinking...**
 appears below the last paragraph. A pencil and a short label show which
 deliverable the model is preparing (PowerPoint, Excel, Word, HTML or a diagram).
-If you expand the activity, preparation also appears at the bottom of the
-list. This row has no details to open. When the tool starts, its call replaces
-the row and you can select it to see the details. Some models announce the
-tool only once its content is ready.
+After a progress message, the pencil appears only below that message. Without
+a message between calls, you can also see preparation at the bottom of the
+expanded activity. When the tool starts, select its call to see the details.
+Some models announce the tool only once its content is ready.
 
 During longer tasks, the agent can briefly explain its findings, decisions and
 how it takes a clarification into account while continuing to work. Tools
 already started stay above the progress message, even if their results arrive
-later. Once those calls finish, a short
-title describes the main actions, such as **Searching and reading** or
-**Creating deliverables**. The next tool starts a new activity line, even when
+later. Once those calls finish, the title summarizes what the tools did,
+for example **Read and wrote files** or **Created deliverables**.
+The next tool starts a new activity line, even when
 it uses the same tool. Once the final reply is ready, each message followed
 by work has its own **Work steps** section. Open the corresponding section
 to revisit activity and progress messages before or after a clarification.

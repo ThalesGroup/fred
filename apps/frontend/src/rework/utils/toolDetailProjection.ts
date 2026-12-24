@@ -380,6 +380,33 @@ function historicalArtifact(name: string, content: string): Record<string, unkno
   }
 }
 
+function officeResultText(result: ChatMessage): string {
+  const raw = toolResultContent(result);
+  return raw.startsWith("{") && raw.length <= TOOL_PREVIEW_LIMIT ? decodeToolResult(raw).content : raw;
+}
+
+// A successful call can still be a plan or a refused operation. Keep its summary neutral.
+export function unconfirmedOfficeFormat(name: string, result: ChatMessage): "PowerPoint" | "Word" | undefined {
+  switch (name) {
+    case "build_presentation":
+    case "fill_ppt_template":
+      return recordedPart(result, "ppt_preview") || historicalArtifact(name, officeResultText(result))
+        ? undefined
+        : "PowerPoint";
+    case "select_template":
+      return /^Template ".+" selected for this session\./.test(officeResultText(result).slice(0, 1000))
+        ? undefined
+        : "Word";
+    case "read_template":
+      return /^Part \S+ \(current state\):/.test(officeResultText(result).slice(0, 100)) ? undefined : "Word";
+    case "edit_document":
+    case "remove_unused_template_parts":
+      return officeResultText(result).startsWith("Applied ") ? undefined : "Word";
+    case "undo_last_edit":
+      return officeResultText(result).startsWith("Undone:") ? undefined : "Word";
+  }
+}
+
 function storedPresentation(result: ChatMessage, artifact: Record<string, unknown>, messages: ChatMessage[]) {
   if (artifact.pdf_preview !== true) return undefined;
   const previews = [];
