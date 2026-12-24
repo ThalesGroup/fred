@@ -130,7 +130,13 @@ These focused checks do not establish end-to-end production SSO or migration val
 the changed browser journey still needs functional validation on the deployed images.
 
 After initialization, platform administrators manage platform roles while preserving
-at least one administrator.
+at least one administrator. The frontend's [platform guard](../../apps/frontend/src/rework/core/guards/Protected.tsx)
+uses `/me` for the platform roles and interface pages; loading and failed authority
+reads do not open them. Organization ownership and trace access retain their separate
+checks. The [role editor](../../apps/frontend/src/rework/components/pages/admin/PlatformRolesPage/PlatformRolesPage.tsx)
+uses the generated grant routes and candidate search, displays stored subject IDs,
+and refreshes the grants and caller's authority after a successful change. Bootstrap
+does not confer a special role-management privilege after initialization.
 
 ## Roles, permissions and ReBAC
 

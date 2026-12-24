@@ -26,7 +26,6 @@ import { WorkingOrganizationProvider, useWorkingOrganization } from "@core/hooks
 
 vi.mock("@shared/molecules/SpaceSwitcher/SpaceSwitcher", () => ({ default: () => <div data-space-switcher /> }));
 vi.mock("@core/hooks/useManagerPlatformAdmin", () => ({ useManagerPlatformAdmin: () => ({ isAdmin: false }) }));
-vi.mock("@hooks/useUserCapabilities.ts", () => ({ useUserCapabilities: () => ({}) }));
 vi.mock("../../../../common/config", () => ({ getConfig: () => ({ platform_access_enabled: false }) }));
 vi.mock("../../../features/tasks/taskSlice", () => ({ selectActiveCount: () => 0 }));
 

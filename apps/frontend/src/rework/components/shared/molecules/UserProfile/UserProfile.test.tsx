@@ -27,7 +27,6 @@ const identity = vi.hoisted(() => ({
   support: undefined as string | undefined,
   avatar: undefined as string | undefined,
   avatarQuery: vi.fn(),
-  patchHistory: vi.fn(),
 }));
 vi.mock("../../../../../security/KeycloakService.ts", () => ({
   KeyCloakService: {
@@ -47,13 +46,6 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
     return { currentData: skip ? undefined : identity.avatar };
   },
 }));
-vi.mock("../../../../features/announcements/usePatchNoteHistory", () => ({
-  usePatchNoteHistory: (skip: boolean) => {
-    identity.patchHistory(skip);
-    return { notes: [] };
-  },
-}));
-vi.mock("@shared/molecules/PatchNoteDialog/PatchNoteDialog", () => ({ PatchNoteDialog: () => null }));
 vi.mock("react-router-dom", () => ({ useNavigate: () => identity.navigate, useHref: (to: string) => to }));
 vi.mock("./AdminConsoleMenuItem", () => ({
   AdminConsoleMenuItem: () => <button role="menuitem">rework.mainNav.adminConsole</button>,
@@ -180,13 +172,12 @@ it("exposes configured external support only after admission", () => {
   expect(container!.querySelector('[role="menu"]')).toBeNull();
 });
 
-it("retains the shared profile but drops business enrichment when entering the platform area", () => {
+it("retains the shared profile in the platform-only area", () => {
   identity.avatar = "/control-plane/v1/avatar";
   mount(true);
   expect(container!.querySelector("img")?.getAttribute("src")).toBe(identity.avatar);
-  act(() => root!.render(<UserProfile admitted platformArea />));
+  act(() => root!.render(<UserProfile admitted platformOnly />));
   expect(identity.avatarQuery).toHaveBeenLastCalledWith(false);
-  expect(identity.patchHistory).toHaveBeenLastCalledWith(true);
   expect(container!.querySelector("img")?.getAttribute("src")).toBe(identity.avatar);
   const profile = container!.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
   expect(profile.textContent).toContain("rework.profileMenu.profile");

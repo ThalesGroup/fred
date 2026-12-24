@@ -50,26 +50,7 @@
   font: var(--font-body-medium);
 }
 
-.userCell {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-s);
-  min-width: 0;
-}
-
-.username {
-  color: var(--on-surface-retreat);
-  font: var(--font-body-small);
-}
-
-.rootCrown {
-  display: inline-flex;
-  align-items: center;
-  color: var(--primary);
-  font-size: 1.125rem;
-}
-
-/* Wraps: a holder can carry up to five roles, and full-label chips overflow
+/* Wraps: a holder can carry up to four roles, and full-label chips overflow
    the column well before that. */
 .rolesCell {
   display: flex;
@@ -104,8 +85,7 @@
   gap: var(--spacing-s);
 }
 
-.roleDescription,
-.rootOnlyHint {
+.roleDescription {
   margin: 0;
   color: var(--on-surface-retreat);
   font: var(--font-body-small);

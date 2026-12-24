@@ -52,11 +52,6 @@ vi.mock("@shared/layouts/MainLayout/MainLayout", () => ({ default: ({ children }
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 import ManagerArea from "./ManagerArea";
 import AdminNavbar from "@shared/layouts/Sidebar/AdminNavbar/AdminNavbar";
-vi.mock("@hooks/useUserCapabilities.ts", () => ({
-  useUserCapabilities: () => {
-    throw new Error("business bootstrap mounted in platform area");
-  },
-}));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -196,7 +191,7 @@ it("fails closed on authority error and retries without business fallback", () =
   act(() => host.querySelector("button")!.click());
   expect(h.access.refetch).toHaveBeenCalledOnce();
 });
-it("does not mount platform business navigation or its bootstrap hooks", () => {
+it("keeps only platform pages in platform navigation", () => {
   member();
   act(() =>
     root.render(
@@ -209,6 +204,8 @@ it("does not mount platform business navigation or its bootstrap hooks", () => {
     "/admin/organizations",
     "/admin/provisioning",
     "/admin/monitor",
+    "/admin/platform-roles",
+    "/admin/interface",
     "/admin/self-test",
   ]);
 });

@@ -37,9 +37,6 @@ vi.mock("react-i18next", () => ({
 vi.mock("@shared/molecules/SpaceSwitcher/SpaceSwitcher", () => ({ default: () => <div data-space-switcher /> }));
 vi.mock("react-redux", () => ({ useSelector: () => 0 }));
 vi.mock("../../../../../../common/config", () => ({ getConfig: () => ({ platform_access_enabled: false }) }));
-vi.mock("@hooks/useUserCapabilities.ts", () => ({
-  useUserCapabilities: () => ({ canAdmin: true, canManageTeams: true, canManagePlatformAccess: true }),
-}));
 vi.mock("@core/hooks/useOrganizationSupervisionAccess", () => ({
   useOrganizationSupervisionAccess: () => {
     const organizations =
@@ -94,7 +91,14 @@ const ACME = [
   { kind: "team", name: "Design", roles: ["owner"], id: "team-1" },
   { kind: "organization", name: "Acme", roles: ["owner", "organization_admin"], id: "org-1" },
 ];
-const PLATFORM_PAGES = ["/admin/organizations", "/admin/provisioning", "/admin/monitor", "/admin/self-test"];
+const PLATFORM_PAGES = [
+  "/admin/organizations",
+  "/admin/provisioning",
+  "/admin/monitor",
+  "/admin/platform-roles",
+  "/admin/interface",
+  "/admin/self-test",
+];
 
 let host: HTMLDivElement;
 let root: Root;

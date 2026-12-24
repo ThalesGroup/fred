@@ -41,7 +41,6 @@ import RecentAgents from "./RecentAgents/RecentAgents";
 import ProjectProgress from "./ProjectProgress/ProjectProgress";
 import ActivityCard from "./ActivityCard/ActivityCard";
 import EcoCard from "./EcoCard/EcoCard";
-import WhatsNewTile from "./WhatsNewTile/WhatsNewTile";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import Button from "@shared/atoms/Button/Button";
@@ -161,7 +160,6 @@ export default function HomePage() {
                   />
                 </div>
                 <aside className={styles.side} aria-label={t("rework.home.sideAria")}>
-                  <WhatsNewTile />
                   <ActivityCard onShowActivity={() => navigate("/home/activity")} />
                   {showResponsibleAi && <EcoCard key={context.organizationId} />}
                 </aside>

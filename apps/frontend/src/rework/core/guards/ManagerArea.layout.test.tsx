@@ -38,11 +38,7 @@ vi.mock("@core/hooks/useOrganizationOwner", () => ({
 vi.mock("@core/hooks/useOrganizationSupervisionAccess", () => ({
   useOrganizationSupervisionAccess: () => ({ allowed: true, organizations: ORG, organization: ORG[0] }),
 }));
-vi.mock("@hooks/useUserCapabilities.ts", () => ({ useUserCapabilities: () => ({ canAdmin: true }) }));
 vi.mock("@shared/molecules/UserProfile/UserProfile.tsx", () => ({ default: () => null }));
-vi.mock("@shared/organisms/TeamAdminCharterGate/TeamAdminCharterGate", () => ({
-  default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
 
 vi.mock("@core/hooks/useWorkingOrganization", () => ({
   useWorkingOrganization: () => ({
@@ -81,17 +77,17 @@ it("keeps the shell mounted and focus on the switcher when switching from an org
               }
             >
               <Route path="/" element={<MainLayout />}>
-                <Route path="admin/teams" element={<p>Teams page</p>} />
+                <Route path="admin/features" element={<p>Capabilities page</p>} />
                 <Route path="admin/organizations" element={<p>Organizations page</p>} />
               </Route>
             </Route>,
           ),
-          { initialEntries: ["/admin/teams"] },
+          { initialEntries: ["/admin/features"] },
         )}
       />,
     ),
   );
-  expect(host.textContent).toContain("Teams page");
+  expect(host.textContent).toContain("Capabilities page");
   const shell = host.querySelector("main");
   const trigger = host.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
   act(() => trigger.click());

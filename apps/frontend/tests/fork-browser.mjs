@@ -139,16 +139,6 @@ try {
       requests.push(`${method} ${path}`);
       if (method === "GET" && path === `${cp}/frontend/config`)
         return reply({ user_auth: { enabled: false }, root_bootstrap_required: false });
-      if (method === "GET" && path === `${cp}/frontend/bootstrap`)
-        return reply({
-          feature_flags: {},
-          properties: {},
-          permissions: { platform_roles: [] },
-          current_user: { id: "browser-reader" },
-          active_team: { id: space },
-          available_teams: [],
-          team_admin_charter_enabled: false,
-        });
       const fixture = await page.evaluate(() => window.fixtureData);
       if (method === "GET" && path === `${cp}/me` && !url.search)
         return reply({

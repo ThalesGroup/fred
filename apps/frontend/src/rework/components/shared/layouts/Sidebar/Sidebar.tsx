@@ -16,12 +16,9 @@ import { useTranslation } from "react-i18next";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu";
 import WorkingOrganizationRoute from "@core/guards/WorkingOrganizationRoute";
-import { useUserCapabilities } from "@hooks/useUserCapabilities.ts";
-import { skipsBusinessBootstrap } from "@core/utils/adminRoutes";
 import OrganizationNavPanel from "./OrganizationNavPanel/OrganizationNavPanel.tsx";
 import TeamContentNavbar from "./TeamContentNavbar/TeamContentNavbar.tsx";
 import { isChatRoute, useChatNavPanel } from "@core/hooks/useChatNavPanel";
-import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
 import styles from "./Sidebar.module.scss";
 import UserProfile from "@shared/molecules/UserProfile/UserProfile.tsx";
 import { useLocation, useMatches } from "react-router-dom";
@@ -32,14 +29,12 @@ export default function Sidebar({
   navigation = true,
   platformArea = false,
   platformOnly = false,
-  organizationArea = false,
 }: {
   navigation?: boolean;
   /** The page belongs to the platform admin space. */
   platformArea?: boolean;
   /** A platform admin with no organization membership. */
   platformOnly?: boolean;
-  organizationArea?: boolean;
 }) {
   const { pathname } = useLocation();
   const { collapsed, pageFolded } = useChatNavPanel();
@@ -49,7 +44,6 @@ export default function Sidebar({
 
   return (
     <div className={styles["sidebar-container"]}>
-      {navigation && !platformOnly && <BootstrapSubscription />}
       <div
         className={styles["nav-panel-card"]}
         data-nav-panel
@@ -64,24 +58,11 @@ export default function Sidebar({
           </WorkingOrganizationRoute>
         )}
         <div className={styles["user-profile-container"]}>
-          <UserProfile
-            agentManagement={isWeaverContentRoute(pathname)}
-            admitted={navigation}
-            platformArea={platformArea}
-            organizationArea={organizationArea}
-            platformOnly={platformOnly}
-          />
+          <UserProfile admitted={navigation} platformOnly={platformOnly} />
         </div>
       </div>
     </div>
   );
-}
-
-/** Keeps the frontend bootstrap subscribed across routes, so admin gating stays current. */
-function BootstrapSubscription() {
-  const { pathname } = useLocation();
-  useUserCapabilities(skipsBusinessBootstrap(pathname));
-  return null;
 }
 
 type SidebarMode = "ORGANIZATION" | "TEAM" | "MARKETPLACE" | "ADMIN";

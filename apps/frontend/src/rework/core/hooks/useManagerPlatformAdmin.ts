@@ -4,7 +4,7 @@
 import { useMeQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import { crossSessionRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
 
-/** Manager authority is independent of the control-plane's bootstrap roles. */
+/** Platform authority comes from /me; each operation is still authorized by the server. */
 export function useManagerPlatformAdmin(skip = false, refresh = false) {
   const query = useMeQuery(undefined, {
     refetchOnMountOrArgChange: 60,

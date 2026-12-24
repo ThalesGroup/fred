@@ -6,19 +6,13 @@ import type { ProtectedCapabilities } from "./Protected";
 import { adminIndexPath, organizationOwnerPages } from "./organizationOwnerPages";
 
 const NONE: ProtectedCapabilities = {
-  canAdmin: false,
-  canObservePlatform: false,
-  canManageTeams: false,
-  canManagePlatformAccess: false,
   canManageFeatures: false,
-  canEditPlatformPrompt: false,
   canConfigureConversationTraces: false,
   canManageConversationTraces: false,
 };
-const access = (held: Partial<ProtectedCapabilities>, supervision = false, platformAccessEnabled = false) => ({
+const access = (held: Partial<ProtectedCapabilities>, supervision = false) => ({
   capabilities: { ...NONE, ...held },
   supervision,
-  platformAccessEnabled,
 });
 const paths = (...args: Parameters<typeof access>) => organizationOwnerPages(access(...args)).map((page) => page.to);
 
@@ -38,20 +32,7 @@ describe("organizationOwnerPages", () => {
       "/admin/features",
       "/admin/home-settings",
     ]);
-    expect(paths({ canAdmin: true }, true, true)).toEqual([
-      "/admin/supervision",
-      "/admin/teams",
-      "/admin/platform-roles",
-      "/admin/analytics",
-      "/admin/annonces",
-      "/admin/interface",
-      "/admin/platform-access",
-    ]);
-  });
-
-  it("leaves Platform access out when the deployment disables it", () => {
-    expect(paths({ canManagePlatformAccess: true })).toEqual(["/admin/teams"]);
-    expect(paths({ canManagePlatformAccess: true }, false, true)).toEqual(["/admin/teams", "/admin/platform-access"]);
+    expect(paths({}, true)).toEqual(["/admin/supervision"]);
   });
 });
 
@@ -90,7 +71,6 @@ describe("adminIndexPath", () => {
     expect(adminIndexPath({ ...access({ canManageFeatures: true }), platformOwner: true })).toBe(
       "/admin/platform-prompt",
     );
-    expect(adminIndexPath({ ...access({ canObservePlatform: true }), platformOwner: false })).toBe("/admin/analytics");
   });
 
   it("opens the platform space for a platform admin with no organization page", () => {

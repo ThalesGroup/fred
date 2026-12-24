@@ -20,7 +20,7 @@ export type Severity = "info" | "warning" | "error" | "success";
 /**
  * Severity → icon, one map for every surface that shows a severity.
  *
- * Shared so an announcement banner and an upload warning cannot drift into
+ * Shared so status and upload warnings cannot drift into
  * showing different icons for the same severity. The accent colour stays in
  * each surface's stylesheet (`--success` / `--error` / `--warning` /
  * `--secondary`), since CSS custom properties cannot be handed over from here.

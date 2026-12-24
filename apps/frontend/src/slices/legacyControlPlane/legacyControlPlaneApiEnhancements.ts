@@ -61,13 +61,11 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
     "ControlPlanePlatformPrompt",
     "ControlPlanePlatformUiSettings",
     "ControlPlanePlatformDefaultTeams",
-    "ControlPlanePlatformRole",
     "ControlPlaneKnowledgeBase",
     "PlatformAccess",
     "PlatformAccessLinks",
     "TeamJoinLink",
     "PlatformAccessJoiners",
-    "ControlPlaneAnnouncement",
   ],
   endpoints: {
     validateGcuControlPlaneV1GcuPost: { invalidatesTags: ["PlatformAccess"] },
@@ -121,75 +119,6 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
       invalidatesTags: ["PlatformAccess", "ControlPlaneTeam", "ControlPlaneTeamMember", "PlatformAccessJoiners"],
     },
 
-    // Platform announcements. Both reads share one LIST tag: an admin mutation
-    // must refresh the admin table AND the banner stack behind it, since the
-    // admin is looking at the same app the banner renders in.
-    getActiveAnnouncementsControlPlaneV1AnnouncementsActiveGet: {
-      providesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    listAnnouncementsControlPlaneV1AdminPlatformAnnouncementsGet: {
-      providesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    createAnnouncementControlPlaneV1AdminPlatformAnnouncementsPost: {
-      invalidatesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    updateAnnouncementControlPlaneV1AdminPlatformAnnouncementsAnnouncementIdPut: {
-      invalidatesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    setAnnouncementEnabledControlPlaneV1AdminPlatformAnnouncementsAnnouncementIdEnabledPut: {
-      invalidatesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    deleteAnnouncementControlPlaneV1AdminPlatformAnnouncementsAnnouncementIdDelete: {
-      invalidatesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    // The activation history, the users' patch-note history and the current
-    // announcement all move with admin mutations, so they ride the LIST tag.
-    listExposureHistoryControlPlaneV1AdminPlatformAnnouncementsActivationHistoryGet: {
-      providesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    getPatchNoteHistoryControlPlaneV1AnnouncementsPatchNotesGet: {
-      providesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    getPatchNoteAnnouncementControlPlaneV1AdminPlatformAnnouncementsPatchNotesAnnouncementGet: {
-      providesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    setPatchNoteOrderControlPlaneV1AdminPlatformAnnouncementsPatchNotesOrderPut: {
-      invalidatesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    announcePatchNotesControlPlaneV1AdminPlatformAnnouncementsPatchNotesAnnouncementPost: {
-      invalidatesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    withdrawPatchNoteAnnouncementControlPlaneV1AdminPlatformAnnouncementsPatchNotesAnnouncementDelete: {
-      invalidatesTags: [{ type: "ControlPlaneAnnouncement" as const, id: "LIST" }],
-    },
-    // #2148: bootstrap's `available_teams`/`active_team` are the same team
-    // rows `listTeams`/`getTeam` expose — tag them the same way so every
-    // existing team mutation (join, add/remove member, grant/revoke role,
-    // create/update) invalidates bootstrap's cache entry too, now that
-    // bootstrap no longer forces a refetch on every mount.
-    getFrontendBootstrapControlPlaneV1FrontendBootstrapGet: {
-      providesTags: (result) =>
-        result
-          ? [
-              ...(result.available_teams ?? []).map((team) => ({
-                type: "ControlPlaneTeam" as const,
-                id: team.id,
-              })),
-              { type: "ControlPlaneTeam" as const, id: result.active_team.id },
-              { type: "ControlPlaneTeam" as const, id: "LIST" },
-              { type: "ControlPlaneUser" as const, id: "ME" },
-            ]
-          : [{ type: "ControlPlaneTeam" as const, id: "LIST" }],
-    },
-    // Accepting the charter turns the caller's pending_team_admin relations into
-    // team_admin, so every team projection must be read again.
-    acceptTeamAdminCharterControlPlaneV1TeamAdminCharterPost: {
-      invalidatesTags: ["ControlPlaneTeam"],
-    },
-    // Read again by the same acceptance, alongside the team projections.
-    getTeamAdminCharterAcceptanceControlPlaneV1TeamAdminCharterGet: {
-      providesTags: ["ControlPlaneTeam"],
-    },
     // Admin capabilities dashboard (CAPAB-01 / #1981). Every enablement mutation
     // re-reads the aggregated catalog so scope/enabled-team state stays truthful.
     getAdminCapabilitiesControlPlaneV1AdminCapabilitiesGet: {
@@ -324,15 +253,6 @@ export const enhancedControlPlaneApi = api.enhanceEndpoints({
     // Platform-role management (PLATFORM-ADMIN-DELEGATION-RFC.md, #2405). The
     // holders table is one aggregate, so a single LIST tag: every grant/revoke
     // re-reads it — including the root badge and caller flag.
-    listPlatformRolesControlPlaneV1UsersPlatformRolesGet: {
-      providesTags: [{ type: "ControlPlanePlatformRole" as const, id: "LIST" }],
-    },
-    grantPlatformRoleControlPlaneV1UsersUserIdPlatformRolesPost: {
-      invalidatesTags: [{ type: "ControlPlanePlatformRole", id: "LIST" }],
-    },
-    revokePlatformRoleControlPlaneV1UsersUserIdPlatformRolesRelationDelete: {
-      invalidatesTags: [{ type: "ControlPlanePlatformRole", id: "LIST" }],
-    },
     listTeamsControlPlaneV1TeamsGet: {
       providesTags: (result) =>
         result
@@ -742,9 +662,6 @@ export const {
   useListUsersControlPlaneV1UsersGetQuery: useListUsersQuery,
   // Creation assistant: drafts an agent from a plain description; nothing is saved.
   // Platform-role management (PLATFORM-ADMIN-DELEGATION-RFC.md, #2405).
-  useListPlatformRolesControlPlaneV1UsersPlatformRolesGetQuery: usePlatformRolesQuery,
-  useGrantPlatformRoleControlPlaneV1UsersUserIdPlatformRolesPostMutation: useGrantPlatformRoleMutation,
-  useRevokePlatformRoleControlPlaneV1UsersUserIdPlatformRolesRelationDeleteMutation: useRevokePlatformRoleMutation,
   // Batch uid → display-name resolution for audit fields (#1952).
   useGetUsersByIdsControlPlaneV1UsersByIdsGetQuery: useUsersByIdsQuery,
   useListTeamsControlPlaneV1TeamsGetQuery: useListTeamsQuery,
@@ -866,35 +783,6 @@ export const {
   usePutPlatformUiSettingsControlPlaneV1AdminPlatformUiSettingsPutMutation: useSetPlatformUiSettingsMutation,
   // Read-only platform operating instructions, shown under the editable prompt.
   useGetPlatformInstructionsControlPlaneV1AdminPlatformInstructionsGetQuery: usePlatformInstructionsQuery,
-  // Platform announcements: the admin CRUD, plus the delivery read the banner
-  // stack subscribes to. The stack drives its own refresh through
-  // `crossSessionRefreshOptions` — this app never calls `setupListeners`, so
-  // RTK's own `refetchOnFocus` would be inert.
-  useGetActiveAnnouncementsControlPlaneV1AnnouncementsActiveGetQuery: useActiveAnnouncementsQuery,
-  useListAnnouncementsControlPlaneV1AdminPlatformAnnouncementsGetQuery: useAnnouncementsQuery,
-  useCreateAnnouncementControlPlaneV1AdminPlatformAnnouncementsPostMutation: useCreateAnnouncementMutation,
-  useUpdateAnnouncementControlPlaneV1AdminPlatformAnnouncementsAnnouncementIdPutMutation: useUpdateAnnouncementMutation,
-  useSetAnnouncementEnabledControlPlaneV1AdminPlatformAnnouncementsAnnouncementIdEnabledPutMutation:
-    useSetAnnouncementEnabledMutation,
-  useDeleteAnnouncementControlPlaneV1AdminPlatformAnnouncementsAnnouncementIdDeleteMutation:
-    useDeleteAnnouncementMutation,
-  useGetPatchNoteHistoryControlPlaneV1AnnouncementsPatchNotesGetQuery: usePatchNoteHistoryQuery,
-  useMarkPatchNoteAnnouncementSeenControlPlaneV1AnnouncementsPatchNoteAnnouncementsAnnouncementIdSeenPutMutation:
-    useMarkPatchNoteAnnouncementSeenMutation,
-  useSetPatchNoteOrderControlPlaneV1AdminPlatformAnnouncementsPatchNotesOrderPutMutation: useSetPatchNoteOrderMutation,
-  useGetPatchNoteAnnouncementControlPlaneV1AdminPlatformAnnouncementsPatchNotesAnnouncementGetQuery:
-    usePatchNoteAnnouncementQuery,
-  useAnnouncePatchNotesControlPlaneV1AdminPlatformAnnouncementsPatchNotesAnnouncementPostMutation:
-    useAnnouncePatchNotesMutation,
-  useWithdrawPatchNoteAnnouncementControlPlaneV1AdminPlatformAnnouncementsPatchNotesAnnouncementDeleteMutation:
-    useWithdrawPatchNoteAnnouncementMutation,
-  useLazyGetPatchNotePackageControlPlaneV1AdminPlatformAnnouncementsPatchNotesAnnouncementsAnnouncementIdGetQuery:
-    useLazyPatchNotePackageQuery,
-  useListExposureHistoryControlPlaneV1AdminPlatformAnnouncementsActivationHistoryGetQuery:
-    useAnnouncementExposureHistoryQuery,
-  // Team administrator charter acceptance.
-  useAcceptTeamAdminCharterControlPlaneV1TeamAdminCharterPostMutation: useAcceptTeamAdminCharterMutation,
-  useGetTeamAdminCharterAcceptanceControlPlaneV1TeamAdminCharterGetQuery: useGetTeamAdminCharterAcceptanceQuery,
   useGetPlatformAccessStateControlPlaneV1AdminPlatformAccessGetQuery: usePlatformAccessStateQuery,
   useListPlatformAccessUsersControlPlaneV1AdminPlatformAccessUsersGetQuery: usePlatformAccessUsersQuery,
   usePreviewPlatformAccessT0ControlPlaneV1AdminPlatformAccessT0PreviewGetQuery: usePlatformAccessT0Query,

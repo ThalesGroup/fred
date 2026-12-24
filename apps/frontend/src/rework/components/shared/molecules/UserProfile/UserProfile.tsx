@@ -22,8 +22,6 @@ import UserAvatar from "@shared/atoms/UserAvatar/UserAvatar.tsx";
 import Icon from "@shared/atoms/Icon/Icon.tsx";
 import MenuPopover from "@shared/molecules/MenuPopover/MenuPopover.tsx";
 import { useGetMyAvatarQuery } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { usePatchNoteHistory } from "../../../../features/announcements/usePatchNoteHistory";
-import { PatchNoteDialog } from "@shared/molecules/PatchNoteDialog/PatchNoteDialog";
 import MenuPopoverItem from "@shared/molecules/MenuPopover/MenuPopoverItem.tsx";
 import { AdminConsoleLink, AdminConsoleMenuItem } from "./AdminConsoleMenuItem";
 import { openTutorial } from "../../../../features/onboarding/tourProgress.ts";
@@ -36,15 +34,9 @@ import { useOptionalWorkingOrganization, useWorkingOrganization } from "@core/ho
 /** Only the admitted section reads the working context; logout stays available before admission. */
 export default function UserProfile({
   admitted = false,
-  agentManagement = false,
-  platformArea = false,
-  organizationArea = false,
   platformOnly = false,
 }: {
   admitted?: boolean;
-  agentManagement?: boolean;
-  platformArea?: boolean;
-  organizationArea?: boolean;
   /** A platform admin with no organization membership. */
   platformOnly?: boolean;
 }) {
@@ -57,8 +49,6 @@ export default function UserProfile({
     skip: !admitted,
     refetchOnMountOrArgChange: 60,
   });
-  const { notes: patchNotes } = usePatchNoteHistory(!admitted || platformArea || organizationArea || agentManagement);
-  const [readingPatchNotes, setReadingPatchNotes] = useState(false);
   const isGuidedToTutorial = useTourIsRunning(TUTORIAL_MENU_HINT.id);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -129,19 +119,6 @@ export default function UserProfile({
                         }}
                       />
                     ),
-                    ...(!platformArea && patchNotes.length > 0
-                      ? [
-                          <MenuPopoverItem
-                            key="whatsNew"
-                            icon={{ category: "outlined", type: "new_releases" }}
-                            label={t("rework.profileMenu.whatsNew")}
-                            onClick={() => {
-                              setOpen(false);
-                              setReadingPatchNotes(true);
-                            }}
-                          />,
-                        ]
-                      : []),
                     platformOnly ? (
                       <AdminConsoleLink key="admin" to="/admin/organizations" onClose={() => setOpen(false)} />
                     ) : (
@@ -229,9 +206,6 @@ export default function UserProfile({
           <Icon category="outlined" type={open ? "expand_more" : "expand_less"} />
         </span>
       </button>
-      {admitted && !platformArea && (
-        <PatchNoteDialog open={readingPatchNotes} notes={patchNotes} onClose={() => setReadingPatchNotes(false)} />
-      )}
     </div>
   );
 }

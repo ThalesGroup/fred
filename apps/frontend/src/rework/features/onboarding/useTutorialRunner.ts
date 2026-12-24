@@ -24,13 +24,12 @@ import {
 import { useFrontendProperties } from "../../../hooks/useFrontendProperties";
 import { ApplicationContext } from "../../../app/ApplicationContextProvider";
 import { uiThemeSiteName } from "../../../app/uiThemes";
-import { getGcuVersion, isAutomaticOnboardingEnabled } from "../../../common/config";
+import { isAutomaticOnboardingEnabled } from "../../../common/config";
 import {
   useBeginOnboardingMutation,
   useCompleteOnboardingMutation,
   type OnboardingResponse,
 } from "../../../slices/controlPlane/controlPlaneOpenApi";
-import { usePatchNoteSettled } from "../announcements/patchNoteSettled";
 import { isTourAvailable, isTourRunning, showNotice, startTour, stopTour, type TourTextOptions } from "./runTour";
 import type { TourSuggestionsContent } from "./TourSuggestions";
 import {
@@ -78,18 +77,16 @@ export function useTourTexts(): TourTextOptions {
 
 /**
  * The one place tours start: the tour picked in the tutorial dialog, else the next
- * automatic guide once its page is on screen (after the startup patch notes).
+ * automatic guide once its page is on screen.
  */
 export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestionsContent | null) => void): void {
   const texts = useTourTexts();
   const { pathname } = useLocation();
   const { dialogTab, requestedTourId, requestCount } = useTutorialState();
-  const patchNoteSettled = usePatchNoteSettled();
   const [automatic] = useState(isAutomaticOnboardingEnabled);
   const needsFeatures = NEW_DISCOVER_TOURS.some((tour) => tour.requiresFeature);
-  const { features, loaded } = usePersonalSpaceFeatures(!automatic || !patchNoteSettled || !needsFeatures);
+  const { features, loaded } = usePersonalSpaceFeatures(!automatic || !needsFeatures);
   const waitingForFeatures = needsFeatures && !loaded;
-  const hasTerms = getGcuVersion() !== null;
   const initialized = useCurrentUserPreference("initialized", undefined);
   const completed = useCurrentUserPreference("completed_tours", NO_TOURS);
   const [offer, setOffer] = useState<OnboardingResponse["offer"] | "discover-after-starter">("none");
@@ -109,13 +106,13 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const noticeFor = useRef<string | number | null>(null);
 
   useEffect(() => {
-    if ((!automatic || (!hasTerms && !patchNoteSettled)) && !visitRecorded.current) {
+    if (!automatic && !visitRecorded.current) {
       visitRecorded.current = true;
       void beginOnboarding({ onboardingRequest: { automatic: false } })
         .unwrap()
         .catch(() => undefined);
     }
-    if (!automatic || !patchNoteSettled || waitingForFeatures) return;
+    if (!automatic || waitingForFeatures) return;
     const discoverTourIds = NEW_DISCOVER_TOURS.filter((tour) => isOffered(tour, features, loaded)).map(({ id }) => id);
     const onboardingRequest = {
       automatic: true,
@@ -137,7 +134,7 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
     return () => {
       active = false;
     };
-  }, [automatic, beginOnboarding, features, hasTerms, loaded, patchNoteSettled, waitingForFeatures]);
+  }, [automatic, beginOnboarding, features, loaded, waitingForFeatures]);
 
   const finishStarter = useCallback(
     (skipped: boolean) => {

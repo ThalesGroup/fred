@@ -22,7 +22,6 @@ vi.mock("@core/hooks/useWorkingOrganization", () => ({
     },
   }),
 }));
-vi.mock("@hooks/useUserCapabilities.ts", () => ({ useUserCapabilities: () => ({ canAdmin: true, isLoading: false }) }));
 
 it("uses only current direct organization grants and hides the page after organization or authority loss", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
