@@ -541,6 +541,15 @@ SQL limits bound outstanding statements even when their Rust future is dropped.
 Candidate selection advances its visit time so a failing candidate cannot monopolize
 a limited sweep.
 
+Python object erasure closes the conversation's durable write fence, then removes
+all namespaces before the root SQL cascade. MinIO/GCS adapters in erasure mode
+attest only known settled failures; their operation token can be acknowledged,
+while the content manifest still requires purge. Transport, multipart/resumable
+uncertainty and lost outcomes after a crash remain blocked without automatic
+reconciliation. Neither lease expiry nor a later read proves a remote write has
+stopped; known successes retry their SQL acknowledgement. Local filesystem storage
+cannot provide this cross-replica guarantee and is refused in erasure mode.
+
 Space identifiers and durable receipts survive failed cleanup transactions.
 Role rows are removed with their owning SQL space; hierarchy foreign keys retain
 parents until their children are gone. Workflow history carries operation IDs,

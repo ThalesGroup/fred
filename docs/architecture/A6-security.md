@@ -496,7 +496,6 @@ effective-person binding and the current errors independently of the SQL read.
 | GET | `/agents/sessions` | No turn resolution |
 | GET | `/agents/sessions/{session_id}/messages` | No turn resolution |
 | DELETE | `/agents/sessions/{session_id}` | No turn resolution |
-| DELETE | `/agents/sessions/{session_id}/filesystem` | No turn resolution |
 | GET | `/agents/checkpoints` | No turn resolution |
 | GET | `/agents/checkpoints/_stats` | No turn resolution |
 | GET | `/agents/checkpoints/{session_id}` | No turn resolution |

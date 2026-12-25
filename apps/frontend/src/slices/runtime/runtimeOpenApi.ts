@@ -182,12 +182,6 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({ url: `/pod/v1/agents/sessions/${queryArg.sessionId}`, method: "DELETE" }),
     }),
-    deleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDelete: build.mutation<
-      DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiResponse,
-      DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiArg
-    >({
-      query: (queryArg) => ({ url: `/pod/v1/agents/sessions/${queryArg.sessionId}/filesystem`, method: "DELETE" }),
-    }),
     getSessionMessagesPodV1AgentsSessionsSessionIdMessagesGet: build.query<
       GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiResponse,
       GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiArg
@@ -519,11 +513,6 @@ export type ListSessionsPodV1AgentsSessionsGetApiArg = {
 export type PurgeSessionPodV1AgentsSessionsSessionIdDeleteApiResponse =
   /** status 200 Successful Response */ ConversationFilesystemPurgeResponse;
 export type PurgeSessionPodV1AgentsSessionsSessionIdDeleteApiArg = {
-  sessionId: string;
-};
-export type DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiResponse =
-  /** status 200 Successful Response */ ConversationFilesystemPurgeResponse;
-export type DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiArg = {
   sessionId: string;
 };
 export type GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiResponse =
@@ -2150,7 +2139,6 @@ export const {
   useListSessionsPodV1AgentsSessionsGetQuery,
   useLazyListSessionsPodV1AgentsSessionsGetQuery,
   usePurgeSessionPodV1AgentsSessionsSessionIdDeleteMutation,
-  useDeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteMutation,
   useGetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetQuery,
   useLazyGetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetQuery,
   useSteerActiveTurnPodV1AgentsSessionsSessionIdSteerPostMutation,

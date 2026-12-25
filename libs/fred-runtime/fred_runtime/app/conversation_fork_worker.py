@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 from fred_core.filesystem.structures import BaseFilesystem
 from fred_core.history.postgres_history_store import PostgresHistoryStore
-from fred_core.logs.context import operation_log_scope
+from fred_core.logs.context import bind_operation_context, operation_log_scope
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import activity
@@ -228,23 +228,28 @@ class ConversationForkWorker:
     async def prepare(self, submission: dict[str, str]) -> None:
         from fred_runtime.app.preparation_worker import with_heartbeat
 
-        try:
-            session_id = str(UUID(submission["session_id"]))
-            attempt_id = str(UUID(submission["attempt_id"]))
-            with operation_log_scope(operation_id=session_id):
+        with operation_log_scope():
+            try:
+                session_id = str(UUID(submission["session_id"]))
+                attempt_id = str(UUID(submission["attempt_id"]))
+                bind_operation_context(
+                    operation_id=session_id,
+                    session_id=session_id,
+                    attempt_id=attempt_id,
+                )
                 await with_heartbeat(self._prepare(session_id, attempt_id))
-        except ApplicationError:
-            raise
-        except Exception as error:
-            # Never serialize arbitrary exception messages into Temporal history.
-            logger.warning(
-                "Conversation preparation will retry",
-                extra={
-                    "error_code": "fork_interrupted",
-                    "reason": type(error).__name__,
-                },
-            )
-            raise ApplicationError("fork_interrupted") from None
+            except ApplicationError:
+                raise
+            except Exception as error:
+                # Never serialize arbitrary exception messages into Temporal history.
+                logger.warning(
+                    "Conversation preparation will retry",
+                    extra={
+                        "error_code": "fork_interrupted",
+                        "reason": type(error).__name__,
+                    },
+                )
+                raise ApplicationError("fork_interrupted") from None
 
     async def _prepare(self, session_id: str, attempt_id: str) -> None:
         work = await self.work(session_id, attempt_id)

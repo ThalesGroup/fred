@@ -1118,7 +1118,8 @@ must certify both filesystem erasure and the validated SQL cascade schema; the
 former history-only DELETE response is rejected. The runtime owns its history,
 steering, checkpoint/blob/write/HITL tables and writable-document content. Their
 foreign keys arbitrate concurrent commits and final erasure across replicas.
-The worker neither reads these private tables nor enumerates them.
+The worker neither reads these private tables nor enumerates them. Runtime exposes
+one complete lifecycle purge; no separate partial filesystem-delete route remains.
 
 Object originals, derived artifacts, vectors, scratchpad/Deep files and generated
 exports retain durable manifests until physical cleanup is confirmed. Pending

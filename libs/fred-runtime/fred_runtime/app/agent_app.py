@@ -57,9 +57,7 @@ from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
-from pathlib import PurePosixPath
 from typing import Any, Literal, cast
-from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
@@ -170,7 +168,6 @@ from fred_sdk.contracts.execution import (
     ExecutionGrantAction,
     PromptUse,
     RuntimeExecuteRequest,
-    check_session_id,
 )
 from fred_sdk.contracts.managed_mcp import McpBinding
 from fred_sdk.contracts.models import (
@@ -192,9 +189,6 @@ from fred_sdk.contracts.runtime import (
     AwaitingHumanRuntimeEvent,
     ChatModelFactoryPort,
     ContentPolicyExplanationRuntimeEvent,
-    ConversationScratchpadFileNotFoundError,
-    ConversationScratchpadInvalidPathError,
-    ConversationScratchpadStorageError,
     ExecutionConfig,
     FinalRuntimeEvent,
     HistoryStorePort,
@@ -237,10 +231,12 @@ from starlette.types import Message, Receive, Scope, Send
 
 from fred_runtime.app.authorization import (
     callable_agents,
-    is_allowed,
     require_permission,
 )
 from fred_runtime.app.content_policy_explanation import content_policy_guidance
+from fred_runtime.app.conversation_filesystem_routes import (
+    build_conversation_filesystem_router,
+)
 from fred_runtime.app.conversation_search import router as conversation_search_router
 from fred_runtime.app.conversation_trace import note_stream_failure
 from fred_runtime.app.history_access import (
@@ -248,7 +244,11 @@ from fred_runtime.app.history_access import (
     readable_history_sessions,
     require_history_person,
 )
-from fred_runtime.app.security import prepare_authorization
+from fred_runtime.app.security import (
+    caller_can_manage_platform,
+    prepare_authorization,
+    refuse_reserved_session_id,
+)
 from fred_runtime.app.session_title import generate_session_title
 from fred_runtime.app.usage import report_run_usage
 from fred_runtime.app.web_research_activity import WebResearchActivity
@@ -293,7 +293,6 @@ from fred_runtime.common.outbound_credentials import (
 )
 from fred_runtime.conversation_filesystem import (
     ConversationFilesystemService,
-    ConversationTextNamespacePort,
 )
 from fred_runtime.deep.conversation_port import DeepConversationFilesystemPort
 from fred_runtime.deep.deep_runtime import (
@@ -342,7 +341,6 @@ from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
     parse_batched_human_answers,
 )
-from fred_runtime.runtime_support.session_fence import SessionWritesPending
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from fred_runtime.runtime_support.tool_execution import describe_failure
 from fred_runtime.runtime_support.turn_steering import turn_messages
@@ -565,21 +563,6 @@ class _CheckpointStorageStats(BaseModel):
     pending_write_count: int
     checkpoint_bytes_approx: int
     blob_bytes_approx: int
-
-
-class WorkspaceFile(BaseModel):
-    """Current object metadata, not a published Control Plane document."""
-
-    path: str
-    name: str
-    size: int
-    modified: datetime | None
-
-
-class _ConversationFilesystemPurgeResponse(BaseModel):
-    """Stable acknowledgement for an idempotent runtime filesystem purge."""
-
-    purged: bool
 
 
 class _RuntimeErrorPayload(BaseModel):
@@ -2240,24 +2223,6 @@ async def _enforce_session_ownership(
         status_code=status.HTTP_403_FORBIDDEN,
         detail=f"session {session_id!r} does not belong to the authenticated user",
     )
-
-
-async def _caller_can_manage_platform(
-    caller: KeycloakUser | None, authorization: str | None
-) -> bool:
-    if caller is None:
-        return False
-    return await is_allowed(authorization, "manage_platform")
-
-
-def _refuse_reserved_session_id(session_id: str) -> None:
-    """422 for a session id that could name another session's graph thread."""
-    try:
-        check_session_id(session_id)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
-        ) from exc
 
 
 def _refuse_a_workload_without_a_person(
@@ -7337,212 +7302,11 @@ def _build_agent_router(
                 message.metadata.forkable = False
         return await _annotate_hitl_availability(messages)
 
-    async def readable_workspace(
-        session_id: str,
-        http_request: Request,
-        caller: KeycloakUser | None = Depends(_authenticated_user),
-    ) -> ConversationTextNamespacePort:
-        # Independent reads use current CP authority, never a turn's admission.
-        await authorize_history_read(
-            session_id, caller, http_request.headers.get("Authorization")
+    router.include_router(
+        build_conversation_filesystem_router(
+            security_enabled, _authenticated_user, _purge_subject
         )
-        storage = get_runtime_context().config.filesystem
-        if storage is None:
-            raise HTTPException(503, "Conversation filesystem unavailable")
-        return ConversationFilesystemService(storage, session_id).scratchpad()
-
-    @router.get(
-        "/sessions/{session_id}/workspace/files",
-        operation_id="list_session_workspace_files",
-        response_model=list[WorkspaceFile],
     )
-    async def list_session_workspace_files(
-        response: Response,
-        workspace: ConversationTextNamespacePort = Depends(readable_workspace),
-    ) -> list[WorkspaceFile]:
-        """List the current root workspace, excluding runtime-internal mounts."""
-        try:
-            entries = await workspace.list_metadata()
-        except ConversationScratchpadStorageError:
-            raise HTTPException(503, "Conversation filesystem unavailable") from None
-        response.headers["Cache-Control"] = "no-store"
-        return [
-            WorkspaceFile(
-                path=entry.path,
-                name=PurePosixPath(entry.path).name,
-                size=entry.size,
-                modified=entry.modified,
-            )
-            for entry in entries
-            if entry.path.split("/", 1)[0] != ".deep"
-        ]
-
-    @router.get(
-        "/sessions/{session_id}/workspace/content",
-        operation_id="read_session_workspace_file",
-        response_class=Response,
-        responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}},
-    )
-    async def read_session_workspace_file(
-        path: str = Query(min_length=1, max_length=4096),
-        workspace: ConversationTextNamespacePort = Depends(readable_workspace),
-    ) -> Response:
-        """Download current bytes; never execute or render agent-authored HTML."""
-        if path.split("/", 1)[0] == ".deep":
-            raise HTTPException(404, "Workspace file unavailable")
-        try:
-            content = await workspace.read_bytes(path)
-        except (
-            ConversationScratchpadInvalidPathError,
-            ConversationScratchpadFileNotFoundError,
-        ):
-            raise HTTPException(404, "Workspace file unavailable") from None
-        except ConversationScratchpadStorageError:
-            raise HTTPException(503, "Conversation filesystem unavailable") from None
-        return Response(
-            content,
-            media_type="text/plain",
-            headers={
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(PurePosixPath(path).name, safe='')}",
-            },
-        )
-
-    @router.delete(
-        "/sessions/{session_id}/workspace/content",
-        operation_id="delete_session_workspace_file",
-        status_code=204,
-        response_class=Response,
-    )
-    async def delete_session_workspace_file(
-        path: str = Query(min_length=1, max_length=4096),
-        workspace: ConversationTextNamespacePort = Depends(readable_workspace),
-    ) -> Response:
-        # Only a listed file can be deleted; never expose recursive directory removal.
-        if path.split("/", 1)[0] == ".deep":
-            raise HTTPException(404, "Workspace file unavailable")
-        try:
-            if not any(entry.path == path for entry in await workspace.list_metadata()):
-                raise HTTPException(404, "Workspace file unavailable")
-            await workspace.delete(path, recursive=False)
-        except (
-            ConversationScratchpadInvalidPathError,
-            ConversationScratchpadFileNotFoundError,
-        ):
-            raise HTTPException(404, "Workspace file unavailable") from None
-        except ConversationScratchpadStorageError:
-            raise HTTPException(503, "Conversation filesystem unavailable") from None
-        return Response(status_code=204)
-
-    @router.delete(
-        "/sessions/{session_id}",
-        response_model=_ConversationFilesystemPurgeResponse,
-    )
-    async def purge_session(
-        http_request: Request,
-        session_id: str,
-        caller: KeycloakUser | None = Depends(_purge_subject),
-    ) -> _ConversationFilesystemPurgeResponse:
-        """Close object writes permanently, then erase conversation files.
-
-        Only platform maintenance may perform physical lifecycle erasure.
-        """
-        _refuse_reserved_session_id(session_id)
-        if security_enabled and not await _caller_can_manage_platform(
-            caller, http_request.headers.get("Authorization")
-        ):
-            raise HTTPException(status_code=403, detail="Access denied.")
-        runtime = get_runtime_context().config
-        fence = runtime.session_fence
-        if fence is None:
-            raise HTTPException(status_code=503, detail="session_purge_unavailable")
-        if runtime.filesystem is None:
-            raise HTTPException(
-                status_code=503, detail="session_filesystem_unavailable"
-            )
-        try:
-            await fence.close(session_id)
-            # The delimiter keeps neighbouring sessions isolated; erase every
-            # namespace, including namespaces removed from a newer capability.
-            await ConversationFilesystemService(runtime.filesystem, session_id).purge()
-            await fence.acknowledge_purge(session_id)
-        except SessionWritesPending as exc:
-            raise HTTPException(
-                status_code=503, detail="session_writes_pending"
-            ) from exc
-        except Exception as exc:
-            logger.warning("Session purge failed: %s", type(exc).__name__)
-            raise HTTPException(
-                status_code=503, detail="session_purge_unavailable"
-            ) from exc
-        return _ConversationFilesystemPurgeResponse(purged=True)
-
-    @router.delete(
-        "/sessions/{session_id}/filesystem",
-        response_model=_ConversationFilesystemPurgeResponse,
-    )
-    async def delete_session_filesystem(
-        http_request: Request,
-        session_id: str,
-        caller: KeycloakUser | None = Depends(_authenticated_user),
-    ) -> _ConversationFilesystemPurgeResponse:
-        """Idempotently erase the runtime-owned files for one conversation.
-
-        DELETE <base_url>/agents/sessions/{session_id}/filesystem
-
-        This is an internal lifecycle endpoint, not a general file API.  It
-        removes only the code-owned ``scratchpad`` and ``.deep`` namespaces.
-        Ownership follows checkpoint deletion: an owner may erase their own
-        conversation and a platform runtime administrator may erase any
-        conversation; both depend on history as the ownership oracle.
-        """
-        caller_uid = caller.uid if caller is not None else None
-        history_store = _get_history_store_for_owned_access(caller)
-        if (
-            not await _caller_can_manage_platform(
-                caller, http_request.headers.get("Authorization")
-            )
-            and caller_uid is not None
-            and history_store is not None
-            and await history_store.session_ownership(session_id, caller_uid)
-            is not True
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied.",
-            )
-
-        runtime_config = get_runtime_context().config
-        if runtime_config.filesystem is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="No conversation filesystem configured — storage is unavailable.",
-            )
-        try:
-            filesystem = ConversationFilesystemService(
-                runtime_config.filesystem,
-                session_id,
-                quotas=(
-                    runtime_config.conversation_filesystem_quotas
-                    if runtime_config.conversation_filesystem_quotas is not None
-                    else ConversationFilesystemQuotaConfig()
-                ),
-                kpi=runtime_config.kpi_writer,
-            )
-            await filesystem.purge_namespace("scratchpad")
-            await filesystem.purge_namespace(".deep")
-        except ConversationScratchpadInvalidPathError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Invalid session identifier.",
-            ) from exc
-        except ConversationScratchpadStorageError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Conversation filesystem storage is unavailable.",
-            ) from exc
-        return _ConversationFilesystemPurgeResponse(purged=True)
 
     # ------------------------------------------------------------------
     # Checkpoint admin endpoints
@@ -7879,14 +7643,14 @@ def _build_agent_router(
         Returns {"deleted": n} (n = checkpoint rows removed) on success,
         403 when not owned, 503 when no checkpointer.
         """
-        _refuse_reserved_session_id(session_id)
+        refuse_reserved_session_id(session_id)
         caller_uid = caller.uid if caller is not None else None
         history_store = _get_history_store_for_owned_access(caller)
         cp = _get_checkpointer()
         # Also the session's LangGraph-native graph threads (graph_thread_id).
         derived_prefix = graph_thread_prefix(session_id)
         if (
-            not await _caller_can_manage_platform(
+            not await caller_can_manage_platform(
                 caller, http_request.headers.get("Authorization")
             )
             and caller_uid is not None
@@ -8387,7 +8151,7 @@ def _build_agent_router(
         ),
         container: PodApplicationContext = Depends(get_pod_container),
     ) -> ChatMessage:
-        _refuse_reserved_session_id(session_id)
+        refuse_reserved_session_id(session_id)
         if (
             request.session_id != session_id
             or not request.agent_instance_id

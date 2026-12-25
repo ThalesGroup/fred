@@ -384,3 +384,31 @@ async def test_file_quota_fails_globally_and_storage_failure_retries(sqlite, sta
             await ActivityEnvironment().run(runner.prepare, submission(context))
         assert confirmations == []
     assert await target_count(sqlite) == 0
+
+
+async def test_retry_log_keeps_attempt_correlation_without_private_error(
+    sqlite, monkeypatch
+):
+    from fred_core.logs.context import current_context
+
+    context = work()
+    runner = await worker(
+        sqlite,
+        AsyncMock(side_effect=httpx.ReadError("private-object-details")),
+        context,
+    )
+    observations = []
+
+    def warning(message, *, extra):
+        observations.append((current_context(), message, extra))
+
+    monkeypatch.setattr(worker_module.logger, "warning", warning)
+    with pytest.raises(ApplicationError, match="fork_interrupted"):
+        await ActivityEnvironment().run(runner.prepare, submission(context))
+    assert len(observations) == 1
+    fields, message, extra = observations[0]
+    assert fields.get("session_id") == str(context.session_id)
+    assert fields.get("attempt_id") == str(context.attempt_id)
+    assert "private-object-details" not in str(observations)
+    assert extra == {"error_code": "fork_interrupted", "reason": "ReadError"}
+    assert current_context().get("attempt_id") is None

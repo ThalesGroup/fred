@@ -46,6 +46,12 @@ only Temporal delivery observations (A15 R2); it is not an authority for readine
 The [CP preparation contract](../../apps/control-plane/README.md#conversation-metadata-and-browser-preparation-m5a)
 requires a complete runtime capability advertisement before reservation. These
 structures and API contracts do not establish an integrated fork journey.
+A fork owns its copied history, editor objects and file receipts independently:
+source retirement does not cascade to forks. Its ordinary conversation deletion
+waits for attachments, runtime object erasure and trace-object cleanup before the
+root SQL cascade. Python's [object HTTP boundary](../../libs/fred-runtime/fred_runtime/app/conversation_filesystem_routes.py)
+closes durable writers before erasing every namespace; partial filesystem deletion
+is not a separate lifecycle operation.
 
 ## Control-plane SQL catalogue
 
