@@ -602,3 +602,17 @@ async def test_specific_agents_limit_the_calls_to_the_picks():
     tool = AgentDelegationCapability().tools(context(port, picked))[0]
     message = await tool.ainvoke(call(LATER))
     assert json.loads(message.content)["reason"] == "agent_not_callable"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("agent", ["private business detail\nforged log", "x" * 10000])
+async def test_refused_free_text_target_never_enters_logs(caplog, agent):
+    port = Port()
+    tool = AgentDelegationCapability().tools(context(port))[0]
+    with caplog.at_level("INFO"):
+        message = await tool.ainvoke(call(agent))
+    assert json.loads(message.content)["reason"] == "agent_not_callable"
+    assert port.calls == []
+    refusal = next(r for r in caplog.messages if "reason=agent_not_callable" in r)
+    assert "callee_agent_id=None" in refusal
+    assert agent not in caplog.text

@@ -151,22 +151,17 @@ from fred_sdk.contracts.capability import (
 )
 from fred_sdk.contracts.context import (
     MAX_MENTIONS,
-    AgentInvocationRequest,
-    AgentInvocationResult,
     BoundRuntimeContext,
-    ConversationTurn,
     ImageReference,
     Mention,
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
     ToolFailure,
-    ToolFailureCode,
 )
 from fred_sdk.contracts.eval import EvalInference, EvalStep, EvalTrace
 from fred_sdk.contracts.execution import (
     ExecutionGrantAction,
-    PromptUse,
     RuntimeExecuteRequest,
 )
 from fred_sdk.contracts.managed_mcp import McpBinding
@@ -180,12 +175,10 @@ from fred_sdk.contracts.models import (
     MCPServerConfiguration,
     MCPServerRef,
     ReActAgentDefinition,
-    TuningValue,
 )
 from fred_sdk.contracts.react_contract import ReActInput, ReActMessage, ReActMessageRole
 from fred_sdk.contracts.runtime import (
     EXCHANGE_ID_HEADER,
-    AgentInvokerPort,
     AwaitingHumanRuntimeEvent,
     ChatModelFactoryPort,
     ContentPolicyExplanationRuntimeEvent,
@@ -193,7 +186,6 @@ from fred_sdk.contracts.runtime import (
     FinalRuntimeEvent,
     HistoryStorePort,
     HumanInputRequest,
-    InterruptedAction,
     RuntimeErrorEvent,
     RuntimeEvent,
     RuntimeEventKind,
@@ -219,16 +211,15 @@ from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import (
     BaseModel,
     Field,
-    PrivateAttr,
     TypeAdapter,
     ValidationError,
-    model_validator,
 )
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import ClientDisconnect
 from starlette.types import Message, Receive, Scope, Send
 
+from fred_runtime.app.agent_invocation import LocalRegistryAgentInvoker
 from fred_runtime.app.authorization import (
     callable_agents,
     require_permission,
@@ -239,6 +230,7 @@ from fred_runtime.app.conversation_filesystem_routes import (
 )
 from fred_runtime.app.conversation_search import router as conversation_search_router
 from fred_runtime.app.conversation_trace import note_stream_failure
+from fred_runtime.app.execution_request import _AgentExecuteRequest
 from fred_runtime.app.history_access import (
     authorize_history_read,
     readable_history_sessions,
@@ -250,6 +242,7 @@ from fred_runtime.app.security import (
     refuse_reserved_session_id,
 )
 from fred_runtime.app.session_title import generate_session_title
+from fred_runtime.app.turn_execution import TurnPublication
 from fred_runtime.app.usage import report_run_usage
 from fred_runtime.app.web_research_activity import WebResearchActivity
 from fred_runtime.capabilities import (
@@ -322,7 +315,6 @@ from fred_runtime.runtime_support.authority import (
 )
 from fred_runtime.runtime_support.checkpoints import (
     CheckpointWriteObservation,
-    active_checkpoint_write,
     checkpoint_config,
     checkpoint_interruption_id,
     checkpoint_namespace,
@@ -805,201 +797,6 @@ def _build_media_fetcher(
     return _fetch_media
 
 
-# The reason a child's terminal event carries when the platform stopped it. The
-# parent must end on that same reason, so each one maps back to the error the
-# engines already turn into a terminal event.
-# A child turn that failed reports a message, never a downstream status.
-_CHILD_FAILURE = ToolFailure(code=ToolFailureCode.unexpected)
-
-_CHILD_STOP_ERRORS: dict[str, type[RunStopError]] = {
-    error.reason: error
-    for error in (
-        AuthorityLostError,
-        DelegationUnavailableError,
-        RunStopError,
-    )
-}
-
-
-class LocalRegistryAgentInvoker(AgentInvokerPort):
-    """
-    In-process AgentInvokerPort for pod-local agent execution.
-
-    Why this exists:
-    - TeamAgent nodes call context.invoke_agent(...) to dispatch sub-agents
-    - when all agents are co-located in the same pod there is no need for HTTP
-    - this invoker runs the sub-agent through the same runtime stack, sharing
-      the caller's access token and registry
-
-    How to use it:
-    - injected automatically by _build_runtime_services when a registry is present
-    - no configuration required from agent authors
-    """
-
-    def __init__(
-        self,
-        registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
-        access_token: str | None,
-        capability_registry: CapabilityRegistry | None = None,
-        *,
-        platform_prompt: str | None = None,
-        document_scope: DocumentScope = DocumentScope(),
-        credentials: OutboundCredentialProvider | None = None,
-    ) -> None:
-        self._document_scope = document_scope
-        self._registry = registry
-        self._access_token = access_token
-        self._capability_registry = capability_registry
-        # The parent's provider object, not a credential read off it: a child
-        # asks it per call, so it observes whatever the run's own provider does.
-        self._credentials = credentials
-        # Descendants share RunScope's fixed authority; this prompt is unrelated.
-        self._platform_prompt = platform_prompt
-
-    async def invoke(self, request: AgentInvocationRequest) -> AgentInvocationResult:
-        authority = current_turn()
-        authority.check(agent_id=request.agent_id)
-        authority.check_context(request.context, request.agent_id)
-        definition = self._registry.get(request.agent_id)
-        if definition is None:
-            return AgentInvocationResult(
-                agent_id=request.agent_id,
-                content=f"Agent '{request.agent_id}' is not registered in this pod.",
-                failure=ToolFailure(code=ToolFailureCode.resource_unavailable),
-            )
-
-        context_dict = request.context.model_dump(mode="json")
-        space = authority.binding.space
-        context_dict["space_id"] = str(space.id)
-        context_dict["team_id"] = str(space.team_id) if space.team_id else None
-        context_dict["agent_instance_id"] = str(authority.binding.agent.instance_id)
-        context_dict.setdefault("execution_action", ExecutionGrantAction.EXECUTE.value)
-        # RFC AGENT-INVOKE: apply the caller's per-call scope onto the callee's
-        # retrieval context. These keys are read back when the callee's
-        # RuntimeContext is built, so they narrow its document/library/search world.
-        # Scope narrows only; the callee still runs under the delegated identity.
-        if request.scope is not None:
-            if request.scope.document_uids is not None:
-                context_dict["selected_document_uids"] = list(
-                    request.scope.document_uids
-                )
-            if request.scope.library_ids is not None:
-                context_dict["selected_document_libraries_ids"] = list(
-                    request.scope.library_ids
-                )
-            if request.scope.search_policy is not None:
-                context_dict["search_policy"] = request.scope.search_policy
-        execute_request = _AgentExecuteRequest.model_construct(
-            agent_id=request.agent_id,
-            agent_instance_id=str(authority.binding.agent.instance_id),
-            message=request.message,
-            context=context_dict,
-            resume_payload=None,
-            invocation_turns=request.prior_turns,
-            # A child has no user to offer "continue" to.
-            interrupted_action="restart",
-        )
-
-        execute_request._document_scope = self._document_scope
-
-        # Each child names itself on the run it shares with its parent, so a
-        # receiver attributes its calls to this agent and not to the caller.
-        child_credentials = (
-            self._credentials.for_agent(request.agent_id)
-            if self._credentials is not None
-            else None
-        )
-        return await self._start_child(
-            definition, execute_request, request, child_credentials
-        )
-
-    async def _start_child(
-        self,
-        definition: ReActAgentDefinition | GraphAgentDefinition,
-        execute_request: _AgentExecuteRequest,
-        request: AgentInvocationRequest,
-        credentials: OutboundCredentialProvider | None,
-    ) -> AgentInvocationResult:
-        """Run one child as a task of the parent's run rather than inline: a run
-        the platform ends must be able to cancel work already in flight, and
-        `cancel_children()` can only reach a task."""
-
-        # A local child must never replace its parent's reply checkpoint.
-        checkpoint_token = active_checkpoint_write.set(None)
-        try:
-            child = asyncio.create_task(
-                self._consume_child(definition, execute_request, request, credentials)
-            )
-        finally:
-            active_checkpoint_write.reset(checkpoint_token)
-        register_run_child(cast(asyncio.Task[object], child))
-        try:
-            return await child
-        except asyncio.CancelledError:
-            if not child.done() and not child.cancelling():
-                child.cancel()
-            raise
-
-    async def _consume_child(
-        self,
-        definition: ReActAgentDefinition | GraphAgentDefinition,
-        execute_request: _AgentExecuteRequest,
-        request: AgentInvocationRequest,
-        credentials: OutboundCredentialProvider | None,
-    ) -> AgentInvocationResult:
-        """Run one child turn and reduce its events to the caller's result."""
-
-        final_result: AgentInvocationResult | None = None
-        content_parts: list[str] = []
-        async for payload in _iterate_runtime_event_payloads(
-            definition,
-            execute_request,
-            access_token=self._access_token,
-            registry=self._registry,
-            capability_registry=self._capability_registry,
-            credential_provider=credentials,
-            platform_prompt=self._platform_prompt,
-        ):
-            kind = payload.get("kind")
-            if kind == "final":
-                final_result = AgentInvocationResult(
-                    agent_id=request.agent_id,
-                    content=str(payload.get("content") or ""),
-                    structured=payload.get("structured"),
-                )
-                continue
-            if kind == "execution_error":
-                stop_error = _CHILD_STOP_ERRORS.get(str(payload.get("reason") or ""))
-                if stop_error is not None:
-                    # The platform stopped the child, so the parent ends on the
-                    # same reason instead of handing the child's message to its
-                    # model as if it were an answer.
-                    raise stop_error()
-                final_result = AgentInvocationResult(
-                    agent_id=request.agent_id,
-                    content=str(payload.get("message") or ""),
-                    failure=_CHILD_FAILURE,
-                )
-                continue
-
-            if kind == "assistant_delta":
-                content_parts.append(payload.get("delta", ""))
-            elif kind == "node_error":
-                return AgentInvocationResult(
-                    agent_id=request.agent_id,
-                    content=payload.get("error_message", "Unknown error"),
-                    failure=_CHILD_FAILURE,
-                )
-        if final_result is not None:
-            return final_result
-
-        return AgentInvocationResult(
-            agent_id=request.agent_id,
-            content="".join(content_parts),
-            failure=None if content_parts else _CHILD_FAILURE,
-        )
-
-
 async def _current_person_token(context: RuntimeContext) -> str | None:
     return context.access_token
 
@@ -1255,6 +1052,7 @@ def _build_runtime_services(
     )
     agent_invoker = (
         LocalRegistryAgentInvoker(
+            execute=_iterate_runtime_event_payloads,
             registry=registry,
             document_scope=document_scope,
             access_token=access_token,
@@ -1377,110 +1175,6 @@ def _normalize_base_url(base_url: str) -> str:
 # ---------------------------------------------------------------------------
 # Execution helpers
 # ---------------------------------------------------------------------------
-
-
-class _AgentExecuteRequest(BaseModel):
-    _document_scope: DocumentScope = PrivateAttr(default_factory=DocumentScope)
-
-    _turn_authority: TurnAuthority | None = PrivateAttr(default=None)
-    _active_turn: ActiveTurn | None = PrivateAttr(default=None)
-    _checkpoint_write: CheckpointWriteObservation | None = PrivateAttr(default=None)
-    _title_task: asyncio.Task[str | None] | None = PrivateAttr(default=None)
-    # Stamp only after the resume claim starts; HTTP admission alone is not an answer.
-    _hitl_resume_started: bool = PrivateAttr(default=False)
-    """
-    Input payload for the agent execution endpoints.
-
-    Normal turn:
-    ```json
-    {"agent_id": "sentinel.react.v2", "message": "hello", "context": {"session_id": "..."}}
-    ```
-
-    HITL resume (message may be empty — graph resumes from the checkpointed interrupt):
-    ```json
-    {"agent_id": "sentinel.react.v2", "message": "", "context": {"session_id": "..."},
-     "resume_payload": {"approved": true, "exchange_id": "..."}}
-    ```
-    """
-
-    _verified_user: KeycloakUser | None = PrivateAttr(default=None)
-    _conversation_target_options: dict[str, dict[str, Any]] = PrivateAttr(
-        default_factory=dict
-    )
-
-    agent_id: str | None = Field(default=None, min_length=1)
-    agent_instance_id: str | None = Field(default=None, min_length=1)
-    message: str = Field(default="")
-    attachment_ids: list[str] = Field(default_factory=list)
-    prompt_uses: list[PromptUse] = Field(default_factory=list, max_length=20)
-    context: dict[str, Any] | None = None
-    pending_message_id: str | None = None
-    interrupt_id: str | None = Field(default=None, min_length=1)
-    occurrence_id: str | None = Field(default=None, min_length=1)
-    resume_payload: Any | None = Field(
-        default=None,
-        description=(
-            "HITL resume data returned by the caller after an AwaitingHumanRuntimeEvent. "
-            "When set, the graph is resumed from its checkpointed interrupt state using "
-            "LangGraph Command(resume=...) — the message field is ignored."
-        ),
-    )
-    invocation_turns: tuple[ConversationTurn, ...] = Field(
-        default=(),
-        description="Prior conversation turns forwarded by the calling agent.",
-    )
-    interrupted_action: InterruptedAction | None = None
-    interruption_id: str | None = Field(default=None, min_length=1)
-    inline_tuning: dict[str, TuningValue] | None = Field(
-        default=None,
-        description="Optional inline tuning overrides. Honored only in agent_id (direct template) mode.",
-    )
-    turn_options: dict[str, dict[str, Any]] = Field(
-        default_factory=dict,
-        description=(
-            "Per-capability typed chat-time values keyed by capability id "
-            "(#1976). Validated pre-stream against each capability's "
-            "TurnOptionsModel; the middleware receives only its own typed slice."
-        ),
-    )
-    # Server-derived, never caller-supplied: the occurrences already pending
-    # when this resume arrived, stamped by `_authorize_and_resolve` from the
-    # admission gate's own checkpoint read. See `_write_turn_history`.
-    previously_pending_occurrence_ids: tuple[str, ...] = ()
-
-    @model_validator(mode="after")
-    def _require_message_or_resume(self) -> "_AgentExecuteRequest":
-        """
-        Validate the execution target and turn shape for one request.
-
-        Why this exists:
-        - the pod now supports both direct template execution (`agent_id`) and
-          managed instance execution (`agent_instance_id`), but exactly one
-          target must be provided
-
-        How to use it:
-        - validation runs automatically when FastAPI parses the request body
-
-        Example:
-        - `{"agent_instance_id": "uuid", "message": "hello"}`
-        """
-
-        if bool(self.agent_id) == bool(self.agent_instance_id):
-            raise ValueError("Provide exactly one of agent_id or agent_instance_id")
-        if (
-            self.resume_payload is None
-            and self.interrupted_action != "continue"
-            and not self.message.strip()
-        ):
-            raise ValueError("message is required when resume_payload is not set")
-        if self.pending_message_id and (
-            not self.agent_instance_id
-            or self.resume_payload is not None
-            or self.interrupted_action is not None
-            or not self.message.strip()
-        ):
-            raise ValueError("pending_message_id requires an ordinary text turn")
-        return self
 
 
 def _to_internal_request(r: RuntimeExecuteRequest) -> "_AgentExecuteRequest":
@@ -4743,7 +4437,7 @@ async def _admit_managed_turn_capture(
     return capture
 
 
-async def _stream(
+async def _execute_turn(
     definition: ReActAgentDefinition | GraphAgentDefinition,
     request: _AgentExecuteRequest,
     access_token: str | None = None,
@@ -4762,17 +4456,18 @@ async def _stream(
     exchange_id: str | None = None,
     prewritten_initial: bool = False,
     on_start: Callable[[], None] | None = None,
-    chat_stream: _ManagedChatStream | None = None,
-    supports_conversation_fork: bool = False,
-    response_start: asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]]
+    trace_segment_id: UUID | None = None,
+    capture_started: Callable[[ManagedTurnCapture, float], Awaitable[None]]
     | None = None,
-) -> AsyncGenerator[str, None]:
+    capture_finishing: Callable[[ManagedTurnCapture], None] | None = None,
+    supports_conversation_fork: bool = False,
+) -> AsyncGenerator[dict[str, Any], None]:
     """
-    Execute one agent turn and yield SSE-framed RuntimeEvent JSON.
+    Execute one admitted turn and yield published runtime-event payloads.
 
     Why this helper exists:
-    - keeps the streaming FastAPI endpoint thin
-    - shares the same runtime-event production path as `/agents/execute`
+    - SSE and managed delegation consume the same turn and history lifecycle
+    - no transport serialization or delegated event collection belongs here
 
     History write:
     - events are collected while yielding
@@ -4788,7 +4483,7 @@ async def _stream(
     observed_through_rank: int | None = None
     execution_started = False
     lease_released = False
-    terminal: dict[str, Any] | None = None
+    publication = TurnPublication()
     exchange_id = exchange_id or ""
     try:
         ctx = request.context or {}
@@ -4817,9 +4512,7 @@ async def _stream(
             resuming=request.resume_payload is not None,
             eligible=trace_eligible,
             checkpoint_write=request._checkpoint_write,
-            segment_id=chat_stream.trace_segment_id
-            if chat_stream is not None
-            else None,
+            segment_id=trace_segment_id,
         )
 
         resolved_team_id: str | None = ctx.get("team_id")
@@ -4827,10 +4520,8 @@ async def _stream(
         if request.agent_instance_id and not space_id:
             raise AuthorityLostError()
 
-        collected: list[dict[str, Any]] = []
-        history_write: tuple[float, float] | None = None
         expander = _TurnEventExpander(definition, request)
-        payloads = _iterate_runtime_event_payloads(
+        payloads_source = _iterate_runtime_event_payloads(
             definition,
             request,
             access_token=access_token,
@@ -4844,146 +4535,100 @@ async def _stream(
             owns_run_record=True,
             steering_enabled=bool(request.agent_instance_id),
         )
-        events = capture.iterate(payloads) if capture is not None else payloads
+        events = (
+            capture.iterate(payloads_source) if capture is not None else payloads_source
+        )
         if request._checkpoint_write is not None:
             events = request._checkpoint_write.iterate(events)
-        try:
-            if capture is not None and capture.http is not None:
-                at, headers = turn_start, None
-                if response_start is not None:
-                    try:
-                        async with asyncio.timeout(0.25):
-                            at, raw_headers = await asyncio.shield(response_start)
-                        headers = trace_response_headers(raw_headers)
-                    except TimeoutError:
-                        pass
-                capture.http.start_stream(at, capture.stream_offset_ms, headers)
-            execution_started = True
-            if on_start is not None:
-                on_start()
-            async for runtime_payload in events:
-                for payload in expander.expand(runtime_payload):
-                    origin = None
-                    if isinstance(payload, _RelayedRuntimePayload):
-                        origin, payload.origin = payload.origin, None
-                    payload = await _rank_runtime_event(
-                        payload,
-                        ranker,
-                        session_id=session_id,
-                        user_id=user_id,
-                        exchange_id=exchange_id,
-                        language=ctx.get("language"),
-                        conversation_target_options=request._conversation_target_options,
-                    )
-                    if include_content_context and include_content_explanation:
-                        guidance = content_policy_guidance(
-                            payload.get("content_policy_reason")
-                        )
-                        if guidance is not None and payload.get("support_error_ref"):
-                            payload = {
-                                **payload,
-                                "content_policy_explanation": guidance,
-                            }
-                    collected.append(payload)
-                    if capture is not None:
-                        capture.note_event(payload)
-                    if payload.get("kind") in {"final", "execution_error"}:
-                        terminal = payload
-                    else:
-                        frame = _sse(json.dumps(payload, ensure_ascii=False))
-                        if chat_stream is not None:
-                            chat_stream.terminal_pending = (
-                                payload.get("kind") in _CHAT_TERMINAL_EVENTS
-                            )
-                        yield frame
-                        if capture is not None and capture.http is not None:
-                            capture.http.emit(
-                                frame.encode("utf-8"),
-                                str(payload.get("kind", "")),
-                                origin,
-                            )
-        finally:
-            await complete_cleanup(payloads.aclose())
-            if execution_started and session_id and history_store is not None:
-                write_start = time.monotonic()
-                try:
-                    observed_through_rank = await complete_cleanup(
-                        _write_turn_history(
+
+        async def ranked_events() -> AsyncGenerator[dict[str, Any], None]:
+            try:
+                if on_start is not None:
+                    on_start()
+                async for runtime_payload in events:
+                    for payload in expander.expand(runtime_payload):
+                        payload = await _rank_runtime_event(
+                            payload,
+                            ranker,
                             session_id=session_id,
                             user_id=user_id,
-                            request_message=request.message,
-                            attachments=_attachment_metadata(request),
-                            conversation_target_options=request._conversation_target_options,
-                            turn_command=_turn_command(ctx),
-                            mentions=_turn_mentions(ctx),
-                            skill_invocation=ctx.get("skill"),
-                            skill_invocations=ctx.get("skills"),
-                            payloads=collected,
-                            history_store=history_store,
-                            capability_registry=capability_registry,
-                            space_id=space_id,
-                            agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
-                            resume_payload=request.resume_payload,
-                            occurrence_id=request.occurrence_id,
-                            previously_pending_occurrence_ids=request.previously_pending_occurrence_ids,
-                            resume_started=request._hitl_resume_started,
-                            base_rank=base_rank,
-                            pending_message_id=request.pending_message_id,
-                            prewritten_initial=prewritten_initial,
-                            active_turn=request._active_turn,
-                            activity=request._turn_authority.activity
-                            if request._turn_authority is not None
-                            else None,
-                            observe_saved_rank=capture is not None,
-                            supports_conversation_fork=supports_conversation_fork,
-                            turn_completed=bool(
-                                request._checkpoint_write
-                                and request._checkpoint_write.completed
-                            ),
-                            fork_anchor=request._checkpoint_write.fork_anchor()
-                            if request._checkpoint_write is not None
-                            else None,
+                            language=ctx.get("language"),
+                            conversation_target_options=request._conversation_target_options,
                         )
-                    )
-                except (ActiveTurnLost, TurnPublicationFailed) as exc:
-                    collected[:] = [p for p in collected if p.get("kind") != "final"]
-                    terminal = RuntimeErrorEvent(
-                        message=exc.user_message(ctx.get("language"))
-                    ).model_dump(mode="json")
-                    collected.append(terminal)
-                    if capture is not None:
-                        capture.note_event(terminal)
-                finally:
-                    history_write = (write_start, time.monotonic())
+                        if include_content_context and include_content_explanation:
+                            guidance = content_policy_guidance(
+                                payload.get("content_policy_reason")
+                            )
+                            if guidance is not None and payload.get(
+                                "support_error_ref"
+                            ):
+                                payload = {
+                                    **payload,
+                                    "content_policy_explanation": guidance,
+                                }
+                        yield payload
+            finally:
+                await complete_cleanup(payloads_source.aclose())
 
-        if request._active_turn is not None:
-            await complete_cleanup(request._active_turn.release())
-            lease_released = True
-        if terminal is not None:
-            wire_terminal = dict(terminal)
-            wire_terminal.pop("content_policy_explanation", None)
-            if not include_content_context:
-                for field in (
-                    "content_notice",
-                    "content_context",
-                    "content_policy_reason",
-                ):
-                    wire_terminal.pop(field, None)
-            elif not include_content_explanation:
-                wire_terminal.pop("content_policy_reason", None)
-            frame = _sse(json.dumps(wire_terminal, ensure_ascii=False))
-            if chat_stream is not None:
-                chat_stream.terminal_pending = True
-            yield frame
-            if capture is not None and capture.http is not None:
-                capture.http.emit(frame.encode("utf-8"), str(terminal.get("kind", "")))
-            if terminal.get("content_policy_explanation") is not None:
-                update = ContentPolicyExplanationRuntimeEvent(
-                    support_error_ref=terminal["support_error_ref"],
-                    explanation=terminal["content_policy_explanation"],
-                )
-                yield _sse(update.model_dump_json())
+        async def persist(payloads: list[dict[str, Any]]) -> int | None:
+            if not session_id or history_store is None:
+                return None
+            return await _write_turn_history(
+                session_id=session_id,
+                user_id=user_id,
+                request_message=request.message,
+                attachments=_attachment_metadata(request),
+                conversation_target_options=request._conversation_target_options,
+                turn_command=_turn_command(ctx),
+                mentions=_turn_mentions(ctx),
+                skill_invocation=ctx.get("skill"),
+                skill_invocations=ctx.get("skills"),
+                payloads=payloads,
+                history_store=history_store,
+                capability_registry=capability_registry,
+                space_id=space_id,
+                agent_instance_id=request.agent_instance_id,
+                exchange_id=exchange_id,
+                resume_payload=request.resume_payload,
+                occurrence_id=request.occurrence_id,
+                previously_pending_occurrence_ids=request.previously_pending_occurrence_ids,
+                resume_started=request._hitl_resume_started,
+                base_rank=base_rank,
+                pending_message_id=request.pending_message_id,
+                prewritten_initial=prewritten_initial,
+                active_turn=request._active_turn,
+                activity=request._turn_authority.activity
+                if request._turn_authority is not None
+                else None,
+                observe_saved_rank=capture is not None,
+                supports_conversation_fork=supports_conversation_fork,
+                turn_completed=bool(
+                    request._checkpoint_write and request._checkpoint_write.completed
+                ),
+                fork_anchor=request._checkpoint_write.fork_anchor()
+                if request._checkpoint_write is not None
+                else None,
+            )
+
+        if capture is not None and capture_started is not None:
+            await capture_started(capture, turn_start)
+        execution_started = True
+        published = publication.iterate(
+            ranked_events(),
+            persist=persist,
+            active_turn=request._active_turn,
+            capture=capture,
+            language=ctx.get("language"),
+        )
+        try:
+            async for payload in published:
+                yield payload
+        finally:
+            await complete_cleanup(published.aclose())
+            await complete_cleanup(payloads_source.aclose())
+            lease_released = publication.lease_released
+            observed_through_rank = publication.observed_through_rank
 
         _emit_turn_completed(
             container,
@@ -4995,9 +4640,9 @@ async def _stream(
             agent_instance_id=request.agent_instance_id,
             agent_instance_name=agent_instance_name,
             template_agent_id=definition.agent_id,
-            payloads=collected,
+            payloads=publication.payloads,
             turn_start=turn_start,
-            history_write=history_write,
+            history_write=publication.history_write,
         )
 
     finally:
@@ -5006,14 +4651,8 @@ async def _stream(
         if capture is not None and session_id is not None:
             if not execution_started:
                 capture.discarded = True
-            if (
-                chat_stream is not None
-                and chat_stream.disconnected
-                and not chat_stream.terminal_sent
-                and not capture.discarded
-                and capture.outcome == TraceOutcome.UNKNOWN
-            ):
-                capture.failure_category = TraceFailureCategory.STREAM_INTERRUPTED
+            if capture_finishing is not None:
+                capture_finishing(capture)
             capture.finish(
                 history_store,
                 session_id=session_id,
@@ -5025,7 +4664,7 @@ async def _stream(
         # Detached reporting uses the workload identity, even after run teardown.
         # Loss is possible beyond the deadline or if this pod stops: the key
         # prevents duplicates, not loss. A durable outbox can later use this route.
-        # Never await this task: SSE closure unlocks the next user input.
+        # Never await this task: closing the turn unlocks the next user input.
         spawn(
             report_run_usage(
                 request._turn_authority,
@@ -5033,6 +4672,121 @@ async def _stream(
                 occurred_at=datetime.now(timezone.utc),
             )
         )
+
+
+async def _stream(
+    definition: ReActAgentDefinition | GraphAgentDefinition,
+    request: _AgentExecuteRequest,
+    access_token: str | None = None,
+    *,
+    agent_instance_name: str | None = None,
+    registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition] | None = None,
+    container: PodApplicationContext,
+    tuning: AgentTuning | None = None,
+    capability_registry: CapabilityRegistry | None = None,
+    team_settings: Mapping[str, Mapping[str, Any]] | None = None,
+    platform_prompt: str | None = None,
+    credential_provider: OutboundCredentialProvider | None = None,
+    trace_eligible: bool | None = None,
+    include_content_context: bool = False,
+    include_content_explanation: bool = False,
+    exchange_id: str | None = None,
+    prewritten_initial: bool = False,
+    on_start: Callable[[], None] | None = None,
+    chat_stream: _ManagedChatStream | None = None,
+    supports_conversation_fork: bool = False,
+    response_start: asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]]
+    | None = None,
+) -> AsyncGenerator[str, None]:
+    """Adapt the common published turn to SSE and HTTP trace observation."""
+    capture: ManagedTurnCapture | None = None
+
+    async def started(value: ManagedTurnCapture, at: float) -> None:
+        nonlocal capture
+        capture = value
+        if capture.http is None:
+            return
+        headers = None
+        if response_start is not None:
+            try:
+                async with asyncio.timeout(0.25):
+                    at, raw_headers = await asyncio.shield(response_start)
+                headers = trace_response_headers(raw_headers)
+            except TimeoutError:
+                pass
+        capture.http.start_stream(at, capture.stream_offset_ms, headers)
+
+    def finishing(capture: ManagedTurnCapture) -> None:
+        if (
+            chat_stream is not None
+            and chat_stream.disconnected
+            and not chat_stream.terminal_sent
+            and not capture.discarded
+            and capture.outcome == TraceOutcome.UNKNOWN
+        ):
+            capture.failure_category = TraceFailureCategory.STREAM_INTERRUPTED
+
+    events = _execute_turn(
+        definition,
+        request,
+        access_token,
+        agent_instance_name=agent_instance_name,
+        registry=registry,
+        container=container,
+        tuning=tuning,
+        capability_registry=capability_registry,
+        team_settings=team_settings,
+        platform_prompt=platform_prompt,
+        credential_provider=credential_provider,
+        trace_eligible=trace_eligible,
+        include_content_context=include_content_context,
+        include_content_explanation=include_content_explanation,
+        exchange_id=exchange_id,
+        prewritten_initial=prewritten_initial,
+        on_start=on_start,
+        trace_segment_id=chat_stream.trace_segment_id if chat_stream else None,
+        capture_started=started,
+        capture_finishing=finishing,
+        supports_conversation_fork=supports_conversation_fork,
+    )
+    try:
+        async for payload in events:
+            origin = None
+            if isinstance(payload, _RelayedRuntimePayload):
+                origin, payload.origin = payload.origin, None
+            terminal = payload.get("kind") in {"final", "execution_error"}
+            wire = dict(payload) if terminal else payload
+            if terminal:
+                wire.pop("content_policy_explanation", None)
+                if not include_content_context:
+                    for field in (
+                        "content_notice",
+                        "content_context",
+                        "content_policy_reason",
+                    ):
+                        wire.pop(field, None)
+                elif not include_content_explanation:
+                    wire.pop("content_policy_reason", None)
+            frame = _sse(json.dumps(wire, ensure_ascii=False))
+            if chat_stream is not None:
+                chat_stream.terminal_pending = (
+                    payload.get("kind") in _CHAT_TERMINAL_EVENTS
+                )
+            yield frame
+            # Bound by the start observer before the first published event.
+            observed_capture = cast(ManagedTurnCapture | None, capture)
+            if observed_capture is not None and observed_capture.http is not None:
+                observed_capture.http.emit(
+                    frame.encode("utf-8"), str(payload.get("kind", "")), origin
+                )
+            if terminal and payload.get("content_policy_explanation") is not None:
+                update = ContentPolicyExplanationRuntimeEvent(
+                    support_error_ref=payload["support_error_ref"],
+                    explanation=payload["content_policy_explanation"],
+                )
+                yield _sse(update.model_dump_json())
+    finally:
+        await complete_cleanup(events.aclose())
 
 
 def _callee_refusal(exc: HTTPException) -> CalleeRefused:
@@ -5053,10 +4807,10 @@ async def _run_delegated_callee(
     container: PodApplicationContext,
     registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
     capability_registry: CapabilityRegistry | None,
-) -> list[dict[str, Any]]:
+) -> AsyncGenerator[dict[str, Any], None]:
     """Run one delegated callee turn on its child conversation (#3799).
 
-    The same admission and streaming path as an ordinary turn: the callee is
+    The same admission and publication path as an ordinary turn: the callee is
     admitted by Control Plane with its own configuration under the caller run's
     record, holds its own conversation lease, writes its own history and reports
     its own usage. Runs inside the callee task, after `enter_nested_run()`.
@@ -5106,7 +4860,7 @@ async def _run_delegated_callee(
         if isinstance(exc, HTTPException):
             raise _callee_refusal(exc) from None
         raise
-    stream = _stream(
+    stream = _execute_turn(
         target.definition,
         internal_req,
         access_token=None,
@@ -5126,11 +4880,10 @@ async def _run_delegated_callee(
         if isinstance(target.definition, DeepAgentDefinition)
         else REACT_TIMEOUT_SECONDS
     )
-    payloads: list[dict[str, Any]] = []
     try:
         async with asyncio.timeout(timeout):
-            async for frame in stream:
-                payloads.append(json.loads(frame.removeprefix("data: ")))
+            async for payload in stream:
+                yield payload
     finally:
         await complete_cleanup(stream.aclose())
         # Idempotent: covers a stream cancelled before its body ran.
@@ -5138,7 +4891,6 @@ async def _run_delegated_callee(
             internal_req._turn_authority.close()
         if internal_req._active_turn is not None:
             await complete_cleanup(internal_req._active_turn.release())
-    return payloads
 
 
 def _build_capability_save_services(

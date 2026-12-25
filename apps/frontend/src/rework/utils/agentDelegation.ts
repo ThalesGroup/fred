@@ -16,6 +16,8 @@
 // another agent of its space. Its result is the SDK's `DelegationResult`
 // serialized as JSON; this module reads only what the conversation shows.
 
+import type { DelegationSnapshot } from "../../slices/runtime/runtimeOpenApi";
+
 export const DELEGATE_TOOL = "delegate";
 
 export type DelegationStatus = "done" | "needs_input" | "failed" | "timed_out" | "busy";
@@ -25,6 +27,7 @@ export type DelegationResult = {
   agentInstanceId: string;
   agentName: string | null;
   childSessionId: string | null;
+  snapshot?: DelegationSnapshot;
 };
 
 const STATUSES: readonly DelegationStatus[] = ["done", "needs_input", "failed", "timed_out", "busy"];
@@ -54,4 +57,19 @@ export function parseDelegationResult(content: string): DelegationResult | null 
 /** The plain-words status shown next to the row, empty when the agent answered. */
 export function delegationStatusKey(status: DelegationStatus): string | null {
   return status === "done" ? null : `rework.chatTrace.delegation.status.${status}`;
+}
+
+/** A turn can contain several historical messages. Ambiguous versions stay inert. */
+export function delegationLinks(
+  snapshot: DelegationSnapshot | undefined,
+  ranks: readonly number[],
+): Record<string, string | null> {
+  const aliases: Record<string, string | null> = {};
+  for (const rank of ranks) {
+    for (const [source, target] of Object.entries(snapshot?.links?.[String(rank)] ?? {})) {
+      aliases[source] =
+        Object.prototype.hasOwnProperty.call(aliases, source) && aliases[source] !== target ? null : target;
+    }
+  }
+  return aliases;
 }

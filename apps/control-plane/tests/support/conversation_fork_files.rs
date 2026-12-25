@@ -85,6 +85,9 @@ impl Files {
                     let bytes = to_bytes(req.into_body(), 1024 * 1024).await.unwrap();
                     objects.values.lock().unwrap().insert(key, (bytes, owner));
                     reply.body(Body::empty()).unwrap()
+                } else if req.method() == "DELETE" {
+                    objects.values.lock().unwrap().remove(&key);
+                    reply.status(204).body(Body::empty()).unwrap()
                 } else {
                     let value = objects.values.lock().unwrap().get(&key).cloned();
                     if let Some((bytes, owner)) = value {
@@ -874,4 +877,184 @@ async fn fork_files_missing_preview_preserves_the_exact_copied_primary_proof() {
         202
     );
     assert_eq!(t.copy(doc, preview).await, result);
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres: CONTROL_PLANE_IT_POSTGRES"]
+async fn fork_delegation_files_follow_target_ownership_and_copy_of_copy() {
+    let mut t = Files::new(Limits::default()).await;
+    let parent = t.f.source;
+    let child = Uuid::new_v4();
+    let foreign = Uuid::new_v4();
+    for (id, person) in [(child, "alice"), (foreign, "bob")] {
+        sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,title,agent_configuration_revision,parent_session_id,parent_exchange_id) select $1,$2,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,title,agent_configuration_revision,session_id,'retained-exchange' from session_metadata where session_id=$3")
+            .bind(id).bind(person).bind(parent).execute(&t.f.pool).await.unwrap();
+    }
+    let context =
+        t.f.worker(
+            "GET",
+            &format!(
+                "/session-forks/{}/work?attempt_id={}&include_delegations=true",
+                t.target, t.attempt
+            ),
+            Value::Null,
+            "fork-worker",
+        )
+        .await;
+    assert_eq!(context.0, 200, "{context:?}");
+    assert_eq!(context.1["delegations"].as_array().unwrap().len(), 1);
+    assert_eq!(context.1["delegations"][0]["session_id"], child.to_string());
+    t.f.source = child;
+    let (doc, version) = t.source("delegated.pdf", b"child evidence").await;
+    t.f.source = foreign;
+    let (foreign_doc, foreign_version) = t.source("private.pdf", b"other person").await;
+    t.f.source = parent;
+    assert_eq!(t.copy(doc, version).await.0, 403);
+    let path = format!("/session-forks/{}/files", t.target);
+    let copy = |document, content, exchange| json!({"attempt_id":t.attempt,"source_document_id":document,"source_content_id":content,"parent_exchange_id":exchange});
+    assert_eq!(
+        t.f.worker(
+            "POST",
+            &path,
+            copy(doc, version, "future-exchange"),
+            "fork-worker"
+        )
+        .await
+        .0,
+        403
+    );
+    assert_eq!(
+        t.f.worker(
+            "POST",
+            &path,
+            copy(foreign_doc, foreign_version, "retained-exchange"),
+            "fork-worker"
+        )
+        .await
+        .0,
+        403
+    );
+    let request = copy(doc, version, "retained-exchange");
+    let result =
+        t.f.worker("POST", &path, request.clone(), "fork-worker")
+            .await;
+    assert_eq!(result.0, 200, "{result:?}");
+    assert_eq!(t.bytes(&result.1).await, "child evidence");
+    assert_eq!(t.f.confirm(t.target, t.attempt, None).await.0, 204);
+    assert_eq!(
+        t.f.person("DELETE", &t.f.path(parent), Value::Null).await.0,
+        202
+    );
+    let storage = t.f.state.content.as_ref().unwrap();
+    let source_deletions: Vec<Uuid> =
+        sqlx::query_scalar("select id from deletion where target_id=any($1)")
+            .bind(vec![parent, child, foreign])
+            .fetch_all(&t.f.pool)
+            .await
+            .unwrap();
+    for id in source_deletions {
+        sqlx::query("update deletion set due_at=now() where id=$1")
+            .bind(id)
+            .execute(&t.f.pool)
+            .await
+            .unwrap();
+        // Advance the content deadline frozen by the retirement trigger as well.
+        sqlx::query("update document_content set cleanup_after=now() where document_id in (select id from document where deletion_id=$1)")
+        .bind(id).execute(&t.f.pool).await.unwrap();
+        storage.purge_retired_originals(id).await.unwrap();
+    }
+    let cleaned: bool =
+        sqlx::query_scalar("select cleaned_at is not null from document_content where id=$1")
+            .bind(version)
+            .fetch_one(&t.f.pool)
+            .await
+            .unwrap();
+    assert!(cleaned);
+    assert_eq!(t.bytes(&result.1).await, "child evidence");
+    // Retired source and child are not required to replay the committed copy.
+    let replay = t.f.worker("POST", &path, request, "fork-worker").await;
+    assert_eq!(replay, result);
+    let first = t.target;
+    t.f.source = first;
+    let second = Uuid::new_v4();
+    assert_eq!(t.f.fork(second, "reply").await.0, 202);
+    t.target = second;
+    t.attempt = t.f.attempt(second).await;
+    let first_doc = Uuid::parse_str(result.1["target_document_id"].as_str().unwrap()).unwrap();
+    let first_content = Uuid::parse_str(result.1["target_content_id"].as_str().unwrap()).unwrap();
+    let next = t.copy(first_doc, first_content).await;
+    assert_eq!(next.0, 200, "{next:?}");
+    assert_ne!(next.1["target_document_id"], result.1["target_document_id"]);
+    assert_eq!(t.bytes(&next.1).await, "child evidence");
+    assert_eq!(
+        t.f.person("DELETE", &t.f.path(first), Value::Null).await.0,
+        202
+    );
+    assert_eq!(t.bytes(&next.1).await, "child evidence");
+    let owned: Uuid = sqlx::query_scalar("select session_id from document where id=$1")
+        .bind(Uuid::parse_str(next.1["target_document_id"].as_str().unwrap()).unwrap())
+        .fetch_one(&t.f.pool)
+        .await
+        .unwrap();
+    assert_eq!(owned, second);
+    let first_deletion: Uuid =
+        sqlx::query_scalar("select deletion_id from session_metadata where session_id=$1")
+            .bind(first)
+            .fetch_one(&t.f.pool)
+            .await
+            .unwrap();
+    sqlx::query("update deletion set due_at=now() where id=$1")
+        .bind(first_deletion)
+        .execute(&t.f.pool)
+        .await
+        .unwrap();
+    sqlx::query("update document_content set cleanup_after=now() where document_id in (select id from document where deletion_id=$1)")
+        .bind(first_deletion).execute(&t.f.pool).await.unwrap();
+    storage
+        .purge_retired_originals(first_deletion)
+        .await
+        .unwrap();
+    assert_eq!(t.bytes(&next.1).await, "child evidence");
+    assert_eq!(t.f.confirm(second, t.attempt, None).await.0, 204);
+    assert_eq!(
+        t.f.person("DELETE", &t.f.path(second), Value::Null).await.0,
+        202
+    );
+    let second_deletion: Uuid =
+        sqlx::query_scalar("select deletion_id from session_metadata where session_id=$1")
+            .bind(second)
+            .fetch_one(&t.f.pool)
+            .await
+            .unwrap();
+    sqlx::query("update deletion set due_at=now() where id=$1")
+        .bind(second_deletion)
+        .execute(&t.f.pool)
+        .await
+        .unwrap();
+    sqlx::query("update document_content set cleanup_after=now() where document_id in (select id from document where deletion_id=$1)")
+        .bind(second_deletion).execute(&t.f.pool).await.unwrap();
+    storage
+        .purge_retired_originals(second_deletion)
+        .await
+        .unwrap();
+    for content in [
+        first_content,
+        Uuid::parse_str(next.1["target_content_id"].as_str().unwrap()).unwrap(),
+    ] {
+        let (key, cleaned): (String, bool) = sqlx::query_as(
+            "select object_key,cleaned_at is not null from document_content where id=$1",
+        )
+        .bind(content)
+        .fetch_one(&t.f.pool)
+        .await
+        .unwrap();
+        assert!(cleaned);
+        assert!(
+            !t.objects
+                .values
+                .lock()
+                .unwrap()
+                .contains_key(&format!("/fixture/{key}"))
+        );
+    }
 }

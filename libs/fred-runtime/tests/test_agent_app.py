@@ -2727,6 +2727,9 @@ async def test_local_registry_invoker_reuses_runtime_execute_projection(
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
         registry={definition.agent_id: definition},
         access_token="token-1",
     )
@@ -2782,7 +2785,11 @@ async def test_local_registry_child_failure_is_an_unexpected_failure(
     )
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
-        registry={definition.agent_id: definition}, access_token="token-1"
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={definition.agent_id: definition},
+        access_token="token-1",
     )
 
     with active_turn("rags.sample.echo", session="session-1"):
@@ -2831,7 +2838,11 @@ async def test_local_registry_child_never_receives_the_user_chat_choice(
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
-        registry={definition.agent_id: definition}, access_token=None
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={definition.agent_id: definition},
+        access_token=None,
     )
     with active_turn("rags.sample.echo", session=None):
         await invoker.invoke(
@@ -2908,6 +2919,9 @@ async def test_local_registry_invoker_drains_runtime_events_after_final(
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
         registry={definition.agent_id: definition},
         access_token="token-1",
     )
@@ -2975,6 +2989,9 @@ async def test_local_registry_invoker_applies_invocation_scope(monkeypatch) -> N
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
         registry={definition.agent_id: definition},
         access_token="token-1",
     )
@@ -3036,7 +3053,11 @@ async def test_nested_invocation_cannot_replace_person_with_actor(monkeypatch):
     monkeypatch.setattr(agent_app_module, "_iterate_runtime_event_payloads", iterate)
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
-        registry={definition.agent_id: definition}, access_token=None
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={definition.agent_id: definition},
+        access_token=None,
     )
     with active_turn(definition.agent_id):
         with pytest.raises(AuthorityLostError):
@@ -3065,7 +3086,13 @@ async def test_local_registry_invoker_requires_active_parent_authority() -> None
     from fred_runtime.runtime_support.authority import AuthorityLostError
     from fred_sdk.contracts.context import AgentInvocationRequest
 
-    invoker = LocalRegistryAgentInvoker(registry={}, access_token=None)
+    invoker = LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={},
+        access_token=None,
+    )
     with pytest.raises(AuthorityLostError):
         await invoker.invoke(
             cast(AgentInvocationRequest, SimpleNamespace(agent_id="child"))

@@ -1035,7 +1035,10 @@ warnings. The worker must fence target writes using the runtime's existing activ
 turn mechanism and honour retirement. Late/superseded callbacks cannot revive a
 conversation. Retry preserves its pinned agent revision; a changed revision needs
 a new fork. Work responses derive `files_ready`, `files_error` and `file_warnings`
-from existing copy receipts, documents and processing state. Confirmation checks
+from existing copy receipts, documents and processing state. Before planning,
+`include_delegations=true` also returns at most 1,000 live child associations
+matching the source's person, space and runtime; an excess refuses preparation.
+The runtime retains only calls in its selected history prefix. Confirmation checks
 the same readiness under the target locks: source attachments need their exact
 published content and a retrievable generation; deliverables need their exact
 live content. A failed ingestion or deleted copy refuses completion. Retrying a
@@ -1043,7 +1046,11 @@ failed fork reuses `Processing::admit` for failed attachment ingestions without
 recopying their bytes. These local contracts do not establish a deployed UI journey.
 
 The same owning workload calls `POST /session-forks/{session_id}/files` with
-`{attempt_id, source_document_id, source_content_id}`. It copies only the exact
+`{attempt_id, source_document_id, source_content_id, parent_exchange_id?}`. The
+optional exchange identifies a retained delegation: Control Plane verifies that
+the document belongs to a direct child of the source with that exchange and the
+same person, space and runtime. All copied files belong to the target, including
+those from delegated details. It copies only the exact
 published conversation content, with independent quota and verified bytes through
 `document_upload`. Attachments start a new `fast` processing request; deliverables
 use `fork/<source-document>/<source-content>/<name>`. An exact preview request

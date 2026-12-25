@@ -760,24 +760,14 @@ class ToolInvokerPort(ABC):
 
 
 class AgentInvokerPort(ABC):
-    """
-    Platform port for invoking a registered fred v2 agent from a graph node.
+    """Runtime-selected SDK composition adapter, addressed by definition reference.
 
-    Why this port exists:
-    - graph nodes should be able to call other agents without knowing whether
-      the target runs in-process, as a Temporal child workflow, or over HTTP
-    - this port is the single extension point; concrete implementations are
-      injected by the runtime, not the agent author
-
-    How to implement it:
-    - provide one concrete subclass per deployment strategy
-      (e.g. ``TemporalAgentInvoker``, ``LocalAgentInvoker``)
-    - the implementation is responsible for agent lookup, execution, and
-      mapping the agent's output to ``AgentInvocationResult``
-
-    How to use it:
-    - do not call this port directly from agent code; use
-      ``GraphNodeContext.invoke_agent`` instead
+    Authors call ``GraphNodeContext.invoke_agent``. The adapter owns lookup and
+    event reduction under its deployment's authority constraints. Weaver's local
+    implementation permits only the already admitted definition and instance;
+    it does not re-admit another agent or create its managed child conversation.
+    Cross-instance delegation uses ``AgentDelegationPort`` and instance UUIDs.
+    The SDK port remains available to other deployment-specific implementations.
     """
 
     @abstractmethod

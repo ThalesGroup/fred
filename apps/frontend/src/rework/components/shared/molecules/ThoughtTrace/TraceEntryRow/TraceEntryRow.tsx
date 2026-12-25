@@ -125,7 +125,12 @@ export function TraceEntryRow({
   // and the answer; the row's one action, so no button sits inside a button.
   const openExchange =
     childSessionId && openDelegation
-      ? () => openDelegation({ childSessionId, agentName: delegation?.agentName ?? null })
+      ? () =>
+          openDelegation({
+            childSessionId,
+            agentName: delegation?.agentName ?? null,
+            ...(delegation?.snapshot ? { snapshot: delegation.snapshot } : {}),
+          })
       : null;
   const open = openExchange ?? (openTrace ? () => openTrace(entry) : null);
   const failure = entry.kind === "combo" && !isCancelled && !delegation ? toolFailureDetail(entry) : null;

@@ -1535,7 +1535,12 @@ class SpyProvider(OutboundCredentialProvider):
 
 def invoker(registry: dict[str, Any], provider: OutboundCredentialProvider):
     return agent_app_module.LocalRegistryAgentInvoker(
-        registry=registry, access_token=None, credentials=provider
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry=registry,
+        access_token=None,
+        credentials=provider,
     )
 
 

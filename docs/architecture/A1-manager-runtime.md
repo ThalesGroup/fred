@@ -294,9 +294,34 @@ empty id list means every callable agent;
 [`_run_delegated_callee`](../../libs/fred-runtime/fred_runtime/app/agent_app.py)
 reuses the pod's admission and execution path. The
 [`agent_delegation`](../../libs/fred-runtime/fred_runtime/app/agent_delegation.py)
-adapter owns brief delivery and result reduction, while
+adapter owns brief delivery and bounded progressive result reduction. The
+[`TurnPublication`](../../libs/fred-runtime/fred_runtime/app/turn_execution.py)
+cycle collects history once and releases the conversation lease before exposing
+its committed terminal event; SSE only frames those events, while delegation
+consumes them directly. A callee timeout or caller cancellation closes the same
+cycle, preserving history, lease cleanup and separate captures. The
 [`create_child_session`](../../apps/control-plane/src/sessions/children.rs)
-enforces conversation ownership and depth.
+enforces conversation ownership and depth. A repeated call ID reserves the same
+child but executes a new turn: reservation idempotency is not exactly-once tool
+execution. Usage delivery remains best-effort; neither a durable usage outbox nor
+recovery of unknown filesystem writes is provided by this execution boundary.
+
+A fork retains bounded read-only delegation snapshots in its own history through
+[`plan_delegations`](../../libs/fred-runtime/fred_runtime/runtime_support/conversation_fork_delegations.py)
+and [`ToolResultPart.delegation_snapshot`](../../libs/fred-core/fred_core/history/history_schema.py).
+Their referenced files use the existing target-owned copy receipts. Copying a
+copy or replaying confirmation does not require the original child sessions;
+missing or partial details remain explicit. These archives create no executable
+session, activity or usage record and are purged with their owning fork.
+
+The SDK's [`AgentInvokerPort`](../../libs/fred-sdk/fred_sdk/contracts/runtime.py)
+is a separate author-composition API addressed by code definition reference.
+[`LocalRegistryAgentInvoker`](../../libs/fred-runtime/fred_runtime/app/agent_invocation.py)
+retains the current authority and permits only its already admitted definition
+and instance; it can receive explicit `prior_turns`. Managed delegation instead
+addresses another instance UUID, re-admits it and passes only the brief. The SDK
+port and remote adapter remain extension contracts, not an inter-runtime Weaver
+transport.
 
 A selected `@` mention carries the agent instance UUID. The model receives the
 validated UUID alongside the current name in the explicit-consultation instruction,
@@ -676,7 +701,7 @@ and a loaded-skill notice after the blocks.
 | Tool results | Data, in the tool role, with no extra marker |
 | Loaded skills | Procedures |
 | Edited document | After the user edits a writable document by hand, its full current text is added as a user-role message labelled as context data, not a request |
-| Calling agent context | When another agent calls this one, the earlier turns it passes are added before the turn's input as a user-role message labelled as earlier conversation, not a new request |
+| SDK composition context | Explicit `invoke_agent` prior turns are added as earlier conversation under the same admission. Managed UUID delegation passes only its brief, without parent history or attachments. |
 
 | Engine | Model context |
 | --- | --- |

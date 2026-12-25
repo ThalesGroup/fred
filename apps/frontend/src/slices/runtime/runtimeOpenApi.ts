@@ -1763,9 +1763,19 @@ export type ToolCallPart = {
   name: string;
   type?: "tool_call";
 };
+export type DelegationSnapshot = {
+  links?: {
+    [key: string]: {
+      [key: string]: string | null;
+    };
+  };
+  messages?: ChatMessage[];
+  status: "copied" | "partial" | "unavailable";
+};
 export type ToolResultPart = {
   call_id: string;
   content: string;
+  delegation_snapshot?: DelegationSnapshot | null;
   failure?: ToolFailure | null;
   latency_ms?: number | null;
   type?: "tool_result";

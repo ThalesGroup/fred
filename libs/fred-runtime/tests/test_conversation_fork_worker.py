@@ -131,6 +131,7 @@ async def test_permanent_snapshot_failure_is_confirmed(sqlite):
     request = AsyncMock(
         side_effect=[
             httpx.Response(200, json=context.model_dump(mode="json")),
+            httpx.Response(200, json=context.model_dump(mode="json")),
             httpx.Response(204),
         ]
     )
@@ -160,7 +161,8 @@ async def test_cancellation_releases_lease_without_confirming(sqlite, monkeypatc
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert request.await_count == 1
+    assert request.await_count == 2
+    assert all(call.args[0] == "GET" for call in request.await_args_list)
     assert await target_count(sqlite) == 0
     lease = await ActiveTurnStore(sqlite).take(OTHER)
     assert lease is not None
@@ -343,7 +345,8 @@ async def test_lease_takeover_fences_sql_copy(sqlite, monkeypatch):
     monkeypatch.setattr(worker_module, "prepare_capability_fork", takeover)
     with pytest.raises(ApplicationError, match="fork_interrupted"):
         await ActivityEnvironment().run(runner.prepare, submission(context))
-    assert request.await_count == 1
+    assert request.await_count == 2
+    assert all(call.args[0] == "GET" for call in request.await_args_list)
     assert await target_count(sqlite) == 0
 
 

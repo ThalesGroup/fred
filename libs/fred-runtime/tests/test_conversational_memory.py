@@ -183,7 +183,13 @@ async def test_local_invoker_forwards_prior_turns_to_execute_request() -> None:
             raise NotImplementedError
 
     registry = {"test.agent": _FakeAgent()}
-    invoker = LocalRegistryAgentInvoker(registry=registry, access_token=None)
+    invoker = LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry=registry,
+        access_token=None,
+    )
 
     with active_turn("test.agent", session="sess-1"):
         with patch.object(
@@ -227,7 +233,13 @@ async def test_local_invoker_empty_prior_turns_passed_as_empty_tuple() -> None:
             raise NotImplementedError
 
     registry = {"test.agent": _FakeAgent()}
-    invoker = LocalRegistryAgentInvoker(registry=registry, access_token=None)
+    invoker = LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry=registry,
+        access_token=None,
+    )
 
     with active_turn("test.agent", session="sess-1"):
         with patch.object(

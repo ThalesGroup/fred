@@ -21,6 +21,7 @@ class ForkFileReference:
     source_document_id: str
     source_content_id: str | None
     representation: Literal["content", "preview"] = "content"
+    parent_exchange_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class ForkResourcePlan:
     files: set[ForkFileReference] = field(default_factory=set)
     writable_documents: dict[str, dict[str, Any]] = field(default_factory=dict)
     capabilities: dict[str, dict[str, Any]] = field(default_factory=dict)
+    delegations: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def finalize(self):
         # A citation has no version of its own. It may use the sole retained
@@ -92,6 +94,7 @@ class ForkResourcePlan:
             "writable_documents": self.writable_documents,
             "attachments_complete": self.attachments_complete,
             "capabilities": self.capabilities,
+            "delegations": self.delegations,
         }
         return hashlib.sha256(
             json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
@@ -125,8 +128,12 @@ class ForkResources:
         target: str,
         space: str,
         mappings: tuple[ForkFileMapping, ...] | None = None,
+        parent_exchange_id: str | None = None,
     ):
-        self.source, self.target = source, target
+        self.source, self.target, self.space = source, target, space
+        self.parent_exchange_id = parent_exchange_id
+        self.file_mappings = mappings
+        self.links: dict[str, str | None] = {}
         self.prefix = f"/spaces/{space}/sessions/{source}/files/"
         self.attachment_prefix = f"/spaces/{space}/sessions/{source}/attachments/"
         self.target_prefix = f"/spaces/{space}/sessions/{target}/files/"
@@ -187,7 +194,10 @@ class ForkResources:
         if identifier != tail[0] or (document and document != identifier):
             raise ValueError("fork_resource_reference_mismatch")
         reference = ForkFileReference(
-            identifier, content, "preview" if tail[1] == "preview" else "content"
+            identifier,
+            content,
+            "preview" if tail[1] == "preview" else "content",
+            self.parent_exchange_id,
         )
         if (
             content is None
@@ -230,7 +240,13 @@ class ForkResources:
             path = (
                 path[: -len(old_view)] + "/documents/" + str(mapping.target_document_id)
             )
-        return urlunsplit(parsed._replace(path=path, fragment=""))
+        destination = urlunsplit(parsed._replace(path=path, fragment=""))
+        self.links[url] = (
+            destination
+            if url not in self.links or self.links[url] == destination
+            else None
+        )
+        return destination
 
     def part(self, value: Any) -> Any:
         kind = _get(value, "type")
@@ -281,6 +297,8 @@ class ForkResources:
                 continue
             mapping = self.mappings[reference]
             if mapping.status == "unavailable":
+                if url is not None:
+                    self.links[url] = None
                 # Preserve the label, but leave no actionable source-session ID.
                 from fred_sdk.contracts.context import LinkKind, LinkPart
 
@@ -329,6 +347,45 @@ class ForkResources:
                 )
         return _replace(value, **updates) if updates else value
 
+    def delegation(self, snapshot, exchange_id):
+        messages = []
+        aliases = {}
+        for message in snapshot["messages"]:
+            owner = message["session_id"]
+            resources = ForkResources(
+                owner,
+                self.target,
+                self.space,
+                self.file_mappings,
+                exchange_id if owner != self.source else None,
+            )
+            parts = [resources.part(part) for part in message["parts"]]
+            metadata = resources.metadata(message.get("metadata"))
+            # Archives never restore capability state or support-error correlations.
+            metadata = dict(metadata or {})
+            for key in ("support_error_ref", "trace_failure_category", "fork_settings"):
+                metadata.pop(key, None)
+            metadata["forkable"] = False
+            previous = snapshot.get("links", {}).get(str(message["rank"]), {})
+            aliases[str(message["rank"])] = {
+                **resources.links,
+                **{
+                    old: resources.links.get(current, current)
+                    for old, current in previous.items()
+                },
+            }
+            self.plan.files.update(resources.plan.files)
+            self.plan.attachments_complete &= resources.plan.attachments_complete
+            messages.append(
+                {
+                    **message,
+                    "session_id": self.target,
+                    "parts": parts,
+                    "metadata": metadata,
+                }
+            )
+        return {**snapshot, "messages": messages, "links": aliases}
+
     def sources(self, values):
         result = []
         for value in values:
@@ -348,6 +405,8 @@ class ForkResources:
                     mapped = (
                         None if unavailable else self._url(_get(value, key), mapping)
                     )
+                    if unavailable and _get(value, key):
+                        self.links[_get(value, key)] = None
                     updates[key] = (
                         urlunsplit(urlsplit(mapped)._replace(fragment=""))
                         if mapped
@@ -368,7 +427,9 @@ class ForkResources:
         if document is None or content is None:
             # Unavailable references remain labels, including on repeated forks.
             return _replace(value, document_id=None, content_id=None)
-        ref = ForkFileReference(document, content)
+        ref = ForkFileReference(
+            document, content, parent_exchange_id=self.parent_exchange_id
+        )
         self.plan.files.add(ref)
         if self.mappings is None:
             return value

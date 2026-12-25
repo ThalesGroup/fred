@@ -7614,6 +7614,7 @@
       "processFailed": "Le projet est créé, mais le processus n'a pas pu être associé. Réessayez depuis les paramètres du projet, rubrique Processus."
     },
     "delegatedConversation": {
+      "partial": "Cet échange archivé est incomplet.",
       "close": "Fermer l'échange",
       "unnamed": "Autre agent",
       "loading": "Chargement de l'échange…",

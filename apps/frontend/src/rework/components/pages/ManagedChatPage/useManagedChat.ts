@@ -17,6 +17,7 @@ import type { DraftEdit } from "@shared/molecules/RichInputField/RichInputField"
 import type { RuntimeExecuteRequest } from "../../../../slices/runtime/runtimeOpenApi";
 
 import { requestSidePanelOpen } from "../../../features/capabilities/sidePanelOpenRequestSlice";
+import { callableAgentCandidates } from "../../../features/capabilities/agent_delegation/callableAgents";
 import {
   DIAGRAM_CAPABILITY,
   selectDiagramSession,
@@ -408,14 +409,22 @@ export function useManagedChat({
   }, [sessionId, diagramSelection, dispatch]);
 
   // The agents this one may ask (#3799), which the user can mention with `@`:
-  // of this space and, in a project, of its team.
+  // of this space and, in a project, of its team, served by the same runtime.
   const delegates = agentInstance?.selected_capability_ids?.includes("agent_delegation") ?? false;
   const { currentData: callableProfiles } = useListCallableAgentsQuery(
     { spaceId },
     { skip: !spaceId || !delegates, refetchOnMountOrArgChange: true },
   );
   const callableAgents = useMemo(
-    () => mentionableAgents(agentInstance, callableProfiles, agentIconName),
+    () =>
+      mentionableAgents(
+        agentInstance,
+        callableAgentCandidates(callableProfiles ?? [], {
+          selfId: agentInstance?.agent_instance_id,
+          runtimeId: agentInstance?.source_runtime_id,
+        }),
+        agentIconName,
+      ),
     [agentInstance, callableProfiles, agentIconName],
   );
 

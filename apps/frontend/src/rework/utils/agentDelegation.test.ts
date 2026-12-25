@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../../slices/runtime/runtimeOpenApi";
-import { delegationStatusKey, parseDelegationResult } from "./agentDelegation";
+import { delegationLinks, delegationStatusKey, parseDelegationResult } from "./agentDelegation";
 import { delegationOf, entryLabel, type TraceEntry } from "./traceUtils";
 
 const RESULT = {
@@ -105,4 +105,15 @@ describe("delegation row", () => {
     expect(delegationStatusKey("timed_out")).toBe("rework.chatTrace.delegation.status.timed_out");
     expect(delegationStatusKey("busy")).toBe("rework.chatTrace.delegation.status.busy");
   });
+});
+
+it("scopes copied link versions to their messages and refuses turn ambiguity", () => {
+  const snapshot = {
+    status: "copied" as const,
+    messages: [],
+    links: { "1": { "/source": "/first" }, "2": { "/source": "/second" } },
+  };
+  expect(delegationLinks(snapshot, [1])).toEqual({ "/source": "/first" });
+  expect(delegationLinks(snapshot, [2])).toEqual({ "/source": "/second" });
+  expect(delegationLinks(snapshot, [1, 2])).toEqual({ "/source": null });
 });

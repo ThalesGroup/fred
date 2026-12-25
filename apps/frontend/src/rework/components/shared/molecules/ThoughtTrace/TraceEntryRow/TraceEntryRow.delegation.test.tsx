@@ -136,4 +136,19 @@ describe("TraceEntryRow for a delegate call", () => {
     expect(container.querySelector('[data-icon="forum"]')).toBeNull();
     expect(container.textContent).toContain("rework.chatTrace.delegation.asked(Legal)");
   });
+
+  it("passes the locally owned archive to the panel", () => {
+    const trace = entry({ status: "done", agent_name: "Legal", child_session_id: "purged-child" });
+    if (trace.kind !== "combo" || !trace.result) throw new Error("fixture");
+    const part = trace.result.parts[0];
+    if (part.type !== "tool_result") throw new Error("fixture");
+    part.delegation_snapshot = { status: "unavailable", messages: [] };
+    const { openDelegation } = render(trace);
+    act(() => container!.querySelector<HTMLElement>('[role="button"]')!.click());
+    expect(openDelegation).toHaveBeenCalledWith({
+      childSessionId: "purged-child",
+      agentName: "Legal",
+      snapshot: part.delegation_snapshot,
+    });
+  });
 });

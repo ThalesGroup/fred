@@ -1259,6 +1259,7 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/session-forks/${queryArg.sessionId}/work`,
         params: {
           attempt_id: queryArg.attemptId,
+          include_delegations: queryArg.includeDelegations,
         },
       }),
     }),
@@ -3633,6 +3634,7 @@ export type SessionForkContextApiResponse = /** status 200 undefined */ ForkWork
 export type SessionForkContextApiArg = {
   sessionId: string;
   attemptId: string;
+  includeDelegations?: boolean;
 };
 export type CreateSpaceApiResponse = /** status 201 Success */ Space;
 export type CreateSpaceApiArg = {
@@ -7337,6 +7339,8 @@ export type ForkFile = {
 };
 export type ForkFileRequest = {
   attempt_id: string;
+  /** A retained delegate result authorizes only files of this source exchange. */
+  parent_exchange_id?: string | null;
   source_content_id: string;
   source_document_id: string;
 };
@@ -7345,11 +7349,18 @@ export type Readiness = {
   files_error: string | null;
   files_ready: boolean;
 };
+export type ForkDelegation = {
+  agent_instance_id: string;
+  parent_exchange_id: string;
+  session_id: string;
+  template_id: string;
+};
 export type ForkState = "pending" | "ready" | "failed";
 export type ForkWork = Readiness & {
   agent_configuration_revision: number;
   agent_instance_id: string;
   attempt_id: string;
+  delegations: ForkDelegation[];
   installation_id: string;
   runtime_id: string;
   session_id: string;
