@@ -87,3 +87,5 @@ mod field_values;
 pub mod organization_home;
 
 pub mod conversation_traces;
+
+pub mod notices;

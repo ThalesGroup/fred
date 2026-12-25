@@ -74,29 +74,6 @@ export interface Conversation {
   messages: Record<string, Message>;
 }
 
-export interface UserCapabilities {
-  canDebug: boolean;
-  canAdmin: boolean;
-  canObservePlatform: boolean;
-  /** Deployment capability, not a role: an OpenSearch KPI store backs the
-   * analytics presets. Without it every observer surface is empty, even for admins. */
-  /** Delegated admin-tier roles, one per admin surface. A `platform_admin`
-   * holds all four (the backend resolves the schema union), so a narrower
-   * flag never takes a surface away from an admin. */
-  canManageTeams: boolean;
-  canManagePlatformAccess: boolean;
-  canManageFeatures: boolean;
-  canEditPlatformPrompt: boolean;
-  canManageConversationTraces: boolean;
-  canConfigureConversationTraces: boolean;
-  canEditSessions: boolean;
-  canDeleteSessions: boolean;
-  /** True until `/frontend/bootstrap` has resolved at least once. Every role
-   * flag defaults to `false` while this is true — callers that gate access
-   * (e.g. `Protected`) must not treat that default as a denial. */
-  isLoading: boolean;
-}
-
 export interface ConversationSettings {
   searchPolicy: SearchPolicy;
   ragScope: RagScope;

@@ -28,13 +28,13 @@ activity, a progress bar, and the decision point awaiting a decision, if any.
 Clicking a project opens its Progress page. See
 [A project's process](/help/en/features/project-process).
 
-## What's new and activity
+## Your activity
 
-- **What's new** shows the title of the latest release note; a click opens
-  every note, as in your account menu.
-- **Your activity** sums up your last 30 days: the number of conversations,
-  the number of exchanges with agents and how they went day by day. **See
-  details** opens your full activity, with a choice of period.
+**Your activity** sums up your last 30 days: the number of conversations,
+the number of exchanges with agents and how they went day by day. **See
+details** opens your full activity, with a choice of period.
+
+[Release notes](/release-notes) remain available on their dedicated page.
 
 ## Free up space
 

@@ -1,4 +1,3 @@
-import { getConfig } from "../../../../../../common/config";
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -18,18 +17,14 @@ import SpaceHeader, { type SpaceHeaderProps } from "@shared/molecules/SpaceHeade
 import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
 import type { NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenuItem/NavigationMenuItem.tsx";
 import { useTranslation } from "react-i18next";
-import { useSelector } from "react-redux";
 import { useLocation } from "react-router-dom";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
-import { isOrganizationAdminRoute } from "@core/utils/adminRoutes";
 import { useOrganizationSupervisionAccess } from "@core/hooks/useOrganizationSupervisionAccess";
 import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
 import { useOrganizationOwner } from "@core/hooks/useOrganizationOwner";
 import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
 import { useSelfTestAccess } from "@core/hooks/useSelfTestAccess";
-import { useUserCapabilities } from "@hooks/useUserCapabilities.ts";
 import { organizationOwnerPages } from "@core/guards/organizationOwnerPages";
-import { selectActiveCount } from "../../../../../features/tasks/taskSlice";
 import AdminSpaceSwitcher, { type AdminSpace } from "./AdminSpaceSwitcher";
 import styles from "./AdminNavbar.module.css";
 
@@ -37,28 +32,22 @@ import styles from "./AdminNavbar.module.css";
 // hidden rather than left as a link to `/unauthorized`.
 function BusinessAdminNavbar() {
   const { t } = useTranslation();
-  const activeTaskCount = useSelector(selectActiveCount);
-  const { pathname } = useLocation();
-  const capabilities = useUserCapabilities(isOrganizationAdminRoute(pathname));
   const organization = useOrganizationOwner();
   const trace = useConversationTraceAccess();
   const supervision = useOrganizationSupervisionAccess();
   const pages = organizationOwnerPages({
     capabilities: {
-      ...capabilities,
       canManageFeatures: organization.isOwner,
       canManageConversationTraces: trace.canRead,
       canConfigureConversationTraces: trace.canManage,
     },
     supervision: supervision.offered,
-    platformAccessEnabled: !!getConfig()?.platform_access_enabled,
   });
   const navigationItems: NavigationMenuItemProps[] = pages.map((page) => ({
     type: "link",
     label: t(page.labelKey),
     icon: page.icon,
     linkProps: { to: page.to },
-    badge: page.to === "/admin/tasks" && activeTaskCount > 0 ? activeTaskCount : undefined,
   }));
   return <NavigationMenu items={navigationItems} />;
 }
@@ -144,6 +133,24 @@ function PlatformAdminNavbar() {
           label: t("rework.monitor.title"),
           icon: { category: "outlined", type: "monitoring", filled: false },
           linkProps: { to: "/admin/monitor" },
+        },
+        {
+          type: "link",
+          label: t("rework.sidebar.admin.menu.platformRoles"),
+          icon: { category: "outlined", type: "admin_panel_settings", filled: false },
+          linkProps: { to: "/admin/platform-roles" },
+        },
+        {
+          type: "link",
+          label: t("rework.notices.title"),
+          icon: { category: "outlined", type: "campaign", filled: false },
+          linkProps: { to: "/admin/platform-announcements" },
+        },
+        {
+          type: "link",
+          label: t("rework.sidebar.admin.menu.uiSettings"),
+          icon: { category: "outlined", type: "dark_mode", filled: false },
+          linkProps: { to: "/admin/interface" },
         },
         ...(selfTest.allowed
           ? [

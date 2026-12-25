@@ -343,6 +343,20 @@
     "when": "BEFORE UPDATE / ROW"
   },
   {
+    "comment": "assertion: consistency - immutable placement and started publication content",
+    "function": "protect_notice",
+    "table": "notice",
+    "trigger": "notice_immutable",
+    "when": "BEFORE UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - a notice belongs to an organization or the platform",
+    "function": "require_organization_space",
+    "table": "notice",
+    "trigger": "notice_organization",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "assertion: consistency - home agents are ordinary agents in shared spaces of the same organization",
     "function": "protect_organization_home_agent",
     "table": "organization_home_agent",

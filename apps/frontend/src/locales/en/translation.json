@@ -3513,42 +3513,6 @@
           "save": "Save",
           "cancel": "Cancel"
         }
-      },
-      "corpusAudit": {
-        "title": "Corpus audit",
-        "subtitle": "Compares each document's processing-stage record against what is actually present in the content store and vector store, and lets you clean up orphan data.",
-        "loading": "Loading the corpus audit…",
-        "loadError": "Could not load the corpus audit.",
-        "refresh": "Refresh",
-        "fix": "Repair documents",
-        "fixing": "Repairing…",
-        "empty": "No anomalies to show.",
-        "noAnomalies": "No anomalies found — the content store, vector store, and metadata are in sync.",
-        "anomaliesFound_one": "{{count}} anomaly found.",
-        "anomaliesFound_other": "{{count}} anomalies found.",
-        "fixSuccess_one": "Repair complete — {{count}} document's processing status was reset. Nothing was deleted.",
-        "fixSuccess_other": "Repair complete — {{count}} documents' processing status was reset. Nothing was deleted.",
-        "fixError": "Could not repair the documents.",
-        "stats": {
-          "metadata": "Metadata records",
-          "vectors": "Vector-store documents",
-          "content": "Content-store documents"
-        },
-        "col": {
-          "document": "Document",
-          "sourceTag": "Source",
-          "metadata": "Metadata",
-          "vectorStore": "Vector store",
-          "contentStore": "Content store",
-          "vectorChunks": "Chunks",
-          "issues": "Issues"
-        },
-        "fixConfirm": {
-          "title": "Repair documents with a stale processing status?",
-          "message": "Resets the processing stage of documents whose status claims done when the content or vector store disagrees, so they become honestly re-processable. Nothing is deleted — orphan vector/content-store records with no matching document are left as-is for you to review or remove by hand.",
-          "confirm": "Repair documents",
-          "cancel": "Cancel"
-        }
       }
     },
     "agentCard": {
@@ -4705,7 +4669,6 @@
         "weekend": "Welcome to the weekend"
       },
       "sideAria": "At a glance",
-      "whatsNew": "What's new",
       "projects": {
         "title": "Your projects’ progress",
         "empty": "None of your projects follows a process yet.",
@@ -4760,7 +4723,6 @@
       "contactSupport": "Contact support",
       "profile": "Profile",
       "trigger": "{{name}}'s account",
-      "whatsNew": "What's new",
       "tutorial": "Discover"
     },
     "promptCategories": {
@@ -5123,15 +5085,11 @@
         },
         "menu": {
           "analytics": "Analytics",
-          "corpusAudit": "Corpus audit",
           "features": "Features",
-          "migration": "Platform data",
           "platformRoles": "Platform roles",
           "selftest": "Self-test",
-          "tasks": "Activity",
           "teams": "Teams",
           "platformPrompt": "Organization prompts",
-          "announcements": "Announcements",
           "uiSettings": "User interface"
         },
         "platformTitle": "Platform",
@@ -5488,7 +5446,6 @@
         "empty": "No platform roles granted yet.",
         "loading": "Loading platform roles…",
         "error": "Platform roles could not be loaded.",
-        "rootBadge": "Primary admin",
         "table": {
           "user": "User",
           "roles": "Roles"
@@ -5497,18 +5454,14 @@
       "roles": {
         "platform_admin": "Platform admin",
         "platform_observer": "Platform observer",
-        "team_manager": "Team manager",
-        "platform_access_manager": "Platform access manager",
         "feature_manager": "Feature manager",
         "prompt_editor": "Prompt editor"
       },
       "roleDescriptions": {
-        "platform_admin": "Full platform administration: every admin page, import/export and platform reset.",
-        "platform_observer": "Read-only access to platform-wide analytics.",
-        "team_manager": "Create teams and see every team on the platform.",
-        "platform_access_manager": "Manage filtering, whitelists, team admission, Free settings and Free links.",
-        "feature_manager": "Enable or disable capabilities, agent templates and models.",
-        "prompt_editor": "Edit the platform prompt prepended to every agent."
+        "platform_admin": "Manage platform roles, organizations, provisioning and interface settings. Does not grant access to space content.",
+        "platform_observer": "Platform observation permission, independent of organization observer roles.",
+        "feature_manager": "Manage platform capabilities and read the global team registry.",
+        "prompt_editor": "Platform prompt permission, independent of organization ownership."
       },
       "grant": {
         "title": "Grant a role",
@@ -5516,15 +5469,13 @@
         "userPlaceholder": "Search and add users",
         "removeUser": "Remove {{user}}",
         "roleLabel": "Role",
-        "rootOnlyHint": "Only the primary admin can appoint or revoke platform admins.",
         "submit": "Grant role",
         "successSummary_one": "{{role}} granted to {{user}}",
         "successSummary_other": "{{role}} granted to {{count}} users",
         "errors": {
           "summary": "Could not grant the role to {{users}}",
           "fallbackDetail": "An unexpected error occurred while granting the role.",
-          "forbiddenDetail": "Only the primary admin can manage platform admins.",
-          "conflictDetail": "Root bootstrap has never run on this platform."
+          "forbiddenDetail": "Platform administration is required."
         }
       },
       "revoke": {
@@ -5533,7 +5484,8 @@
         "errors": {
           "summary": "Could not revoke the role",
           "fallbackDetail": "An unexpected error occurred while revoking the role.",
-          "forbiddenDetail": "This role is protected — only the primary admin can revoke platform admins, and the primary admin itself is unrevocable."
+          "forbiddenDetail": "Platform administration is required.",
+          "conflictDetail": "The platform must retain at least one administrator."
         }
       }
     },
@@ -5626,12 +5578,6 @@
       "warnings": {
         "team_analyst": "Technical role: it also opens access to the limited conversation slices those evaluation datasets are built from. Grant it deliberately."
       }
-    },
-    "teamAdminCharter": {
-      "accept": "Accept",
-      "acceptedOn": "Accepted on {{date}}",
-      "pendingNotice": "Accept the team owner charter to turn on your admin rights on this team.",
-      "review": "Read the charter"
     },
     "teamSettings": {
       "members": {
@@ -6688,177 +6634,6 @@
         "days": "days"
       }
     },
-    "announcements": {
-      "banner": {
-        "moreInfo": "More info",
-        "dismiss": "Dismiss this announcement"
-      },
-      "dialog": {
-        "close": "Close"
-      },
-      "page": {
-        "title": "Announcements",
-        "subtitle_one": "{{count}} banner is live for every user.",
-        "subtitle_other": "{{count}} banners are live for every user.",
-        "subtitle_zero": "No banner is showing right now.",
-        "emptyBanners": "No banner yet.\nCreate one to show a message at the top of the app.",
-        "emptyPatchNotes": "No patch note yet.\nCreate one: users do not see it until you announce the update.",
-        "createBanner": "New banner",
-        "createPatchNote": "New patch note"
-      },
-      "severity": {
-        "info": "Info",
-        "warning": "Warning",
-        "error": "Error",
-        "success": "Success"
-      },
-      "locale": {
-        "fr": "French",
-        "en": "English"
-      },
-      "row": {
-        "enabled": "Show this announcement to users",
-        "enableHint": "Enable for all users",
-        "disableHint": "Disable for all users",
-        "edit": "Edit this announcement",
-        "delete": "Delete this announcement"
-      },
-      "editor": {
-        "createTitle": "New announcement",
-        "editTitle": "Edit announcement",
-        "title": "Title",
-        "titleRequired": "Give the announcement a title in at least one language.",
-        "descriptionShort": "Short description",
-        "descriptionShortHint": "Shown in the banner itself. Keep it to a line or two — bold, italic and links only.",
-        "shortRequired": "Write a short description in at least one language.",
-        "descriptionLong": "Long description (optional)",
-        "descriptionLongHint": "Shown in the More info dialog. Leave empty and the banner shows no More info button.",
-        "dismissible": "Closable",
-        "severityGroup": "Announcement severity",
-        "localeGroup": "Language being edited"
-      },
-      "saved": "Announcement saved.",
-      "saveFailed": "The announcement was not saved.",
-      "toggleFailed": "Could not change the announcement's state.",
-      "deleted": "Announcement deleted.",
-      "deleteFailed": "The announcement was not deleted.",
-      "delete": {
-        "title": "Delete this announcement?",
-        "message": "\"{{title}}\" will be removed for good. Users who can see it will stop seeing it."
-      },
-      "patchNote": {
-        "dialog": {
-          "navigation": "Browse patch notes",
-          "newer": "Newer patch note",
-          "older": "Older patch note"
-        },
-        "editor": {
-          "createTitle": "New patch note",
-          "editTitle": "Edit patch note",
-          "title": "Patch note title",
-          "titleRequired": "Give the patch note a title in this language.",
-          "body": "Content (Markdown)",
-          "placeholder": "Describe what's new in this release in Markdown…",
-          "hint": "Headings, lists, links and code are supported.",
-          "preview": "Preview",
-          "previewEmpty": "The preview appears here as you type.",
-          "previewAsUsers": "Preview as users see it",
-          "bodyRequired": "Write the content in this language.",
-          "tooLong": "The content is longer than {{max}} characters in one language.",
-          "incomplete": "The {{language}} version needs both a title and content, or neither.",
-          "saveAndActivate": "Save and include"
-        },
-        "discard": {
-          "title": "Discard your changes?",
-          "message": "The patch note you are writing has not been saved.",
-          "confirm": "Discard changes",
-          "cancel": "Keep writing"
-        },
-        "savedIncluded": "Patch note saved. It is included in the next announcement.",
-        "savedNotIncluded": "Patch note saved. It is not included in the next announcement.",
-        "row": {
-          "enableHint": "Include in the next announcement",
-          "disableHint": "Leave out of the next announcement",
-          "statusIncluded": "Included in the next announcement",
-          "statusNotIncluded": "Not included",
-          "preview": "Preview as users see it",
-          "edit": "Edit this patch note",
-          "delete": "Delete this patch note",
-          "move": "Move \"{{title}}\""
-        },
-        "delete": {
-          "title": "Delete this patch note?",
-          "message": "\"{{title}}\" will be removed for good. The current announcement is not changed."
-        },
-        "deleted": "Patch note deleted.",
-        "reorder": {
-          "instructions": "To move this patch note, press Space or Enter, use the up and down arrows, then press Space or Enter again to drop it, or Escape to cancel.",
-          "picked": "\"{{title}}\" picked up, at position {{position}} of {{total}}.",
-          "moved": "\"{{title}}\" moved to position {{position}} of {{total}}.",
-          "dropped": "\"{{title}}\" dropped at position {{position}} of {{total}}.",
-          "cancelled": "Move cancelled. \"{{title}}\" stays at position {{position}} of {{total}}.",
-          "failed": "The new order was not saved.",
-          "role": "sortable item"
-        },
-        "announce": {
-          "action": "Announce the update ({{included}}/{{max}})",
-          "lastUse": "Last announced on {{date}}, by {{name}}",
-          "noneIncluded": "Include at least one patch note to announce the update.",
-          "tooMany": "An announcement holds at most {{max}} patch notes. Deselect some to announce.",
-          "confirm": {
-            "title": "Send this list to users?",
-            "message": "Users will see exactly this list, in this order, at their next sign-in and in What's new. Your later changes will not reach them until the next announcement.",
-            "list": "Patch notes included in the announcement",
-            "confirm": "Announce"
-          },
-          "done": "Update announced. Users will see it at their next sign-in.",
-          "failed": "The update was not announced.",
-          "changed": "The patch notes changed meanwhile. Check the list, then announce again.",
-          "withdraw": {
-            "action": "Withdraw the current announcement",
-            "title": "Withdraw the current announcement?",
-            "message": "What's new will be empty for every user and nobody will get the dialog until the next announcement. Your patch notes are not changed.",
-            "confirm": "Withdraw the announcement",
-            "done": "Announcement withdrawn.",
-            "failed": "The announcement was not withdrawn."
-          }
-        }
-      },
-      "history": {
-        "empty": "No activation yet.",
-        "unknownActor": "Unknown author",
-        "error": "Could not load the history.",
-        "type": {
-          "banner": "Banner",
-          "patch_note": "Patch notes"
-        },
-        "more_one": "{{title}} + {{count}} other",
-        "more_other": "{{title}} + {{count}} others",
-        "openPackage": "View the announced patch notes",
-        "packageFailed": "Could not open this announcement's patch notes.",
-        "packageEmpty": "This announcement has no readable patch note.",
-        "column": {
-          "type": "Type",
-          "title": "Title",
-          "activation": "Activation",
-          "deactivation": "Deactivation",
-          "by": "By",
-          "open": "Open"
-        },
-        "filter": {
-          "all": "All",
-          "banner": "Banners",
-          "patch_note": "Patch notes",
-          "group": "Filter by type"
-        }
-      },
-      "view": {
-        "group": "Announcements page view",
-        "banners": "Banners",
-        "patchNotes": "Patch notes",
-        "history": "History"
-      }
-    },
     "copyToTeams": {
       "personalSpace": "Personal space",
       "searchPlaceholder": "Search a team",
@@ -7333,46 +7108,6 @@
         "deadline_exceeded": "Processing exceeded the allowed time. You can retry.",
         "superseded": "A new version replaced this content before its processing finished.",
         "worker_failed": "Processing failed. The original is preserved and can be processed again."
-      }
-    },
-    "weaver": {
-      "pending": "Pending migration",
-      "previewTitle": "Swift preview — fictional data",
-      "previewStart": "Locally, run make swift-preview in apps/frontend, then open a preview.",
-      "openPreview": "Open Swift screen (local development)",
-      "previewDisclaimer": "No real data. Audit, renaming and acknowledgement use in-memory fixtures. Unmodelled interactions return an explicit error. Reload resets the examples.",
-      "dictationHint": "The microphone stays local; transcription always returns a fictional sentence without sending audio.",
-      "dictatedText": "This is a fictional transcription for revisiting dictation.",
-      "choose": "Choose a feature above.",
-      "features": {
-        "audit": {
-          "title": "Corpus audit",
-          "next": "Read anomalies first, then authorized repair in a separate increment."
-        },
-        "tasks": {
-          "title": "Tasks and activity",
-          "next": "List scoped Weaver operations and their states; then add acknowledgement and cancellation."
-        },
-        "migration": {
-          "title": "Platform import and export",
-          "next": "Define export scope; port reads before write operations."
-        },
-        "knowledge-bases": {
-          "title": "Knowledge Bases",
-          "next": "Connect the catalog, then source configuration and permissions."
-        },
-        "knowledge-documents": {
-          "title": "Knowledge Base documents",
-          "next": "Connect a library to a read-only Control Plane folder."
-        },
-        "documents": {
-          "title": "Advanced document actions",
-          "next": "Separate increments: renaming, ZIP, import replacement and folder totals. Control Plane browsing and imports stay active outside preview."
-        },
-        "dictation": {
-          "title": "Dictation",
-          "next": "Define and connect transcription; verify errors and cancellation."
-        }
       }
     },
     "monitor": {
@@ -9191,6 +8926,35 @@
     "globalSearch": {
       "title": "Search",
       "launcher": "Search for an agent, a project…"
+    },
+    "notices": {
+      "title": "Announcements",
+      "organization": "For this organization",
+      "platform": "For the whole platform",
+      "text": "Message",
+      "severity": "Severity",
+      "info": "Information",
+      "warning": "Warning",
+      "error": "Important",
+      "window": "Publication period",
+      "actions": "Actions",
+      "edit": "Edit",
+      "delete": "Delete",
+      "create": "Create an announcement",
+      "save": "Save",
+      "empty": "No announcements.",
+      "previous": "Previous",
+      "next": "Next",
+      "retry": "Retry",
+      "start": "Starts at",
+      "end": "Ends at",
+      "startedHint": "This announcement has started. Only its end can change.",
+      "deleteHint": "This also removes its saved dismissals.",
+      "validation": "Enter 1–1,000 characters and an end after the start.",
+      "saveFailed": "Could not save this change. Check your permissions and dates, then retry.",
+      "loadFailed": "Announcements are unavailable.",
+      "dismiss": "Dismiss announcement",
+      "dismissFailed": "Could not save your dismissal. Please retry."
     }
   },
   "runtime": {

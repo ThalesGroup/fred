@@ -157,10 +157,10 @@ navigation renders `HomePage` and its existing classic or advanced summary block
 without resumption. `Sidebar` owns the shared bottom Home/Marketplace links,
 so local panels cannot change their position.
 Both Home layouts keep the shared header search and Ctrl/Cmd+K shortcut. Classic
-Home retains recent agents, process-project progress, patch notes and activity/eco
+Home retains recent agents, process-project progress and activity/eco
 summaries; advanced Home retains the configured question agent, featured agents,
-detailed recent agents and responsible-AI section. Empty recent-agent and patch-note
-collections hide their classic blocks; layout selection still comes from administration.
+detailed recent agents and responsible-AI section. An empty recent-agent
+collection hides its classic block; layout selection still comes from administration.
 Per-identity browser history grants no access. Without a tab's explicit organization
 selection, a current membership's latest visit selects the initial organization.
 The profile keeps explicit organization selection. Every `/team/<UUID>` space,
@@ -174,9 +174,10 @@ the profile at `/home/activity`; configured discovery and trends open from the
 marketplace navigation. Direct destinations bypass resumption. The selector stays
 at the top of navigation, including global views; only Home selects a global
 destination there, while other global views show no active space.
-There is no synthetic Python team or permission mapping. Non-migrated service
-consumers keep their original calls, including task polling and announcements;
-service failure does not remove routes. Theme presentation uses startup configuration.
+There is no synthetic Python team or permission mapping. The router and
+administration menu expose the retained Weaver surfaces; the unsupported Swift
+announcements, platform analytics, global teams, platform-access administration
+and charter screens are removed. Theme presentation uses startup configuration.
 
 ## Frontend team membership management
 
@@ -195,12 +196,12 @@ constraints. This does not port the retired settings subsections.
 ## Frontend organization administration
 
 `ManagerArea`, after bootstrap and consent, resolves current `/me` authority.
-Platform admins enter `/admin/organizations`; business URLs redirect there even
-when the person also has organization/team roles. Organizations and Provisioning
-share the existing administration navigation. The boundary permits the same
-standalone profile/legal/release routes, skips business announcements/task/charter
-consumers, and disables Python avatar/patch-history enrichment in the account menu.
-Ordinary users retain the original business subtree. Normal background authority
+Platform-only admins enter `/admin/organizations`; admins with memberships retain
+their authorized business routes. The platform navigation groups organizations,
+provisioning, monitoring, interface settings and platform roles; self-tests retain
+their own access check. Organization administration and conversation traces keep
+their separate authority. The boundary permits standalone profile/legal/release
+routes. Ordinary users retain the business subtree. Normal background authority
 refresh preserves mounted forms; a failed request remains blocked during retry,
 until a successful response replaces it. Focus revalidates authority.
 
@@ -210,6 +211,14 @@ loading, empty and failed responses without displaying stale rows. Cursor histor
 provides Previous/Next without a fabricated total. Creation accepts a name and exact
 existing owner/admin usernames, prevents concurrent submissions, reports errors
 without replay, ignores completion after unmount and refreshes the first page on success.
+
+The `notices` feature reuses one management component in the organization and platform
+administration areas. It uses the generated Control Plane client, session-bound cache
+keys and the existing permission probes. Active banners load after admission, refresh
+on focus and disappear at their known end through a bounded local timer. A continuously
+focused tab does not receive new publications immediately. A dismissal is hidden only
+after a successful server write. See [authority and persistence](A2-manager-contracts.md#announcement-implementation);
+this wiring does not claim deployed reception.
 
 ## Frontend account pages
 
@@ -235,8 +244,9 @@ expansion remain browser-local. The focused integration cases live in
 `tests/support/user_preferences.rs`.
 Legal content and static release notes use their existing markdown loaders.
 The consultation route mounts the accepted content without the acceptance
-mutation wrapper. The profile renders initials and mounts no Python bootstrap
-or avatar subscription.
+mutation wrapper. After admission, the profile reads the current avatar through
+the generated Rust client, with initials as fallback. It mounts no Swift bootstrap
+or patch-history subscription.
 
 ## Frontend resource browsing
 

@@ -38,15 +38,6 @@ vi.mock("../../../../security/KeycloakService", () => ({
 }));
 vi.mock("../../../../common/platformAccess", () => ({ handlePlatformAccessDenial: vi.fn() }));
 // Swift is an independent boundary. No mock of Weaver authority, queries or cache.
-vi.mock("../../../../hooks/useSelectedTeam", () => ({ useSelectedTeam: () => ({ selectedTeam: h.legacyTeam }) }));
-vi.mock("../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements", () => ({
-  useAgentsTotalQuery: h.legacy,
-  useDocumentsTotalQuery: h.legacy,
-  useSessionsOverTimeQuery: h.legacy,
-  useStorageByTeamQuery: h.legacy,
-  useTopAgentsByConversationsQuery: h.legacy,
-  useSkillUsageQuery: h.legacy,
-}));
 // Only plotting is replaced; the precision adapter, counters and impact view run unchanged.
 vi.mock("@shared/molecules/TimeSeriesLineChart/TimeSeriesLineChart", () => ({
   default: ({ rows }: { rows: unknown }) => <output>{JSON.stringify(rows)}</output>,

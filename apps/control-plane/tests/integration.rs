@@ -6669,3 +6669,6 @@ async fn profile_avatar_requires_shared_read_membership() {
 
 #[path = "support/conversation_forks.rs"]
 mod conversation_forks;
+
+#[path = "support/notices.rs"]
+mod notices;

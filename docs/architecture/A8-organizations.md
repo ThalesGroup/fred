@@ -89,7 +89,9 @@ in the organization and refreshes the existing membership/directory queries,
 without assuming the creator can enter the new team. Changing organization closes
 the dialog. This UI wiring does not establish deployed journey acceptance.
 [TeamContentNavbar](../../apps/frontend/src/rework/components/shared/layouts/Sidebar/TeamContentNavbar/TeamContentNavbar.tsx)
-uses the same memberships for its link up to the parent space; a team's "Projects" entry opens
+uses the current `/me/spaces` result for the selected space's name, kind and parent,
+and `useSpaceAccess` for navigation and actions. Its publication context remains
+independent of space membership. A team's "Projects" entry opens
 [TeamProjectsPage](../../apps/frontend/src/rework/components/pages/TeamProjectsPage/TeamProjectsPage.tsx)
 (`/team/<teamId>/projects`): the person's projects first, then the team's other visible
 projects, as full-width rows. A row opens its space when the person is a member;

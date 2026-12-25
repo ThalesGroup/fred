@@ -7,7 +7,7 @@ icon: admin_panel_settings
 
 # Administration
 
-Certaines décisions dépassent le cadre d'une équipe : quelles équipes existent,
+Certaines décisions dépassent le cadre d'une équipe : quelles organisations existent,
 quelles fonctions leur sont ouvertes, qui détient un rôle de plateforme. Elles
 vivent dans la **console d'administration**.
 
@@ -53,7 +53,7 @@ aussi ses documents. Ne saisissez jamais de valeurs secrètes dans Fred.
 
 ## Ce qu'on y trouve
 
-- **Équipes** — la liste de toutes les équipes, et leur création.
+- **Organisations** — le registre des organisations, et leur création.
 - **Rôles plateforme** — qui détient quel rôle transverse.
 - **Utilisateurs** — les comptes de la plateforme.
 - **Fonctionnalités** — le catalogue des fonctions et leur ouverture par équipe.
@@ -63,14 +63,16 @@ aussi ses documents. Ne saisissez jamais de valeurs secrètes dans Fred.
   Sans choix dédié, l'assistant suit le modèle par défaut de l'espace.
 - **Interface utilisateur** — le thème proposé par défaut et les thèmes
   disponibles pour les utilisateurs.
-- **Annonces** — les bandeaux et les patch notes affichés aux utilisateurs.
 - **Marketplaces** — qui peut publier des agents dans la marketplace, et
   combien.
-- **Analytiques** — les indicateurs d'usage à l'échelle de la plateforme.
 - **Activité** — les traitements en cours et leur historique.
 - **Auto-test** et **Audit du corpus** — les vérifications de bon
   fonctionnement.
 - **Données plateforme** — export et import de l'état de la plateforme.
+
+## Annonces
+
+Le Responsable ou l’Admin d’organisation ouvre **Administration > Annonces** pour publier un message avec un début et une fin obligatoires. L’Admin plateforme utilise la même page dans l’administration plateforme. Une fois la publication commencée, seule sa fin reste modifiable. Pour changer le texte, supprimez l’annonce et créez-en une autre. Fermer un bandeau est enregistré pour votre compte sur vos différents postes ; les nouvelles annonces apparaissent au chargement ou au retour dans l’onglet, sans diffusion instantanée.
 
 ## Le thème de l'interface
 
@@ -147,15 +149,9 @@ d'organisation.
 Lorsqu'une fonction déjà utilisée par un agent est refermée, cet agent est
 **suspendu** jusqu'à son rétablissement.
 
-## Deux pages d'usage, à ne pas confondre
+## L'usage de votre équipe
 
-- **L'usage de votre équipe** — la page **Usage** de l'équipe : la consommation
-  dans le temps, par agent et par modèle, plus votre part personnelle. La vue
-  d'ensemble de l'équipe demande un rôle **Admin**, **Éditeur** ou
-  **Analyste** ; un simple Membre ne voit que sa propre consommation.
-- **L'usage de la plateforme** — la page **Analytiques** de la console, à
-  l'échelle de tous les utilisateurs. Elle demande le rôle **Observateur
-  plateforme**.
-
-Les deux pages ne font donc pas double emploi : leurs périmètres et leurs
-conditions d'accès diffèrent.
+La page **Usage** de l'équipe présente la consommation dans le temps, par agent
+et par modèle, plus votre part personnelle. La vue d'ensemble de l'équipe demande
+un rôle **Admin**, **Éditeur** ou **Analyste** ; un simple Membre ne voit que sa
+propre consommation.

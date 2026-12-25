@@ -257,10 +257,12 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
   addTagTypes: [
     "AccessIdentity",
     "MemberDependency",
+    "Notices",
     "SpaceContext",
     "SpaceContextChain",
     "UserContext",
     "PlatformUiSettings",
+    "PlatformRoles",
     "ConversationTraceConsent",
     "ConversationTraceCatalog",
     "OrganizationHome",
@@ -304,6 +306,21 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     "AgentActions",
   ],
   endpoints: {
+    activeNotices(endpoint) {
+      const query = endpoint.query!;
+      endpoint.query = undefined;
+      endpoint.queryFn = catalogQuery<
+        import("./controlPlaneOpenApi").Notice,
+        import("./controlPlaneOpenApi").ActiveNoticesApiArg
+      >(query, (notice) => notice.id);
+      endpoint.providesTags = ["Notices", "MySpaces"];
+      endpoint.keepUnusedDataFor = 0;
+    },
+    manageNotices: { providesTags: ["Notices", "MySpaces"], keepUnusedDataFor: 0 },
+    createNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
+    updateNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
+    deleteNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
+    acknowledgeNotice: { invalidatesTags: (_result, error) => (error ? [] : ["Notices"]) },
     // Team process list: creating, publishing or archiving changes its rows.
     processList: { providesTags: (_result, _error, { spaceId }) => [{ type: "Processes", id: spaceId }] },
     processGet: { providesTags: (_result, _error, { processId }) => [{ type: "Processes", id: processId }] },
@@ -687,6 +704,15 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
     },
     me: { providesTags: ["AccessIdentity"] },
     onboardingStatus: { providesTags: ["AccessIdentity"] },
+    listPlatformRoles: { providesTags: ["PlatformRoles"] },
+    grantPlatformRole: {
+      invalidatesTags: (_result, error) => (error ? [] : ["PlatformRoles", "AccessIdentity"]),
+      extraOptions: { retryUnauthorized: false },
+    },
+    revokePlatformRole: {
+      invalidatesTags: (_result, error) => (error ? [] : ["PlatformRoles", "AccessIdentity"]),
+      extraOptions: { retryUnauthorized: false },
+    },
     mySpaces: { providesTags: ["MySpaces"] },
     accessEvents(endpoint) {
       // The generated endpoint owns the path. Streaming lasts for the subscription.
@@ -695,9 +721,33 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
       endpoint.keepUnusedDataFor = 0;
       endpoint.query = undefined;
       endpoint.queryFn = () => ({ data: "" });
-      endpoint.onCacheEntryAdded = (_, { dispatch, cacheEntryRemoved }) =>
+      endpoint.onCacheEntryAdded = (_, { dispatch, getState, cacheEntryRemoved }) =>
         watchAccessEvents(url, cacheEntryRemoved, () => {
+          const identity = KeyCloakService.GetSessionIdentity();
+          const running = dispatch(enhancedControlPlaneApi.util.getRunningQueriesThunk());
           dispatch(enhancedControlPlaneApi.util.invalidateTags(["AccessIdentity", ...membershipTags]));
+          // Pending mutations delay tags. Recheck access now, or after a GET already
+          // in flight, retaining normal invalidation for final reconciliation.
+          for (const name of ["me", "onboardingStatus", "mySpaces", "activeNotices", "manageNotices"] as const) {
+            for (const args of enhancedControlPlaneApi.util.selectCachedArgsForQuery(getState(), name)) {
+              if (
+                args &&
+                "__cpSessionIdentity" in args &&
+                args.__cpSessionIdentity !== KeyCloakService.GetSessionIdentity()
+              )
+                continue;
+              const pending = dispatch(enhancedControlPlaneApi.util.getRunningQueryThunk(name, args));
+              const refetch = () => {
+                if (
+                  identity === KeyCloakService.GetSessionIdentity() &&
+                  !dispatch(enhancedControlPlaneApi.util.getRunningQueryThunk(name, args))
+                )
+                  dispatch(enhancedControlPlaneApi.util.prefetch(name, args, { force: true }));
+              };
+              if (!pending) refetch();
+              else if (running.includes(pending)) void pending.then(refetch);
+            }
+          }
         });
     },
     teamJoinLink: { keepUnusedDataFor: 0, providesTags: (_r, _e, { id }) => [{ type: "SpaceMembers", id }] },
@@ -1540,6 +1590,9 @@ export const {
   useAcceptAgentActionMutation,
   useRefuseAgentActionMutation,
   useMeQuery,
+  useListPlatformRolesQuery,
+  useGrantPlatformRoleMutation,
+  useRevokePlatformRoleMutation,
   useGetTeamAvatarQuery,
   usePutTeamAvatarMutation,
   useDeleteTeamAvatarMutation,
@@ -1586,6 +1639,12 @@ export const {
   useProcessActMutation,
   useProcessAssignRolesMutation,
   useProcessOpenActivityPageMutation,
+  useActiveNoticesQuery,
+  useManageNoticesQuery,
+  useCreateNoticeMutation,
+  useUpdateNoticeMutation,
+  useDeleteNoticeMutation,
+  useAcknowledgeNoticeMutation,
 } = enhancedControlPlaneApi;
 
 // authorizeSpace as a query: the last answer stays cached through rechecks and page changes.
