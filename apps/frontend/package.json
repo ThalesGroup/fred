@@ -8,7 +8,16 @@
     "canvas": "npm:@napi-rs/canvas@^0.1.59",
     "@mapbox/node-pre-gyp": "^2",
     "dompurify": "^3.5.0",
-    "js-yaml": "^4.3.2"
+    "js-yaml": "^4.3.2",
+    "mermaid": {
+      "katex": "$katex"
+    },
+    "rehype-katex": {
+      "katex": "$katex"
+    },
+    "micromark-extension-math": {
+      "katex": "$katex"
+    }
   },
   "scripts": {
     "dev": "vite",
