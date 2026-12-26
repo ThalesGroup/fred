@@ -11,6 +11,18 @@ A makefile is available to help you compile package and run, with or without doc
 Note that the package-lock.json is generated from a dockerfile to avoid macos/linux issues with natives packages. It is then
 committed to ensure all developers share the same configuration.
 
+## Math rendering dependencies
+
+The targeted KaTeX overrides reuse the direct dependency for Mermaid,
+rehype-katex and micromark-extension-math, including the matching CSS and fonts.
+This deliberately exceeds their declared `^0.16` ranges to address
+[GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
+Keep the overrides until upstream ranges accept a corrected KaTeX release.
+The current integrations use the public `renderToString` API; local compatibility
+is checked by `mathRendering.test.tsx` and `node tests/math-browser.mjs` (installed
+Playwright Chromium required). Run these checks when changing the engine or its
+consumers. Preserve Markdown sanitation and Mermaid's strict security mode.
+
 ## Weaver self-tests
 
 On a pre-production installation, [import the demo provisioning bundle](../control-plane/README.md#import-through-the-frontend). Sign in with a test account that has platform administration access and directly owns at least one organization, team, or project. Complete the first-login terms screen, then open **Platform Administration > Self-test** below **Technical status**.
