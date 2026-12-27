@@ -879,7 +879,12 @@ class InvocationScope(FrozenModel):
 
 class AgentInvocationRequest(FrozenModel):
     """
-    Typed request to invoke a registered fred v2 agent from a graph node.
+    SDK composition request addressed by code definition reference, not instance UUID.
+
+    Weaver's local invoker only permits the definition and instance already
+    admitted for this turn. Calling another managed instance requires
+    ``AgentDelegationPort`` and a brief, with separate admission and history.
+    Other SDK invoker implementations may support different deployment contracts.
 
     Why this model exists:
     - gives the ``AgentInvokerPort`` a stable, versioned contract that is
@@ -904,7 +909,7 @@ class AgentInvocationRequest(FrozenModel):
     """Prior conversation turns forwarded from the calling agent for context seeding."""
 
     scope: InvocationScope | None = None
-    """Per-call narrowing of the callee's retrieval world (RFC AGENT-INVOKE). Optional."""
+    """Per-call narrowing of the current admission's retrieval world. Optional."""
 
     output_schema: dict[str, Any] | None = None
     """JSON schema the callee output should conform to (RFC AGENT-INVOKE). Optional;

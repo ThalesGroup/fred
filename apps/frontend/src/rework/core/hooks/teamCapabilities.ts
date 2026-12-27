@@ -19,9 +19,8 @@ import type { TeamPermission, UserTeamRelation } from "../../../slices/legacyCon
  * (`TeamWithPermissions.permissions`, provided by Control Plane — see
  * `teams/service.py::_get_team_permissions_for_user`).
  *
- * This is the team-scoped counterpart to `UserCapabilities`
- * (`useUserCapabilities.ts`) for the org-scoped tier. See
- * `docs/swift/platform/FRONTEND-AUTHZ-PATTERN.md` for the full pattern.
+ * Legacy team projections still consumed by role controls. Weaver access decisions
+ * are owned by useSpaceAccess.
  */
 export type TeamCapabilities = {
   canRead: boolean;

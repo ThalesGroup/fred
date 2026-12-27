@@ -52,11 +52,6 @@ vi.mock("@shared/layouts/MainLayout/MainLayout", () => ({ default: ({ children }
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 import ManagerArea from "./ManagerArea";
 import AdminNavbar from "@shared/layouts/Sidebar/AdminNavbar/AdminNavbar";
-vi.mock("@hooks/useUserCapabilities.ts", () => ({
-  useUserCapabilities: () => {
-    throw new Error("business bootstrap mounted in platform area");
-  },
-}));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -102,6 +97,7 @@ function render(path = "/home") {
           >
             <Route path="/home" element={<Draft />} />
             <Route path="/team/:id/agents" element={<p>Agents</p>} />
+            <Route path="/team/:id/processes/:processId" element={<Draft />} />
             <Route
               path="/admin/organizations"
               element={
@@ -196,7 +192,7 @@ it("fails closed on authority error and retries without business fallback", () =
   act(() => host.querySelector("button")!.click());
   expect(h.access.refetch).toHaveBeenCalledOnce();
 });
-it("does not mount platform business navigation or its bootstrap hooks", () => {
+it("keeps only platform pages in platform navigation", () => {
   member();
   act(() =>
     root.render(
@@ -209,6 +205,9 @@ it("does not mount platform business navigation or its bootstrap hooks", () => {
     "/admin/organizations",
     "/admin/provisioning",
     "/admin/monitor",
+    "/admin/platform-roles",
+    "/admin/platform-announcements",
+    "/admin/interface",
     "/admin/self-test",
   ]);
 });
@@ -284,4 +283,32 @@ it("rejects a direct Self-tests URL for a business member without the platform r
   member();
   render("/admin/self-test");
   expect(host.textContent).toContain("Access denied");
+});
+
+it("retains and blocks the admitted process draft during a transient authority failure, then discards it on refusal", () => {
+  h.access.isAdmin = false;
+  member();
+  const path = "/team/owned/processes/draft?edit=true";
+  render(path);
+  act(() => host.querySelector("button")!.click());
+  const draft = host.querySelector("button");
+  h.access.isFetching = true;
+  render(path);
+  expect(host.querySelector("button")).toBe(draft);
+  Object.assign(h.access, { isFetching: false, isError: true, error: { status: 503 } });
+  render(path);
+  expect(host.textContent).toContain("draft 1");
+  expect(host.querySelector("dialog")?.open).toBe(true);
+  Object.assign(h.access, { isError: false, isFetching: true });
+  render(path);
+  expect(host.querySelector("dialog")?.open).toBe(true);
+  Object.assign(h.access, { isFetching: false, error: undefined });
+  render(path);
+  expect(host.querySelector("dialog")).toBeNull();
+  expect(host.querySelector("button")).toBe(draft);
+  expect(host.textContent).toContain("draft 1");
+  Object.assign(h.access, { isError: true, error: { status: 403 } });
+  render(path);
+  expect(host.textContent).not.toContain("draft 1");
+  expect(host.textContent).toContain("rework.manager.unavailable");
 });

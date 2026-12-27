@@ -17,9 +17,8 @@ import { taskBackendFor } from "./taskKinds";
 
 // ── taskBackendFor ────────────────────────────────────────────────────────────
 //
-// The single source of truth useTaskPolling and useTaskAcknowledgement both
-// route off — a mismatch here means either the progress read or the
-// acknowledgement POST hits the wrong backend
+// useTaskAcknowledgement relies on this routing: a mismatch
+// sends the acknowledgement POST to the wrong backend
 // (#2123 review: ack always called control-plane regardless of kind).
 
 describe("taskBackendFor", () => {

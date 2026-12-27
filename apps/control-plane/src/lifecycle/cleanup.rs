@@ -260,6 +260,7 @@ pub async fn batch(
         .fetch_one(&mut *tx)
         .await?;
         if trace_objects_pending {
+            tracing::debug!(session_id = %receipt.target_id, purge_stage = "trace_objects_pending", "Conversation purge awaits trace object cleanup");
             sqlx::query("update deletion set status='blocked',error_code='session_writes_pending' where id=$1 and status<>'completed'")
                 .bind(id).execute(&mut *tx).await?;
             tx.commit().await?;

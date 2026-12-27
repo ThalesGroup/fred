@@ -10,6 +10,7 @@ that caller may admit turns. This module owns neither authority nor preparation 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
@@ -41,6 +42,11 @@ from fred_runtime.runtime_support.active_turn import ActiveTurn
 from fred_runtime.runtime_support.conversation_fork_capabilities import (
     PreparedCapabilityFork,
     restore_capability_fork,
+)
+from fred_runtime.runtime_support.conversation_fork_delegations import (
+    delegation_results,
+    plan_delegations,
+    snapshot_key,
 )
 from fred_runtime.runtime_support.conversation_fork_resources import (
     ForkFileMapping,
@@ -364,6 +370,7 @@ async def copy_runtime_fork(
     capability_registry: CapabilityRegistry | None = None,
     prepared_capabilities: PreparedCapabilityFork | None = None,
     warnings: tuple[str, ...] = (),
+    delegation_grants: tuple[dict, ...] = (),
     _planning: ForkResources | None = None,
 ) -> HistoryForkReply:
     """Materialize trusted CP inputs atomically; the receipt never means ready.
@@ -526,19 +533,60 @@ async def copy_runtime_fork(
             max_value_bytes=_MAX_DECODE_BYTES if resources is not None else None,
         )
         if resources is not None:
+            resources.plan.delegations = (
+                await plan_delegations(
+                    session, cp, rows, association, delegation_grants
+                )
+                if _planning is not None
+                else resource_plan.delegations
+                if resource_plan is not None
+                else {}
+            )
+            snapshots = {
+                (row.rank, part["call_id"]): resources.delegation(
+                    resources.plan.delegations[snapshot_key(row, part)], row.exchange_id
+                )
+                for row, part, _ in delegation_results(rows)
+            }
             h = SessionHistoryRow.__table__
+            history_remaining = remaining
             for row in rows:
                 if row.fork_capabilities_json is not None:
                     resources.plan.capabilities[str(row.rank)] = (
                         row.fork_capabilities_json
                     )
                 parts = [resources.part(part) for part in row.parts_json or []]
+                parts = [
+                    {
+                        **part,
+                        "delegation_snapshot": snapshots[(row.rank, part["call_id"])],
+                    }
+                    if part.get("type") == "tool_result"
+                    and (row.rank, part.get("call_id")) in snapshots
+                    else part
+                    for part in parts
+                ]
                 metadata = resources.metadata(row.metadata_json)
                 files = (
                     resources.attachments(row.fork_files_json)
                     if row.fork_checkpoint_id
                     else row.fork_files_json
                 )
+                size = len(
+                    json.dumps(
+                        [
+                            parts,
+                            metadata,
+                            files,
+                            row.fork_capabilities_json,
+                            row.fork_settings_json,
+                        ],
+                        ensure_ascii=False,
+                    ).encode()
+                )
+                history_remaining -= size
+                if size > _MAX_DECODE_BYTES or history_remaining < 0:
+                    raise ValueError("fork_history_copy_limit")
                 if _planning is None:
                     metadata = dict(metadata or {})
                     metadata.pop("support_error_ref", None)

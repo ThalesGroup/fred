@@ -3513,42 +3513,6 @@
           "save": "Enregistrer",
           "cancel": "Annuler"
         }
-      },
-      "corpusAudit": {
-        "title": "Audit du corpus",
-        "subtitle": "Compare l'état de traitement de chaque document en base à ce qui est réellement présent dans le magasin de contenu et le magasin vectoriel, et permet de nettoyer les données orphelines.",
-        "loading": "Chargement de l'audit du corpus…",
-        "loadError": "Impossible de charger l'audit du corpus.",
-        "refresh": "Actualiser",
-        "fix": "Réparer les documents",
-        "fixing": "Réparation…",
-        "empty": "Aucune anomalie à afficher.",
-        "noAnomalies": "Aucune anomalie détectée — le magasin de contenu, le magasin vectoriel et les métadonnées sont synchronisés.",
-        "anomaliesFound_one": "{{count}} anomalie détectée.",
-        "anomaliesFound_other": "{{count}} anomalies détectées.",
-        "fixSuccess_one": "Réparation terminée — le statut de {{count}} document a été réinitialisé. Rien n'a été supprimé.",
-        "fixSuccess_other": "Réparation terminée — le statut de {{count}} documents a été réinitialisé. Rien n'a été supprimé.",
-        "fixError": "Impossible de réparer les documents.",
-        "stats": {
-          "metadata": "Enregistrements de métadonnées",
-          "vectors": "Documents dans le magasin vectoriel",
-          "content": "Documents dans le magasin de contenu"
-        },
-        "col": {
-          "document": "Document",
-          "sourceTag": "Source",
-          "metadata": "Métadonnées",
-          "vectorStore": "Magasin vectoriel",
-          "contentStore": "Magasin de contenu",
-          "vectorChunks": "Segments",
-          "issues": "Anomalies"
-        },
-        "fixConfirm": {
-          "title": "Réparer les documents au statut erroné ?",
-          "message": "Réinitialise le statut de traitement des documents dont l'état affiché ne correspond pas à ce qui est réellement présent dans le magasin de contenu ou vectoriel, pour qu'ils redeviennent honnêtement re-traitables. Rien n'est supprimé — les enregistrements orphelins du magasin vectoriel/contenu sans document correspondant restent en l'état, à examiner ou supprimer à la main.",
-          "confirm": "Réparer les documents",
-          "cancel": "Annuler"
-        }
       }
     },
     "agentCard": {
@@ -4705,7 +4669,6 @@
         "weekend": "Bon week-end"
       },
       "sideAria": "En un coup d'œil",
-      "whatsNew": "Nouveautés",
       "projects": {
         "title": "Avancement de vos projets",
         "empty": "Aucun de vos projets ne suit encore un processus.",
@@ -4760,7 +4723,6 @@
       "contactSupport": "Contacter le support",
       "profile": "Profil",
       "trigger": "Compte de {{name}}",
-      "whatsNew": "Nouveautés",
       "tutorial": "Découvrir"
     },
     "promptCategories": {
@@ -5123,15 +5085,11 @@
         },
         "menu": {
           "analytics": "Analytiques",
-          "corpusAudit": "Audit du corpus",
           "features": "Fonctionnalités",
-          "migration": "Données plateforme",
           "platformRoles": "Rôles plateforme",
           "selftest": "Auto-test",
-          "tasks": "Activité",
           "teams": "Equipes",
           "platformPrompt": "Prompts de l'organisation",
-          "announcements": "Annonces",
           "uiSettings": "Interface utilisateur"
         },
         "platformTitle": "Plateforme",
@@ -5488,7 +5446,6 @@
         "empty": "Aucun rôle plateforme attribué pour le moment.",
         "loading": "Chargement des rôles plateforme…",
         "error": "Impossible de charger les rôles plateforme.",
-        "rootBadge": "Admin principal",
         "table": {
           "user": "Utilisateur",
           "roles": "Rôles"
@@ -5497,18 +5454,14 @@
       "roles": {
         "platform_admin": "Admin plateforme",
         "platform_observer": "Observateur plateforme",
-        "team_manager": "Gestionnaire d'équipes",
-        "platform_access_manager": "Gestionnaire des accès à la plateforme",
         "feature_manager": "Gestionnaire de fonctionnalités",
         "prompt_editor": "Éditeur du prompt plateforme"
       },
       "roleDescriptions": {
-        "platform_admin": "Administration complète : toutes les pages d'admin, import/export et réinitialisation de la plateforme.",
-        "platform_observer": "Accès en lecture seule aux analyses de la plateforme.",
-        "team_manager": "Créer des équipes et voir toutes les équipes de la plateforme.",
-        "platform_access_manager": "Gérer le filtrage, les listes d'accès, l'admission des équipes, Free et les liens Free.",
-        "feature_manager": "Activer ou désactiver les capacités, modèles et gabarits d'agents.",
-        "prompt_editor": "Modifier le prompt plateforme ajouté à chaque agent."
+        "platform_admin": "Gérer les rôles plateforme, organisations, provisionnement et réglages d’interface. Ne donne pas accès au contenu des espaces.",
+        "platform_observer": "Droit d’observation plateforme, distinct des rôles d’observateur d’organisation.",
+        "feature_manager": "Gérer les capacités plateforme et lire le registre global des équipes.",
+        "prompt_editor": "Droit sur le prompt plateforme, distinct du rôle Owner d’organisation."
       },
       "grant": {
         "title": "Attribuer un rôle",
@@ -5516,15 +5469,13 @@
         "userPlaceholder": "Rechercher et ajouter des utilisateurs",
         "removeUser": "Retirer {{user}}",
         "roleLabel": "Rôle",
-        "rootOnlyHint": "Seul l'admin principal peut nommer ou révoquer des admins plateforme.",
         "submit": "Attribuer",
         "successSummary_one": "{{role}} attribué à {{user}}",
         "successSummary_other": "{{role}} attribué à {{count}} utilisateurs",
         "errors": {
           "summary": "Impossible d'attribuer le rôle à {{users}}",
           "fallbackDetail": "Une erreur inattendue est survenue lors de l'attribution du rôle.",
-          "forbiddenDetail": "Seul l'admin principal peut gérer les admins plateforme.",
-          "conflictDetail": "Le bootstrap root n'a jamais été exécuté sur cette plateforme."
+          "forbiddenDetail": "Le rôle administrateur plateforme est requis."
         }
       },
       "revoke": {
@@ -5533,7 +5484,8 @@
         "errors": {
           "summary": "Impossible de révoquer le rôle",
           "fallbackDetail": "Une erreur inattendue est survenue lors de la révocation du rôle.",
-          "forbiddenDetail": "Rôle protégé — seul l'admin principal peut révoquer les admins plateforme, et l'admin principal lui-même est irrévocable."
+          "forbiddenDetail": "Le rôle administrateur plateforme est requis.",
+          "conflictDetail": "La plateforme doit conserver au moins un administrateur."
         }
       }
     },
@@ -5626,12 +5578,6 @@
       "warnings": {
         "team_analyst": "Rôle technique : il ouvre aussi l'accès aux extraits de conversation limités sur lesquels ces jeux d'évaluation sont construits. À accorder en connaissance de cause."
       }
-    },
-    "teamAdminCharter": {
-      "accept": "Accepter",
-      "acceptedOn": "Acceptée le {{date}}",
-      "pendingNotice": "Acceptez la charte du responsable d'équipe pour activer vos droits de responsable sur cette équipe.",
-      "review": "Lire la charte"
     },
     "teamSettings": {
       "members": {
@@ -6688,177 +6634,6 @@
         "days": "jours"
       }
     },
-    "announcements": {
-      "banner": {
-        "moreInfo": "Plus d'info",
-        "dismiss": "Masquer cette annonce"
-      },
-      "dialog": {
-        "close": "Fermer"
-      },
-      "page": {
-        "title": "Annonces",
-        "subtitle_one": "{{count}} bandeau est affiché à tous les utilisateurs.",
-        "subtitle_other": "{{count}} bandeaux sont affichés à tous les utilisateurs.",
-        "subtitle_zero": "Aucun bandeau n'est affiché actuellement.",
-        "emptyBanners": "Aucun bandeau pour l'instant.\nCréez-en un pour afficher un message en haut de l'application.",
-        "emptyPatchNotes": "Aucun patch note pour l'instant.\nCréez-en un : les utilisateurs ne le voient pas tant que vous n'annoncez pas la mise à jour.",
-        "createBanner": "Nouveau bandeau",
-        "createPatchNote": "Nouveau patch note"
-      },
-      "severity": {
-        "info": "Info",
-        "warning": "Avertissement",
-        "error": "Erreur",
-        "success": "Succès"
-      },
-      "locale": {
-        "fr": "Français",
-        "en": "Anglais"
-      },
-      "row": {
-        "enabled": "Afficher cette annonce aux utilisateurs",
-        "enableHint": "Activer pour tous les utilisateurs",
-        "disableHint": "Désactiver pour tous les utilisateurs",
-        "edit": "Modifier cette annonce",
-        "delete": "Supprimer cette annonce"
-      },
-      "editor": {
-        "createTitle": "Nouvelle annonce",
-        "editTitle": "Modifier l'annonce",
-        "title": "Titre",
-        "titleRequired": "Donnez un titre à l'annonce dans au moins une langue.",
-        "descriptionShort": "Description courte",
-        "descriptionShortHint": "Affichée dans le bandeau. Tenez-vous à une ou deux lignes — gras, italique et liens uniquement.",
-        "shortRequired": "Rédigez une description courte dans au moins une langue.",
-        "descriptionLong": "Description longue (facultative)",
-        "descriptionLongHint": "Affichée dans la boîte de dialogue « Plus d'info ». Laissez vide et le bandeau n'affichera pas le bouton.",
-        "dismissible": "Peut être fermé",
-        "severityGroup": "Sévérité de l'annonce",
-        "localeGroup": "Langue en cours d'édition"
-      },
-      "saved": "Annonce enregistrée.",
-      "saveFailed": "L'annonce n'a pas été enregistrée.",
-      "toggleFailed": "Impossible de changer l'état de l'annonce.",
-      "deleted": "Annonce supprimée.",
-      "deleteFailed": "L'annonce n'a pas été supprimée.",
-      "delete": {
-        "title": "Supprimer cette annonce ?",
-        "message": "« {{title}} » sera définitivement supprimée. Les utilisateurs qui la voient cesseront de la voir."
-      },
-      "patchNote": {
-        "dialog": {
-          "navigation": "Parcourir les patch notes",
-          "newer": "Patch note plus récent",
-          "older": "Patch note plus ancien"
-        },
-        "editor": {
-          "createTitle": "Nouveau patch note",
-          "editTitle": "Modifier le patch note",
-          "title": "Titre du patch note",
-          "titleRequired": "Donnez un titre au patch note dans cette langue.",
-          "body": "Contenu (Markdown)",
-          "placeholder": "Décrivez les nouveautés de cette version en Markdown…",
-          "hint": "Titres, listes, liens et code sont pris en charge.",
-          "preview": "Aperçu",
-          "previewEmpty": "L'aperçu apparaît ici dès que vous écrivez.",
-          "previewAsUsers": "Aperçu côté utilisateurs",
-          "bodyRequired": "Rédigez le contenu dans cette langue.",
-          "tooLong": "Le contenu dépasse {{max}} caractères dans une langue.",
-          "incomplete": "La version {{language}} doit avoir un titre et un contenu, ou aucun des deux.",
-          "saveAndActivate": "Enregistrer et inclure"
-        },
-        "discard": {
-          "title": "Abandonner vos modifications ?",
-          "message": "Le patch note que vous rédigez n'a pas été enregistré.",
-          "confirm": "Abandonner les modifications",
-          "cancel": "Continuer la rédaction"
-        },
-        "savedIncluded": "Patch note enregistré. Il est inclus dans la prochaine annonce.",
-        "savedNotIncluded": "Patch note enregistré. Il n'est pas inclus dans la prochaine annonce.",
-        "row": {
-          "enableHint": "Inclure dans la prochaine annonce",
-          "disableHint": "Retirer de la prochaine annonce",
-          "statusIncluded": "Inclus dans la prochaine annonce",
-          "statusNotIncluded": "Non inclus",
-          "preview": "Prévisualiser comme les utilisateurs",
-          "edit": "Modifier ce patch note",
-          "delete": "Supprimer ce patch note",
-          "move": "Déplacer \"{{title}}\""
-        },
-        "delete": {
-          "title": "Supprimer ce patch note ?",
-          "message": "\"{{title}}\" sera définitivement supprimé. L'annonce en cours n'est pas modifiée."
-        },
-        "deleted": "Patch note supprimé.",
-        "reorder": {
-          "instructions": "Pour déplacer ce patch note, appuyez sur Espace ou Entrée, utilisez les flèches haut et bas, puis appuyez de nouveau sur Espace ou Entrée pour le déposer, ou sur Échap pour annuler.",
-          "picked": "\"{{title}}\" saisi, en position {{position}} sur {{total}}.",
-          "moved": "\"{{title}}\" déplacé en position {{position}} sur {{total}}.",
-          "dropped": "\"{{title}}\" déposé en position {{position}} sur {{total}}.",
-          "cancelled": "Déplacement annulé. \"{{title}}\" reste en position {{position}} sur {{total}}.",
-          "failed": "Le nouvel ordre n'a pas été enregistré.",
-          "role": "élément déplaçable"
-        },
-        "announce": {
-          "action": "Annoncer la mise à jour ({{included}}/{{max}})",
-          "lastUse": "Dernière annonce le {{date}}, par {{name}}",
-          "noneIncluded": "Incluez au moins un patch note pour annoncer la mise à jour.",
-          "tooMany": "Une annonce contient au plus {{max}} patch notes. Désélectionnez-en pour annoncer.",
-          "confirm": {
-            "title": "Envoyer cette liste aux utilisateurs ?",
-            "message": "Les utilisateurs verront exactement cette liste, dans cet ordre, à leur prochaine connexion et dans \"Nouveautés\". Vos modifications ultérieures ne leur parviendront qu'à la prochaine annonce.",
-            "list": "Patch notes inclus dans l'annonce",
-            "confirm": "Annoncer"
-          },
-          "done": "Mise à jour annoncée. Les utilisateurs la verront à leur prochaine connexion.",
-          "failed": "La mise à jour n'a pas été annoncée.",
-          "changed": "Les patch notes ont changé entre-temps. Vérifiez la liste, puis annoncez de nouveau.",
-          "withdraw": {
-            "action": "Retirer l'annonce en cours",
-            "title": "Retirer l'annonce en cours ?",
-            "message": "\"Nouveautés\" sera vide pour tous les utilisateurs et plus personne ne verra la fenêtre s'ouvrir, jusqu'à la prochaine annonce. Vos patch notes ne sont pas modifiés.",
-            "confirm": "Retirer l'annonce",
-            "done": "Annonce retirée.",
-            "failed": "L'annonce n'a pas été retirée."
-          }
-        }
-      },
-      "history": {
-        "empty": "Aucune activation pour l'instant.",
-        "unknownActor": "Auteur inconnu",
-        "error": "Impossible de charger l'historique.",
-        "type": {
-          "banner": "Bandeau",
-          "patch_note": "Patch notes"
-        },
-        "more_one": "{{title}} + {{count}} autre",
-        "more_other": "{{title}} + {{count}} autres",
-        "openPackage": "Voir les patch notes annoncés",
-        "packageFailed": "Impossible d'ouvrir les patch notes de cette annonce.",
-        "packageEmpty": "Cette annonce ne contient aucun patch note lisible.",
-        "column": {
-          "type": "Type",
-          "title": "Titre",
-          "activation": "Activation",
-          "deactivation": "Désactivation",
-          "by": "Par",
-          "open": "Ouvrir"
-        },
-        "filter": {
-          "all": "Tout",
-          "banner": "Bandeaux",
-          "patch_note": "Patch notes",
-          "group": "Filtrer par type"
-        }
-      },
-      "view": {
-        "group": "Vue de la page des annonces",
-        "banners": "Bandeaux",
-        "patchNotes": "Patch notes",
-        "history": "Historique"
-      }
-    },
     "copyToTeams": {
       "personalSpace": "Espace personnel",
       "searchPlaceholder": "Rechercher une équipe",
@@ -7333,46 +7108,6 @@
         "deadline_exceeded": "Le traitement a dépassé le délai autorisé. Vous pouvez le relancer.",
         "superseded": "Une nouvelle version a remplacé ce contenu avant la fin de son traitement.",
         "worker_failed": "Le traitement a échoué. L'original est conservé et peut être retraité."
-      }
-    },
-    "weaver": {
-      "pending": "À porter",
-      "previewTitle": "Aperçu Swift — données fictives",
-      "previewStart": "En local, lancez make swift-preview dans apps/frontend, puis ouvrez un aperçu.",
-      "openPreview": "Ouvrir l’écran Swift (développement local)",
-      "previewDisclaimer": "Aucune donnée réelle. Audit, renommage et acquittement sont simulés en mémoire. Les interactions non simulées renvoient une erreur explicite. Recharger réinitialise les exemples.",
-      "dictationHint": "Le micro est local ; la transcription renvoie toujours une phrase fictive, sans envoyer le son.",
-      "dictatedText": "Ceci est une transcription fictive pour revisiter la dictée.",
-      "choose": "Choisissez une fonctionnalité ci-dessus.",
-      "features": {
-        "audit": {
-          "title": "Audit du corpus",
-          "next": "Lecture des anomalies, puis réparation autorisée dans un lot distinct."
-        },
-        "tasks": {
-          "title": "Tâches et activité",
-          "next": "Lister les opérations Weaver avec leur portée et leurs états ; ajouter ensuite acquittement et annulation."
-        },
-        "migration": {
-          "title": "Import et export de plateforme",
-          "next": "Définir le périmètre exportable ; porter la lecture avant les opérations qui écrivent."
-        },
-        "knowledge-bases": {
-          "title": "Knowledge Bases",
-          "next": "Raccorder le catalogue, puis la configuration d’une source et ses permissions."
-        },
-        "knowledge-documents": {
-          "title": "Documents des Knowledge Bases",
-          "next": "Relier une bibliothèque à un dossier Control Plane en lecture seule."
-        },
-        "documents": {
-          "title": "Actions avancées sur les documents",
-          "next": "Lots séparés : renommage, ZIP, remplacement à l’import, agrégats des dossiers. Navigation et imports Control Plane restent actifs hors aperçu."
-        },
-        "dictation": {
-          "title": "Dictée",
-          "next": "Définir et raccorder le service de transcription ; vérifier les erreurs et l’annulation."
-        }
       }
     },
     "monitor": {
@@ -7879,6 +7614,7 @@
       "processFailed": "Le projet est créé, mais le processus n'a pas pu être associé. Réessayez depuis les paramètres du projet, rubrique Processus."
     },
     "delegatedConversation": {
+      "partial": "Cet échange archivé est incomplet.",
       "close": "Fermer l'échange",
       "unnamed": "Autre agent",
       "loading": "Chargement de l'échange…",
@@ -9191,6 +8927,35 @@
     "globalSearch": {
       "title": "Rechercher",
       "launcher": "Rechercher un agent, un projet…"
+    },
+    "notices": {
+      "title": "Annonces",
+      "organization": "Pour cette organisation",
+      "platform": "Pour toute la plateforme",
+      "text": "Message",
+      "severity": "Importance",
+      "info": "Information",
+      "warning": "Avertissement",
+      "error": "Important",
+      "window": "Période de publication",
+      "actions": "Actions",
+      "edit": "Modifier",
+      "delete": "Supprimer",
+      "create": "Créer une annonce",
+      "save": "Enregistrer",
+      "empty": "Aucune annonce.",
+      "previous": "Précédent",
+      "next": "Suivant",
+      "retry": "Réessayer",
+      "start": "Début",
+      "end": "Fin",
+      "startedHint": "Cette annonce a commencé. Seule sa fin reste modifiable.",
+      "deleteHint": "Les fermetures enregistrées seront aussi supprimées.",
+      "validation": "Saisissez 1 à 1 000 caractères et une fin après le début.",
+      "saveFailed": "Modification impossible. Vérifiez vos droits et les dates, puis réessayez.",
+      "loadFailed": "Les annonces sont indisponibles.",
+      "dismiss": "Fermer cette annonce",
+      "dismissFailed": "Fermeture non enregistrée. Veuillez réessayer."
     }
   },
   "runtime": {

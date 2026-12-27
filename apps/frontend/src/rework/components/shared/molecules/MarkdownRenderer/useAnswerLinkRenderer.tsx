@@ -8,6 +8,7 @@ import type { RawUiPart } from "@rework/types/parts";
 import { safeHttpUrl } from "@rework/utils/externalUrl";
 import { isSafeRootPath, resolveSourceHref } from "@rework/utils/frontendPath";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
+import { useTraceDrawer } from "../ThoughtTrace/traceDrawerContext";
 import { ArtifactLinkChip, conversationArtifactForHref } from "../ArtifactLinks/ArtifactLinkChip";
 
 const NO_PARTS: readonly RawUiPart[] = [];
@@ -38,6 +39,7 @@ export function useAnswerLinkRenderer(
   sources: readonly VectorSearchHit[] = NO_SOURCES,
 ) {
   const { t } = useTranslation();
+  const { linkAliases } = useTraceDrawer();
   return useMemo(() => {
     const emitted = new Set<string>();
     for (const href of [
@@ -47,7 +49,27 @@ export function useAnswerLinkRenderer(
       const url = answerUrl(href);
       if (url) emitted.add(url.href);
     }
+    const aliases = new Map<string, string | null>();
+    for (const [source, target] of Object.entries(linkAliases ?? {})) {
+      const from = answerUrl(source);
+      const to = answerUrl(target);
+      if (from?.origin !== window.location.origin) continue;
+      // A spelling change grants nothing: the copied destination must still be
+      // same-origin and emitted by this turn, using the existing URL normalization.
+      if (target !== null && (to?.origin !== window.location.origin || !emitted.has(to.href))) continue;
+      const previous = aliases.get(from.href);
+      aliases.set(from.href, aliases.has(from.href) && answerUrl(previous)?.href !== to?.href ? null : target);
+    }
     return function AnswerLink({ href, children, title }: AnchorHTMLAttributes<HTMLAnchorElement>) {
+      const original = answerUrl(href);
+      const copied = original ? aliases.get(original.href) : undefined;
+      if (copied === null)
+        return (
+          <Tooltip content={t("chatbot.artifactLinks.unavailable")} asChild>
+            <span tabIndex={0}>{children}</span>
+          </Tooltip>
+        );
+      if (copied !== undefined) href = copied;
       const artifact = href ? conversationArtifactForHref(href, parts) : undefined;
       if (artifact)
         return (
@@ -77,5 +99,5 @@ export function useAnswerLinkRenderer(
         </Tooltip>
       );
     };
-  }, [parts, sources, t]);
+  }, [parts, sources, t, linkAliases]);
 }

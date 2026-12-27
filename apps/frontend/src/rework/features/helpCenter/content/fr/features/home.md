@@ -29,14 +29,13 @@ et l'activité du moment, une barre d'avancement, et le point de décision qui
 attend une décision s'il y en a un. Cliquer sur un projet ouvre son
 Avancement. Voir [Le processus d'un projet](/help/fr/features/project-process).
 
-## Nouveautés et activité
+## Votre activité
 
-- **Nouveautés** affiche le titre de la dernière note de mise à jour ; un clic
-  ouvre toutes les nouveautés, comme dans le menu de votre compte.
-- **Votre activité** résume vos 30 derniers jours : le nombre de
-  conversations, le nombre d'échanges avec les agents et leur évolution jour
-  par jour. **Voir le détail** ouvre votre activité complète, avec le choix
-  de la période.
+**Votre activité** résume vos 30 derniers jours : le nombre de conversations,
+le nombre d'échanges avec les agents et leur évolution jour par jour.
+**Voir le détail** ouvre votre activité complète, avec le choix de la période.
+
+Les [notes de version](/release-notes) restent consultables sur leur page dédiée.
 
 ## Faire de la place
 

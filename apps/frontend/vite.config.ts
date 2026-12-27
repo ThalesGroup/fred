@@ -15,7 +15,6 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { loadEnv, mergeConfig, transformWithEsbuild } from "vite";
-import svgr from "@svgr/rollup";
 import path from "path";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { visualizer } from "rollup-plugin-visualizer";
@@ -62,7 +61,6 @@ const baseConfig = defineConfig({
       },
     },
     react(),
-    svgr({ exportType: "named" }),
     tsconfigPaths(),
     visualizer({ open: false }),
   ],
@@ -72,9 +70,8 @@ const baseConfig = defineConfig({
     // Prebundle their CJS dependencies for export interop in compatibility diagrams.
     // This affects dev serving only; production uses Rollup.
     //
-    // react-dropzone is pre-bundled because it is lazy-loaded by MigrationPage;
-    // this avoids the same mid-session re-optimize + 504 "Outdated Optimize Dep"
-    // reload dance when that route is first visited.
+    // Pre-bundle react-dropzone for the lazy document upload drawer to avoid
+    // mid-session re-optimization when it is first opened.
     include: [
       "react-dropzone",
       "@braintree/sanitize-url",

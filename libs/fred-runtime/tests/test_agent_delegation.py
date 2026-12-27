@@ -78,6 +78,27 @@ PARENT_SESSION = "00000000-0000-0000-0000-0000000000a1"
 BRIEF = DelegationBrief(objective="Check clause 4.", expected_output="A verdict.")
 
 
+def reduce_payloads(payloads, **kwargs):
+    reducer = agent_delegation.CalleeResultReducer()
+    for payload in payloads:
+        reducer.accept(payload)
+    return reducer.result(**kwargs)
+
+
+def stream_runner(runner):
+    async def stream(request):
+        for payload in await runner(request):
+            yield payload
+
+    return stream
+
+
+async def collect_runner(request, **kwargs):
+    return [
+        payload async for payload in agent_app._run_delegated_callee(request, **kwargs)
+    ]
+
+
 class Pod:
     """A caller turn of `alice` with a live delegated run record and a fake CP."""
 
@@ -177,7 +198,7 @@ class Pod:
     ]
 
     def port(self, runner, **kwargs: Any):
-        return AgentDelegationService(runner, **kwargs).bind(
+        return AgentDelegationService(stream_runner(runner), **kwargs).bind(
             self.binding, self.credentials
         )
 
@@ -279,7 +300,9 @@ async def test_a_team_callee_is_admitted_in_its_own_space_for_a_project_conversa
 @pytest.mark.asyncio
 async def test_ending_the_caller_run_cancels_the_callee(
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    caplog.set_level("INFO")
     pod = Pod(monkeypatch)
     started, cancelled = asyncio.Event(), asyncio.Event()
 
@@ -303,6 +326,13 @@ async def test_ending_the_caller_run_cancels_the_callee(
         with pytest.raises(asyncio.CancelledError):
             await call
     assert cancelled.is_set()
+    cancelled_logs = [
+        message for message in caplog.messages if "reason=cancelled" in message
+    ]
+    assert len(cancelled_logs) == 1
+    assert f"parent_session_id={PARENT_SESSION}" in cancelled_logs[0]
+    assert f"callee_agent_id={CALLEE}" in cancelled_logs[0]
+    assert BRIEF.objective not in cancelled_logs[0]
 
 
 @pytest.mark.parametrize(
@@ -577,7 +607,7 @@ async def test_a_saturated_pod_answers_busy_instead_of_queueing(
         await release.wait()
         return final("ok")
 
-    service = AgentDelegationService(runner, max_nested_runs=1)
+    service = AgentDelegationService(stream_runner(runner), max_nested_runs=1)
     first_turn = service.bind(pod.binding, pod.credentials)
     second_turn = service.bind(pod.binding, pod.credentials)
     first = asyncio.create_task(
@@ -764,7 +794,7 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
 
     monkeypatch.setattr(agent_app, "_resolve_agent_instance", refuse)
     with pytest.raises(CalleeRefused) as refused:
-        await agent_app._run_delegated_callee(
+        await collect_runner(
             request, container=container, registry={}, capability_registry=None
         )
     assert (refused.value.status, refused.value.reason) == (
@@ -787,7 +817,7 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
     monkeypatch.setattr(agent_app, "_resolve_agent_instance", resolve)
     monkeypatch.setattr(agent_app, "_take_active_turn", busy)
     with pytest.raises(CalleeRefused) as refused:
-        await agent_app._run_delegated_callee(
+        await collect_runner(
             request, container=container, registry={}, capability_registry=None
         )
     assert (refused.value.status, refused.value.reason) == ("busy", "callee_busy")
@@ -800,12 +830,12 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
 
     async def stream(*_args: Any, **kwargs: Any):
         assert kwargs["prewritten_initial"] is True
-        yield agent_app._sse(json.dumps({"kind": "final", "content": "ok"}))
+        yield {"kind": "final", "content": "ok"}
 
     monkeypatch.setattr(agent_app, "_take_active_turn", take)
     monkeypatch.setattr(agent_app, "_claim_initial_opening", claim)
-    monkeypatch.setattr(agent_app, "_stream", stream)
-    payloads = await agent_app._run_delegated_callee(
+    monkeypatch.setattr(agent_app, "_execute_turn", stream)
+    payloads = await collect_runner(
         request, container=container, registry={}, capability_registry=None
     )
     assert payloads == [{"kind": "final", "content": "ok"}]
@@ -820,7 +850,7 @@ async def test_the_runner_maps_admission_refusals_and_reads_the_callee_stream(
 
     monkeypatch.setattr(agent_app, "_resolve_agent_instance", resolve_in)
     team = "00000000-0000-0000-0000-0000000000f1"
-    await agent_app._run_delegated_callee(
+    await collect_runner(
         dataclasses.replace(request, agent_space_id=team),
         container=container,
         registry={},
@@ -975,7 +1005,7 @@ def test_a_transient_callee_failure_keeps_its_cause(category, reason) -> None:
             "trace_failure_category": category,
         }
     ]
-    result = agent_delegation.reduce_callee_payloads(
+    result = reduce_payloads(
         payloads, agent_instance_id=CALLEE, agent_name="Astra", session_id="c"
     )
     assert (result.status, result.reason) == ("failed", reason)
@@ -1001,7 +1031,7 @@ def test_sources_are_only_the_documents_the_callee_read() -> None:
         },
         *final("A bar chart of souvenir prices."),
     ]
-    result = agent_delegation.reduce_callee_payloads(
+    result = reduce_payloads(
         payloads, agent_instance_id=CALLEE, agent_name="Astra", session_id="child"
     )
     # "pdf" was only a search hit: a candidate, not cited. A hit names "img".
@@ -1011,7 +1041,7 @@ def test_sources_are_only_the_documents_the_callee_read() -> None:
     # Nothing read, nothing cited, however many hits.
     searched_only = [payloads[6], payloads[7], *final("Nothing about prices.")]
     assert (
-        agent_delegation.reduce_callee_payloads(
+        reduce_payloads(
             searched_only, agent_instance_id=CALLEE, agent_name="Astra", session_id="c"
         ).sources
         == ()
@@ -1074,3 +1104,65 @@ def test_a_delegated_citation_names_a_document_once() -> None:
     assert merge_sources((first,), (hit("doc", "Report", "p. 3"),)) == (
         hit("doc", "Report", "p. 3"),
     )
+
+
+def test_progressive_projection_bounds_all_retained_metadata():
+    reducer = agent_delegation.CalleeResultReducer()
+    for i in range(1000):
+        reducer.accept(
+            {
+                "kind": "tool_call",
+                "call_id": str(i),
+                "arguments": {"document_uid": f"d{i}", "private": "x" * 5000},
+            }
+        )
+        reducer.accept(
+            {
+                "kind": "tool_result",
+                "call_id": str(i),
+                "sources": [{"uid": f"d{i}", "title": "t" * 2000}],
+                "content": "private" * 5000,
+            }
+        )
+        reducer.accept({"kind": "assistant_delta", "delta": "x" * 5000})
+    for i in range(1000):
+        reducer.accept(
+            {
+                "kind": "tool_call",
+                "call_id": str(i),
+                "arguments": {"document_uid": f"pending{i}"},
+            }
+        )
+    reducer.accept({"kind": "final", "content": "a" * (ANSWER_CHAR_LIMIT + 5000)})
+    assert len(reducer.arguments) == agent_delegation.MAX_SOURCE_CANDIDATES
+    assert len(reducer.titles) <= agent_delegation.MAX_SOURCE_CANDIDATES
+    assert len(reducer.read) == agent_delegation.MAX_SOURCES
+    assert all(len(value) <= 1024 for value in reducer.titles.values())
+    result = reducer.result(
+        agent_instance_id=CALLEE, agent_name=None, session_id="child"
+    )
+    assert len(result.answer) == ANSWER_CHAR_LIMIT and result.truncated
+    assert len(result.sources) == agent_delegation.MAX_SOURCES
+    assert result.sources[0].uid == "d0"
+
+
+def test_failed_and_uncorrelated_reads_never_become_sources():
+    reducer = agent_delegation.CalleeResultReducer()
+    reducer.accept(
+        {"kind": "tool_call", "call_id": "bad", "arguments": {"document_uid": "d1"}}
+    )
+    reducer.accept(
+        {"kind": "tool_result", "call_id": "bad", "failure": {"code": "not_found"}}
+    )
+    reducer.accept(
+        {"kind": "tool_result", "call_id": "bad", "sources": [{"uid": "d1"}]}
+    )
+    reducer.accept(
+        {
+            "kind": "tool_call",
+            "call_id": "oversize",
+            "arguments": {"document_uid": "u" * 2000},
+        }
+    )
+    reducer.accept({"kind": "tool_result", "call_id": "oversize"})
+    assert not reducer.read and not reducer.arguments

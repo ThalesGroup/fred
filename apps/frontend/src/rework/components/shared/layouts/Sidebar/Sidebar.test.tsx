@@ -11,7 +11,6 @@ vi.mock("@core/hooks/useWorkingOrganization", () => ({ useWorkingOrganization: (
 vi.mock("@core/guards/WorkingOrganizationRoute", () => ({
   default: ({ children }: { children: ReactNode }) => children,
 }));
-vi.mock("@hooks/useUserCapabilities.ts", () => ({ useUserCapabilities: () => ({}) }));
 vi.mock("@core/hooks/useChatNavPanel", () => ({ useChatNavPanel: () => ({}), isChatRoute: () => false }));
 vi.mock("@shared/molecules/UserProfile/UserProfile.tsx", () => ({ default: () => <div data-profile /> }));
 vi.mock("./OrganizationNavPanel/OrganizationNavPanel.tsx", () => ({ default: () => <nav data-local="home" /> }));

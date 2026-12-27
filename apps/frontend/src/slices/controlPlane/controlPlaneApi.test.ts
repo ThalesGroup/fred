@@ -1302,3 +1302,75 @@ it("loads the maximum organization activation catalog across 123 pages", async (
     store.dispatch(api.util.resetApiState());
   }
 });
+
+it.each(["grantPlatformRole", "revokePlatformRole"] as const)(
+  "rechecks the platform guard and admission after the role editor's %s",
+  async (endpoint) => {
+    const { store, fetch } = setup({});
+    const subscriptions = [
+      store.dispatch(api.endpoints.me.initiate()),
+      store.dispatch(api.endpoints.onboardingStatus.initiate()),
+      store.dispatch(api.endpoints.listPlatformRoles.initiate()),
+    ];
+    await Promise.all(subscriptions.map((request) => request.unwrap()));
+    fetch.mockClear();
+    await store.dispatch(api.endpoints[endpoint].initiate({ user: "operator", role: "platform_admin" })).unwrap();
+    await Promise.all(store.dispatch(api.util.getRunningQueriesThunk()));
+    expect(
+      fetch.mock.calls
+        .filter(([request]) => request.method === "GET")
+        .map(([request]) => new URL(request.url).pathname)
+        .sort(),
+    ).toEqual(["/control-plane/v1/me", "/control-plane/v1/me/onboarding", "/control-plane/v1/users/platform-roles"]);
+    subscriptions.forEach((request) => request.unsubscribe());
+    store.dispatch(api.util.resetApiState());
+  },
+);
+
+it.each([200, 503])(
+  "reconciles an access hint received during a membership GET ending with HTTP %s",
+  async (status) => {
+    const { store, fetch } = setup([]);
+    let release!: () => void;
+    let reads = 0;
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const invalidated = vi.spyOn(api.util, "invalidateTags");
+    fetch.mockImplementation(async (request: Request) => {
+      if (typeof request === "string")
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              stream = controller;
+              controller.enqueue(new TextEncoder().encode("data: true\n\n"));
+            },
+          }),
+          { headers: { "content-type": "text/event-stream" } },
+        );
+      expect(new URL(request.url).pathname).toBe("/control-plane/v1/me/spaces");
+      reads += 1;
+      if (reads === 1) {
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        return new Response(JSON.stringify([{ id: "org", roles: ["owner"], permissions: ["manage"] }]), {
+          status,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      return new Response("[]", { headers: { "content-type": "application/json" } });
+    });
+    const memberships = store.dispatch(api.endpoints.mySpaces.initiate());
+    await vi.waitFor(() => expect(release).toBeDefined());
+    const events = store.dispatch(api.endpoints.accessEvents.initiate());
+    await vi.waitFor(() => expect(invalidated).toHaveBeenCalled());
+    release();
+    await memberships;
+    await vi.waitFor(() => expect(reads).toBe(2));
+    await vi.waitFor(() => expect(api.endpoints.mySpaces.select()(store.getState()).data).toEqual([]));
+    invalidated.mockRestore();
+    stream.close();
+    events.unsubscribe();
+    memberships.unsubscribe();
+    store.dispatch(api.util.resetApiState());
+  },
+);

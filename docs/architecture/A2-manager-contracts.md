@@ -46,6 +46,12 @@ only Temporal delivery observations (A15 R2); it is not an authority for readine
 The [CP preparation contract](../../apps/control-plane/README.md#conversation-metadata-and-browser-preparation-m5a)
 requires a complete runtime capability advertisement before reservation. These
 structures and API contracts do not establish an integrated fork journey.
+A fork owns its copied history, editor objects and file receipts independently:
+source retirement does not cascade to forks. Its ordinary conversation deletion
+waits for attachments, runtime object erasure and trace-object cleanup before the
+root SQL cascade. Python's [object HTTP boundary](../../libs/fred-runtime/fred_runtime/app/conversation_filesystem_routes.py)
+closes durable writers before erasing every namespace; partial filesystem deletion
+is not a separate lifecycle operation.
 
 ## Control-plane SQL catalogue
 
@@ -60,6 +66,7 @@ are outside this catalogue.
 | --- | --- |
 | `space`, `space_role_grant` | Placement and direct business roles; grants disappear with their space. |
 | `team_join_link` | One rotating, expiring link per team; redemption writes the existing Member grant. Revoking the link does not revoke acquired membership. |
+| `notice`, `notice_acknowledgement` | Finite organization/platform publications and personal dismissals. Organization retirement denies access immediately; physical organization/notice deletion cascades dismissals. No account-erasure journey is implied by the personal data class. |
 | `avatar` | Personal or team image and durable object-cleanup receipt; retired objects survive owner deletion until cleanup. |
 | `prompt`, `prompt_category`, `prompt_favorite` | Space-owned definitions and categories; caller preferences. |
 | `marketplace_entry`, `marketplace_proposal`, `marketplace_installation` | Frozen packages, catalogue decisions and independent-installation receipts; see the [backend contract](../../apps/control-plane/README.md#local-marketplace-api). |
@@ -163,6 +170,8 @@ malformed comment and a stale table.
 | 2. Cross-row consistency | `kb_service` | `kb_service_organization` / `require_model_policy_organization` | BEFORE INSERT OR UPDATE / ROW | collector owner is an organization |
 | 2. Cross-row consistency | `kb_source_document` | `kb_source_scope` / `protect_kb_document_scope` | BEFORE INSERT OR UPDATE / ROW | source identity, placement and published version |
 | 2. Cross-row consistency | `marketplace_proposal` | `marketplace_proposal_document` / `protect_marketplace_document` | BEFORE INSERT OR UPDATE / ROW | marketplace file descriptors refer to a verified immutable copy in the catalogue organization |
+| 2. Cross-row consistency | `notice` | `notice_immutable` / `protect_notice` | BEFORE UPDATE / ROW | immutable placement and started publication content |
+| 2. Cross-row consistency | `notice` | `notice_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | a notice belongs to an organization or the platform |
 | 2. Cross-row consistency | `organization_home_agent` | `organization_home_agent_placement` / `protect_organization_home_agent` | BEFORE INSERT OR UPDATE / ROW | home agents are ordinary agents in shared spaces of the same organization |
 | 2. Cross-row consistency | `organization_home_settings` | `home_settings_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | home settings belong to an organization |
 | 2. Cross-row consistency | `organization_model_catalog` | `model_catalog_credential` / `require_model_credential` | AFTER INSERT OR UPDATE / ROW | an active catalogue has its credential, a deleted one none |
@@ -365,3 +374,22 @@ Retirement closes new access before physical cleanup. A durable receipt survives
 the deleted target; cleanup resumes after failure. Author departure is a role
 change, not space deletion. See [lifecycle authority](A6-security.md#space-retirement-and-cleanup-authority)
 and [the lifecycle implementation](../../apps/control-plane/src/lifecycle/mod.rs).
+
+### Announcement implementation
+
+[`notices`](../../apps/control-plane/src/notices/mod.rs) owns publication, listing and
+personal dismissal. The [HTTP module](../../apps/control-plane/src/notices/http.rs)
+uses admission and existing organization/platform authority. Organization writes keep
+the governance lock through commit and compose direct `Manage` or
+`AdministerOrganization`; platform publication reuses the platform role lock.
+Dismissals share the notice row lock, allowing concurrent people to close it while
+serializing against updates/deletion. Content, severity and start freeze once the
+server window begins; extending its end retains dismissals. Both endpoints paginate
+by stable notice identity. The frontend traverses active pages through its existing
+bounded catalog reader and keeps management pages separate.
+
+The [migration](../../apps/control-plane/migrations/0026_notices.sql) declares classes,
+placement and finite-window constraints. Subjects are not foreign keys to the directory
+cache. No expiration worker, account-erasure handler, generic consent system or
+workload-reader projection is added. [Targeted HTTP/SQL checks](../../apps/control-plane/tests/support/notices.rs)
+exercise this implementation; local checks do not establish deployed reception.

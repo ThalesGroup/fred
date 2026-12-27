@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 // Copyright Thales 2026
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -155,5 +156,27 @@ describe("UiParts (#1977)", () => {
   it("keeps every citation, even two of the same page", () => {
     const html = render([CITATION, { ...CITATION, title: "Paper, section 2" }]);
     expect(html.match(/chatbot\.artifactLinks\.citationAria/g)).toHaveLength(2);
+  });
+
+  it("keeps archived cards readable without mounting capability writers", () => {
+    const html = renderToStaticMarkup(
+      <UiParts
+        readOnly
+        parts={[
+          PROBE_CARD,
+          LINK,
+          {
+            type: "writable_document",
+            document_id: "archive",
+            content_md: "Retained **document**",
+            updated_at: "2026-01-01",
+          },
+        ]}
+      />,
+    );
+    expect(html).not.toContain("probe card");
+    expect(html).toContain("report.pdf");
+    expect(html).toContain("Retained");
+    expect(html).toContain("<strong>document</strong>");
   });
 });

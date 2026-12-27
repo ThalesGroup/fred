@@ -32,9 +32,7 @@ export interface SearchInputProps {
   maxLength?: number;
 }
 
-/** Compact `TextInput`-based search field (search icon + inline clear button),
- * originally inlined in TeamSettingsMembers — extracted so team prompts (and
- * any future list search) reuse the same component instead of duplicating it. */
+/** Compact `TextInput`-based search field with a search icon and inline clear button. */
 export default function SearchInput({
   value,
   onChange,

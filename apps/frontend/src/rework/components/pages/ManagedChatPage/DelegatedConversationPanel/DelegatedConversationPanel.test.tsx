@@ -181,4 +181,46 @@ describe("DelegatedConversationPanel", () => {
     );
     expect(markup).toContain('data-title="rework.delegatedConversation.titleElided(Astra,Sales)"');
   });
+
+  it("replays a fork snapshot without requesting its purged child", () => {
+    mocks.getSession.mockReturnValue({ isError: true, isFetching: false });
+    mocks.history.mockReturnValue({ isLoading: false, isUnavailable: true });
+    const markup = renderToStaticMarkup(
+      <DelegatedConversationPanel
+        open
+        onClose={() => {}}
+        spaceId="space"
+        childSessionId="purged-child"
+        agentName="Legal"
+        callerName="Sales"
+        snapshot={{ status: "copied", messages: MESSAGES.map((message) => ({ ...message, session_id: "fork" })) }}
+      />,
+    );
+    expect(markup).toContain("Check the clause");
+    expect(markup).toContain("The clause is fine.");
+    expect(markup).not.toContain("rework.delegatedConversation.unavailable");
+    expect(mocks.getSession.mock.calls[0][1].skip).toBe(true);
+    expect(mocks.history.mock.calls[0][0].sessionId).toBeNull();
+  });
+
+  it.each(["partial", "unavailable"] as const)(
+    "shows %s archived evidence explicitly without falling back to the source",
+    (status) => {
+      mocks.getSession.mockReturnValue({ isError: false, isFetching: false });
+      mocks.history.mockReturnValue({ isLoading: false, isUnavailable: false });
+      const markup = renderToStaticMarkup(
+        <DelegatedConversationPanel
+          open
+          onClose={() => {}}
+          spaceId="space"
+          childSessionId="old-child"
+          agentName="Legal"
+          callerName="Sales"
+          snapshot={{ status, messages: status === "partial" ? MESSAGES : [] }}
+        />,
+      );
+      expect(markup).toContain(`rework.delegatedConversation.${status}`);
+      expect(mocks.history.mock.calls[0][0].sessionId).toBeNull();
+    },
+  );
 });

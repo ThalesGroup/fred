@@ -16,7 +16,8 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Any, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -100,9 +101,9 @@ class CalleeRefused(Exception):
         self.reason = reason
 
 
-# Runs one callee turn to its end and returns its runtime-event payloads. It
-# applies the callee's own timeout and raises CalleeRefused before any turn.
-CalleeRunner = Callable[[CalleeRequest], Awaitable[list[dict[str, Any]]]]
+# Streams one callee turn through the common publication lifecycle, with its
+# own timeout. Admission failures raise CalleeRefused before any event.
+CalleeRunner = Callable[[CalleeRequest], AsyncGenerator[dict[str, Any], None]]
 
 
 def _detach_caller_trace() -> None:
@@ -214,89 +215,103 @@ def child_session_id(parent_session_id: str, exchange_id: str, call_id: str) -> 
     )
 
 
-def _hits(raw: object) -> list[dict[str, Any]]:
-    return [
-        cast(dict[str, Any], hit)
-        for hit in (raw if isinstance(raw, list) else ())
-        if isinstance(hit, dict) and isinstance(hit.get("uid"), str)
-    ]
+# Bound metadata retained alongside the answer, not the child history itself.
+# Excess/oversized metadata loses a citation or title, never fabricates a read.
+MAX_SOURCE_CANDIDATES = 64
+_SOURCE_FIELD_LIMIT = 1024
+_CALL_ID_LIMIT = 256
 
 
-def _sources(payloads: Sequence[dict[str, Any]]) -> tuple[DelegationSource, ...]:
-    """The documents the callee actually read, from its own run.
+class CalleeResultReducer:
+    """Progressive, bounded projection of published events into a delegation result."""
 
-    Only a successful read by uid counts as used: a retrieval hit is a
-    candidate, cited only if the callee then read that document, and only lends
-    it a title. Failed tool calls count for nothing.
-    """
-    hits: list[dict[str, Any]] = []
-    read: list[str] = []
-    arguments: dict[str, dict[str, Any]] = {}
-    for payload in payloads:
+    def __init__(self) -> None:
+        self.status: DelegationStatus = "failed"
+        self.reason: str | None = "callee_no_answer"
+        self.answer = ""
+        self.truncated = False
+        self.arguments: dict[str, str] = {}
+        self.titles: dict[str, str] = {}
+        self.read: dict[str, str | None] = {}
+
+    def _answer(self, value: object) -> None:
+        text = str(value or "").strip()
+        self.truncated = len(text) > ANSWER_CHAR_LIMIT
+        self.answer = text[:ANSWER_CHAR_LIMIT]
+
+    def _sources(self, raw: object) -> None:
+        for hit in raw if isinstance(raw, list) else ():
+            if not isinstance(hit, dict):
+                continue
+            uid, title = hit.get("uid"), hit.get("title")
+            if not isinstance(uid, str) or not 0 < len(uid) <= _SOURCE_FIELD_LIMIT:
+                continue
+            if not isinstance(title, str):
+                continue
+            title = title[:_SOURCE_FIELD_LIMIT]
+            if uid in self.read:
+                self.read[uid] = title
+                continue
+            if uid not in self.titles and len(self.titles) >= MAX_SOURCE_CANDIDATES:
+                del self.titles[next(iter(self.titles))]
+            self.titles[uid] = title
+
+    def accept(self, payload: dict[str, Any]) -> None:
         kind = payload.get("kind")
-        if kind == "tool_call" and isinstance(payload.get("call_id"), str):
+        call_id = payload.get("call_id")
+        if kind == "tool_call" and isinstance(call_id, str):
+            self.arguments.pop(call_id, None)
             raw = payload.get("arguments")
-            arguments[payload["call_id"]] = raw if isinstance(raw, dict) else {}
-        elif kind == "tool_result" and not payload.get("failure"):
-            hits.extend(_hits(payload.get("sources")))
-            uid = arguments.get(str(payload.get("call_id")), {}).get("document_uid")
-            if isinstance(uid, str) and uid:
-                read.append(uid)
+            uid = raw.get("document_uid") if isinstance(raw, dict) else None
+            if (
+                len(call_id) <= _CALL_ID_LIMIT
+                and isinstance(uid, str)
+                and 0 < len(uid) <= _SOURCE_FIELD_LIMIT
+                and len(self.arguments) < MAX_SOURCE_CANDIDATES
+            ):
+                self.arguments[call_id] = uid
+        elif kind == "tool_result":
+            uid = (
+                self.arguments.pop(call_id, None) if isinstance(call_id, str) else None
+            )
+            if not payload.get("failure"):
+                self._sources(payload.get("sources"))
+                if uid and uid not in self.read and len(self.read) < MAX_SOURCES:
+                    self.read[uid] = self.titles.get(uid)
         elif kind == "final":
-            hits.extend(_hits(payload.get("sources")))
-    titles = {
-        hit["uid"]: hit["title"] for hit in hits if isinstance(hit.get("title"), str)
-    }
-    sources = [
-        DelegationSource(uid=uid, title=titles.get(uid)) for uid in dict.fromkeys(read)
-    ]
-    return tuple(sources[:MAX_SOURCES])
-
-
-def reduce_callee_payloads(
-    payloads: Sequence[dict[str, Any]],
-    *,
-    agent_instance_id: str,
-    agent_name: str | None,
-    session_id: str,
-) -> DelegationResult:
-    """Reduce a finished callee turn to the caller's structured result."""
-
-    status: DelegationStatus = "failed"
-    answer = ""
-    reason: str | None = "callee_no_answer"
-    for payload in payloads:
-        kind = payload.get("kind")
-        if kind == "final":
-            status, reason = "done", None
-            answer = str(payload.get("content") or "")
+            self._sources(payload.get("sources"))
+            self.status, self.reason = "done", None
+            self._answer(payload.get("content"))
         elif kind == "awaiting_human":
-            # A callee cannot reach a human in V1; its pending question is its answer.
             request = payload.get("request")
-            question = request.get("question") if isinstance(request, dict) else None
-            status, reason = "needs_input", "human_input_required"
-            answer = str(question or "")
+            self.status, self.reason = "needs_input", "human_input_required"
+            self._answer(request.get("question") if isinstance(request, dict) else None)
         elif kind == "execution_error":
-            status = "failed"
-            reason = str(
+            self.status = "failed"
+            self.reason = str(
                 payload.get("reason")
                 or _TRANSIENT_CALLEE_FAILURES.get(
                     str(payload.get("trace_failure_category"))
                 )
                 or "callee_failed"
             )
-    answer = answer.strip()
-    truncated = len(answer) > ANSWER_CHAR_LIMIT
-    return DelegationResult(
-        status=status,
-        agent_instance_id=agent_instance_id,
-        agent_name=agent_name,
-        answer=answer[:ANSWER_CHAR_LIMIT],
-        truncated=truncated,
-        sources=_sources(payloads),
-        child_session_id=session_id,
-        reason=reason,
-    )
+
+    def result(
+        self, *, agent_instance_id: str, agent_name: str | None, session_id: str
+    ) -> DelegationResult:
+        return DelegationResult(
+            status=self.status,
+            reason=self.reason,
+            agent_instance_id=agent_instance_id,
+            agent_name=agent_name,
+            answer=self.answer,
+            truncated=self.truncated,
+            sources=tuple(
+                DelegationSource(uid=uid, title=title)
+                for uid, title in self.read.items()
+            ),
+            child_session_id=session_id,
+        )
 
 
 class AgentDelegationService:
@@ -329,8 +344,8 @@ class AgentDelegationService:
     def release(self) -> None:
         self._nested_runs -= 1
 
-    async def run(self, request: CalleeRequest) -> list[dict[str, Any]]:
-        return await self._runner(request)
+    def run(self, request: CalleeRequest) -> AsyncGenerator[dict[str, Any], None]:
+        return self._runner(request)
 
 
 class TurnDelegation(AgentDelegationPort):
@@ -582,7 +597,20 @@ class TurnDelegation(AgentDelegationPort):
                     agent_name=name if isinstance(name, str) else None,
                 )
                 started = time.perf_counter()
-                result = await self._start_callee(request)
+                try:
+                    result = await self._start_callee(request)
+                except asyncio.CancelledError:
+                    self._log(
+                        DelegationResult(
+                            status="failed",
+                            reason="cancelled",
+                            agent_instance_id=request.agent_instance_id,
+                            child_session_id=request.session_id,
+                        ),
+                        admission_ms=admission_ms,
+                        run_ms=_elapsed_ms(started),
+                    )
+                    raise
                 self._log(
                     result, admission_ms=admission_ms, run_ms=_elapsed_ms(started)
                 )
@@ -616,8 +644,11 @@ class TurnDelegation(AgentDelegationPort):
                 reason=reason,
             )
 
+        reducer = CalleeResultReducer()
         try:
-            payloads = await self._service.run(request)
+            async with aclosing(self._service.run(request)) as events:
+                async for payload in events:
+                    reducer.accept(payload)
         except CalleeRefused as exc:
             return stopped(exc.status, exc.reason)
         except TimeoutError:
@@ -631,8 +662,7 @@ class TurnDelegation(AgentDelegationPort):
                 request.session_id,
             )
             return stopped("failed", "callee_error")
-        return reduce_callee_payloads(
-            payloads,
+        return reducer.result(
             agent_instance_id=request.agent_instance_id,
             agent_name=request.agent_name,
             session_id=request.session_id,

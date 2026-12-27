@@ -21,8 +21,10 @@ from fred_core.security.structure import (
     KeycloakUser,
     is_service_agent,
 )
+from fred_sdk.contracts.execution import check_session_id
 from sqlalchemy import text
 
+from fred_runtime.app.authorization import is_allowed
 from fred_runtime.app.context import PodApplicationContext
 from fred_runtime.app.dependencies import get_pod_container
 
@@ -94,3 +96,19 @@ async def prepare_authorization(
     sql_engine = container.get_sql_engine()
     if sql_engine is None or sql_engine.dialect.name != "postgresql":
         raise ValueError("Weaver authorization requires shared PostgreSQL")
+
+
+async def caller_can_manage_platform(
+    caller: KeycloakUser | None, authorization: str | None
+) -> bool:
+    if caller is None:
+        return False
+    return await is_allowed(authorization, "manage_platform")
+
+
+def refuse_reserved_session_id(session_id: str) -> None:
+    """422 for a session id that could name another session's graph thread."""
+    try:
+        check_session_id(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

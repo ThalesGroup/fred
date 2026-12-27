@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fred_core.filesystem.local_filesystem import LocalFilesystem
 from fred_core.security.delegation import AssertedUser
 from fred_core.security.structure import KeycloakUser
-from fred_runtime.app import agent_app, history_access
+from fred_runtime.app import agent_app, conversation_filesystem_routes, history_access
 from fred_runtime.app.security import current_user
 from fred_runtime.runtime_context import RuntimeConfig, RuntimeContext
 from fred_runtime.runtime_support.checkpoints import checkpoint_config, graph_thread_id
@@ -86,6 +86,9 @@ async def case(monkeypatch, tmp_path):
         )
         monkeypatch.setattr(agent_app, "get_runtime_context", lambda: context)
         monkeypatch.setattr(history_access, "get_runtime_context", lambda: context)
+        monkeypatch.setattr(
+            conversation_filesystem_routes, "get_runtime_context", lambda: context
+        )
         app = FastAPI()
         app.include_router(agent_app._build_agent_router({}, True, 10000))
         # Admission is supplied at the existing authenticated dependency boundary.

@@ -31,7 +31,7 @@ interface DuplicatePromptDialogProps {
   onConfirm: (newName: string) => void;
 }
 
-/** Mirrors `DuplicateAgentDialog`: a single-field "name the copy" dialog. The copy gets a new
+/** A single-field "name the copy" dialog. The copy gets a new
  * immutable logical name; its display title can stay identical. */
 export default function DuplicatePromptDialog({
   open,

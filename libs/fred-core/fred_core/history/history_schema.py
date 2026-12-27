@@ -431,6 +431,8 @@ class ToolResultPart(BaseModel):
     failure: Optional[ToolFailure] = None
     latency_ms: Optional[int] = None
     content: str
+    # Read-only fork evidence, owned and purged with this history row.
+    delegation_snapshot: Optional["DelegationSnapshot"] = None
 
     @field_validator("content", mode="before")
     @classmethod
@@ -830,6 +832,22 @@ class ChatMessage(BaseModel):
     channel: Channel
     parts: List[MessagePart]
     metadata: ChatMetadata = Field(default_factory=ChatMetadata)
+
+
+class DelegationSnapshot(BaseModel):
+    """Retained delegation evidence; never a runnable child conversation."""
+
+    status: Literal["copied", "partial", "unavailable"]
+    messages: List[ChatMessage] = Field(default_factory=list, max_length=1000)
+    # Historical Markdown remains unchanged. Only known structured destinations
+    # acquire aliases, scoped by message rank to preserve distinct file versions.
+    links: Dict[str, Dict[str, Optional[str]]] = Field(
+        default_factory=dict, max_length=1000
+    )
+
+
+ToolResultPart.model_rebuild()
+ChatMessage.model_rebuild()
 
 
 # ---------------------------------------------------------------------------

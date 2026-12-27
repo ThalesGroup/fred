@@ -1322,6 +1322,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::agents::routes())
         .merge(crate::resource_activation::routes())
         .merge(crate::organization_home::routes())
+        .merge(crate::notices::routes())
         .merge(crate::model_catalog::http::routes())
         .merge(crate::mcp_connections::routes())
         .merge(crate::applications::routes())

@@ -338,9 +338,6 @@ FRONTEND_AGENTIC_UPSTREAM ?= http://host.docker.internal:8000
 FRONTEND_KNOWLEDGE_FLOW_UPSTREAM ?= http://host.docker.internal:8111
 FRONTEND_CONTROL_PLANE_UPSTREAM ?= http://host.docker.internal:8222
 
-.PHONY: swift-preview
-swift-preview: check-node node_modules ## Browse preserved Swift screens with local fixtures, no backend
-	npx vite --config vite.swift-preview.config.ts --mode swift-preview --open /swift-preview.html
 
 .PHONY: update-monitor-api
 update-monitor-api: check-node node_modules ## Regenerate the monitor API client and types

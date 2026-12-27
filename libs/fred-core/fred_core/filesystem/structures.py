@@ -18,6 +18,15 @@ from enum import Enum
 from typing import List, Literal, Protocol
 
 
+class FilesystemWriteSettledError(RuntimeError):
+    """A failed write/mkdir has finished; no delayed mutation can still arrive.
+
+    Erasure-capable adapters may report this only from evidence about their own
+    operation. Existing partial objects still require whole-conversation purge.
+    Transport failures, cancellation and unknown multipart outcomes do not qualify.
+    """
+
+
 class BaseFilesystem(Protocol):
     """
     Base protocol for asynchronous filesystem operations.
@@ -31,7 +40,7 @@ class BaseFilesystem(Protocol):
         ...
 
     async def write(self, path: str, data: bytes | str) -> None:
-        """Write data to a file."""
+        """Write data; erasure mode may attest failure with FilesystemWriteSettledError."""
         ...
 
     async def list(self, prefix: str = "") -> List["FilesystemResourceInfoResult"]:

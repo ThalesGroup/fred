@@ -130,7 +130,13 @@ These focused checks do not establish end-to-end production SSO or migration val
 the changed browser journey still needs functional validation on the deployed images.
 
 After initialization, platform administrators manage platform roles while preserving
-at least one administrator.
+at least one administrator. The frontend's [platform guard](../../apps/frontend/src/rework/core/guards/Protected.tsx)
+uses `/me` for the platform roles and interface pages; loading and failed authority
+reads do not open them. Organization ownership and trace access retain their separate
+checks. The [role editor](../../apps/frontend/src/rework/components/pages/admin/PlatformRolesPage/PlatformRolesPage.tsx)
+uses the generated grant routes and candidate search, displays stored subject IDs,
+and refreshes the grants and caller's authority after a successful change. Bootstrap
+does not confer a special role-management privilege after initialization.
 
 ## Roles, permissions and ReBAC
 
@@ -276,9 +282,12 @@ before the CGU. The API rejects consent, preference writes and business requests
 role through bootstrap. Disabling CGU does not disable admission; local deployments
 with authentication disabled retain their development behavior.
 
-The frontend rechecks onboarding every minute and when its window regains focus,
-so a revoked last role also closes an already open view. Each new protected API
-request checks current admission independently of this display refresh.
+The frontend rechecks admission and memberships after an access-event hint, on window
+focus and with a five-minute fallback. Hints contain no authority; the server decides
+again on each read. A temporary failure blocks an already admitted team route without
+discarding its draft; a confirmed refusal unmounts its content. Announcement reads share
+the membership invalidation and discard refused content, including open editors. Each
+new protected API request checks current admission independently of this display refresh.
 
 Admission grants no additional permission. Business operations still require their
 direct space roles, and platform actions require their separate platform permission.
@@ -487,7 +496,6 @@ effective-person binding and the current errors independently of the SQL read.
 | GET | `/agents/sessions` | No turn resolution |
 | GET | `/agents/sessions/{session_id}/messages` | No turn resolution |
 | DELETE | `/agents/sessions/{session_id}` | No turn resolution |
-| DELETE | `/agents/sessions/{session_id}/filesystem` | No turn resolution |
 | GET | `/agents/checkpoints` | No turn resolution |
 | GET | `/agents/checkpoints/_stats` | No turn resolution |
 | GET | `/agents/checkpoints/{session_id}` | No turn resolution |

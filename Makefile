@@ -58,8 +58,15 @@ clean: ## Clean all submodules
 
 ##@ Tests
 
+.PHONY: rust-coverage-tool
+rust-coverage-tool:
+	@$${CARGO:-$$HOME/.cargo/bin/cargo} llvm-cov --version >/dev/null 2>&1 || { \
+		echo "❌ Rust unit tests measure coverage with cargo-llvm-cov. Install it once:"; \
+		echo "   cargo install cargo-llvm-cov --locked && rustup component add llvm-tools-preview"; \
+		exit 1; }
+
 .PHONY: test-unit
-test-unit: k3d-tests pod-chart-tests libs-version-tests publish-libs-tests migration-tests ## Run all unit suites without deployed services or demo data
+test-unit: rust-coverage-tool k3d-tests pod-chart-tests libs-version-tests publish-libs-tests migration-tests ## Run all unit suites without deployed services or demo data
 	@set -e; \
 	for dir in $(TEST_DIRS); do \
 		echo "************ Running tests in $$dir ************"; \
@@ -73,6 +80,9 @@ test-unit: k3d-tests pod-chart-tests libs-version-tests publish-libs-tests migra
 			printf "  %-44s %s\n" "$$dir" "$${pct:-n/a}"; \
 		elif [ -f "$$dir/coverage/coverage-summary.json" ]; then \
 			pct=$$(node -e "const r=require('./$$dir/coverage/coverage-summary.json');const t=r.total;const lines=t.lines;process.stdout.write(Math.round(lines.pct)+'%')" 2>/dev/null); \
+			printf "  %-44s %s\n" "$$dir" "$${pct:-n/a}"; \
+		elif [ -f "$$dir/coverage/lcov.info" ]; then \
+			pct=$$(awk -F: '/^LF:/{f+=$$2} /^LH:/{h+=$$2} END{if(f) printf "%d%%", h*100/f + 0.5}' "$$dir/coverage/lcov.info"); \
 			printf "  %-44s %s\n" "$$dir" "$${pct:-n/a}"; \
 		else \
 			printf "  %-44s %s\n" "$$dir" "no data"; \

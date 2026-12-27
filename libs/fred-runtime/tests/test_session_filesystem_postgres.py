@@ -293,3 +293,215 @@ async def test_conversion_cleanup_failure_remains_pending(database, monkeypatch)
         await SessionFence(runtime).close(SESSION)
     with pytest.raises(IntegrityError):
         await _delete_root(cp)
+
+
+async def test_unattested_failure_before_put_still_blocks_erasure_after_restart(
+    database,
+):
+    """The current fence cannot distinguish a failed mkdir from an uncertain PUT."""
+    cp, runtime = database
+    writes = []
+
+    class RefusedDirectory(_MemoryFilesystem):
+        async def mkdir(self, path):
+            raise PermissionError("synthetic directory refusal")
+
+        async def write(self, path, data):
+            writes.append(path)
+            await super().write(path, data)
+
+    storage = RefusedDirectory()
+    service = ConversationFilesystemService(
+        storage, SESSION, fence=SessionFence(runtime)
+    )
+    with pytest.raises(ConversationScratchpadStorageError):
+        await service.scratchpad().write_text("note", "synthetic")
+    assert not writes and not storage.files
+    await runtime.dispose()
+    with pytest.raises(SessionWritesPending):
+        await SessionFence(runtime).close(SESSION)
+    with pytest.raises(IntegrityError):
+        await _delete_root(cp)
+
+
+@pytest.mark.parametrize("cancel_caller", [False, True])
+async def test_settled_failure_preserves_partial_objects_until_purge(
+    database, cancel_caller
+):
+    from fred_core.filesystem.structures import FilesystemWriteSettledError
+
+    cp, runtime = database
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    class SettledFailure(_MemoryFilesystem):
+        async def write(self, path, data):
+            await super().write(path, data[:3])
+            entered.set()
+            await finish.wait()
+            raise FilesystemWriteSettledError("synthetic completed failure")
+
+    storage = SettledFailure()
+    fence = SessionFence(runtime)
+    service = ConversationFilesystemService(storage, SESSION, fence=fence)
+    caller = asyncio.create_task(service.scratchpad().write_text("note", "synthetic"))
+    await entered.wait()
+    if cancel_caller:
+        caller.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await caller
+    with pytest.raises(SessionWritesPending):
+        await SessionFence(runtime).close(SESSION)
+    finish.set()
+    await asyncio.gather(caller, *tuple(_FILESYSTEM_WRITES), return_exceptions=True)
+    assert storage.files  # An acknowledged failure does not certify erasure.
+    async with runtime.connect() as conn:
+        assert (
+            await conn.scalar(
+                text("SELECT count(*) FROM runtime_session_file_write WHERE pending")
+            )
+            == 0
+        )
+        assert (
+            await conn.scalar(
+                text(
+                    "SELECT count(*) FROM runtime_session_file_write WHERE NOT pending"
+                )
+            )
+            == 1
+        )
+    with pytest.raises(IntegrityError):
+        await _delete_root(cp)
+    await fence.close(SESSION)
+    await service.purge()
+    await fence.acknowledge_purge(SESSION)
+    await _delete_root(cp)
+    assert storage.files == {}
+
+
+async def test_real_s3_refusal_releases_intent_and_purge_preserves_neighbour(
+    database, tmp_path
+):
+    """Real MinIO SDK against owned SeaweedFS S3, with real PostgreSQL fences."""
+    import json
+    import subprocess
+    from uuid import uuid4
+
+    from fred_core.filesystem.minio_filesystem import MinioFilesystem
+
+    cp, runtime = database
+    config = tmp_path / "s3.json"
+    config.write_text(
+        json.dumps(
+            {
+                "identities": [
+                    {
+                        "name": "owner",
+                        "credentials": [
+                            {
+                                "accessKey": "fixture-owner",
+                                "secretKey": "fixture-owner-secret",  # pragma: allowlist secret - disposable fixture
+                            }
+                        ],
+                        "actions": ["Admin", "Read", "Write", "List", "Tagging"],
+                    },
+                    {
+                        "name": "reader",
+                        "credentials": [
+                            {
+                                "accessKey": "fixture-reader",
+                                "secretKey": "fixture-reader-secret",  # pragma: allowlist secret - disposable fixture
+                            }
+                        ],
+                        "actions": ["Read", "List"],
+                    },
+                ]
+            }
+        )
+    )
+    name = f"fred-fork1-s3-{uuid4().hex}"
+    subprocess.run(
+        [
+            "docker",
+            "run",
+            "--pull=never",
+            "-d",
+            "--name",
+            name,
+            "-p",
+            "127.0.0.1::8333",
+            "--tmpfs",
+            "/tmp:rw,size=256m",
+            "-v",
+            f"{tmp_path}:/fixture:ro",
+            "chrislusf/seaweedfs:4.29",
+            "server",
+            "-s3",
+            "-s3.config=/fixture/s3.json",
+            "-dir=/tmp",
+            "-volume.max=16",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    try:
+        endpoint = (
+            "http://"
+            + subprocess.check_output(
+                ["docker", "port", name, "8333/tcp"], text=True
+            ).strip()
+        )
+        storage = None
+        for _ in range(40):
+            try:
+                storage = await asyncio.to_thread(
+                    MinioFilesystem,
+                    endpoint,
+                    "fixture-owner",
+                    "fixture-owner-secret",
+                    "fork-fixture",
+                    False,
+                    True,
+                )
+                break
+            except Exception:
+                await asyncio.sleep(0.25)
+        assert storage is not None, "owned S3 fixture did not become ready"
+        readonly = await asyncio.to_thread(
+            MinioFilesystem,
+            endpoint,
+            "fixture-reader",
+            "fixture-reader-secret",
+            "fork-fixture",
+            False,
+            True,
+        )
+        fence = SessionFence(runtime)
+        with pytest.raises(ConversationScratchpadStorageError):
+            await (
+                ConversationFilesystemService(readonly, SESSION, fence=fence)
+                .scratchpad()
+                .write_text("note", "synthetic")
+            )
+        async with runtime.connect() as conn:
+            assert (
+                await conn.scalar(
+                    text(
+                        "SELECT count(*) FROM runtime_session_file_write WHERE pending"
+                    )
+                )
+                == 0
+            )
+        source = ConversationFilesystemService(storage, OTHER, fence=fence).scratchpad()
+        await source.write_text("note", "retained fixture")
+        target = ConversationFilesystemService(storage, SESSION, fence=fence)
+        await target.scratchpad().write_bytes("copied", await source.read_bytes("note"))
+        await fence.close(SESSION)
+        await target.purge()
+        await fence.acknowledge_purge(SESSION)
+        await _delete_root(cp)
+        assert await storage.list(f"conversations/{SESSION}") == []
+        assert await source.read_text("note") == "retained fixture"
+        with pytest.raises(ConversationScratchpadStorageError):
+            await target.scratchpad().write_text("late", "must not return")
+    finally:
+        subprocess.run(["docker", "rm", "-f", name], check=True, capture_output=True)

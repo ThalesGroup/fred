@@ -8,7 +8,6 @@ import type { TourDefinition } from "./tours";
 
 const state = vi.hoisted(() => ({
   automatic: true,
-  settled: true,
   hasTerms: true,
   page: "/",
   available: true,
@@ -54,7 +53,6 @@ vi.mock("../../../app/userPreferences", () => ({
     state.completed = completed_tours;
   },
 }));
-vi.mock("../announcements/patchNoteSettled", () => ({ usePatchNoteSettled: () => state.settled }));
 vi.mock("./usePersonalSpaceFeatures", () => ({
   usePersonalSpaceFeatures: () => ({ features: state.features, loaded: state.featuresLoaded }),
 }));
@@ -116,7 +114,6 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   state.automatic = true;
-  state.settled = true;
   state.hasTerms = true;
   state.page = "/";
   state.available = true;
@@ -137,15 +134,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("offers the new tours hint once after the startup notes and leaves the catalogue closed", async () => {
-  state.settled = false;
+it("offers the new tours hint once after admission and leaves the catalogue closed", async () => {
   const newTour = { ...WIKI_TOUR, requiresFeature: undefined };
   state.newTours.push(newTour);
   state.begin.mockReturnValue(returnedOffer("discover"));
-  await render();
-  expect(state.begin).not.toHaveBeenCalled();
-
-  state.settled = true;
   await render();
   expect(state.begin).toHaveBeenCalledExactlyOnceWith({
     onboardingRequest: { automatic: true, tutorial_menu_hint: true, discover_tour_ids: [newTour.id] },
@@ -183,12 +175,10 @@ it("claims only new tours that are available in the user's space", async () => {
 
 it("does not claim again in an open tab and keeps manual tours available", async () => {
   state.automatic = false;
-  state.settled = false;
   await render();
   expect(state.begin).toHaveBeenCalledExactlyOnceWith({ onboardingRequest: { automatic: false } });
 
   state.automatic = true;
-  state.settled = true;
   await render();
   expect(state.begin).toHaveBeenCalledTimes(1);
   expect(state.start).not.toHaveBeenCalled();
@@ -198,29 +188,17 @@ it("does not claim again in an open tab and keeps manual tours available", async
   expect(state.start).toHaveBeenCalledWith(WELCOME_TOUR, expect.anything());
 });
 
-it("records a visit without terms while startup notes are still pending", async () => {
-  state.settled = false;
+it("claims automatic onboarding without terms after admission", async () => {
   state.hasTerms = false;
   await render();
-  expect(state.begin).toHaveBeenCalledExactlyOnceWith({ onboardingRequest: { automatic: false } });
-  expect(dialog).toBeNull();
-
-  state.settled = true;
-  await render();
-  expect(state.begin).toHaveBeenNthCalledWith(2, {
+  expect(state.begin).toHaveBeenCalledExactlyOnceWith({
     onboardingRequest: { automatic: true, tutorial_menu_hint: true },
   });
   expect(dialog).toBeNull();
 });
 
-it("offers the menu guide after startup notes and leaves tour progress alone on dismissal", async () => {
-  state.settled = false;
+it("offers the menu guide after admission and leaves tour progress alone on dismissal", async () => {
   state.begin.mockReturnValue(returnedOffer("tutorial-menu"));
-  await render();
-  advanceTour();
-  expect(state.start).not.toHaveBeenCalled();
-
-  state.settled = true;
   await render();
   advanceTour();
   expect(state.start).toHaveBeenCalledExactlyOnceWith(TUTORIAL_MENU_HINT, expect.anything());

@@ -37,7 +37,6 @@ vi.mock("@core/hooks/useConversationTraceAccess", () => ({
   useConversationTraceAccess: () => ({ canRead: h.traceReader, canManage: h.traceAdmin }),
 }));
 vi.mock("@core/hooks/useOrganizationOwner", () => ({ useOrganizationOwner: () => ({ isOwner: h.owner }) }));
-vi.mock("@hooks/useUserCapabilities.ts", () => ({ useUserCapabilities: () => ({ canAdmin: false }) }));
 
 import { AdminConsoleMenuItem } from "./AdminConsoleMenuItem";
 

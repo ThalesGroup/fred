@@ -55,6 +55,12 @@ refused the write upstream.
   reports and failures retain their normal severity. Successful `/healthz` and
   `/ready` probes are omitted;
   `cancelled` when the client goes away (I13).
+  Fork preparation retries retain `session_id` and `attempt_id`; authorized runtime
+  purge requests bind `session_id`, which joins the CP deletion receipt. That receipt
+  records current blocking reason and immutable request/retention attribution, not
+  a history of each retry. `purge_stage=filesystem_writes_pending` in the runtime
+  HTTP context distinguishes an unfinished object write from CP's DEBUG
+  `purge_stage=trace_objects_pending`; both retain the same deletion receipt.
   Trace storage cleanup runs once per runtime process, including the preparation
   worker; SQL leases coordinate claims across processes. Two consecutive failures
   emit one payload-free WARNING, and completed storage work emits one recovery

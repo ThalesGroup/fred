@@ -294,6 +294,14 @@ async fn lock(tx: &mut Transaction<'_, Postgres>, session: Uuid) -> AppResult<()
 }
 
 #[derive(Serialize, ToSchema, sqlx::FromRow)]
+pub struct ForkDelegation {
+    pub session_id: Uuid,
+    pub parent_exchange_id: String,
+    pub agent_instance_id: Uuid,
+    pub template_id: Uuid,
+}
+
+#[derive(Serialize, ToSchema, sqlx::FromRow)]
 pub struct ForkWork {
     pub session_id: Uuid,
     pub attempt_id: Uuid,
@@ -307,6 +315,8 @@ pub struct ForkWork {
     pub agent_configuration_revision: i64,
     pub state: ForkState,
     pub installation_id: Uuid,
+    #[sqlx(skip)]
+    pub delegations: Vec<ForkDelegation>,
     /// Derived only for the worker response; copying files needs identity alone.
     #[sqlx(skip)]
     #[serde(flatten)]
@@ -337,9 +347,11 @@ pub struct ForkConfirmation {
 #[serde(deny_unknown_fields)]
 struct Attempt {
     attempt_id: Uuid,
+    #[serde(default)]
+    include_delegations: bool,
 }
 
-#[utoipa::path(operation_id="session_fork_context",get,path="/session-forks/{session_id}/work",params(("session_id"=Uuid,Path),("attempt_id"=Uuid,Query)),
+#[utoipa::path(operation_id="session_fork_context",get,path="/session-forks/{session_id}/work",params(("session_id"=Uuid,Path),("attempt_id"=Uuid,Query),("include_delegations"=Option<bool>,Query)),
     responses((status=200,body=ForkWork),(status=403,body=crate::error::ErrorBody),(status=404,body=crate::error::ErrorBody),(status=409,body=crate::error::ErrorBody)))]
 async fn context(
     State(s): State<AppState>,
@@ -351,6 +363,16 @@ async fn context(
     crate::capability_preparation::worker(&s, &caller, &row.runtime_id)?;
     if row.attempt_id != attempt.attempt_id {
         return Err(stale());
+    }
+    if attempt.include_delegations {
+        row.delegations = sqlx::query_as("select session_id,parent_exchange_id,agent_instance_id,template_id from session_metadata where parent_session_id=$1 and user_id=$2 and space_id=$3 and runtime_id=$4 and deletion_id is null order by session_id limit 1001")
+            .bind(row.source_session_id).bind(&row.subject_id).bind(row.space_id).bind(&row.runtime_id)
+            .fetch_all(&s.pool).await?;
+        if row.delegations.len() > 1000 {
+            return Err(AppError::Unprocessable(
+                "Too many delegated conversations to copy.".into(),
+            ));
+        }
     }
     row.files = files::readiness(&s.pool, id).await?;
     Ok(Json(row))

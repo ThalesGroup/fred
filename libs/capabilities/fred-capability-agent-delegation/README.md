@@ -6,10 +6,25 @@ task through one tool, `delegate`. The callee runs with its own instructions,
 documents, connectors and model, for the same person, in its own child
 conversation; only a structured result returns to the caller.
 
-The configuration lists the callable agents (`callable_agents`, each with an
-`agent_instance_id` and an `invocation_mode`; only `autonomous` is offered to the
-model for now). Names and descriptions are read at the start of each turn.
+The default scope, `all`, offers agents usable in the conversation's space
+(including its readable ancestors), excluding the caller and other runtimes.
+`selected` restricts this set to `callable_agents`, each with an instance UUID
+and an `invocation_mode`: `autonomous` is always offered; `on_request` requires
+an explicit structured `@` mention in that turn. Names and descriptions are
+read at turn start. A typed name alone does not select an agent.
 
-Admission, the child conversation, limits and depth are owned by the runtime
-port (`ctx.services.agent_delegation`, `fred_runtime/app/agent_delegation.py`):
-a callee is never offered the port, so it cannot delegate again.
+The brief is the callee's only input from its caller: no automatic history,
+attachment or document-selection transfer. References grant no access. The
+runtime port (`ctx.services.agent_delegation`, `fred_runtime/app/agent_delegation.py`)
+reuses Control Plane admission and child-session ownership; a callee never
+receives that port, so it cannot delegate again. This differs from the SDK's
+`invoke_agent` composition API, addressed by code definition under the current
+admission rather than another instance's UUID.
+
+The returned projection retains at most 16,000 answer characters and ten
+successfully read document references. Pending read correlations and candidate
+titles are bounded to 64 each; oversized identifiers are omitted and titles
+clipped to 1,024 characters. The child's committed history keeps the full detail.
+A repeated call ID reuses its child conversation but executes another turn; this
+is not an exactly-once tool-execution guarantee. Usage reporting remains the
+runtime's best-effort delivery, without a durable outbox.

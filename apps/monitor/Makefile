@@ -14,7 +14,8 @@ code-quality: ## Check formatting and lint every monitor target
 	$(CARGO) clippy --locked -p monitor --all-targets -- -D warnings
 
 test: ## Run offline access-boundary and Kubernetes collector tests
-	$(CARGO) test --locked -p monitor
+	@mkdir -p coverage
+	$(CARGO) llvm-cov --locked -p monitor --lcov --output-path coverage/lcov.info
 
 docker-build: ## Build the local monitor image from the repository root
 	docker build -f dockerfiles/Dockerfile-prod -t $(IMAGE_FULL) ../..

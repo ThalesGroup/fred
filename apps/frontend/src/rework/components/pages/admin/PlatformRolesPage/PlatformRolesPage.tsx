@@ -12,13 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import Autocomplete from "@shared/molecules/Autocomplete/Autocomplete.tsx";
 import Button from "@shared/atoms/Button/Button.tsx";
 import Chip from "@shared/atoms/Chip/Chip.tsx";
-import Icon from "@shared/atoms/Icon/Icon.tsx";
 import DataTable, { DataTableColumn } from "@shared/molecules/DataTable/LocalizedDataTable.tsx";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader.tsx";
 import Separator from "@shared/atoms/Separator/Separator.tsx";
@@ -28,31 +26,26 @@ import { useMutationAction } from "@core/hooks/useMutationAction.ts";
 import { userDisplayName } from "../../../../core/utils/userDisplayName";
 import {
   useGrantPlatformRoleMutation,
-  useListUsersQuery,
-  usePlatformRolesQuery,
+  useSearchOrganizationCandidatesQuery,
+  useListPlatformRolesQuery,
   useRevokePlatformRoleMutation,
-} from "../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements";
-import type {
-  PlatformRoleHolder,
-  PlatformRoleRelation,
-  UserSummary,
-} from "../../../../../slices/legacyControlPlane/legacyControlPlaneOpenApi";
+} from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { PlatformRole, UserSummary } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
+import { KeyCloakService } from "../../../../../security/KeycloakService";
 import styles from "./PlatformRolesPage.module.css";
 
 const displayName = (user: UserSummary) => userDisplayName(user.id, user);
 
-/** Search haystack from the fields that exist — never the literal "undefined". */
-const userHaystack = (user: UserSummary) =>
-  [user.first_name, user.last_name, user.username, user.email].filter(Boolean).join(" ").toLowerCase();
+type PlatformRoleHolder = { userId: string; roles: PlatformRole[] };
 
-// PLATFORM-ADMIN-DELEGATION-RFC.md §3.7: root-managed admins, every
-// other role delegated to any admin. The visibility rules below only mirror
-// what the backend enforces — `platform_admin` grant/revoke is shown to the
-// bootstrap root only (`caller_is_bootstrap_root`), and the root's own row
-// never gets a revoke affordance. Display-only: every action is re-checked
-// server-side.
+/** Form state belongs to this identity, including in-flight grants and selected accounts. */
 export default function PlatformRolesPage() {
+  return <PlatformRoles key={KeyCloakService.GetSessionIdentity()} />;
+}
+
+function PlatformRoles() {
   const { t } = useTranslation();
+  const actor = KeyCloakService.GetSessionIdentity();
   const { showSuccess } = useToast();
   const { notifyApiError } = useApiErrorToast();
   const { runMutationAction } = useMutationAction();
@@ -61,37 +54,43 @@ export default function PlatformRolesPage() {
   const [userQuery, setUserQuery] = useState("");
   // Local, not the mutation's `isLoading`: a grant fires one call per selected user.
   const [isGranting, setIsGranting] = useState(false);
-  const [relation, setRelation] = useState<PlatformRoleRelation>("team_manager");
+  const [relation, setRelation] = useState<PlatformRole>("platform_observer");
 
-  const { data: platformRoles, isLoading: isLoadingRoles, isError: isRolesError } = usePlatformRolesQuery();
-  const { data: allUsers } = useListUsersQuery();
+  const rolesQuery = useListPlatformRolesQuery(undefined, { refetchOnMountOrArgChange: 60 });
+  const query = userQuery.trim();
+  const candidates = useSearchOrganizationCandidatesQuery({ query }, { skip: query.length < 2 });
   const [grantRole] = useGrantPlatformRoleMutation();
-  const [revokeRole] = useRevokePlatformRoleMutation();
+  const [revokeRole, { isLoading: isRevoking }] = useRevokePlatformRoleMutation();
+  const locked = isGranting || isRevoking || rolesQuery.isFetching || rolesQuery.isError || !rolesQuery.currentData;
+  const holders = useMemo(() => {
+    const grouped = new Map<string, PlatformRoleHolder>();
+    for (const grant of rolesQuery.currentData ?? []) {
+      const holder = grouped.get(grant.user_id) ?? { userId: grant.user_id, roles: [] };
+      holder.roles.push(grant.role);
+      grouped.set(grant.user_id, holder);
+    }
+    return [...grouped.values()];
+  }, [rolesQuery.currentData]);
 
-  const callerIsRoot = platformRoles?.caller_is_bootstrap_root ?? false;
-
-  const canRevoke = (holder: PlatformRoleHolder, revoked: PlatformRoleRelation) => {
-    // The root guards cover `platform_admin` alone — every other role is
-    // revocable by any admin, the root's own tuples included.
-    if (revoked !== "platform_admin") return true;
-    return callerIsRoot && !holder.is_bootstrap_root;
-  };
-
-  const handleRevoke = async (holder: PlatformRoleHolder, revoked: PlatformRoleRelation) => {
+  const handleRevoke = async (holder: PlatformRoleHolder, revoked: PlatformRole) => {
+    if (locked || actor !== KeyCloakService.GetSessionIdentity()) return;
     await runMutationAction({
-      action: () => revokeRole({ userId: holder.user.id, relation: revoked }).unwrap(),
+      action: () => revokeRole({ user: holder.userId, role: revoked }).unwrap(),
       onSuccess: () =>
+        actor === KeyCloakService.GetSessionIdentity() &&
         showSuccess({
           summary: t("rework.platformRoles.revoke.successSummary", {
             role: t(`rework.platformRoles.roles.${revoked}`),
-            user: displayName(holder.user),
+            user: holder.userId,
           }),
         }),
       onError: (error) =>
+        actor === KeyCloakService.GetSessionIdentity() &&
         notifyApiError(error, {
           summary: t("rework.platformRoles.revoke.errors.summary"),
           fallbackDetail: t("rework.platformRoles.revoke.errors.fallbackDetail"),
           forbiddenDetail: t("rework.platformRoles.revoke.errors.forbiddenDetail"),
+          conflictDetail: t("rework.platformRoles.revoke.errors.conflictDetail"),
         }),
     });
   };
@@ -102,19 +101,7 @@ export default function PlatformRolesPage() {
     {
       label: t("rework.platformRoles.holders.table.user"),
       size: "2fr",
-      cellRenderer: (holder) => (
-        <div className={styles.userCell}>
-          {holder.is_bootstrap_root && (
-            <Tooltip content={t("rework.platformRoles.holders.rootBadge")} asChild>
-              <span tabIndex={0} className={styles.rootCrown} aria-label={t("rework.platformRoles.holders.rootBadge")}>
-                <Icon category="outlined" type="crown" filled />
-              </span>
-            </Tooltip>
-          )}
-          <span>{displayName(holder.user)}</span>
-          {holder.user.username && <span className={styles.username}>{holder.user.username}</span>}
-        </div>
-      ),
+      cellRenderer: (holder) => holder.userId,
     },
     {
       label: t("rework.platformRoles.holders.table.roles"),
@@ -123,14 +110,14 @@ export default function PlatformRolesPage() {
       size: "3fr",
       cellRenderer: (holder) => (
         <div className={styles.rolesCell}>
-          {holder.relations.map((held) => (
+          {holder.roles.map((held) => (
             <Chip
               key={held}
               label={t(`rework.platformRoles.roles.${held}`)}
-              onRemove={canRevoke(holder, held) ? () => handleRevoke(holder, held) : undefined}
+              onRemove={!locked ? () => handleRevoke(holder, held) : undefined}
               removeAriaLabel={t("rework.platformRoles.revoke.ariaLabel", {
                 role: t(`rework.platformRoles.roles.${held}`),
-                user: displayName(holder.user),
+                user: holder.userId,
               })}
             />
           ))}
@@ -139,25 +126,21 @@ export default function PlatformRolesPage() {
     },
   ];
 
-  const suggestions = useMemo(() => {
-    if (!allUsers) return [];
-    const query = userQuery.toLowerCase().trim();
-    const selectedIds = new Set(selectedUsers.map((user) => user.id));
-    return allUsers
-      .filter((user) => !selectedIds.has(user.id))
-      .filter((user) => !query || userHaystack(user).includes(query));
-  }, [allUsers, userQuery, selectedUsers]);
-
-  const canSubmit = selectedUsers.length > 0 && !isGranting && (relation !== "platform_admin" || callerIsRoot);
+  const suggestions =
+    !candidates.isFetching && !candidates.isError && query.length >= 2
+      ? (candidates.currentData ?? []).filter((user) => !selectedUsers.some((selected) => selected.id === user.id))
+      : [];
+  const canSubmit = selectedUsers.length > 0 && !locked;
 
   const handleGrant = async () => {
-    if (!canSubmit) return;
+    if (!canSubmit || actor !== KeyCloakService.GetSessionIdentity()) return;
     const users = selectedUsers;
     setIsGranting(true);
     // One call per user, settled together: a failed grant must not hide the others.
     const results = await Promise.allSettled(
-      users.map((user) => grantRole({ userId: user.id, grantPlatformRoleRequest: { relation } }).unwrap()),
+      users.map((user) => grantRole({ user: user.id, role: relation }).unwrap()),
     );
+    if (actor !== KeyCloakService.GetSessionIdentity()) return;
     setIsGranting(false);
 
     const granted = users.filter((_, index) => results[index].status === "fulfilled");
@@ -177,27 +160,28 @@ export default function PlatformRolesPage() {
         summary: t("rework.platformRoles.grant.errors.summary", { users: failed.map(displayName).join(", ") }),
         fallbackDetail: t("rework.platformRoles.grant.errors.fallbackDetail"),
         forbiddenDetail: t("rework.platformRoles.grant.errors.forbiddenDetail"),
-        conflictDetail: t("rework.platformRoles.grant.errors.conflictDetail"),
       });
     }
     // Users whose grant failed stay selected, so a retry targets exactly them.
     setSelectedUsers(failed);
   };
 
-  const relationOptions: PlatformRoleRelation[] = [
-    "team_manager",
-    "platform_access_manager",
-    "feature_manager",
-    "prompt_editor",
-    "platform_observer",
-    "platform_admin",
-  ];
+  const relationOptions: PlatformRole[] = ["feature_manager", "prompt_editor", "platform_observer", "platform_admin"];
 
   const holdersContent = () => {
-    if (isLoadingRoles) return <p className={styles.emptyMessage}>{t("rework.platformRoles.holders.loading")}</p>;
-    if (isRolesError) return <p className={styles.errorMessage}>{t("rework.platformRoles.holders.error")}</p>;
-    if (platformRoles && platformRoles.holders.length > 0)
-      return <DataTable columns={columns} data={platformRoles.holders} />;
+    if (rolesQuery.isLoading) return <p className={styles.emptyMessage}>{t("rework.platformRoles.holders.loading")}</p>;
+    if (rolesQuery.isError)
+      return (
+        <>
+          <p className={styles.errorMessage} role="alert">
+            {t("rework.platformRoles.holders.error")}
+          </p>
+          <Button color="primary" size="medium" variant="outlined" onClick={() => void rolesQuery.refetch()}>
+            {t("rework.provisioning.retryAuthority")}
+          </Button>
+        </>
+      );
+    if (holders.length > 0) return <DataTable columns={columns} data={holders} />;
     return <p className={styles.emptyMessage}>{t("rework.platformRoles.holders.empty")}</p>;
   };
 
@@ -217,7 +201,7 @@ export default function PlatformRolesPage() {
             textInput={{
               placeholder: t("rework.platformRoles.grant.userPlaceholder"),
               icon: { category: "outlined", type: "search" },
-              disabled: isGranting,
+              disabled: locked,
             }}
             onFieldValueChange={setUserQuery}
             options={suggestions.map((user) => ({
@@ -227,6 +211,7 @@ export default function PlatformRolesPage() {
             }))}
             onSelect={(user) => setSelectedUsers((previous) => [...previous, user])}
           />
+          {candidates.isError && <p role="alert">{t("rework.manager.unavailable")}</p>}
           {selectedUsers.length > 0 && (
             <ul className={styles.selectedUsers}>
               {selectedUsers.map((user) => (
@@ -234,7 +219,7 @@ export default function PlatformRolesPage() {
                   <Chip
                     label={displayName(user)}
                     onRemove={
-                      isGranting
+                      locked
                         ? undefined
                         : () => setSelectedUsers((previous) => previous.filter((picked) => picked.id !== user.id))
                     }
@@ -254,9 +239,7 @@ export default function PlatformRolesPage() {
                 color="primary"
                 variant={relation === option ? "filled" : "outlined"}
                 size="small"
-                // platform_admin appointments are root-only (RFC §3) — shown
-                // disabled rather than hidden so the rule stays discoverable.
-                disabled={option === "platform_admin" && !callerIsRoot}
+                disabled={locked}
                 onClick={() => setRelation(option)}
               >
                 {t(`rework.platformRoles.roles.${option}`)}
@@ -266,7 +249,6 @@ export default function PlatformRolesPage() {
           {/* Role names alone don't say what a role unlocks — the picked one
               spells out its surface before the grant is submitted. */}
           <p className={styles.roleDescription}>{t(`rework.platformRoles.roleDescriptions.${relation}`)}</p>
-          {!callerIsRoot && <p className={styles.rootOnlyHint}>{t("rework.platformRoles.grant.rootOnlyHint")}</p>}
         </div>
         <div className={styles.actions}>
           <Button color="primary" variant="filled" size="medium" disabled={!canSubmit} onClick={handleGrant}>

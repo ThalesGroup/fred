@@ -104,7 +104,7 @@ const server = await createServer({
       load: (id) => (id === "/fork-fixture.tsx" ? fixtureModule : undefined),
     },
   ],
-  configFile: `${root}vite.swift-preview.config.ts`,
+  configFile: `${root}vite.fork-browser.config.ts`,
   server: { port: 5197 },
   css: { preprocessorOptions: { scss: { loadPaths: [root] } } },
 });
@@ -139,17 +139,20 @@ try {
       requests.push(`${method} ${path}`);
       if (method === "GET" && path === `${cp}/frontend/config`)
         return reply({ user_auth: { enabled: false }, root_bootstrap_required: false });
-      if (method === "GET" && path === `${cp}/frontend/bootstrap`)
-        return reply({
-          feature_flags: {},
-          properties: {},
-          permissions: { platform_roles: [] },
-          current_user: { id: "browser-reader" },
-          active_team: { id: space },
-          available_teams: [],
-          team_admin_charter_enabled: false,
-        });
       const fixture = await page.evaluate(() => window.fixtureData);
+      if (method === "GET" && path === `${cp}/me` && !url.search)
+        return reply({
+          user_id: "browser-reader",
+          username: "browser-reader",
+          platform_roles: [],
+          upload_warning: null,
+        });
+      if (
+        method === "GET" &&
+        path === `${spacePath}/mcp-oauth/connections` &&
+        url.search === `?agent_instance_id=${agent}`
+      )
+        return reply([]);
       if (method === "GET" && path === `${cp}/me/spaces`) return reply(fixture.spaces);
       if (method === "GET" && path === `${spacePath}/agent-instances`)
         return reply({ items: [fixture.instance], next_cursor: null });

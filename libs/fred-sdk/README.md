@@ -361,6 +361,12 @@ and `context.invoke_structured_model(...)` (used by `structured_model_step`).
 those two, so a node's business logic can be tested without a real model or a
 real sub-agent.
 
+`invoke_agent` addresses a code definition, not an instance UUID. Weaver's local
+adapter keeps the current admission and allows only that same definition and
+instance. For another managed instance, use the agent-delegation capability:
+it sends a brief and obtains separate admission and history. The SDK invoker
+port remains available for adapters with other deployment contracts.
+
 ```python
 from typing import cast
 from fred_sdk import AgentInvocationResult, GraphNodeContext

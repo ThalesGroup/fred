@@ -23,6 +23,13 @@ from fred_core.filesystem.structures import (
     BaseFilesystem,
     FilesystemResourceInfo,
     FilesystemResourceInfoResult,
+    FilesystemWriteSettledError,
+)
+from google.api_core.exceptions import (
+    Forbidden,
+    GoogleAPICallError,
+    PreconditionFailed,
+    Unauthorized,
 )
 from google.cloud.exceptions import NotFound
 
@@ -179,23 +186,49 @@ class GcsFilesystem(BaseFilesystem):
         )
 
         def _write() -> None:
-            parent = "/".join(full.rstrip("/").split("/")[:-1])
-            if parent:
-                children = list(
-                    self.client.list_blobs(
-                        self.bucket_name, prefix=parent + "/", max_results=1
+            try:
+                parent = "/".join(full.rstrip("/").split("/")[:-1])
+                if parent:
+                    children = list(
+                        self.client.list_blobs(
+                            self.bucket_name, prefix=parent + "/", max_results=1
+                        )
                     )
-                )
-                if not children:
-                    raise FileNotFoundError(
-                        f"Parent path '{parent}' does not exist. Cannot write '{full}'."
-                    )
-            if self.require_erasure:
-                self.bucket.blob(full).upload_from_string(data_bytes, retry=None)  # pyright: ignore[reportArgumentType] -- SDK documents None to disable retries
-            else:
-                self.bucket.blob(full).upload_from_string(data_bytes)
+                    if not children:
+                        raise FileNotFoundError(
+                            f"Parent path '{parent}' does not exist. Cannot write '{full}'."
+                        )
+            except Exception as exc:
+                if self.require_erasure:
+                    raise FilesystemWriteSettledError(
+                        "filesystem_write_refused"
+                    ) from exc
+                raise
+            self._upload(full, data_bytes)
 
         await asyncio.to_thread(_write)
+
+    def _upload(self, path: str, data: bytes) -> None:
+        """Share retry and completion evidence for markers and contents."""
+        try:
+            if self.require_erasure:
+                self.bucket.blob(path).upload_from_string(data, retry=None)  # pyright: ignore[reportArgumentType] -- SDK documents None to disable retries
+            else:
+                self.bucket.blob(path).upload_from_string(data)
+        except GoogleAPICallError as exc:
+            # The SDK uses a resumable upload above 8 MiB. Its partial state
+            # requires stronger evidence than the final response alone.
+            if (
+                self.require_erasure
+                and len(data) <= 8 * 1024 * 1024
+                and exc.response is not None
+                and isinstance(
+                    exc, (Unauthorized, Forbidden, NotFound, PreconditionFailed)
+                )
+                and exc.response.status_code in (401, 403, 404, 412)
+            ):
+                raise FilesystemWriteSettledError("filesystem_write_refused") from exc
+            raise
 
     async def list(self, prefix: str = "") -> List[FilesystemResourceInfoResult]:
         """List files and inferred virtual directories under a prefix."""
@@ -319,14 +352,7 @@ class GcsFilesystem(BaseFilesystem):
         """
         dir_path = self._resolve_path(path).rstrip("/") + "/"
         logger.info("bucket=%s", self.bucket_name)
-        if self.require_erasure:
-            await asyncio.to_thread(
-                self.bucket.blob(dir_path).upload_from_string,
-                b"",
-                retry=None,  # pyright: ignore[reportArgumentType] -- SDK documents None
-            )
-        else:
-            await asyncio.to_thread(self.bucket.blob(dir_path).upload_from_string, b"")
+        await asyncio.to_thread(self._upload, dir_path, b"")
 
     async def exists(self, path: str) -> bool:
         """Return True if the object exists or any object shares its prefix."""
