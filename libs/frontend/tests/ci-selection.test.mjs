@@ -256,6 +256,7 @@ test("stable release jobs share npm preparation and isolate the token from previ
     const job = jobs[workspace];
     assert.equal(job.uses, "./.github/workflows/Release-frontend-package.yml");
     assert.deepEqual(job.with, { package: workspace, release: true });
+    assert.deepEqual(job.secrets, { NPM_TOKEN: "${{ secrets.NPM_TOKEN }}" });
     assert(
       job.if.includes(
         `contains(fromJSON(needs.npm-plan.outputs.packages), '${workspace}')`,
@@ -264,7 +265,12 @@ test("stable release jobs share npm preparation and isolate the token from previ
   }
   assert.equal(publishWorkflow.jobs.prepare.uses, jobs.ui.uses);
   assert.equal(publishWorkflow.jobs.prepare.with.release, undefined);
+  assert.equal(publishWorkflow.jobs.prepare.secrets, undefined);
   assert.equal(npmWorkflow.on.workflow_call.inputs.release.default, false);
+  assert.deepEqual(Object.keys(npmWorkflow.on.workflow_call.secrets ?? {}), [
+    "NPM_TOKEN",
+  ]);
+  assert.equal(npmWorkflow.on.workflow_call.secrets.NPM_TOKEN.required, false);
   const { prepare, publish } = npmWorkflow.jobs;
   assert.equal(prepare.environment, undefined);
   assert(!JSON.stringify(prepare).includes("secrets."));

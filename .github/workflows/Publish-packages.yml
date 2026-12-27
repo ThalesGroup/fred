@@ -196,6 +196,8 @@ jobs:
     with:
       release: true
       package: design-tokens
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   iframe-sdk:
     needs: npm-plan
@@ -206,6 +208,8 @@ jobs:
     with:
       release: true
       package: iframe-sdk
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
 
   ui:
     needs: [npm-plan, design-tokens]
@@ -217,3 +221,5 @@ jobs:
     with:
       release: true
       package: ui
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

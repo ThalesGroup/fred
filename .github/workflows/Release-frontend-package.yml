@@ -10,6 +10,10 @@ on:
         description: Check registry state and publish only on a stable release push
         type: boolean
         default: false
+    secrets:
+      NPM_TOKEN:
+        description: Granular npm token for stable tag publication
+        required: false
 
 permissions:
   contents: read

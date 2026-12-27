@@ -195,16 +195,29 @@ stable tag to preview the list from this workspace.
 
 The shared [package workflow](../../.github/workflows/Release-frontend-package.yml)
 prepares one archive, checks the registry without credentials and transfers the
-same bytes to the upload job. A stable release push uses the `npm-release`
-environment's `NPM_TOKEN` in token mode without OIDC provenance. The original
-run checks the prepared commit, repository, workflow and run ID. It publishes
-only absent versions to `next`. Promotion to `latest` remains manual.
+same bytes to the upload job. `Publish-packages.yml` explicitly forwards only
+`NPM_TOKEN` (never `secrets: inherit`) to the three automatic package jobs, and
+`Release-frontend-package.yml` declares `NPM_TOKEN` as an optional `workflow_call`
+secret so builds, simulations and manual OIDC preparation remain credential-free.
+A stable release push uses the `npm-release` environment's `NPM_TOKEN` in token
+mode without OIDC provenance. The original run checks the prepared commit,
+repository, workflow and run ID. It publishes only absent versions to `next`.
+Promotion to `latest` remains manual.
 
 The SDK can publish independently. UI waits for selected design tokens to
 succeed. During a simulation, a UI peer range that requires unpublished tokens
 will fail its registry check until those tokens are available. For an uncertain
 upload, download the run's retained release directory, use `make verify-release`
 against those bytes and check registry visibility before retrying the failed job.
+
+If an already-tagged release run fails during npm upload (for example because of
+a missing or expired token), do not move or re-push the existing `code/vX.Y.Z`
+tag. Download the run's retained `frontend-npm-release-<package>` artifact in
+dependency order (`design-tokens` before `ui`), verify the unchanged directory
+with `make verify-release PACKAGE=<pkg> RELEASE_DIR=<dir>` (or dry-run with
+`make publish PACKAGE=<pkg> RELEASE_DIR=<dir> DRY_RUN=1`), and publish those
+exact bytes locally with `make publish PACKAGE=<pkg> RELEASE_DIR=<dir>`
+without rebuilding or editing `release.json`.
 
 See [CI setup](../../docs/swift/RELEASE-STRATEGY.md#github-environment-setup)
 for tag permissions and token requirements.
