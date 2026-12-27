@@ -389,6 +389,7 @@ fn all_registered_routes_have_a_unique_operation_and_auth_contract() {
         "put /organizations/{organization_id}/capabilities/{source_id}/{capability_id}/auto-add",
         "get /organizations/{organization_id}/capabilities/{source_id}/{capability_id}/revoke-impact",
         "get /organizations/{organization_id}/models",
+        "post /organizations/{organization_id}/models/reasoning-test/runtime",
         "get /organizations/{organization_id}/model-policy",
         "put /organizations/{organization_id}/model-policy",
         "post /organizations/{organization_id}/model-sources",
