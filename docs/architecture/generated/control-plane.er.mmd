@@ -178,6 +178,8 @@ erDiagram
 "control_plane.organization_resource_activation_team" }o--|| "control_plane.organization_resource_activation" : "activation_id, organization_id"
 "control_plane.organization_capability_setting" }o--|| "control_plane.space" : "organization_id"
 "control_plane.organization_capability_setting" |o--|| "control_plane.organization_resource_activation" : "organization_id, source_id, capability_id"
+"control_plane.notice" }o--o| "control_plane.space" : "organization_id"
+"control_plane.notice_acknowledgement" }o--|| "control_plane.notice" : "notice_id"
 
 "control_plane.deletion" {
   uuid id
@@ -1422,4 +1424,18 @@ erDiagram
   text source_id FK
   text capability_id FK
   boolean auto_add
+}
+"control_plane.notice" {
+  uuid id
+  uuid organization_id FK
+  text severity
+  text body
+  timestamp_with_time_zone starts_at
+  timestamp_with_time_zone ends_at
+  timestamp_with_time_zone created_at
+}
+"control_plane.notice_acknowledgement" {
+  uuid notice_id FK
+  text user_id
+  timestamp_with_time_zone acknowledged_at
 }

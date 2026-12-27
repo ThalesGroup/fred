@@ -18,7 +18,7 @@ import type { TeamWithPermissions } from "../../../slices/legacyControlPlane/leg
 
 /**
  * Turn a `TeamWithPermissions` you already hold (from `useGetTeamQuery`,
- * `useSelectedTeam`, or a prop) into named capability booleans. Deliberately
+ * a prop) into named capability booleans. Deliberately
  * takes the team object rather than a `teamId` and fetching it itself: every
  * call site already resolves its team through the RTK Query hook that fits
  * its own loading/caching needs (bootstrap-cached active team, a dedicated

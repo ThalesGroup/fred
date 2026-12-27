@@ -136,6 +136,8 @@ pub struct ForkFileRequest {
     pub attempt_id: Uuid,
     pub source_document_id: Uuid,
     pub source_content_id: Uuid,
+    /// A retained delegate result authorizes only files of this source exchange.
+    pub parent_exchange_id: Option<String>,
 }
 
 #[derive(Serialize, ToSchema, sqlx::Type, PartialEq, Eq)]
@@ -241,10 +243,11 @@ async fn source(
     work: &ForkWork,
     body: &ForkFileRequest,
 ) -> AppResult<Option<Source>> {
-    let owner: Option<(Uuid, Uuid, String, String)> = sqlx::query_as("select m.session_id,m.space_id,m.user_id,m.runtime_id from document d join session_metadata m on m.session_id=d.session_id where d.id=$1 and d.deletion_id is null and m.deletion_id is null")
-        .bind(body.source_document_id).fetch_optional(&mut **tx).await?;
-    if let Some((session, space, person, runtime)) = owner {
-        if session != work.source_session_id
+    let owner: Option<(Uuid, String, String, bool)> = sqlx::query_as("select m.space_id,m.user_id,m.runtime_id,coalesce(m.session_id=$2 or (m.parent_session_id=$2 and m.parent_exchange_id=$3),false) from document d join session_metadata m on m.session_id=d.session_id where d.id=$1 and d.deletion_id is null and m.deletion_id is null")
+        .bind(body.source_document_id).bind(work.source_session_id).bind(body.parent_exchange_id.as_deref())
+        .fetch_optional(&mut **tx).await?;
+    if let Some((space, person, runtime, in_scope)) = owner {
+        if !in_scope
             || space != work.space_id
             || person != work.subject_id
             || runtime != work.runtime_id
@@ -323,6 +326,7 @@ pub(super) async fn copy(
                     attempt_id: body.attempt_id,
                     source_document_id: body.source_document_id,
                     source_content_id: primary,
+                    parent_exchange_id: body.parent_exchange_id.clone(),
                 }),
             ))
             .await?

@@ -21,6 +21,7 @@ const ORGANIZATION_ROUTES = new Set([
   "/admin/supervision",
   "/admin/platform-prompt",
   "/admin/home-settings",
+  "/admin/announcements",
   "/unauthorized",
 ]);
 
@@ -57,7 +58,7 @@ export default function ManagerArea({ children }: { children: (business: boolean
   if (area.platformArea && !isPlatformAdminRoute(path) && !platformRoutes.has(path) && !organizationRoute)
     return <Navigate to="/admin/organizations" replace />;
   // One output shape for every route, so the layout stays mounted across a space change;
-  // only the business consumers (announcements, patch notes) depend on the route.
+  // platform governance and business routes keep their distinct admission.
   return (
     <AccessInterruption interrupted={interrupted} retry={access.refetch}>
       {children(!area.platformArea && !organizationRoute)}

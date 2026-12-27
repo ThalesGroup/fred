@@ -49,6 +49,7 @@ from fred_core.history.history_schema import (
 from fred_runtime.app import AgentPodConfig, create_agent_app
 from fred_runtime.app import agent_app as agent_app_module
 from fred_runtime.app import authorization as authorization_module
+from fred_runtime.app import conversation_filesystem_routes as filesystem_routes_module
 from fred_runtime.app.agent_app import _write_turn_history
 from fred_runtime.app.dependencies import get_pod_container_from_app
 from fred_runtime.runtime_context import RuntimeConfig, RuntimeContext
@@ -1074,7 +1075,9 @@ def test_session_purge_requires_platform_authority(
             control_plane_http_client=authority,
         )
     )
-    monkeypatch.setattr(agent_app_module, "get_runtime_context", lambda: context)
+    monkeypatch.setattr(
+        filesystem_routes_module, "get_runtime_context", lambda: context
+    )
     monkeypatch.setattr(authorization_module, "get_runtime_context", lambda: context)
     app = FastAPI()
     app.include_router(agent_app_module._build_agent_router({}, True, 10_000))

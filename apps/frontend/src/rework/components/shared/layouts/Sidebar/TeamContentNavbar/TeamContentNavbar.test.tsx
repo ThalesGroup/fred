@@ -47,7 +47,6 @@ const h = vi.hoisted(() => ({
   },
   refetchKnowledgeBases: vi.fn(),
   knowledgeBasesQuery: vi.fn(),
-  selectedTeam: vi.fn(),
   avatarQuery: vi.fn(),
   wiki: vi.fn(),
   applications: vi.fn(),
@@ -108,6 +107,7 @@ vi.mock("react-router-dom", () => ({
   Link: ({ to, children }) => <a href={to}>{children}</a>,
   useLocation: () => ({ pathname: h.pathname }),
   useNavigate: () => h.navigate,
+  useParams: () => ({ teamId: h.pathname.split("/")[2] }),
   NavLink: ({ to, children }: { to: string; children: ReactNode | ((args: { isActive: boolean }) => ReactNode) }) => (
     <a href={to}>{typeof children === "function" ? children({ isActive: false }) : children}</a>
   ),
@@ -118,23 +118,6 @@ vi.mock("../../../../../../hooks/useFrontendProperties.ts", () => ({
     agentsNicknamePlural: "agents",
     defaultTeamAvatarFile: h.defaultTeamAvatarFile,
   }),
-}));
-vi.mock("../../../../../../hooks/useSelectedTeam.ts", () => ({
-  useSelectedTeam: (skip: boolean) => (
-    h.selectedTeam(skip),
-    {
-      teamId: "team-1",
-      isPersonalTeam: h.isPersonalTeam,
-      selectedTeam: {
-        id: "team-1",
-        name: "Team One",
-        is_member: true,
-        my_relations: h.relations,
-        avatar_image_url: h.teamAvatarImageUrl,
-      },
-      canOpenTeamSettings: false,
-    }
-  ),
 }));
 vi.mock("@hooks/useTeamCapabilities.ts", () => ({
   useTeamCapabilities: () => ({
@@ -425,7 +408,6 @@ it("skips legacy sidebar reads and shows the Weaver chat list on agent managemen
   h.pathname = "/team/team-1/agents";
   h.memberships = [{ id: "team-1", kind: "team", name: "Team One", roles: ["member"] }];
   const html = renderToStaticMarkup(<TeamContentNavbar />);
-  expect(h.selectedTeam).toHaveBeenLastCalledWith(true);
   expect(h.avatarQuery).not.toHaveBeenCalled();
   expect(h.applications).toHaveBeenLastCalledWith("team-1", false);
   expect(h.wiki).toHaveBeenLastCalledWith({ spaceId: "team-1" }, { skip: false, refetchOnMountOrArgChange: true });
@@ -450,7 +432,6 @@ it("offers a team's settings to its members only, never to someone the server de
     expect(renderToStaticMarkup(<TeamContentNavbar />)).not.toContain("rework.teamSettings.navigation.settings");
     h.pathname = "/team/team-1/settings/members";
     renderToStaticMarkup(<TeamContentNavbar />);
-    expect(h.selectedTeam).toHaveBeenLastCalledWith(true);
   } finally {
     h.memberships = [];
     h.canManage = false;
@@ -583,7 +564,6 @@ describe("TeamContentNavbar collective usage", () => {
       flushSync(() => root.render(<TeamContentNavbar />));
       expect(container.querySelector('a[href="/team/team-1/usage"]')).toBeNull();
       expect(!!container.querySelector('a[href="/team/team-1/agents"]')).toBe(manage);
-      expect(h.selectedTeam).toHaveBeenLastCalledWith(true);
       container
         .querySelector<HTMLButtonElement>('button[aria-label="rework.teamSettings.navigation.settings"]')!
         .click();
@@ -729,3 +709,28 @@ it("offers an authorized evaluation application to an analyst without content re
   expect(h.applications).toHaveBeenLastCalledWith("team-1", false);
   expect(html).toContain('href="/team/team-1/apps"');
 });
+
+it.each(["resources", "wiki", "knowledge-bases", "processes", "overview"])(
+  "takes the selected space's name from current memberships on %s and clears it after a space change",
+  (page) => {
+    h.pathname = `/team/team-1/${page}`;
+    h.memberships = [{ id: "team-1", kind: "team", name: "First workspace", roles: ["member"] }];
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    try {
+      flushSync(() => root.render(<TeamContentNavbar />));
+      expect(host.textContent).toContain("First workspace");
+      h.pathname = `/team/team-2/${page}`;
+      flushSync(() => root.render(<TeamContentNavbar />));
+      expect(host.textContent).not.toContain("First workspace");
+      h.memberships = [{ id: "team-2", kind: "team", name: "Second workspace", roles: ["member"] }];
+      flushSync(() => root.render(<TeamContentNavbar />));
+      expect(host.textContent).toContain("Second workspace");
+      h.membershipError = true;
+      flushSync(() => root.render(<TeamContentNavbar />));
+      expect(host.textContent).not.toContain("Second workspace");
+    } finally {
+      flushSync(() => root.unmount());
+    }
+  },
+);

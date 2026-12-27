@@ -15,12 +15,17 @@
 import { Suspense } from "react";
 import { useTranslation } from "react-i18next";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
+import { ArtifactLinkChip } from "@shared/molecules/ArtifactLinks/ArtifactLinkChip";
+import HtmlArtifactDownloadButton from "../../../../features/capabilities/html_artifact/HtmlArtifactDownloadButton";
 import { CitationLinkChip } from "@shared/molecules/ArtifactLinks/CitationLinkChip";
 import { LoadErrorBoundary } from "@shared/molecules/LoadErrorBoundary/LoadErrorBoundary";
 import { FaviconIcon } from "@shared/atoms/FaviconIcon/FaviconIcon";
 import { hostOf, safeHttpUrl } from "@rework/utils/externalUrl";
 import { isSafeRootPath, resolveSourceHref } from "@rework/utils/frontendPath";
 import type { RawUiPart } from "@rework/types/parts";
+import { builtinPartRenderers } from "../../../../features/capabilities/builtinPartRenderers";
+import { useAnswerLinkRenderer } from "../MarkdownRenderer/useAnswerLinkRenderer";
+import { MarkdownRenderer } from "../MarkdownRenderer/MarkdownRenderer";
 import { latestPartPerObject, rendererForPartKind } from "../../../../features/capabilities/partRendererRegistry";
 import styles from "./UiParts.module.css";
 
@@ -28,6 +33,7 @@ const MAX_SOURCE_FAVICONS = 5;
 
 interface UiPartsProps {
   parts: RawUiPart[];
+  readOnly?: boolean;
 }
 
 /**
@@ -36,8 +42,9 @@ interface UiPartsProps {
  * `ThreadMessage`, only the visual is absent. Never a crash on unknown kinds.
  * An object updated several times in the message shows one card, its last.
  */
-export function UiParts({ parts }: UiPartsProps) {
+export function UiParts({ parts, readOnly = false }: UiPartsProps) {
   const { t } = useTranslation();
+  const linkRenderer = useAnswerLinkRenderer(parts);
 
   const citations = parts.flatMap((part) => {
     if (part.type !== "link" || part.kind !== "citation" || typeof part.href !== "string") return [];
@@ -54,14 +61,74 @@ export function UiParts({ parts }: UiPartsProps) {
 
   const renderable = latestPartPerObject(parts)
     .filter((part) => part.type !== "link" || part.kind !== "citation")
-    .map((part, index) => ({ part, index, Renderer: rendererForPartKind(part.type) }))
+    .map((part, index) => ({
+      part,
+      index,
+      Renderer: readOnly ? builtinPartRenderers[part.type] : rendererForPartKind(part.type),
+    }))
     .filter((entry) => entry.Renderer !== undefined);
-  if (renderable.length === 0 && citations.length === 0) return null;
+  const downloads = readOnly
+    ? parts.flatMap((part) => {
+        const keys =
+          part.type === "link" && part.kind === "download"
+            ? ["href"]
+            : part.type === "spreadsheet_preview"
+              ? ["xlsx_download_url"]
+              : part.type === "ppt_preview"
+                ? ["pptx_download_url", "pdf_download_url"]
+                : [];
+        return keys.flatMap((key) =>
+          typeof part[key] === "string"
+            ? [
+                {
+                  type: "link" as const,
+                  kind: "download" as const,
+                  href: String(part[key]),
+                  title: typeof part.title === "string" ? part.title : undefined,
+                  file_name: typeof part.file_name === "string" ? part.file_name : undefined,
+                },
+              ]
+            : [],
+        );
+      })
+    : [];
+  const html = readOnly
+    ? parts.filter(
+        (part) => part.type === "html_artifact" && typeof part.html === "string" && typeof part.css === "string",
+      )
+    : [];
+  const documents = readOnly
+    ? latestPartPerObject(parts).filter(
+        (part) => part.type === "writable_document" && typeof part.content_md === "string",
+      )
+    : [];
+  if (
+    renderable.length === 0 &&
+    citations.length === 0 &&
+    documents.length === 0 &&
+    downloads.length === 0 &&
+    html.length === 0
+  )
+    return null;
 
   const extraSources = citations.length - MAX_SOURCE_FAVICONS;
 
   return (
     <div className={styles.parts} aria-label={t("chatbot.uiParts.ariaLabel")}>
+      {downloads.map((link, index) => (
+        <ArtifactLinkChip key={`file-${index}`} link={link} />
+      ))}
+      {html.map((part, index) => (
+        <HtmlArtifactDownloadButton
+          key={`html-${index}`}
+          html={String(part.html)}
+          css={String(part.css)}
+          title={String(part.title ?? "")}
+        />
+      ))}
+      {documents.map((part, index) => (
+        <MarkdownRenderer key={`archive-${index}`} text={String(part.content_md)} linkRenderer={linkRenderer} />
+      ))}
       {renderable.map(({ part, index, Renderer }) => {
         const PartRenderer = Renderer!;
         // Code-split renderers (map, chart, ...) suspend only while their chunk loads;

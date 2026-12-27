@@ -215,9 +215,6 @@ vi.mock("./ConversationThread/ConversationThread", () => ({
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentIconName: "person", agentsNicknameSingular: "" }),
 }));
-vi.mock("../../../../hooks/useFrontendBootstrap", () => ({
-  useFrontendBootstrap: () => ({ activeTeam: { id: bootstrap.activeTeamId } }),
-}));
 let spaces: MySpace[] = [{ ...SPACES[0], id: "team-1", name: "Finance" }];
 const abortPrompt = vi.fn();
 const fetchPrompt = (args: { spaceId: string; promptId: string }, preferCache: boolean) => {

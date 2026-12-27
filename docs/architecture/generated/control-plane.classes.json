@@ -810,6 +810,14 @@
       "table": "model_usage"
     },
     {
+      "comment": "state",
+      "table": "notice"
+    },
+    {
+      "comment": "personal",
+      "table": "notice_acknowledgement"
+    },
+    {
       "comment": "configuration",
       "table": "organization_capability_setting"
     },

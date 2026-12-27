@@ -9,7 +9,7 @@ export interface OrganizationAdminPage {
   labelKey: string;
   icon: IconProps;
   /** The route guard's requirement; "supervision" is the `administer_organization` check. */
-  requires: ProtectedRequirement | "supervision";
+  requires: Exclude<ProtectedRequirement, "admin"> | "supervision" | "announcements";
 }
 
 /** The organization owner menu, in order. Admin lands on its first visible page. */
@@ -19,24 +19,6 @@ const PAGES: OrganizationAdminPage[] = [
     labelKey: "rework.supervision.title",
     icon: { category: "outlined", type: "analytics", filled: false },
     requires: "supervision",
-  },
-  {
-    to: "/admin/teams",
-    labelKey: "rework.sidebar.admin.menu.teams",
-    icon: { category: "outlined", type: "groups", filled: true },
-    requires: "teamRoster",
-  },
-  {
-    to: "/admin/platform-roles",
-    labelKey: "rework.sidebar.admin.menu.platformRoles",
-    icon: { category: "outlined", type: "admin_panel_settings", filled: false },
-    requires: "admin",
-  },
-  {
-    to: "/admin/tasks",
-    labelKey: "rework.sidebar.admin.menu.tasks",
-    icon: { category: "outlined", type: "build", filled: false },
-    requires: "admin",
   },
   {
     to: "/admin/conversation-traces",
@@ -57,28 +39,10 @@ const PAGES: OrganizationAdminPage[] = [
     requires: "conversationTraceSettings",
   },
   {
-    to: "/admin/analytics",
-    labelKey: "rework.sidebar.admin.menu.analytics",
-    icon: { category: "outlined", type: "analytics", filled: false },
-    requires: "observer",
-  },
-  {
     to: "/admin/platform-prompt",
     labelKey: "rework.sidebar.admin.menu.platformPrompt",
     icon: { category: "outlined", type: "auto_awesome", filled: false },
     requires: "features",
-  },
-  {
-    to: "/admin/annonces",
-    labelKey: "rework.sidebar.admin.menu.announcements",
-    icon: { category: "outlined", type: "campaign", filled: false },
-    requires: "admin",
-  },
-  {
-    to: "/admin/interface",
-    labelKey: "rework.sidebar.admin.menu.uiSettings",
-    icon: { category: "outlined", type: "dark_mode", filled: false },
-    requires: "admin",
   },
   {
     to: "/admin/features",
@@ -93,22 +57,10 @@ const PAGES: OrganizationAdminPage[] = [
     requires: "features",
   },
   {
-    to: "/admin/migration",
-    labelKey: "rework.sidebar.admin.menu.migration",
-    icon: { category: "outlined", type: "sync_alt", filled: false },
-    requires: "admin",
-  },
-  {
-    to: "/admin/corpus-audit",
-    labelKey: "rework.sidebar.admin.menu.corpusAudit",
-    icon: { category: "outlined", type: "find_in_page", filled: false },
-    requires: "admin",
-  },
-  {
-    to: "/admin/platform-access",
-    labelKey: "rework.platformAccess.title",
-    icon: { category: "outlined", type: "lock", filled: false },
-    requires: "platformAccess",
+    to: "/admin/announcements",
+    labelKey: "rework.notices.title",
+    icon: { category: "outlined", type: "campaign", filled: false },
+    requires: "announcements",
   },
 ];
 
@@ -116,14 +68,13 @@ export interface OrganizationAdminAccess {
   /** `canManageFeatures` carries the organization owner role. */
   capabilities: ProtectedCapabilities;
   supervision: boolean;
-  platformAccessEnabled: boolean;
 }
 
 /** The organization owner pages this person can open, in menu order. */
 export function organizationOwnerPages(access: OrganizationAdminAccess): OrganizationAdminPage[] {
   return PAGES.filter((page) => {
+    if (page.requires === "announcements") return access.supervision || access.capabilities.canManageFeatures;
     if (page.requires === "supervision") return access.supervision;
-    if (page.to === "/admin/platform-access" && !access.platformAccessEnabled) return false;
     return isProtectedAllowed(page.requires, access.capabilities);
   });
 }

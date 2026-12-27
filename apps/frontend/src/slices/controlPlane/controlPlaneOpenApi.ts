@@ -774,6 +774,48 @@ const injectedRtkApi = api.injectEndpoints({
     mySpaces: build.query<MySpacesApiResponse, MySpacesApiArg>({
       query: () => ({ url: `/control-plane/v1/me/spaces` }),
     }),
+    activeNotices: build.query<ActiveNoticesApiResponse, ActiveNoticesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices`,
+        params: {
+          organization_id: queryArg.organizationId,
+          after: queryArg.after,
+        },
+      }),
+    }),
+    createNotice: build.mutation<CreateNoticeApiResponse, CreateNoticeApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices`,
+        method: "POST",
+        body: queryArg.noticeWrite,
+        params: {
+          organization_id: queryArg.organizationId,
+          after: queryArg.after,
+        },
+      }),
+    }),
+    manageNotices: build.query<ManageNoticesApiResponse, ManageNoticesApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices/manage`,
+        params: {
+          organization_id: queryArg.organizationId,
+          after: queryArg.after,
+        },
+      }),
+    }),
+    updateNotice: build.mutation<UpdateNoticeApiResponse, UpdateNoticeApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/notices/${queryArg.id}`,
+        method: "PUT",
+        body: queryArg.noticeWrite,
+      }),
+    }),
+    deleteNotice: build.mutation<DeleteNoticeApiResponse, DeleteNoticeApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/notices/${queryArg.id}`, method: "DELETE" }),
+    }),
+    acknowledgeNotice: build.mutation<AcknowledgeNoticeApiResponse, AcknowledgeNoticeApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/notices/${queryArg.id}/acknowledgement`, method: "PUT" }),
+    }),
     organizationAgents: build.query<OrganizationAgentsApiResponse, OrganizationAgentsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/organizations/${queryArg.organizationId}/agents` }),
     }),
@@ -1229,6 +1271,7 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/session-forks/${queryArg.sessionId}/work`,
         params: {
           attempt_id: queryArg.attemptId,
+          include_delegations: queryArg.includeDelegations,
         },
       }),
     }),
@@ -3229,6 +3272,38 @@ export type CreatePersonalSpaceApiArg = {
 };
 export type MySpacesApiResponse = /** status 200 Success */ MySpace[];
 export type MySpacesApiArg = void;
+export type ActiveNoticesApiResponse = /** status 200 undefined */ NoticePage;
+export type ActiveNoticesApiArg = {
+  /** Omit for platform notices only. */
+  organizationId?: string;
+  after?: string;
+};
+export type CreateNoticeApiResponse = /** status 201 undefined */ Notice;
+export type CreateNoticeApiArg = {
+  /** Omit for platform notices only. */
+  organizationId?: string;
+  after?: string;
+  noticeWrite: NoticeWrite;
+};
+export type ManageNoticesApiResponse = /** status 200 undefined */ NoticePage;
+export type ManageNoticesApiArg = {
+  /** Omit for platform notices only. */
+  organizationId?: string;
+  after?: string;
+};
+export type UpdateNoticeApiResponse = /** status 200 undefined */ Notice;
+export type UpdateNoticeApiArg = {
+  id: string;
+  noticeWrite: NoticeWrite;
+};
+export type DeleteNoticeApiResponse = unknown;
+export type DeleteNoticeApiArg = {
+  id: string;
+};
+export type AcknowledgeNoticeApiResponse = unknown;
+export type AcknowledgeNoticeApiArg = {
+  id: string;
+};
 export type OrganizationAgentsApiResponse = /** status 200 undefined */ AgentEnablement[];
 export type OrganizationAgentsApiArg = {
   organizationId: string;
@@ -3580,6 +3655,7 @@ export type SessionForkContextApiResponse = /** status 200 undefined */ ForkWork
 export type SessionForkContextApiArg = {
   sessionId: string;
   attemptId: string;
+  includeDelegations?: boolean;
 };
 export type CreateSpaceApiResponse = /** status 201 Success */ Space;
 export type CreateSpaceApiArg = {
@@ -6370,6 +6446,26 @@ export type MySpace = Space & {
   /** Whether this space may be selected as the working context. */
   selectable: boolean;
 };
+export type NoticeSeverity = "info" | "warning" | "error";
+export type Notice = {
+  body: string;
+  created_at: string;
+  ends_at: string;
+  id: string;
+  organization_id: string | null;
+  severity: NoticeSeverity;
+  starts_at: string;
+};
+export type NoticePage = {
+  items: Notice[];
+  next_cursor: string | null;
+};
+export type NoticeWrite = {
+  body: string;
+  ends_at: string;
+  severity: NoticeSeverity;
+  starts_at: string;
+};
 export type AgentCapabilityKind = "agent";
 export type AgentScopePolicy = "admin_gated";
 export type AgentEnablement = {
@@ -7300,6 +7396,8 @@ export type ForkFile = {
 };
 export type ForkFileRequest = {
   attempt_id: string;
+  /** A retained delegate result authorizes only files of this source exchange. */
+  parent_exchange_id?: string | null;
   source_content_id: string;
   source_document_id: string;
 };
@@ -7308,11 +7406,18 @@ export type Readiness = {
   files_error: string | null;
   files_ready: boolean;
 };
+export type ForkDelegation = {
+  agent_instance_id: string;
+  parent_exchange_id: string;
+  session_id: string;
+  template_id: string;
+};
 export type ForkState = "pending" | "ready" | "failed";
 export type ForkWork = Readiness & {
   agent_configuration_revision: number;
   agent_instance_id: string;
   attempt_id: string;
+  delegations: ForkDelegation[];
   installation_id: string;
   runtime_id: string;
   session_id: string;
@@ -9640,6 +9745,14 @@ export const {
   useCreatePersonalSpaceMutation,
   useMySpacesQuery,
   useLazyMySpacesQuery,
+  useActiveNoticesQuery,
+  useLazyActiveNoticesQuery,
+  useCreateNoticeMutation,
+  useManageNoticesQuery,
+  useLazyManageNoticesQuery,
+  useUpdateNoticeMutation,
+  useDeleteNoticeMutation,
+  useAcknowledgeNoticeMutation,
   useOrganizationAgentsQuery,
   useLazyOrganizationAgentsQuery,
   useOrganizationApplicationsQuery,

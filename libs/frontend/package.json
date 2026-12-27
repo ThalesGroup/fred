@@ -23,7 +23,7 @@
     "format:fix": "prettier --write .",
     "audit:compatibility": "node scripts/audit-ui-compatibility.mjs --evidence target/review-evidence/ui-compatibility.json",
     "font:check": "node scripts/inspect-material-symbols.mjs --evidence target/review-evidence/material-symbols.json",
-    "test": "npm run build && node --test --test-concurrency=1 tests/*.test.mjs",
+    "test": "npm run build && mkdir -p coverage && node --test --test-concurrency=1 --experimental-test-coverage --test-coverage-include='{design-tokens,iframe-sdk,release,scripts,ui}/**' --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info tests/*.test.mjs",
     "pack": "npm run pack:tokens && npm run pack:ui && npm run pack:iframe-sdk",
     "pack:tokens": "node scripts/pack-design-tokens.mjs",
     "pack:ui": "node scripts/pack-ui.mjs",

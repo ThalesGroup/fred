@@ -1551,6 +1551,7 @@ export function ManagedChatContent({
                 onClose={() => setActivePushDrawer((v) => (v?.kind === "delegation" ? null : v))}
                 spaceId={space.id}
                 childSessionId={lastDelegation.current.childSessionId}
+                snapshot={lastDelegation.current.snapshot}
                 agentName={lastDelegation.current.agentName}
                 callerName={chat.agentDisplayName}
               />

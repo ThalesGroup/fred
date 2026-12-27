@@ -914,7 +914,9 @@ export function entryLabel(entry: TraceEntry, translate?: TraceTranslate, entrie
 /** The result of an agent-to-agent `delegate` call, once it has one. */
 export function delegationOf(entry: TraceEntry): DelegationResult | null {
   if (entry.kind !== "combo" || !entry.result || toolName(entry.call) !== DELEGATE_TOOL) return null;
-  return parseDelegationResult(toolResultContent(entry.result));
+  const result = parseDelegationResult(toolResultContent(entry.result));
+  const snapshot = toolResultPart(entry.result)?.delegation_snapshot;
+  return result && snapshot ? { ...result, snapshot } : result;
 }
 
 // Short preview text shown inline in the row

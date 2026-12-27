@@ -1,14 +1,27 @@
 # Fred Frontend
 
 On `weaver`, the [manager first-user journey](#manager-provisioning)
-requires control-plane while preserving the complete existing UI. Non-migrated
-features keep their existing service calls and ordinary loading/error states.
+requires control-plane. Retained non-migrated features keep their existing service
+calls and ordinary loading/error states. The Swift gallery and the administration
+placeholders for tasks, corpus audit and migration are not available.
 
 Fred frontend is a node React/Typescript application. It uses vite.js.
 
 A makefile is available to help you compile package and run, with or without docker.
 Note that the package-lock.json is generated from a dockerfile to avoid macos/linux issues with natives packages. It is then
 committed to ensure all developers share the same configuration.
+
+## Math rendering dependencies
+
+The targeted KaTeX overrides reuse the direct dependency for Mermaid,
+rehype-katex and micromark-extension-math, including the matching CSS and fonts.
+This deliberately exceeds their declared `^0.16` ranges to address
+[GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7).
+Keep the overrides until upstream ranges accept a corrected KaTeX release.
+The current integrations use the public `renderToString` API; local compatibility
+is checked by `mathRendering.test.tsx` and `node tests/math-browser.mjs` (installed
+Playwright Chromium required). Run these checks when changing the engine or its
+consumers. Preserve Markdown sanitation and Mermaid's strict security mode.
 
 ## Weaver self-tests
 
@@ -656,7 +669,7 @@ current controls and model offers, and reports a fallback to the recommended mod
 when necessary. A fork's first new turn does not regenerate its copied title.
 
 `node tests/fork-browser.mjs` exercises the real chat and list components in
-Chromium with isolated HTTP fixtures. It does not call deployed services and does
+Chromium with isolated HTTP fixtures and `vite.fork-browser.config.ts`. It does not call deployed services and does
 not replace the operator's end-to-end reception.
 
 ## Weaver conversation titles

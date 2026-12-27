@@ -927,7 +927,7 @@ def test_delete_checkpoint_thread_returns_deleted_count(monkeypatch, tmp_path) -
     - run via the default offline `make test` suite in `fred-runtime`
     """
     monkeypatch.setattr(
-        agent_app_module, "_caller_can_manage_platform", AsyncMock(return_value=False)
+        agent_app_module, "caller_can_manage_platform", AsyncMock(return_value=False)
     )
 
     model = ToolFriendlyFakeChatModel(
@@ -1108,140 +1108,6 @@ def test_a_turn_listing_more_prompt_commands_than_the_limit_is_refused(
         assert "prompts" in refused.text
         accepted = execute(client, MAX_TURN_PROMPTS)
         assert accepted.status_code == 200, accepted.text
-
-
-def test_delete_session_filesystem_purges_both_runtime_namespaces(
-    monkeypatch, tmp_path
-) -> None:
-    """The internal session erase endpoint removes both runtime-owned prefixes."""
-    model = ToolFriendlyFakeChatModel(responses=[AIMessage(content="unused")])
-    monkeypatch.setattr(
-        agent_app_module,
-        "_build_chat_model_factory",
-        lambda config: StaticChatModelFactory(model),
-    )
-    app = create_agent_app(registry={}, config=_build_test_config(tmp_path))
-
-    with TestClient(app) as client:
-        filesystem = get_runtime_context().config.filesystem
-        assert filesystem is not None
-        service = ConversationFilesystemService(filesystem, "session-filesystem")
-        asyncio.run(service.scratchpad().write_text("notes.md", "scratchpad"))
-        asyncio.run(
-            service.namespace(
-                ".deep", max_bytes=1024 * 1024 * 1024, max_files=10000
-            ).write_text("result.md", "deep")
-        )
-
-        response = client.delete(
-            "/pod/v1/agents/sessions/session-filesystem/filesystem"
-        )
-
-        assert response.status_code == 200
-        assert response.json() == {"purged": True}
-        assert asyncio.run(service.scratchpad().exists("notes.md")) is False
-        assert (
-            asyncio.run(
-                service.namespace(
-                    ".deep", max_bytes=1024 * 1024 * 1024, max_files=10000
-                ).exists("result.md")
-            )
-            is False
-        )
-
-        retry_response = client.delete(
-            "/pod/v1/agents/sessions/session-filesystem/filesystem"
-        )
-        assert retry_response.status_code == 200
-        assert retry_response.json() == {"purged": True}
-
-
-def test_delete_session_filesystem_rejects_a_different_session_owner(
-    monkeypatch, tmp_path
-) -> None:
-    """A caller cannot erase runtime files for a conversation they do not own."""
-    monkeypatch.setattr(
-        agent_app_module, "_caller_can_manage_platform", AsyncMock(return_value=False)
-    )
-    caller = KeycloakUser(uid="alice", username="alice", roles=[], email=None)
-    monkeypatch.setattr(
-        agent_app_module,
-        "_make_user_dependency",
-        lambda _fn, _enabled: lambda: caller,
-    )
-    monkeypatch.setattr(
-        agent_app_module,
-        "_build_chat_model_factory",
-        lambda config: StaticChatModelFactory(
-            ToolFriendlyFakeChatModel(responses=[AIMessage(content="unused")])
-        ),
-    )
-    app = create_agent_app(registry={}, config=_build_test_config(tmp_path))
-    history_store = AsyncMock()
-    history_store.session_ownership = AsyncMock(return_value=False)
-
-    with TestClient(app) as client:
-        current = get_runtime_context().config
-        monkeypatch.setattr(
-            agent_app_module,
-            "get_runtime_context",
-            lambda: FredRuntimeContext(
-                RuntimeConfig(
-                    knowledge_flow_url=current.knowledge_flow_url,
-                    filesystem=current.filesystem,
-                    history_store=history_store,
-                )
-            ),
-        )
-        response = client.delete("/pod/v1/agents/sessions/session-bob/filesystem")
-
-    assert response.status_code == 403
-    assert response.json() == {"detail": "Access denied."}
-    history_store.session_ownership.assert_awaited_once_with("session-bob", "alice")
-
-
-def test_delete_session_filesystem_reports_storage_failures(
-    monkeypatch, tmp_path
-) -> None:
-    """Storage faults stay visible to the lifecycle caller instead of falling back."""
-
-    class _FailingFilesystem:
-        async def list(self, prefix: str = "") -> list[object]:
-            del prefix
-            return []
-
-        async def delete(self, path: str, *, recursive: bool = True) -> None:
-            del path
-            raise OSError("object storage unavailable")
-
-    monkeypatch.setattr(
-        agent_app_module,
-        "_build_chat_model_factory",
-        lambda config: StaticChatModelFactory(
-            ToolFriendlyFakeChatModel(responses=[AIMessage(content="unused")])
-        ),
-    )
-    app = create_agent_app(registry={}, config=_build_test_config(tmp_path))
-
-    with TestClient(app) as client:
-        monkeypatch.setattr(
-            agent_app_module,
-            "get_runtime_context",
-            lambda: FredRuntimeContext(
-                RuntimeConfig(
-                    knowledge_flow_url="http://localhost:8111/knowledge-flow/v2",
-                    filesystem=cast(Any, _FailingFilesystem()),
-                )
-            ),
-        )
-        response = client.delete(
-            "/pod/v1/agents/sessions/session-filesystem/filesystem"
-        )
-
-    assert response.status_code == 503
-    assert response.json() == {
-        "detail": "Conversation filesystem storage is unavailable."
-    }
 
 
 class _TeamRoutingAgent(ReActAgent):
@@ -2861,6 +2727,9 @@ async def test_local_registry_invoker_reuses_runtime_execute_projection(
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
         registry={definition.agent_id: definition},
         access_token="token-1",
     )
@@ -2916,7 +2785,11 @@ async def test_local_registry_child_failure_is_an_unexpected_failure(
     )
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
-        registry={definition.agent_id: definition}, access_token="token-1"
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={definition.agent_id: definition},
+        access_token="token-1",
     )
 
     with active_turn("rags.sample.echo", session="session-1"):
@@ -2965,7 +2838,11 @@ async def test_local_registry_child_never_receives_the_user_chat_choice(
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
-        registry={definition.agent_id: definition}, access_token=None
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={definition.agent_id: definition},
+        access_token=None,
     )
     with active_turn("rags.sample.echo", session=None):
         await invoker.invoke(
@@ -3042,6 +2919,9 @@ async def test_local_registry_invoker_drains_runtime_events_after_final(
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
         registry={definition.agent_id: definition},
         access_token="token-1",
     )
@@ -3109,6 +2989,9 @@ async def test_local_registry_invoker_applies_invocation_scope(monkeypatch) -> N
 
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
         registry={definition.agent_id: definition},
         access_token="token-1",
     )
@@ -3170,7 +3053,11 @@ async def test_nested_invocation_cannot_replace_person_with_actor(monkeypatch):
     monkeypatch.setattr(agent_app_module, "_iterate_runtime_event_payloads", iterate)
     definition = _EchoAgent()
     invoker = agent_app_module.LocalRegistryAgentInvoker(
-        registry={definition.agent_id: definition}, access_token=None
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={definition.agent_id: definition},
+        access_token=None,
     )
     with active_turn(definition.agent_id):
         with pytest.raises(AuthorityLostError):
@@ -3199,7 +3086,13 @@ async def test_local_registry_invoker_requires_active_parent_authority() -> None
     from fred_runtime.runtime_support.authority import AuthorityLostError
     from fred_sdk.contracts.context import AgentInvocationRequest
 
-    invoker = LocalRegistryAgentInvoker(registry={}, access_token=None)
+    invoker = LocalRegistryAgentInvoker(
+        execute=lambda *args, **kwargs: (
+            agent_app_module._iterate_runtime_event_payloads(*args, **kwargs)
+        ),
+        registry={},
+        access_token=None,
+    )
     with pytest.raises(AuthorityLostError):
         await invoker.invoke(
             cast(AgentInvocationRequest, SimpleNamespace(agent_id="child"))
@@ -6825,6 +6718,15 @@ def test_complete_session_purge_retries_storage_failure(monkeypatch, tmp_path):
             ToolFriendlyFakeChatModel(responses=[AIMessage(content="unused")])
         ),
     )
+    from fred_core.logs.context import current_context
+    from fred_runtime.app import conversation_filesystem_routes
+
+    failures = []
+    monkeypatch.setattr(
+        conversation_filesystem_routes.logger,
+        "warning",
+        lambda *args: failures.append((current_context(), args)),
+    )
     app = create_agent_app(registry={}, config=_build_test_config(tmp_path))
     with TestClient(app) as client:
         runtime = get_runtime_context().config
@@ -6853,6 +6755,8 @@ def test_complete_session_purge_retries_storage_failure(monkeypatch, tmp_path):
         )
         assert client.delete("/pod/v1/agents/sessions/erased").status_code == 503
         fence.acknowledge_purge.assert_not_awaited()
+        assert failures[-1][0].get("session_id") == "erased"
+        assert "offline" not in str(failures)
         monkeypatch.setattr(filesystem, "delete", real_delete)
         for _ in range(2):
             response = client.delete("/pod/v1/agents/sessions/erased")

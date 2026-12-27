@@ -20,7 +20,11 @@ import { act, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assemblePromptTurn } from "@rework/utils/skillInvocation";
-import type { PreparationModels, ModelOfferKey } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import type {
+  PreparationModels,
+  ModelOfferKey,
+  ManagedAgentInstanceSummary,
+} from "../../../../slices/controlPlane/controlPlaneOpenApi";
 import { type ComposerReasoningEffort, modelChoiceKey } from "../../../features/capabilities/modelChoice";
 import type { ChatMessage } from "../../../../slices/runtime/runtimeOpenApi";
 
@@ -1512,6 +1516,54 @@ describe("useManagedChat — session write reliability", () => {
     });
     expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions: [{ kind: "agent", id: "legal-team" }] });
   });
+
+  it.each(["all", "selected"])(
+    "offers only same-runtime mentions with scope %s, preserving identity",
+    async (scope) => {
+      agentInstanceItems = [
+        {
+          agent_instance_id: "agent-1",
+          source_runtime_id: "fred-agents",
+          selected_capability_ids: ["agent_delegation"],
+          capability_config: {
+            agent_delegation: {
+              schema_version: "0.1.0",
+              config: {
+                scope,
+                callable_agents: ["legal-project", "legal-team", "legal-remote"].map((id) => ({
+                  agent_instance_id: id,
+                  invocation_mode: "on_request",
+                })),
+              },
+            },
+          },
+        } satisfies Partial<ManagedAgentInstanceSummary>,
+      ];
+      callableProfiles = [
+        { agent_instance_id: "agent-1", runtime_id: "fred-agents", space_id: "space-1" },
+        { agent_instance_id: "legal-remote", runtime_id: "other-pod", space_id: "space-1", display_name: "Legal" },
+        { agent_instance_id: "legal-project", runtime_id: "fred-agents", space_id: "space-1", display_name: "Legal" },
+        { agent_instance_id: "legal-team", runtime_id: "fred-agents", space_id: "team-1", display_name: "Legal" },
+      ];
+      try {
+        mount();
+        expect(latest.callableAgents.map(({ id, name }) => ({ id, name }))).toEqual([
+          { id: "legal-project", name: "Legal" },
+          { id: "legal-team", name: "Legal" },
+        ]);
+        act(() => latest.setInput("@Legal check this clause"));
+        rerender();
+        const mentions = [{ kind: "agent", id: "legal-team", occurrences: [{ name: "Legal", draft_offset: 0 }] }];
+        await act(async () => {
+          await latest.handleSend(mentions);
+        });
+        expect(sendMock.mock.calls[0][2]).toMatchObject({ mentions });
+      } finally {
+        agentInstanceItems = undefined;
+        callableProfiles = undefined;
+      }
+    },
+  );
 
   it("keeps mention positions on the trimmed sent text, including UTF-16 characters", async () => {
     mount();

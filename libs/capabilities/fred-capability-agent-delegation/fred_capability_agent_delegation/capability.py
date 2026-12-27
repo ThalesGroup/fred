@@ -614,12 +614,17 @@ class AgentDelegationCapability(
                     agent_instance_id=agent,
                     reason="agent_not_callable",
                 )
+                # The model's free text is not an identifier until validated.
+                try:
+                    logged_agent = str(UUID(agent)) if len(agent) <= 45 else None
+                except ValueError:
+                    logged_agent = None
                 # Refused before the port: logged here, in the port's event shape.
                 logger.info(
                     "event=agent_delegation outcome=%s reason=%s callee_agent_id=%s",
                     refused.status,
                     refused.reason,
-                    agent,
+                    logged_agent,
                 )
                 return _tool_result(refused)
             result = await port.delegate(

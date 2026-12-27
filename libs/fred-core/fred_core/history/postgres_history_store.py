@@ -509,9 +509,12 @@ class PostgresHistoryStore(BaseHistoryStore):
                 await session.execute(
                     select(
                         h.rank,
+                        h.exchange_id,
+                        h.timestamp,
                         h.parts_json,
                         h.metadata_json,
                         h.fork_files_json,
+                        h.fork_settings_json,
                         h.fork_capabilities_json,
                         h.fork_checkpoint_id,
                     )

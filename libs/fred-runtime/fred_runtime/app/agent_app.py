@@ -57,9 +57,7 @@ from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from functools import partial
-from pathlib import PurePosixPath
 from typing import Any, Literal, cast
-from urllib.parse import quote
 from uuid import UUID, uuid4
 
 import httpx
@@ -154,24 +152,18 @@ from fred_sdk.contracts.capability import (
 )
 from fred_sdk.contracts.context import (
     MAX_MENTIONS,
-    AgentInvocationRequest,
-    AgentInvocationResult,
     BoundRuntimeContext,
-    ConversationTurn,
     ImageReference,
     Mention,
     PortableContext,
     PortableEnvironment,
     RuntimeContext,
     ToolFailure,
-    ToolFailureCode,
 )
 from fred_sdk.contracts.eval import EvalInference, EvalStep, EvalTrace
 from fred_sdk.contracts.execution import (
     ExecutionGrantAction,
-    PromptUse,
     RuntimeExecuteRequest,
-    check_session_id,
 )
 from fred_sdk.contracts.managed_mcp import McpBinding
 from fred_sdk.contracts.models import (
@@ -184,23 +176,17 @@ from fred_sdk.contracts.models import (
     MCPServerConfiguration,
     MCPServerRef,
     ReActAgentDefinition,
-    TuningValue,
 )
 from fred_sdk.contracts.react_contract import ReActInput, ReActMessage, ReActMessageRole
 from fred_sdk.contracts.runtime import (
     EXCHANGE_ID_HEADER,
-    AgentInvokerPort,
     AwaitingHumanRuntimeEvent,
     ChatModelFactoryPort,
     ContentPolicyExplanationRuntimeEvent,
-    ConversationScratchpadFileNotFoundError,
-    ConversationScratchpadInvalidPathError,
-    ConversationScratchpadStorageError,
     ExecutionConfig,
     FinalRuntimeEvent,
     HistoryStorePort,
     HumanInputRequest,
-    InterruptedAction,
     RuntimeErrorEvent,
     RuntimeEvent,
     RuntimeEventKind,
@@ -226,31 +212,38 @@ from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import (
     BaseModel,
     Field,
-    PrivateAttr,
     TypeAdapter,
     ValidationError,
-    model_validator,
 )
 from starlette.background import BackgroundTask
 from starlette.datastructures import UploadFile as StarletteUploadFile
 from starlette.requests import ClientDisconnect
 from starlette.types import Message, Receive, Scope, Send
 
+from fred_runtime.app.agent_invocation import LocalRegistryAgentInvoker
 from fred_runtime.app.authorization import (
     callable_agents,
-    is_allowed,
     require_permission,
 )
 from fred_runtime.app.content_policy_explanation import content_policy_guidance
+from fred_runtime.app.conversation_filesystem_routes import (
+    build_conversation_filesystem_router,
+)
 from fred_runtime.app.conversation_search import router as conversation_search_router
 from fred_runtime.app.conversation_trace import note_stream_failure
+from fred_runtime.app.execution_request import _AgentExecuteRequest
 from fred_runtime.app.history_access import (
     authorize_history_read,
     readable_history_sessions,
     require_history_person,
 )
-from fred_runtime.app.security import prepare_authorization
+from fred_runtime.app.security import (
+    caller_can_manage_platform,
+    prepare_authorization,
+    refuse_reserved_session_id,
+)
 from fred_runtime.app.session_title import generate_session_title
+from fred_runtime.app.turn_execution import TurnPublication
 from fred_runtime.app.usage import report_run_usage
 from fred_runtime.app.web_research_activity import WebResearchActivity
 from fred_runtime.capabilities import (
@@ -294,7 +287,6 @@ from fred_runtime.common.outbound_credentials import (
 )
 from fred_runtime.conversation_filesystem import (
     ConversationFilesystemService,
-    ConversationTextNamespacePort,
 )
 from fred_runtime.deep.conversation_port import DeepConversationFilesystemPort
 from fred_runtime.deep.deep_runtime import (
@@ -324,7 +316,6 @@ from fred_runtime.runtime_support.authority import (
 )
 from fred_runtime.runtime_support.checkpoints import (
     CheckpointWriteObservation,
-    active_checkpoint_write,
     checkpoint_config,
     checkpoint_interruption_id,
     checkpoint_namespace,
@@ -343,7 +334,6 @@ from fred_runtime.runtime_support.hitl_batch import (
     BatchedHumanAnswer,
     parse_batched_human_answers,
 )
-from fred_runtime.runtime_support.session_fence import SessionWritesPending
 from fred_runtime.runtime_support.sql_checkpointer import FredSqlCheckpointer
 from fred_runtime.runtime_support.tool_execution import describe_failure
 from fred_runtime.runtime_support.turn_steering import turn_messages
@@ -566,21 +556,6 @@ class _CheckpointStorageStats(BaseModel):
     pending_write_count: int
     checkpoint_bytes_approx: int
     blob_bytes_approx: int
-
-
-class WorkspaceFile(BaseModel):
-    """Current object metadata, not a published Control Plane document."""
-
-    path: str
-    name: str
-    size: int
-    modified: datetime | None
-
-
-class _ConversationFilesystemPurgeResponse(BaseModel):
-    """Stable acknowledgement for an idempotent runtime filesystem purge."""
-
-    purged: bool
 
 
 class _RuntimeErrorPayload(BaseModel):
@@ -821,201 +796,6 @@ def _build_media_fetcher(
         return await client.fetch_media(document_uid, file_name)
 
     return _fetch_media
-
-
-# The reason a child's terminal event carries when the platform stopped it. The
-# parent must end on that same reason, so each one maps back to the error the
-# engines already turn into a terminal event.
-# A child turn that failed reports a message, never a downstream status.
-_CHILD_FAILURE = ToolFailure(code=ToolFailureCode.unexpected)
-
-_CHILD_STOP_ERRORS: dict[str, type[RunStopError]] = {
-    error.reason: error
-    for error in (
-        AuthorityLostError,
-        DelegationUnavailableError,
-        RunStopError,
-    )
-}
-
-
-class LocalRegistryAgentInvoker(AgentInvokerPort):
-    """
-    In-process AgentInvokerPort for pod-local agent execution.
-
-    Why this exists:
-    - TeamAgent nodes call context.invoke_agent(...) to dispatch sub-agents
-    - when all agents are co-located in the same pod there is no need for HTTP
-    - this invoker runs the sub-agent through the same runtime stack, sharing
-      the caller's access token and registry
-
-    How to use it:
-    - injected automatically by _build_runtime_services when a registry is present
-    - no configuration required from agent authors
-    """
-
-    def __init__(
-        self,
-        registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
-        access_token: str | None,
-        capability_registry: CapabilityRegistry | None = None,
-        *,
-        platform_prompt: str | None = None,
-        document_scope: DocumentScope = DocumentScope(),
-        credentials: OutboundCredentialProvider | None = None,
-    ) -> None:
-        self._document_scope = document_scope
-        self._registry = registry
-        self._access_token = access_token
-        self._capability_registry = capability_registry
-        # The parent's provider object, not a credential read off it: a child
-        # asks it per call, so it observes whatever the run's own provider does.
-        self._credentials = credentials
-        # Descendants share RunScope's fixed authority; this prompt is unrelated.
-        self._platform_prompt = platform_prompt
-
-    async def invoke(self, request: AgentInvocationRequest) -> AgentInvocationResult:
-        authority = current_turn()
-        authority.check(agent_id=request.agent_id)
-        authority.check_context(request.context, request.agent_id)
-        definition = self._registry.get(request.agent_id)
-        if definition is None:
-            return AgentInvocationResult(
-                agent_id=request.agent_id,
-                content=f"Agent '{request.agent_id}' is not registered in this pod.",
-                failure=ToolFailure(code=ToolFailureCode.resource_unavailable),
-            )
-
-        context_dict = request.context.model_dump(mode="json")
-        space = authority.binding.space
-        context_dict["space_id"] = str(space.id)
-        context_dict["team_id"] = str(space.team_id) if space.team_id else None
-        context_dict["agent_instance_id"] = str(authority.binding.agent.instance_id)
-        context_dict.setdefault("execution_action", ExecutionGrantAction.EXECUTE.value)
-        # RFC AGENT-INVOKE: apply the caller's per-call scope onto the callee's
-        # retrieval context. These keys are read back when the callee's
-        # RuntimeContext is built, so they narrow its document/library/search world.
-        # Scope narrows only; the callee still runs under the delegated identity.
-        if request.scope is not None:
-            if request.scope.document_uids is not None:
-                context_dict["selected_document_uids"] = list(
-                    request.scope.document_uids
-                )
-            if request.scope.library_ids is not None:
-                context_dict["selected_document_libraries_ids"] = list(
-                    request.scope.library_ids
-                )
-            if request.scope.search_policy is not None:
-                context_dict["search_policy"] = request.scope.search_policy
-        execute_request = _AgentExecuteRequest.model_construct(
-            agent_id=request.agent_id,
-            agent_instance_id=str(authority.binding.agent.instance_id),
-            message=request.message,
-            context=context_dict,
-            resume_payload=None,
-            invocation_turns=request.prior_turns,
-            # A child has no user to offer "continue" to.
-            interrupted_action="restart",
-        )
-
-        execute_request._document_scope = self._document_scope
-
-        # Each child names itself on the run it shares with its parent, so a
-        # receiver attributes its calls to this agent and not to the caller.
-        child_credentials = (
-            self._credentials.for_agent(request.agent_id)
-            if self._credentials is not None
-            else None
-        )
-        return await self._start_child(
-            definition, execute_request, request, child_credentials
-        )
-
-    async def _start_child(
-        self,
-        definition: ReActAgentDefinition | GraphAgentDefinition,
-        execute_request: _AgentExecuteRequest,
-        request: AgentInvocationRequest,
-        credentials: OutboundCredentialProvider | None,
-    ) -> AgentInvocationResult:
-        """Run one child as a task of the parent's run rather than inline: a run
-        the platform ends must be able to cancel work already in flight, and
-        `cancel_children()` can only reach a task."""
-
-        # A local child must never replace its parent's reply checkpoint.
-        checkpoint_token = active_checkpoint_write.set(None)
-        try:
-            child = asyncio.create_task(
-                self._consume_child(definition, execute_request, request, credentials)
-            )
-        finally:
-            active_checkpoint_write.reset(checkpoint_token)
-        register_run_child(cast(asyncio.Task[object], child))
-        try:
-            return await child
-        except asyncio.CancelledError:
-            if not child.done() and not child.cancelling():
-                child.cancel()
-            raise
-
-    async def _consume_child(
-        self,
-        definition: ReActAgentDefinition | GraphAgentDefinition,
-        execute_request: _AgentExecuteRequest,
-        request: AgentInvocationRequest,
-        credentials: OutboundCredentialProvider | None,
-    ) -> AgentInvocationResult:
-        """Run one child turn and reduce its events to the caller's result."""
-
-        final_result: AgentInvocationResult | None = None
-        content_parts: list[str] = []
-        async for payload in _iterate_runtime_event_payloads(
-            definition,
-            execute_request,
-            access_token=self._access_token,
-            registry=self._registry,
-            capability_registry=self._capability_registry,
-            credential_provider=credentials,
-            platform_prompt=self._platform_prompt,
-        ):
-            kind = payload.get("kind")
-            if kind == "final":
-                final_result = AgentInvocationResult(
-                    agent_id=request.agent_id,
-                    content=str(payload.get("content") or ""),
-                    structured=payload.get("structured"),
-                )
-                continue
-            if kind == "execution_error":
-                stop_error = _CHILD_STOP_ERRORS.get(str(payload.get("reason") or ""))
-                if stop_error is not None:
-                    # The platform stopped the child, so the parent ends on the
-                    # same reason instead of handing the child's message to its
-                    # model as if it were an answer.
-                    raise stop_error()
-                final_result = AgentInvocationResult(
-                    agent_id=request.agent_id,
-                    content=str(payload.get("message") or ""),
-                    failure=_CHILD_FAILURE,
-                )
-                continue
-
-            if kind == "assistant_delta":
-                content_parts.append(payload.get("delta", ""))
-            elif kind == "node_error":
-                return AgentInvocationResult(
-                    agent_id=request.agent_id,
-                    content=payload.get("error_message", "Unknown error"),
-                    failure=_CHILD_FAILURE,
-                )
-        if final_result is not None:
-            return final_result
-
-        return AgentInvocationResult(
-            agent_id=request.agent_id,
-            content="".join(content_parts),
-            failure=None if content_parts else _CHILD_FAILURE,
-        )
 
 
 async def _current_person_token(context: RuntimeContext) -> str | None:
@@ -1273,6 +1053,7 @@ def _build_runtime_services(
     )
     agent_invoker = (
         LocalRegistryAgentInvoker(
+            execute=_iterate_runtime_event_payloads,
             registry=registry,
             document_scope=document_scope,
             access_token=access_token,
@@ -1395,110 +1176,6 @@ def _normalize_base_url(base_url: str) -> str:
 # ---------------------------------------------------------------------------
 # Execution helpers
 # ---------------------------------------------------------------------------
-
-
-class _AgentExecuteRequest(BaseModel):
-    _document_scope: DocumentScope = PrivateAttr(default_factory=DocumentScope)
-
-    _turn_authority: TurnAuthority | None = PrivateAttr(default=None)
-    _active_turn: ActiveTurn | None = PrivateAttr(default=None)
-    _checkpoint_write: CheckpointWriteObservation | None = PrivateAttr(default=None)
-    _title_task: asyncio.Task[str | None] | None = PrivateAttr(default=None)
-    # Stamp only after the resume claim starts; HTTP admission alone is not an answer.
-    _hitl_resume_started: bool = PrivateAttr(default=False)
-    """
-    Input payload for the agent execution endpoints.
-
-    Normal turn:
-    ```json
-    {"agent_id": "sentinel.react.v2", "message": "hello", "context": {"session_id": "..."}}
-    ```
-
-    HITL resume (message may be empty — graph resumes from the checkpointed interrupt):
-    ```json
-    {"agent_id": "sentinel.react.v2", "message": "", "context": {"session_id": "..."},
-     "resume_payload": {"approved": true, "exchange_id": "..."}}
-    ```
-    """
-
-    _verified_user: KeycloakUser | None = PrivateAttr(default=None)
-    _conversation_target_options: dict[str, dict[str, Any]] = PrivateAttr(
-        default_factory=dict
-    )
-
-    agent_id: str | None = Field(default=None, min_length=1)
-    agent_instance_id: str | None = Field(default=None, min_length=1)
-    message: str = Field(default="")
-    attachment_ids: list[str] = Field(default_factory=list)
-    prompt_uses: list[PromptUse] = Field(default_factory=list, max_length=20)
-    context: dict[str, Any] | None = None
-    pending_message_id: str | None = None
-    interrupt_id: str | None = Field(default=None, min_length=1)
-    occurrence_id: str | None = Field(default=None, min_length=1)
-    resume_payload: Any | None = Field(
-        default=None,
-        description=(
-            "HITL resume data returned by the caller after an AwaitingHumanRuntimeEvent. "
-            "When set, the graph is resumed from its checkpointed interrupt state using "
-            "LangGraph Command(resume=...) — the message field is ignored."
-        ),
-    )
-    invocation_turns: tuple[ConversationTurn, ...] = Field(
-        default=(),
-        description="Prior conversation turns forwarded by the calling agent.",
-    )
-    interrupted_action: InterruptedAction | None = None
-    interruption_id: str | None = Field(default=None, min_length=1)
-    inline_tuning: dict[str, TuningValue] | None = Field(
-        default=None,
-        description="Optional inline tuning overrides. Honored only in agent_id (direct template) mode.",
-    )
-    turn_options: dict[str, dict[str, Any]] = Field(
-        default_factory=dict,
-        description=(
-            "Per-capability typed chat-time values keyed by capability id "
-            "(#1976). Validated pre-stream against each capability's "
-            "TurnOptionsModel; the middleware receives only its own typed slice."
-        ),
-    )
-    # Server-derived, never caller-supplied: the occurrences already pending
-    # when this resume arrived, stamped by `_authorize_and_resolve` from the
-    # admission gate's own checkpoint read. See `_write_turn_history`.
-    previously_pending_occurrence_ids: tuple[str, ...] = ()
-
-    @model_validator(mode="after")
-    def _require_message_or_resume(self) -> "_AgentExecuteRequest":
-        """
-        Validate the execution target and turn shape for one request.
-
-        Why this exists:
-        - the pod now supports both direct template execution (`agent_id`) and
-          managed instance execution (`agent_instance_id`), but exactly one
-          target must be provided
-
-        How to use it:
-        - validation runs automatically when FastAPI parses the request body
-
-        Example:
-        - `{"agent_instance_id": "uuid", "message": "hello"}`
-        """
-
-        if bool(self.agent_id) == bool(self.agent_instance_id):
-            raise ValueError("Provide exactly one of agent_id or agent_instance_id")
-        if (
-            self.resume_payload is None
-            and self.interrupted_action != "continue"
-            and not self.message.strip()
-        ):
-            raise ValueError("message is required when resume_payload is not set")
-        if self.pending_message_id and (
-            not self.agent_instance_id
-            or self.resume_payload is not None
-            or self.interrupted_action is not None
-            or not self.message.strip()
-        ):
-            raise ValueError("pending_message_id requires an ordinary text turn")
-        return self
 
 
 def _to_internal_request(r: RuntimeExecuteRequest) -> "_AgentExecuteRequest":
@@ -2241,24 +1918,6 @@ async def _enforce_session_ownership(
         status_code=status.HTTP_403_FORBIDDEN,
         detail=f"session {session_id!r} does not belong to the authenticated user",
     )
-
-
-async def _caller_can_manage_platform(
-    caller: KeycloakUser | None, authorization: str | None
-) -> bool:
-    if caller is None:
-        return False
-    return await is_allowed(authorization, "manage_platform")
-
-
-def _refuse_reserved_session_id(session_id: str) -> None:
-    """422 for a session id that could name another session's graph thread."""
-    try:
-        check_session_id(session_id)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)
-        ) from exc
 
 
 def _refuse_a_workload_without_a_person(
@@ -4791,7 +4450,7 @@ async def _admit_managed_turn_capture(
     return capture
 
 
-async def _stream(
+async def _execute_turn(
     definition: ReActAgentDefinition | GraphAgentDefinition,
     request: _AgentExecuteRequest,
     access_token: str | None = None,
@@ -4810,17 +4469,18 @@ async def _stream(
     exchange_id: str | None = None,
     prewritten_initial: bool = False,
     on_start: Callable[[], None] | None = None,
-    chat_stream: _ManagedChatStream | None = None,
-    supports_conversation_fork: bool = False,
-    response_start: asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]]
+    trace_segment_id: UUID | None = None,
+    capture_started: Callable[[ManagedTurnCapture, float], Awaitable[None]]
     | None = None,
-) -> AsyncGenerator[str, None]:
+    capture_finishing: Callable[[ManagedTurnCapture], None] | None = None,
+    supports_conversation_fork: bool = False,
+) -> AsyncGenerator[dict[str, Any], None]:
     """
-    Execute one agent turn and yield SSE-framed RuntimeEvent JSON.
+    Execute one admitted turn and yield published runtime-event payloads.
 
     Why this helper exists:
-    - keeps the streaming FastAPI endpoint thin
-    - shares the same runtime-event production path as `/agents/execute`
+    - SSE and managed delegation consume the same turn and history lifecycle
+    - no transport serialization or delegated event collection belongs here
 
     History write:
     - events are collected while yielding
@@ -4836,7 +4496,7 @@ async def _stream(
     observed_through_rank: int | None = None
     execution_started = False
     lease_released = False
-    terminal: dict[str, Any] | None = None
+    publication = TurnPublication()
     exchange_id = exchange_id or ""
     try:
         ctx = request.context or {}
@@ -4865,9 +4525,7 @@ async def _stream(
             resuming=request.resume_payload is not None,
             eligible=trace_eligible,
             checkpoint_write=request._checkpoint_write,
-            segment_id=chat_stream.trace_segment_id
-            if chat_stream is not None
-            else None,
+            segment_id=trace_segment_id,
         )
 
         resolved_team_id: str | None = ctx.get("team_id")
@@ -4875,10 +4533,8 @@ async def _stream(
         if request.agent_instance_id and not space_id:
             raise AuthorityLostError()
 
-        collected: list[dict[str, Any]] = []
-        history_write: tuple[float, float] | None = None
         expander = _TurnEventExpander(definition, request)
-        payloads = _iterate_runtime_event_payloads(
+        payloads_source = _iterate_runtime_event_payloads(
             definition,
             request,
             access_token=access_token,
@@ -4892,146 +4548,100 @@ async def _stream(
             owns_run_record=True,
             steering_enabled=bool(request.agent_instance_id),
         )
-        events = capture.iterate(payloads) if capture is not None else payloads
+        events = (
+            capture.iterate(payloads_source) if capture is not None else payloads_source
+        )
         if request._checkpoint_write is not None:
             events = request._checkpoint_write.iterate(events)
-        try:
-            if capture is not None and capture.http is not None:
-                at, headers = turn_start, None
-                if response_start is not None:
-                    try:
-                        async with asyncio.timeout(0.25):
-                            at, raw_headers = await asyncio.shield(response_start)
-                        headers = trace_response_headers(raw_headers)
-                    except TimeoutError:
-                        pass
-                capture.http.start_stream(at, capture.stream_offset_ms, headers)
-            execution_started = True
-            if on_start is not None:
-                on_start()
-            async for runtime_payload in events:
-                for payload in expander.expand(runtime_payload):
-                    origin = None
-                    if isinstance(payload, _RelayedRuntimePayload):
-                        origin, payload.origin = payload.origin, None
-                    payload = await _rank_runtime_event(
-                        payload,
-                        ranker,
-                        session_id=session_id,
-                        user_id=user_id,
-                        exchange_id=exchange_id,
-                        language=ctx.get("language"),
-                        conversation_target_options=request._conversation_target_options,
-                    )
-                    if include_content_context and include_content_explanation:
-                        guidance = content_policy_guidance(
-                            payload.get("content_policy_reason")
-                        )
-                        if guidance is not None and payload.get("support_error_ref"):
-                            payload = {
-                                **payload,
-                                "content_policy_explanation": guidance,
-                            }
-                    collected.append(payload)
-                    if capture is not None:
-                        capture.note_event(payload)
-                    if payload.get("kind") in {"final", "execution_error"}:
-                        terminal = payload
-                    else:
-                        frame = _sse(json.dumps(payload, ensure_ascii=False))
-                        if chat_stream is not None:
-                            chat_stream.terminal_pending = (
-                                payload.get("kind") in _CHAT_TERMINAL_EVENTS
-                            )
-                        yield frame
-                        if capture is not None and capture.http is not None:
-                            capture.http.emit(
-                                frame.encode("utf-8"),
-                                str(payload.get("kind", "")),
-                                origin,
-                            )
-        finally:
-            await complete_cleanup(payloads.aclose())
-            if execution_started and session_id and history_store is not None:
-                write_start = time.monotonic()
-                try:
-                    observed_through_rank = await complete_cleanup(
-                        _write_turn_history(
+
+        async def ranked_events() -> AsyncGenerator[dict[str, Any], None]:
+            try:
+                if on_start is not None:
+                    on_start()
+                async for runtime_payload in events:
+                    for payload in expander.expand(runtime_payload):
+                        payload = await _rank_runtime_event(
+                            payload,
+                            ranker,
                             session_id=session_id,
                             user_id=user_id,
-                            request_message=request.message,
-                            attachments=_attachment_metadata(request),
-                            conversation_target_options=request._conversation_target_options,
-                            turn_command=_turn_command(ctx),
-                            mentions=_turn_mentions(ctx),
-                            skill_invocation=ctx.get("skill"),
-                            skill_invocations=ctx.get("skills"),
-                            payloads=collected,
-                            history_store=history_store,
-                            capability_registry=capability_registry,
-                            space_id=space_id,
-                            agent_instance_id=request.agent_instance_id,
                             exchange_id=exchange_id,
-                            resume_payload=request.resume_payload,
-                            occurrence_id=request.occurrence_id,
-                            previously_pending_occurrence_ids=request.previously_pending_occurrence_ids,
-                            resume_started=request._hitl_resume_started,
-                            base_rank=base_rank,
-                            pending_message_id=request.pending_message_id,
-                            prewritten_initial=prewritten_initial,
-                            active_turn=request._active_turn,
-                            activity=request._turn_authority.activity
-                            if request._turn_authority is not None
-                            else None,
-                            observe_saved_rank=capture is not None,
-                            supports_conversation_fork=supports_conversation_fork,
-                            turn_completed=bool(
-                                request._checkpoint_write
-                                and request._checkpoint_write.completed
-                            ),
-                            fork_anchor=request._checkpoint_write.fork_anchor()
-                            if request._checkpoint_write is not None
-                            else None,
+                            language=ctx.get("language"),
+                            conversation_target_options=request._conversation_target_options,
                         )
-                    )
-                except (ActiveTurnLost, TurnPublicationFailed) as exc:
-                    collected[:] = [p for p in collected if p.get("kind") != "final"]
-                    terminal = RuntimeErrorEvent(
-                        message=exc.user_message(ctx.get("language"))
-                    ).model_dump(mode="json")
-                    collected.append(terminal)
-                    if capture is not None:
-                        capture.note_event(terminal)
-                finally:
-                    history_write = (write_start, time.monotonic())
+                        if include_content_context and include_content_explanation:
+                            guidance = content_policy_guidance(
+                                payload.get("content_policy_reason")
+                            )
+                            if guidance is not None and payload.get(
+                                "support_error_ref"
+                            ):
+                                payload = {
+                                    **payload,
+                                    "content_policy_explanation": guidance,
+                                }
+                        yield payload
+            finally:
+                await complete_cleanup(payloads_source.aclose())
 
-        if request._active_turn is not None:
-            await complete_cleanup(request._active_turn.release())
-            lease_released = True
-        if terminal is not None:
-            wire_terminal = dict(terminal)
-            wire_terminal.pop("content_policy_explanation", None)
-            if not include_content_context:
-                for field in (
-                    "content_notice",
-                    "content_context",
-                    "content_policy_reason",
-                ):
-                    wire_terminal.pop(field, None)
-            elif not include_content_explanation:
-                wire_terminal.pop("content_policy_reason", None)
-            frame = _sse(json.dumps(wire_terminal, ensure_ascii=False))
-            if chat_stream is not None:
-                chat_stream.terminal_pending = True
-            yield frame
-            if capture is not None and capture.http is not None:
-                capture.http.emit(frame.encode("utf-8"), str(terminal.get("kind", "")))
-            if terminal.get("content_policy_explanation") is not None:
-                update = ContentPolicyExplanationRuntimeEvent(
-                    support_error_ref=terminal["support_error_ref"],
-                    explanation=terminal["content_policy_explanation"],
-                )
-                yield _sse(update.model_dump_json())
+        async def persist(payloads: list[dict[str, Any]]) -> int | None:
+            if not session_id or history_store is None:
+                return None
+            return await _write_turn_history(
+                session_id=session_id,
+                user_id=user_id,
+                request_message=request.message,
+                attachments=_attachment_metadata(request),
+                conversation_target_options=request._conversation_target_options,
+                turn_command=_turn_command(ctx),
+                mentions=_turn_mentions(ctx),
+                skill_invocation=ctx.get("skill"),
+                skill_invocations=ctx.get("skills"),
+                payloads=payloads,
+                history_store=history_store,
+                capability_registry=capability_registry,
+                space_id=space_id,
+                agent_instance_id=request.agent_instance_id,
+                exchange_id=exchange_id,
+                resume_payload=request.resume_payload,
+                occurrence_id=request.occurrence_id,
+                previously_pending_occurrence_ids=request.previously_pending_occurrence_ids,
+                resume_started=request._hitl_resume_started,
+                base_rank=base_rank,
+                pending_message_id=request.pending_message_id,
+                prewritten_initial=prewritten_initial,
+                active_turn=request._active_turn,
+                activity=request._turn_authority.activity
+                if request._turn_authority is not None
+                else None,
+                observe_saved_rank=capture is not None,
+                supports_conversation_fork=supports_conversation_fork,
+                turn_completed=bool(
+                    request._checkpoint_write and request._checkpoint_write.completed
+                ),
+                fork_anchor=request._checkpoint_write.fork_anchor()
+                if request._checkpoint_write is not None
+                else None,
+            )
+
+        if capture is not None and capture_started is not None:
+            await capture_started(capture, turn_start)
+        execution_started = True
+        published = publication.iterate(
+            ranked_events(),
+            persist=persist,
+            active_turn=request._active_turn,
+            capture=capture,
+            language=ctx.get("language"),
+        )
+        try:
+            async for payload in published:
+                yield payload
+        finally:
+            await complete_cleanup(published.aclose())
+            await complete_cleanup(payloads_source.aclose())
+            lease_released = publication.lease_released
+            observed_through_rank = publication.observed_through_rank
 
         _emit_turn_completed(
             container,
@@ -5043,9 +4653,9 @@ async def _stream(
             agent_instance_id=request.agent_instance_id,
             agent_instance_name=agent_instance_name,
             template_agent_id=definition.agent_id,
-            payloads=collected,
+            payloads=publication.payloads,
             turn_start=turn_start,
-            history_write=history_write,
+            history_write=publication.history_write,
         )
 
     finally:
@@ -5054,14 +4664,8 @@ async def _stream(
         if capture is not None and session_id is not None:
             if not execution_started:
                 capture.discarded = True
-            if (
-                chat_stream is not None
-                and chat_stream.disconnected
-                and not chat_stream.terminal_sent
-                and not capture.discarded
-                and capture.outcome == TraceOutcome.UNKNOWN
-            ):
-                capture.failure_category = TraceFailureCategory.STREAM_INTERRUPTED
+            if capture_finishing is not None:
+                capture_finishing(capture)
             capture.finish(
                 history_store,
                 session_id=session_id,
@@ -5073,7 +4677,7 @@ async def _stream(
         # Detached reporting uses the workload identity, even after run teardown.
         # Loss is possible beyond the deadline or if this pod stops: the key
         # prevents duplicates, not loss. A durable outbox can later use this route.
-        # Never await this task: SSE closure unlocks the next user input.
+        # Never await this task: closing the turn unlocks the next user input.
         spawn(
             report_run_usage(
                 request._turn_authority,
@@ -5081,6 +4685,121 @@ async def _stream(
                 occurred_at=datetime.now(timezone.utc),
             )
         )
+
+
+async def _stream(
+    definition: ReActAgentDefinition | GraphAgentDefinition,
+    request: _AgentExecuteRequest,
+    access_token: str | None = None,
+    *,
+    agent_instance_name: str | None = None,
+    registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition] | None = None,
+    container: PodApplicationContext,
+    tuning: AgentTuning | None = None,
+    capability_registry: CapabilityRegistry | None = None,
+    team_settings: Mapping[str, Mapping[str, Any]] | None = None,
+    platform_prompt: str | None = None,
+    credential_provider: OutboundCredentialProvider | None = None,
+    trace_eligible: bool | None = None,
+    include_content_context: bool = False,
+    include_content_explanation: bool = False,
+    exchange_id: str | None = None,
+    prewritten_initial: bool = False,
+    on_start: Callable[[], None] | None = None,
+    chat_stream: _ManagedChatStream | None = None,
+    supports_conversation_fork: bool = False,
+    response_start: asyncio.Future[tuple[float, list[tuple[bytes, bytes]]]]
+    | None = None,
+) -> AsyncGenerator[str, None]:
+    """Adapt the common published turn to SSE and HTTP trace observation."""
+    capture: ManagedTurnCapture | None = None
+
+    async def started(value: ManagedTurnCapture, at: float) -> None:
+        nonlocal capture
+        capture = value
+        if capture.http is None:
+            return
+        headers = None
+        if response_start is not None:
+            try:
+                async with asyncio.timeout(0.25):
+                    at, raw_headers = await asyncio.shield(response_start)
+                headers = trace_response_headers(raw_headers)
+            except TimeoutError:
+                pass
+        capture.http.start_stream(at, capture.stream_offset_ms, headers)
+
+    def finishing(capture: ManagedTurnCapture) -> None:
+        if (
+            chat_stream is not None
+            and chat_stream.disconnected
+            and not chat_stream.terminal_sent
+            and not capture.discarded
+            and capture.outcome == TraceOutcome.UNKNOWN
+        ):
+            capture.failure_category = TraceFailureCategory.STREAM_INTERRUPTED
+
+    events = _execute_turn(
+        definition,
+        request,
+        access_token,
+        agent_instance_name=agent_instance_name,
+        registry=registry,
+        container=container,
+        tuning=tuning,
+        capability_registry=capability_registry,
+        team_settings=team_settings,
+        platform_prompt=platform_prompt,
+        credential_provider=credential_provider,
+        trace_eligible=trace_eligible,
+        include_content_context=include_content_context,
+        include_content_explanation=include_content_explanation,
+        exchange_id=exchange_id,
+        prewritten_initial=prewritten_initial,
+        on_start=on_start,
+        trace_segment_id=chat_stream.trace_segment_id if chat_stream else None,
+        capture_started=started,
+        capture_finishing=finishing,
+        supports_conversation_fork=supports_conversation_fork,
+    )
+    try:
+        async for payload in events:
+            origin = None
+            if isinstance(payload, _RelayedRuntimePayload):
+                origin, payload.origin = payload.origin, None
+            terminal = payload.get("kind") in {"final", "execution_error"}
+            wire = dict(payload) if terminal else payload
+            if terminal:
+                wire.pop("content_policy_explanation", None)
+                if not include_content_context:
+                    for field in (
+                        "content_notice",
+                        "content_context",
+                        "content_policy_reason",
+                    ):
+                        wire.pop(field, None)
+                elif not include_content_explanation:
+                    wire.pop("content_policy_reason", None)
+            frame = _sse(json.dumps(wire, ensure_ascii=False))
+            if chat_stream is not None:
+                chat_stream.terminal_pending = (
+                    payload.get("kind") in _CHAT_TERMINAL_EVENTS
+                )
+            yield frame
+            # Bound by the start observer before the first published event.
+            observed_capture = cast(ManagedTurnCapture | None, capture)
+            if observed_capture is not None and observed_capture.http is not None:
+                observed_capture.http.emit(
+                    frame.encode("utf-8"), str(payload.get("kind", "")), origin
+                )
+            if terminal and payload.get("content_policy_explanation") is not None:
+                update = ContentPolicyExplanationRuntimeEvent(
+                    support_error_ref=payload["support_error_ref"],
+                    explanation=payload["content_policy_explanation"],
+                )
+                yield _sse(update.model_dump_json())
+    finally:
+        await complete_cleanup(events.aclose())
 
 
 def _callee_refusal(exc: HTTPException) -> CalleeRefused:
@@ -5101,10 +4820,10 @@ async def _run_delegated_callee(
     container: PodApplicationContext,
     registry: Mapping[str, ReActAgentDefinition | GraphAgentDefinition],
     capability_registry: CapabilityRegistry | None,
-) -> list[dict[str, Any]]:
+) -> AsyncGenerator[dict[str, Any], None]:
     """Run one delegated callee turn on its child conversation (#3799).
 
-    The same admission and streaming path as an ordinary turn: the callee is
+    The same admission and publication path as an ordinary turn: the callee is
     admitted by Control Plane with its own configuration under the caller run's
     record, holds its own conversation lease, writes its own history and reports
     its own usage. Runs inside the callee task, after `enter_nested_run()`.
@@ -5154,7 +4873,7 @@ async def _run_delegated_callee(
         if isinstance(exc, HTTPException):
             raise _callee_refusal(exc) from None
         raise
-    stream = _stream(
+    stream = _execute_turn(
         target.definition,
         internal_req,
         access_token=None,
@@ -5174,11 +4893,10 @@ async def _run_delegated_callee(
         if isinstance(target.definition, DeepAgentDefinition)
         else REACT_TIMEOUT_SECONDS
     )
-    payloads: list[dict[str, Any]] = []
     try:
         async with asyncio.timeout(timeout):
-            async for frame in stream:
-                payloads.append(json.loads(frame.removeprefix("data: ")))
+            async for payload in stream:
+                yield payload
     finally:
         await complete_cleanup(stream.aclose())
         # Idempotent: covers a stream cancelled before its body ran.
@@ -5186,7 +4904,6 @@ async def _run_delegated_callee(
             internal_req._turn_authority.close()
         if internal_req._active_turn is not None:
             await complete_cleanup(internal_req._active_turn.release())
-    return payloads
 
 
 def _build_capability_save_services(
@@ -7377,212 +7094,11 @@ def _build_agent_router(
                 message.metadata.forkable = False
         return await _annotate_hitl_availability(messages)
 
-    async def readable_workspace(
-        session_id: str,
-        http_request: Request,
-        caller: KeycloakUser | None = Depends(_authenticated_user),
-    ) -> ConversationTextNamespacePort:
-        # Independent reads use current CP authority, never a turn's admission.
-        await authorize_history_read(
-            session_id, caller, http_request.headers.get("Authorization")
+    router.include_router(
+        build_conversation_filesystem_router(
+            security_enabled, _authenticated_user, _purge_subject
         )
-        storage = get_runtime_context().config.filesystem
-        if storage is None:
-            raise HTTPException(503, "Conversation filesystem unavailable")
-        return ConversationFilesystemService(storage, session_id).scratchpad()
-
-    @router.get(
-        "/sessions/{session_id}/workspace/files",
-        operation_id="list_session_workspace_files",
-        response_model=list[WorkspaceFile],
     )
-    async def list_session_workspace_files(
-        response: Response,
-        workspace: ConversationTextNamespacePort = Depends(readable_workspace),
-    ) -> list[WorkspaceFile]:
-        """List the current root workspace, excluding runtime-internal mounts."""
-        try:
-            entries = await workspace.list_metadata()
-        except ConversationScratchpadStorageError:
-            raise HTTPException(503, "Conversation filesystem unavailable") from None
-        response.headers["Cache-Control"] = "no-store"
-        return [
-            WorkspaceFile(
-                path=entry.path,
-                name=PurePosixPath(entry.path).name,
-                size=entry.size,
-                modified=entry.modified,
-            )
-            for entry in entries
-            if entry.path.split("/", 1)[0] != ".deep"
-        ]
-
-    @router.get(
-        "/sessions/{session_id}/workspace/content",
-        operation_id="read_session_workspace_file",
-        response_class=Response,
-        responses={200: {"content": {"text/plain": {"schema": {"type": "string"}}}}},
-    )
-    async def read_session_workspace_file(
-        path: str = Query(min_length=1, max_length=4096),
-        workspace: ConversationTextNamespacePort = Depends(readable_workspace),
-    ) -> Response:
-        """Download current bytes; never execute or render agent-authored HTML."""
-        if path.split("/", 1)[0] == ".deep":
-            raise HTTPException(404, "Workspace file unavailable")
-        try:
-            content = await workspace.read_bytes(path)
-        except (
-            ConversationScratchpadInvalidPathError,
-            ConversationScratchpadFileNotFoundError,
-        ):
-            raise HTTPException(404, "Workspace file unavailable") from None
-        except ConversationScratchpadStorageError:
-            raise HTTPException(503, "Conversation filesystem unavailable") from None
-        return Response(
-            content,
-            media_type="text/plain",
-            headers={
-                "Cache-Control": "no-store",
-                "X-Content-Type-Options": "nosniff",
-                "Content-Disposition": f"attachment; filename*=UTF-8''{quote(PurePosixPath(path).name, safe='')}",
-            },
-        )
-
-    @router.delete(
-        "/sessions/{session_id}/workspace/content",
-        operation_id="delete_session_workspace_file",
-        status_code=204,
-        response_class=Response,
-    )
-    async def delete_session_workspace_file(
-        path: str = Query(min_length=1, max_length=4096),
-        workspace: ConversationTextNamespacePort = Depends(readable_workspace),
-    ) -> Response:
-        # Only a listed file can be deleted; never expose recursive directory removal.
-        if path.split("/", 1)[0] == ".deep":
-            raise HTTPException(404, "Workspace file unavailable")
-        try:
-            if not any(entry.path == path for entry in await workspace.list_metadata()):
-                raise HTTPException(404, "Workspace file unavailable")
-            await workspace.delete(path, recursive=False)
-        except (
-            ConversationScratchpadInvalidPathError,
-            ConversationScratchpadFileNotFoundError,
-        ):
-            raise HTTPException(404, "Workspace file unavailable") from None
-        except ConversationScratchpadStorageError:
-            raise HTTPException(503, "Conversation filesystem unavailable") from None
-        return Response(status_code=204)
-
-    @router.delete(
-        "/sessions/{session_id}",
-        response_model=_ConversationFilesystemPurgeResponse,
-    )
-    async def purge_session(
-        http_request: Request,
-        session_id: str,
-        caller: KeycloakUser | None = Depends(_purge_subject),
-    ) -> _ConversationFilesystemPurgeResponse:
-        """Close object writes permanently, then erase conversation files.
-
-        Only platform maintenance may perform physical lifecycle erasure.
-        """
-        _refuse_reserved_session_id(session_id)
-        if security_enabled and not await _caller_can_manage_platform(
-            caller, http_request.headers.get("Authorization")
-        ):
-            raise HTTPException(status_code=403, detail="Access denied.")
-        runtime = get_runtime_context().config
-        fence = runtime.session_fence
-        if fence is None:
-            raise HTTPException(status_code=503, detail="session_purge_unavailable")
-        if runtime.filesystem is None:
-            raise HTTPException(
-                status_code=503, detail="session_filesystem_unavailable"
-            )
-        try:
-            await fence.close(session_id)
-            # The delimiter keeps neighbouring sessions isolated; erase every
-            # namespace, including namespaces removed from a newer capability.
-            await ConversationFilesystemService(runtime.filesystem, session_id).purge()
-            await fence.acknowledge_purge(session_id)
-        except SessionWritesPending as exc:
-            raise HTTPException(
-                status_code=503, detail="session_writes_pending"
-            ) from exc
-        except Exception as exc:
-            logger.warning("Session purge failed: %s", type(exc).__name__)
-            raise HTTPException(
-                status_code=503, detail="session_purge_unavailable"
-            ) from exc
-        return _ConversationFilesystemPurgeResponse(purged=True)
-
-    @router.delete(
-        "/sessions/{session_id}/filesystem",
-        response_model=_ConversationFilesystemPurgeResponse,
-    )
-    async def delete_session_filesystem(
-        http_request: Request,
-        session_id: str,
-        caller: KeycloakUser | None = Depends(_authenticated_user),
-    ) -> _ConversationFilesystemPurgeResponse:
-        """Idempotently erase the runtime-owned files for one conversation.
-
-        DELETE <base_url>/agents/sessions/{session_id}/filesystem
-
-        This is an internal lifecycle endpoint, not a general file API.  It
-        removes only the code-owned ``scratchpad`` and ``.deep`` namespaces.
-        Ownership follows checkpoint deletion: an owner may erase their own
-        conversation and a platform runtime administrator may erase any
-        conversation; both depend on history as the ownership oracle.
-        """
-        caller_uid = caller.uid if caller is not None else None
-        history_store = _get_history_store_for_owned_access(caller)
-        if (
-            not await _caller_can_manage_platform(
-                caller, http_request.headers.get("Authorization")
-            )
-            and caller_uid is not None
-            and history_store is not None
-            and await history_store.session_ownership(session_id, caller_uid)
-            is not True
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Access denied.",
-            )
-
-        runtime_config = get_runtime_context().config
-        if runtime_config.filesystem is None:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="No conversation filesystem configured — storage is unavailable.",
-            )
-        try:
-            filesystem = ConversationFilesystemService(
-                runtime_config.filesystem,
-                session_id,
-                quotas=(
-                    runtime_config.conversation_filesystem_quotas
-                    if runtime_config.conversation_filesystem_quotas is not None
-                    else ConversationFilesystemQuotaConfig()
-                ),
-                kpi=runtime_config.kpi_writer,
-            )
-            await filesystem.purge_namespace("scratchpad")
-            await filesystem.purge_namespace(".deep")
-        except ConversationScratchpadInvalidPathError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Invalid session identifier.",
-            ) from exc
-        except ConversationScratchpadStorageError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Conversation filesystem storage is unavailable.",
-            ) from exc
-        return _ConversationFilesystemPurgeResponse(purged=True)
 
     # ------------------------------------------------------------------
     # Checkpoint admin endpoints
@@ -7919,14 +7435,14 @@ def _build_agent_router(
         Returns {"deleted": n} (n = checkpoint rows removed) on success,
         403 when not owned, 503 when no checkpointer.
         """
-        _refuse_reserved_session_id(session_id)
+        refuse_reserved_session_id(session_id)
         caller_uid = caller.uid if caller is not None else None
         history_store = _get_history_store_for_owned_access(caller)
         cp = _get_checkpointer()
         # Also the session's LangGraph-native graph threads (graph_thread_id).
         derived_prefix = graph_thread_prefix(session_id)
         if (
-            not await _caller_can_manage_platform(
+            not await caller_can_manage_platform(
                 caller, http_request.headers.get("Authorization")
             )
             and caller_uid is not None
@@ -8427,7 +7943,7 @@ def _build_agent_router(
         ),
         container: PodApplicationContext = Depends(get_pod_container),
     ) -> ChatMessage:
-        _refuse_reserved_session_id(session_id)
+        refuse_reserved_session_id(session_id)
         if (
             request.session_id != session_id
             or not request.agent_instance_id

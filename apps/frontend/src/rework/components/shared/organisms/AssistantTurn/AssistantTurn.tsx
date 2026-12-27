@@ -55,6 +55,8 @@ interface AssistantTurnProps {
   forkBusy?: boolean;
   /** Keep replayed file references inert; conversation grants do not authorize owner files. */
   localLinksAsText?: boolean;
+  /** Archived evidence must never feed capability editors or approval actions. */
+  readOnly?: boolean;
   /** call_ids of every tool call currently gated behind an unanswered HITL prompt, if any — see statusForEntry(). */
   pendingToolCallIds?: readonly string[] | null;
 }
@@ -79,6 +81,7 @@ export const AssistantTurn = memo(function AssistantTurn({
   forkBusy = false,
   pendingToolCallIds,
   localLinksAsText = false,
+  readOnly = false,
 }: AssistantTurnProps) {
   const { t } = useTranslation();
   const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
@@ -182,7 +185,7 @@ export const AssistantTurn = memo(function AssistantTurn({
         </div>
       )}
 
-      {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} />}
+      {!isStreaming && visibleParts.length > 0 && <UiParts parts={visibleParts} readOnly={readOnly} />}
 
       {!isStreaming && (text || (onFork && forkExchangeId)) && (
         <div className={styles.footer}>

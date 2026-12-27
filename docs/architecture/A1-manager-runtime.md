@@ -157,10 +157,10 @@ navigation renders `HomePage` and its existing classic or advanced summary block
 without resumption. `Sidebar` owns the shared bottom Home/Marketplace links,
 so local panels cannot change their position.
 Both Home layouts keep the shared header search and Ctrl/Cmd+K shortcut. Classic
-Home retains recent agents, process-project progress, patch notes and activity/eco
+Home retains recent agents, process-project progress and activity/eco
 summaries; advanced Home retains the configured question agent, featured agents,
-detailed recent agents and responsible-AI section. Empty recent-agent and patch-note
-collections hide their classic blocks; layout selection still comes from administration.
+detailed recent agents and responsible-AI section. An empty recent-agent
+collection hides its classic block; layout selection still comes from administration.
 Per-identity browser history grants no access. Without a tab's explicit organization
 selection, a current membership's latest visit selects the initial organization.
 The profile keeps explicit organization selection. Every `/team/<UUID>` space,
@@ -174,9 +174,10 @@ the profile at `/home/activity`; configured discovery and trends open from the
 marketplace navigation. Direct destinations bypass resumption. The selector stays
 at the top of navigation, including global views; only Home selects a global
 destination there, while other global views show no active space.
-There is no synthetic Python team or permission mapping. Non-migrated service
-consumers keep their original calls, including task polling and announcements;
-service failure does not remove routes. Theme presentation uses startup configuration.
+There is no synthetic Python team or permission mapping. The router and
+administration menu expose the retained Weaver surfaces; the unsupported Swift
+announcements, platform analytics, global teams, platform-access administration
+and charter screens are removed. Theme presentation uses startup configuration.
 
 ## Frontend team membership management
 
@@ -195,12 +196,12 @@ constraints. This does not port the retired settings subsections.
 ## Frontend organization administration
 
 `ManagerArea`, after bootstrap and consent, resolves current `/me` authority.
-Platform admins enter `/admin/organizations`; business URLs redirect there even
-when the person also has organization/team roles. Organizations and Provisioning
-share the existing administration navigation. The boundary permits the same
-standalone profile/legal/release routes, skips business announcements/task/charter
-consumers, and disables Python avatar/patch-history enrichment in the account menu.
-Ordinary users retain the original business subtree. Normal background authority
+Platform-only admins enter `/admin/organizations`; admins with memberships retain
+their authorized business routes. The platform navigation groups organizations,
+provisioning, monitoring, interface settings and platform roles; self-tests retain
+their own access check. Organization administration and conversation traces keep
+their separate authority. The boundary permits standalone profile/legal/release
+routes. Ordinary users retain the business subtree. Normal background authority
 refresh preserves mounted forms; a failed request remains blocked during retry,
 until a successful response replaces it. Focus revalidates authority.
 
@@ -210,6 +211,14 @@ loading, empty and failed responses without displaying stale rows. Cursor histor
 provides Previous/Next without a fabricated total. Creation accepts a name and exact
 existing owner/admin usernames, prevents concurrent submissions, reports errors
 without replay, ignores completion after unmount and refreshes the first page on success.
+
+The `notices` feature reuses one management component in the organization and platform
+administration areas. It uses the generated Control Plane client, session-bound cache
+keys and the existing permission probes. Active banners load after admission, refresh
+on focus and disappear at their known end through a bounded local timer. A continuously
+focused tab does not receive new publications immediately. A dismissal is hidden only
+after a successful server write. See [authority and persistence](A2-manager-contracts.md#announcement-implementation);
+this wiring does not claim deployed reception.
 
 ## Frontend account pages
 
@@ -235,8 +244,9 @@ expansion remain browser-local. The focused integration cases live in
 `tests/support/user_preferences.rs`.
 Legal content and static release notes use their existing markdown loaders.
 The consultation route mounts the accepted content without the acceptance
-mutation wrapper. The profile renders initials and mounts no Python bootstrap
-or avatar subscription.
+mutation wrapper. After admission, the profile reads the current avatar through
+the generated Rust client, with initials as fallback. It mounts no Swift bootstrap
+or patch-history subscription.
 
 ## Frontend resource browsing
 
@@ -284,9 +294,34 @@ empty id list means every callable agent;
 [`_run_delegated_callee`](../../libs/fred-runtime/fred_runtime/app/agent_app.py)
 reuses the pod's admission and execution path. The
 [`agent_delegation`](../../libs/fred-runtime/fred_runtime/app/agent_delegation.py)
-adapter owns brief delivery and result reduction, while
+adapter owns brief delivery and bounded progressive result reduction. The
+[`TurnPublication`](../../libs/fred-runtime/fred_runtime/app/turn_execution.py)
+cycle collects history once and releases the conversation lease before exposing
+its committed terminal event; SSE only frames those events, while delegation
+consumes them directly. A callee timeout or caller cancellation closes the same
+cycle, preserving history, lease cleanup and separate captures. The
 [`create_child_session`](../../apps/control-plane/src/sessions/children.rs)
-enforces conversation ownership and depth.
+enforces conversation ownership and depth. A repeated call ID reserves the same
+child but executes a new turn: reservation idempotency is not exactly-once tool
+execution. Usage delivery remains best-effort; neither a durable usage outbox nor
+recovery of unknown filesystem writes is provided by this execution boundary.
+
+A fork retains bounded read-only delegation snapshots in its own history through
+[`plan_delegations`](../../libs/fred-runtime/fred_runtime/runtime_support/conversation_fork_delegations.py)
+and [`ToolResultPart.delegation_snapshot`](../../libs/fred-core/fred_core/history/history_schema.py).
+Their referenced files use the existing target-owned copy receipts. Copying a
+copy or replaying confirmation does not require the original child sessions;
+missing or partial details remain explicit. These archives create no executable
+session, activity or usage record and are purged with their owning fork.
+
+The SDK's [`AgentInvokerPort`](../../libs/fred-sdk/fred_sdk/contracts/runtime.py)
+is a separate author-composition API addressed by code definition reference.
+[`LocalRegistryAgentInvoker`](../../libs/fred-runtime/fred_runtime/app/agent_invocation.py)
+retains the current authority and permits only its already admitted definition
+and instance; it can receive explicit `prior_turns`. Managed delegation instead
+addresses another instance UUID, re-admits it and passes only the brief. The SDK
+port and remote adapter remain extension contracts, not an inter-runtime Weaver
+transport.
 
 A selected `@` mention carries the agent instance UUID. The model receives the
 validated UUID alongside the current name in the explicit-consultation instruction,
@@ -531,6 +566,15 @@ SQL limits bound outstanding statements even when their Rust future is dropped.
 Candidate selection advances its visit time so a failing candidate cannot monopolize
 a limited sweep.
 
+Python object erasure closes the conversation's durable write fence, then removes
+all namespaces before the root SQL cascade. MinIO/GCS adapters in erasure mode
+attest only known settled failures; their operation token can be acknowledged,
+while the content manifest still requires purge. Transport, multipart/resumable
+uncertainty and lost outcomes after a crash remain blocked without automatic
+reconciliation. Neither lease expiry nor a later read proves a remote write has
+stopped; known successes retry their SQL acknowledgement. Local filesystem storage
+cannot provide this cross-replica guarantee and is refused in erasure mode.
+
 Space identifiers and durable receipts survive failed cleanup transactions.
 Role rows are removed with their owning SQL space; hierarchy foreign keys retain
 parents until their children are gone. Workflow history carries operation IDs,
@@ -657,7 +701,7 @@ and a loaded-skill notice after the blocks.
 | Tool results | Data, in the tool role, with no extra marker |
 | Loaded skills | Procedures |
 | Edited document | After the user edits a writable document by hand, its full current text is added as a user-role message labelled as context data, not a request |
-| Calling agent context | When another agent calls this one, the earlier turns it passes are added before the turn's input as a user-role message labelled as earlier conversation, not a new request |
+| SDK composition context | Explicit `invoke_agent` prior turns are added as earlier conversation under the same admission. Managed UUID delegation passes only its brief, without parent history or attachments. |
 
 | Engine | Model context |
 | --- | --- |

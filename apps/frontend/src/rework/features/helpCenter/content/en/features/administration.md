@@ -7,7 +7,7 @@ icon: admin_panel_settings
 
 # Administration
 
-Some decisions reach beyond one team: which teams exist, which functions are
+Some decisions reach beyond one team: which organizations exist, which functions are
 open to them, who holds a platform role. They live in the **administration
 console**.
 
@@ -51,7 +51,7 @@ also retires its documents. Never paste secret values into Fred.
 
 ## What is in it
 
-- **Teams** — the list of every team, and team creation.
+- **Organizations** — the organization registry and organization creation.
 - **Platform roles** — who holds which cross-cutting role.
 - **Users** — the platform's accounts.
 - **Features** — the catalogue of functions and their opening per team.
@@ -60,12 +60,14 @@ also retires its documents. Never paste secret values into Fred.
   **Features → Models → Default models → Agent design**. Without a dedicated
   choice, it follows the space default model.
 - **User interface** — the default theme and the themes available to users.
-- **Announcements** — the banners and patch notes shown to users.
 - **Marketplaces** — who may publish agents to the marketplace, and how many.
-- **Analytics** — platform-wide usage indicators.
 - **Activity** — running work and its history.
 - **Self-test** and **Corpus audit** — the health checks.
 - **Platform data** — export and import of the platform's state.
+
+## Announcements
+
+An organization Owner or Admin opens **Administration > Announcements** to publish a message with a required start and end. Platform admins use the same page in platform administration. Once publication starts, only its end can change. To change the message, delete it and create another announcement. Closing a banner is saved for your account across devices; updates appear on loading or returning to the tab, not instantly in an idle tab.
 
 ## The interface theme
 
@@ -137,14 +139,8 @@ organization Owner.
 When a function an agent already uses is closed again, that agent is
 **suspended** until it is restored.
 
-## Two usage pages, not to be confused
+## Your team's usage
 
-- **Your team's usage** — the team's **Usage** page: consumption over time, by
-  agent and by model, plus your own share. The team-wide view requires the
-  **Admin**, **Editor** or **Analyst** role; a plain Member sees only their own
-  consumption.
-- **The platform's usage** — the console's **Analytics** page, across all users.
-  It requires the **Platform observer** role.
-
-The two pages therefore do not duplicate one another: their scopes and their
-access conditions differ.
+The team's **Usage** page presents consumption over time, by agent and by model,
+plus your own share. The team-wide view requires the **Admin**, **Editor** or
+**Analyst** role; a plain Member sees only their own consumption.

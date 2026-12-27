@@ -26,6 +26,7 @@ from fred_core.filesystem.structures import (
     BaseFilesystem,
     FilesystemResourceInfo,
     FilesystemResourceInfoResult,
+    FilesystemWriteSettledError,
 )
 from minio import Minio
 from minio.deleteobjects import DeleteObject
@@ -197,25 +198,60 @@ class MinioFilesystem(BaseFilesystem):
         )
 
         def _write() -> None:
-            parent = "/".join(full.rstrip("/").split("/")[:-1])
-            if parent:
-                objs = list(
-                    self.client.list_objects(
-                        self.bucket_name, prefix=parent + "/", recursive=False
+            try:
+                parent = "/".join(full.rstrip("/").split("/")[:-1])
+                if parent:
+                    objs = list(
+                        self.client.list_objects(
+                            self.bucket_name, prefix=parent + "/", recursive=False
+                        )
                     )
-                )
-                if not objs:
-                    raise FileNotFoundError(
-                        f"Parent path '{parent}' does not exist. Cannot write '{full}'."
-                    )
-            self.client.put_object(
-                self.bucket_name,
-                full,
-                data=BytesIO(data_bytes),
-                length=len(data_bytes),
-            )
+                    if not objs:
+                        raise FileNotFoundError(
+                            f"Parent path '{parent}' does not exist. Cannot write '{full}'."
+                        )
+            except Exception as exc:
+                if getattr(self, "require_erasure", False):
+                    raise FilesystemWriteSettledError(
+                        "filesystem_write_refused"
+                    ) from exc
+                raise
+            self._put(full, data_bytes)
 
         await asyncio.to_thread(_write)
+
+    def _put(self, path: str, data: bytes) -> None:
+        """One shared upload path for directory markers and file contents."""
+        try:
+            self.client.put_object(
+                self.bucket_name,
+                path,
+                data=BytesIO(data),
+                length=len(data),
+            )
+        except S3Error as exc:
+            # Above 5 MiB the SDK can have parallel multipart writes. A final
+            # refusal alone cannot attest their termination or cleanup.
+            if (
+                getattr(self, "require_erasure", False)
+                and len(data) <= 5 * 1024 * 1024
+                and exc.response is not None
+                and exc.response.status in (400, 401, 403, 404, 412, 413, 422)
+                and exc.code
+                in (
+                    "AccessDenied",
+                    "InvalidAccessKeyId",
+                    "SignatureDoesNotMatch",
+                    "NoSuchBucket",
+                    "InvalidArgument",
+                    "InvalidDigest",
+                    "BadDigest",
+                    "EntityTooLarge",
+                    "PreconditionFailed",
+                )
+            ):
+                raise FilesystemWriteSettledError("filesystem_write_refused") from exc
+            raise
 
     async def list(self, prefix: str = "") -> List[FilesystemResourceInfoResult]:
         """
@@ -347,13 +383,7 @@ class MinioFilesystem(BaseFilesystem):
         dir_path = self._resolve_path(path).rstrip("/") + "/"
         logger.info("bucket=%s", self.bucket_name)
 
-        await asyncio.to_thread(
-            self.client.put_object,
-            self.bucket_name,
-            dir_path,
-            data=BytesIO(b""),
-            length=0,
-        )
+        await asyncio.to_thread(self._put, dir_path, b"")
 
     async def exists(self, path: str) -> bool:
         """

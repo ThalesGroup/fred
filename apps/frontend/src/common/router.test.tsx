@@ -16,7 +16,6 @@ import { type RouteObject } from "react-router-dom";
 import { isValidElement } from "react";
 import { Protected } from "@core/guards/Protected";
 import { describe, expect, it, vi } from "vitest";
-import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
 import { PageError, RouteError } from "@components/pages/PageError/PageError";
 
 // router.tsx reads getConfig() at module scope (for `basename`), which
@@ -46,12 +45,12 @@ function collectPaths(items: RouteObject[]): string[] {
   ]);
 }
 
-describe("Fred UI parity during manager reconstruction", () => {
+describe("Fred product routes", () => {
   it("registers the error screen above all routes", () => {
     expect(router.routes).toHaveLength(1);
     expect(router.routes[0].errorElement).toEqual(<RouteError />);
   });
-  it("retains all product routes instead of removing features without Rust APIs", () => {
+  it("registers the supported product routes", () => {
     expect(collectPaths(routes)).toEqual([
       "/platform-access-denied",
       "/join/:token",
@@ -92,25 +91,20 @@ describe("Fred UI parity during manager reconstruction", () => {
       "admin/monitor",
       "admin/provisioning",
       "admin/platform-prompt",
-      "admin/teams",
-      "admin/platform-access",
       "admin/platform-roles",
-      "admin/tasks",
       "admin/conversation-traces/settings",
       "admin/observers",
       "admin/conversation-traces",
       "admin/conversation-traces/:sessionId",
-      "admin/analytics",
       "admin/features",
-      "admin/annonces",
       "admin/interface",
       "admin/home-settings",
       "admin/marketplaces",
       "admin/self-test",
-      "admin/corpus-audit",
-      "admin/migration",
       "dev/tasks",
       "dev/library",
+      "admin/announcements",
+      "admin/platform-announcements",
       "*",
       "/bootstrap",
       "/documents/:uid",
@@ -136,12 +130,12 @@ describe("Fred UI parity during manager reconstruction", () => {
   });
 });
 
-it("keeps invitation entry behind Weaver admission without legacy announcement or charter queries", () => {
-  expect(isWeaverContentRoute("/join/invitation-token")).toBe(true);
-});
-
-it("serves a team's projects page under Weaver admission only", () => {
-  expect(isWeaverContentRoute("/team/team-1/projects")).toBe(true);
+it("keeps retired administration URLs outside the supported route tree", () => {
+  const paths = collectPaths(routes);
+  for (const retired of ["admin/teams", "admin/analytics", "admin/annonces", "admin/platform-access"]) {
+    expect(paths).not.toContain(retired);
+  }
+  expect(mainPages()?.find((route) => route.path === "*")?.element).toEqual(<PageError />);
 });
 
 it("activates diagnostic routes under their distinct native organization guards", () => {

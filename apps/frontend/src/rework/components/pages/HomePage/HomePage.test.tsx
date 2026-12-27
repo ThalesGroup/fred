@@ -45,7 +45,6 @@ vi.mock("./RecentAgents/RecentAgents.tsx", () => ({
   default: ({ agents = [] }: { agents?: unknown[] }) => `recent-agents:${agents.length}`,
 }));
 vi.mock("./ProjectProgress/ProjectProgress.tsx", () => ({ default: () => "project-progress" }));
-vi.mock("./WhatsNewTile/WhatsNewTile.tsx", () => ({ default: () => "whats-new" }));
 vi.mock("./ActivityCard/ActivityCard.tsx", () => ({ default: () => "activity-card" }));
 vi.mock("./EcoCard/EcoCard.tsx", () => ({ default: () => "eco-card" }));
 vi.mock("./ActivityKpis/ActivityKpis.tsx", () => ({ default: () => null }));
@@ -152,10 +151,9 @@ describe("HomePage classic layout", () => {
     expect(html).toMatch(/<h1[^>]*>rework.home.title<\/h1>/);
     expect(html).not.toContain("rework.home.subtitle");
     expect(html).toContain("search-launcher");
-    // Main column: recent agents, then project progress; side column: news, activity, footprint.
+    // Main column: recent agents, then project progress; side column: activity and footprint.
     expect(html.indexOf("recent-agents:2")).toBeLessThan(html.indexOf("project-progress"));
-    expect(html.indexOf("project-progress")).toBeLessThan(html.indexOf("whats-new"));
-    expect(html.indexOf("whats-new")).toBeLessThan(html.indexOf("activity-card"));
+    expect(html.indexOf("project-progress")).toBeLessThan(html.indexOf("activity-card"));
     expect(html.indexOf("activity-card")).toBeLessThan(html.indexOf("eco-card"));
     // No tab bar any more: the activity and trends open from the page.
     expect(html).not.toContain("rework.home.tabs.activity");

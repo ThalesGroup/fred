@@ -5,7 +5,9 @@ import { expect, it, vi } from "vitest";
 import { knowledgeFlowApi } from "./knowledgeFlowApi";
 import "./knowledgeFlowOpenApi";
 
-it("refuses preserved Swift requests outside preview mode without using fetch", async () => {
+it.each(["test", "swift-preview"])("refuses legacy requests without fetch in %s mode", async (mode) => {
+  vi.stubEnv("MODE", mode);
+  vi.stubEnv("DEV", true);
   const fetch = vi.spyOn(globalThis, "fetch");
   const api = knowledgeFlowApi.injectEndpoints({
     endpoints: (build) => ({
@@ -13,16 +15,20 @@ it("refuses preserved Swift requests outside preview mode without using fetch", 
     }),
   });
   const store = configureStore({
-    reducer: { [api.reducerPath]: api.reducer },
+    reducer: { [api.reducerPath]: api.reducer, swiftPreview: () => true },
     middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(api.middleware),
   });
   const request = store.dispatch(api.endpoints.probe.initiate());
   try {
-    expect((await request).error).toMatchObject({ status: "CUSTOM_ERROR" });
+    expect((await request).error).toEqual({
+      status: "CUSTOM_ERROR",
+      error: "This Swift feature is not connected to Weaver.",
+    });
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     request.unsubscribe();
     store.dispatch(api.util.resetApiState());
     fetch.mockRestore();
+    vi.unstubAllEnvs();
   }
 });

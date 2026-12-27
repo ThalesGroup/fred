@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { createContext, useContext } from "react";
-import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
+import type { ChatMessage, DelegationSnapshot } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { DocumentReadTraceStep } from "../../../../utils/toolDetailProjection";
 import type { TraceEntry } from "../../../../utils/traceUtils";
 
@@ -26,6 +26,8 @@ import type { TraceEntry } from "../../../../utils/traceUtils";
  * The default `openTrace` is a no-op so rows render safely outside a provider.
  */
 export interface TraceDrawerApi {
+  /** Exact copied file destinations for the displayed archived turn only. */
+  linkAliases?: Readonly<Record<string, string | null>>;
   /** Absent where steps open nothing: the rows are then plain, not focusable. */
   openTrace?: (entry: TraceEntry) => void;
   /** The conversation's entries, so a row names what earlier steps found. */
@@ -43,6 +45,7 @@ export interface TraceDrawerApi {
 /** A `delegate` call opened in the side panel. */
 export interface OpenedDelegation {
   childSessionId: string;
+  snapshot?: DelegationSnapshot;
   agentName: string | null;
 }
 

@@ -535,7 +535,7 @@ function DocumentWorkspace({
     return docOutcomes.failed.has(doc.identity.document_uid) ? "failed" : status;
   };
   // A TEAMMATE's ingestion is invisible in `activeTasks`: the SSE store is
-  // user-scoped (useTaskRehydration fetches scope=user), so only one's own
+  // user-scoped, so only one's own
   // tasks land there. The team listing above carries everyone's, in-flight
   // ones included — `scope=team` does not exclude terminal states, so it is
   // the only place a colleague's running ingestion shows up.
@@ -1188,8 +1188,7 @@ function DocumentWorkspace({
   //    inside it visibly spins, the exact confusion this feature removes.
   //  - the SSE task feed, matched against the tag tree's `item_ids`. Reaches
   //    folders that were never opened, but carries only the current user's
-  //    tasks (`GET /tasks?scope=user`, useTaskRehydration) and — since that
-  //    route hides terminal tasks — only for this browser session.
+  //    tasks and only for this browser session.
   //
   // Hence the deliberate asymmetry between the two rolled-up terminal states:
   // "all done" is session-only (it is a transient "your upload landed", and

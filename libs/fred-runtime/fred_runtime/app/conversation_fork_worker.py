@@ -13,7 +13,7 @@ from uuid import UUID
 import httpx
 from fred_core.filesystem.structures import BaseFilesystem
 from fred_core.history.postgres_history_store import PostgresHistoryStore
-from fred_core.logs.context import operation_log_scope
+from fred_core.logs.context import bind_operation_context, operation_log_scope
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from temporalio import activity
@@ -57,6 +57,13 @@ class _ForkInputs(TypedDict):
     active_turn: ActiveTurn
 
 
+class ForkDelegation(BaseModel):
+    session_id: UUID
+    parent_exchange_id: str
+    agent_instance_id: UUID
+    template_id: UUID
+
+
 class ForkWork(BaseModel):
     session_id: UUID
     attempt_id: UUID
@@ -73,6 +80,7 @@ class ForkWork(BaseModel):
     files_ready: bool
     files_error: str | None
     file_warnings: list[str] = Field(max_length=20)
+    delegations: list[ForkDelegation] = Field(default_factory=list, max_length=1000)
 
     def association(self) -> dict[str, str]:
         return {
@@ -117,12 +125,17 @@ class ConversationForkWorker:
         self.checkpointer, self.history = checkpointer, history
         self.restore_writable = restore_writable
 
-    async def work(self, session_id: str, attempt_id: str) -> ForkWork | None:
+    async def work(
+        self, session_id: str, attempt_id: str, *, include_delegations: bool = False
+    ) -> ForkWork | None:
         try:
             reply = await self.request(
                 "GET",
                 f"/session-forks/{session_id}/work",
-                params={"attempt_id": attempt_id},
+                params={
+                    "attempt_id": attempt_id,
+                    **({"include_delegations": "true"} if include_delegations else {}),
+                },
             )
         except httpx.HTTPStatusError as error:
             if error.response.status_code in (403, 404, 409):
@@ -165,6 +178,7 @@ class ConversationForkWorker:
                         "attempt_id": str(work.attempt_id),
                         "source_document_id": key[0],
                         "source_content_id": key[1],
+                        "parent_exchange_id": ref.parent_exchange_id,
                     },
                 )
                 result = ForkFile.model_validate(response.json())
@@ -228,23 +242,28 @@ class ConversationForkWorker:
     async def prepare(self, submission: dict[str, str]) -> None:
         from fred_runtime.app.preparation_worker import with_heartbeat
 
-        try:
-            session_id = str(UUID(submission["session_id"]))
-            attempt_id = str(UUID(submission["attempt_id"]))
-            with operation_log_scope(operation_id=session_id):
+        with operation_log_scope():
+            try:
+                session_id = str(UUID(submission["session_id"]))
+                attempt_id = str(UUID(submission["attempt_id"]))
+                bind_operation_context(
+                    operation_id=session_id,
+                    session_id=session_id,
+                    attempt_id=attempt_id,
+                )
                 await with_heartbeat(self._prepare(session_id, attempt_id))
-        except ApplicationError:
-            raise
-        except Exception as error:
-            # Never serialize arbitrary exception messages into Temporal history.
-            logger.warning(
-                "Conversation preparation will retry",
-                extra={
-                    "error_code": "fork_interrupted",
-                    "reason": type(error).__name__,
-                },
-            )
-            raise ApplicationError("fork_interrupted") from None
+            except ApplicationError:
+                raise
+            except Exception as error:
+                # Never serialize arbitrary exception messages into Temporal history.
+                logger.warning(
+                    "Conversation preparation will retry",
+                    extra={
+                        "error_code": "fork_interrupted",
+                        "reason": type(error).__name__,
+                    },
+                )
+                raise ApplicationError("fork_interrupted") from None
 
     async def _prepare(self, session_id: str, attempt_id: str) -> None:
         work = await self.work(session_id, attempt_id)
@@ -271,7 +290,19 @@ class ConversationForkWorker:
             )
             receipt = await read_runtime_fork(self.checkpointer, self.history, **args)
             if receipt is None:
-                plan = await plan_runtime_fork(self.checkpointer, self.history, **args)
+                current = await self.work(
+                    session_id, attempt_id, include_delegations=True
+                )
+                if current is None or current.state != "pending":
+                    return
+                if current.association() != work.association():
+                    raise ValueError("fork_association_changed")
+                grants = tuple(
+                    item.model_dump(mode="json") for item in current.delegations
+                )
+                plan = await plan_runtime_fork(
+                    self.checkpointer, self.history, **args, delegation_grants=grants
+                )
                 mappings = await self.files(work, plan)
                 lease.check()
                 prepared = await prepare_capability_fork(
@@ -288,6 +319,13 @@ class ConversationForkWorker:
                         (
                             any(item.status == "unavailable" for item in mappings),
                             _UNAVAILABLE,
+                        ),
+                        (
+                            any(
+                                item["status"] != "copied"
+                                for item in plan.delegations.values()
+                            ),
+                            "Some delegated conversation details are unavailable or incomplete.",
                         ),
                         (
                             not plan.attachments_complete,

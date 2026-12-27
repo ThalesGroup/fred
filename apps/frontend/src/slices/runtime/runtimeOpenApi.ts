@@ -196,12 +196,6 @@ const injectedRtkApi = api.injectEndpoints({
     >({
       query: (queryArg) => ({ url: `/pod/v1/agents/sessions/${queryArg.sessionId}`, method: "DELETE" }),
     }),
-    deleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDelete: build.mutation<
-      DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiResponse,
-      DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiArg
-    >({
-      query: (queryArg) => ({ url: `/pod/v1/agents/sessions/${queryArg.sessionId}/filesystem`, method: "DELETE" }),
-    }),
     getSessionMessagesPodV1AgentsSessionsSessionIdMessagesGet: build.query<
       GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiResponse,
       GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiArg
@@ -541,11 +535,6 @@ export type ListSessionsPodV1AgentsSessionsGetApiArg = {
 export type PurgeSessionPodV1AgentsSessionsSessionIdDeleteApiResponse =
   /** status 200 Successful Response */ ConversationFilesystemPurgeResponse;
 export type PurgeSessionPodV1AgentsSessionsSessionIdDeleteApiArg = {
-  sessionId: string;
-};
-export type DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiResponse =
-  /** status 200 Successful Response */ ConversationFilesystemPurgeResponse;
-export type DeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteApiArg = {
   sessionId: string;
 };
 export type GetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetApiResponse =
@@ -1876,9 +1865,19 @@ export type ToolCallPart = {
   name: string;
   type?: "tool_call";
 };
+export type DelegationSnapshot = {
+  links?: {
+    [key: string]: {
+      [key: string]: string | null;
+    };
+  };
+  messages?: ChatMessage[];
+  status: "copied" | "partial" | "unavailable";
+};
 export type ToolResultPart = {
   call_id: string;
   content: string;
+  delegation_snapshot?: DelegationSnapshot | null;
   failure?: ToolFailure | null;
   latency_ms?: number | null;
   type?: "tool_result";
@@ -2254,7 +2253,6 @@ export const {
   useListSessionsPodV1AgentsSessionsGetQuery,
   useLazyListSessionsPodV1AgentsSessionsGetQuery,
   usePurgeSessionPodV1AgentsSessionsSessionIdDeleteMutation,
-  useDeleteSessionFilesystemPodV1AgentsSessionsSessionIdFilesystemDeleteMutation,
   useGetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetQuery,
   useLazyGetSessionMessagesPodV1AgentsSessionsSessionIdMessagesGetQuery,
   useSteerActiveTurnPodV1AgentsSessionsSessionIdSteerPostMutation,

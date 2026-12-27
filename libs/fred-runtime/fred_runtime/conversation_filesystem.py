@@ -31,6 +31,7 @@ from uuid import UUID
 from fred_core.filesystem.structures import (
     FilesystemResourceInfo,
     FilesystemResourceInfoResult,
+    FilesystemWriteSettledError,
 )
 from fred_core.kpi.kpi_writer_structures import KPIActor
 from fred_sdk.contracts.runtime import (
@@ -87,10 +88,15 @@ async def _record_filesystem_write[T](
     fence: SessionFence | None,
     operation: Callable[[], Awaitable[T]],
 ) -> T:
-    # Called inside a protected operation, after validation. A failure leaves
-    # the intent pending: an uncertain object write cannot be acknowledged.
+    # Only the owning adapter can attest a failed operation has settled. Keep
+    # its content manifest for purge; every other failure stays pending.
     token = await fence.begin_filesystem_write(session_id) if fence else None
-    result = await operation()
+    try:
+        result = await operation()
+    except FilesystemWriteSettledError:
+        if token is not None and fence is not None:
+            await fence.end_filesystem_write(token)
+        raise
     if token is not None and fence is not None:
         await fence.end_filesystem_write(token)
     return result

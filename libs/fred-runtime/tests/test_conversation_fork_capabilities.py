@@ -308,3 +308,100 @@ async def test_empty_selected_state_cannot_skip_retained_private_objects(
         await copy_runtime_fork(cp, history, **args(lease))
     assert await target_count(sqlite) == 0
     await lease.release()
+
+
+@pytest.mark.integration_postgres
+async def test_family_erasure_and_failed_copy_cleanup_are_target_owned(
+    database, tmp_path
+):
+    """Real runtime FK deletion plus local object erasure across a four-node family."""
+    from fred_runtime.runtime_support.session_fence import SessionFence
+    from sqlalchemy.exc import IntegrityError
+
+    control, engine = database
+    cp, history, first_lease, editor, registry, filesystem = await setup(
+        engine, tmp_path
+    )
+    await first_lease.release()
+    sibling, grandchild, failed = (str(uuid4()) for _ in range(3))
+    async with control.begin() as conn:
+        for target in (sibling, grandchild, failed):
+            await conn.execute(
+                text("INSERT INTO session_metadata VALUES (:id)"), {"id": target}
+            )
+    fence = SessionFence(engine)
+
+    async def copy(source, target, *, fail=False):
+        lease = await ActiveTurnStore(engine).take(target)
+        assert lease is not None
+        try:
+            inputs = args(lease, source, target)
+            plan = await plan_runtime_fork(cp, history, **inputs)
+            prepared = await prepare_capability_fork(
+                registry,
+                filesystem,
+                source=source,
+                target=target,
+                plan=plan,
+                fence=fence,
+            )
+            editor.fail = fail
+            await copy_runtime_fork(
+                cp,
+                history,
+                **inputs,
+                resource_plan=plan,
+                file_mappings=(),
+                capability_registry=registry,
+                prepared_capabilities=prepared,
+            )
+        finally:
+            editor.fail = False
+            await lease.release()
+
+    async def erase(target):
+        # Same order as the canonical HTTP contract and CP's final root removal.
+        await fence.close(target)
+        await ConversationFilesystemService(filesystem, target).purge()
+        await fence.acknowledge_purge(target)
+        async with control.begin() as conn:
+            await conn.execute(
+                text("DELETE FROM session_metadata WHERE session_id=:id"),
+                {"id": target},
+            )
+        assert await filesystem.list(f"conversations/{target}") == []
+        assert await history.get(target, "alice") == []
+        assert await cp.aget_tuple({"configurable": {"thread_id": target}}) is None
+
+    async def assert_live(target):
+        assert await history.get(target, "alice")
+        assert await filesystem.list(f"conversations/{target}")
+
+    await copy(SESSION, OTHER)
+    await copy(SESSION, sibling)
+    await copy(OTHER, grandchild)
+    with pytest.raises(ValueError, match="editor restore failed"):
+        await copy(SESSION, failed, fail=True)
+    assert await history.get(failed, "alice") == []
+    assert await filesystem.list(
+        f"conversations/{failed}"
+    )  # Retained, not silently deleted.
+    with pytest.raises(IntegrityError):
+        async with control.begin() as conn:
+            await conn.execute(
+                text("DELETE FROM session_metadata WHERE session_id=:id"),
+                {"id": failed},
+            )
+    await erase(failed)
+    for retained in (SESSION, OTHER, sibling, grandchild):
+        await assert_live(retained)
+    await erase(OTHER)
+    for retained in (SESSION, sibling, grandchild):
+        await assert_live(retained)
+    await erase(SESSION)
+    for retained in (sibling, grandchild):
+        await assert_live(retained)
+    await erase(grandchild)
+    await assert_live(sibling)
+    await erase(sibling)
+    await erase(OTHER)  # Repeated cleanup after the root disappeared remains safe.

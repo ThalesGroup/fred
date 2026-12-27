@@ -18,8 +18,6 @@ import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
 import { canReadSpaceUsage } from "@core/utils/spaceUsage";
 import { sessionQueryArgs } from "../../../../../../slices/controlPlane/controlPlaneApi";
 import { useSpaceAccess } from "@core/hooks/useSpaceAccess";
-import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
-import { isOrganizationRoute } from "@core/utils/organizationRoute";
 import { useEffect, useRef } from "react";
 import {
   useMySpacesQuery,
@@ -27,7 +25,7 @@ import {
 } from "../../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import styles from "./TeamContentNavbar.module.scss";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { recordTeamVisit } from "@shared/utils/teamRecency.ts";
 import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu.tsx";
 import ServiceNotice from "@shared/molecules/ServiceNotice/ServiceNotice.tsx";
@@ -38,7 +36,6 @@ import Button from "@shared/atoms/Button/Button.tsx";
 import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
 import Separator from "@shared/atoms/Separator/Separator.tsx";
 import ChatList from "@shared/organisms/ChatList/ChatList.tsx";
-import { useSelectedTeam } from "../../../../../../hooks/useSelectedTeam.ts";
 
 /** The space selector stays in place while resources and settings change below it. */
 export default function TeamContentNavbar() {
@@ -48,18 +45,13 @@ export default function TeamContentNavbar() {
   const workingOrganization = useWorkingOrganization();
   const organizationId =
     workingOrganization.loading || workingOrganization.error ? undefined : workingOrganization.organizationId;
-  const agentManagement = isWeaverContentRoute(pathname);
   const navigate = useNavigate();
 
-  const {
-    teamId,
-    isPersonalTeam: legacyPersonalTeam,
-    selectedTeam,
-  } = useSelectedTeam(agentManagement || isOrganizationRoute(pathname, organizationId));
+  const { teamId } = useParams<{ teamId: string }>();
   const memberships = useMySpacesQuery(undefined, { refetchOnMountOrArgChange: 60 });
   const space = !memberships.isError
     ? memberships.currentData?.find((item) =>
-        agentManagement && teamId === "personal"
+        teamId === "personal"
           ? item.kind === "personal" && item.organization_id === organizationId
           : item.id === teamId,
       )
@@ -71,7 +63,7 @@ export default function TeamContentNavbar() {
   const publicationTeam = !publicationTeams.isError
     ? publicationTeams.currentData?.items.find((team) => team.id === teamId)
     : undefined;
-  const isPersonalTeam = space ? space.kind === "personal" : legacyPersonalTeam;
+  const isPersonalTeam = space?.kind === "personal";
   const manage = useSpaceAccess(space?.id, "manage");
   const content = useSpaceAccess(space?.id, "read");
   // Who can give a project its process: its overview's and settings' own check.
@@ -109,7 +101,7 @@ export default function TeamContentNavbar() {
 
   const teamDisplayName = isPersonalTeam
     ? t("rework.sidebar.team.userTeam")
-    : (space?.name ?? publicationTeam?.name ?? selectedTeam?.name ?? "");
+    : (space?.name ?? publicationTeam?.name ?? "");
   const navigation = useSpaceContentItems({
     teamId,
     space,

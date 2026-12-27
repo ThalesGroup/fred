@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import NoticeHost from "../rework/features/notices/NoticeStack";
 import SpaceLanding from "@components/pages/HomePage/SpaceLanding";
 import MainLayout from "@shared/layouts/MainLayout/MainLayout.tsx";
 import React, { lazy, Suspense } from "react";
@@ -20,21 +21,17 @@ import { createBrowserRouter, Navigate, RouteObject, useParams, Outlet, useLocat
 import LoadingWithProgress from "../components/LoadingWithProgress";
 import { Protected } from "@core/guards/Protected";
 import { adminIndexPath } from "@core/guards/organizationOwnerPages";
-import { useUserCapabilities } from "@hooks/useUserCapabilities.ts";
 import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
 import { PageError, RouteError } from "@components/pages/PageError/PageError.tsx";
 import Unauthorized from "@components/pages/PageUnauthorized/PageUnauthorized.tsx";
 import { getConfig } from "./config";
 import { KeyCloakService } from "../security/KeycloakService";
 import { WorkingOrganizationProvider } from "@core/hooks/useWorkingOrganization";
-import { isWeaverContentRoute } from "@core/utils/weaverContentRoute";
 import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
 import { useOrganizationOwner } from "@core/hooks/useOrganizationOwner";
 import ManagerArea from "@core/guards/ManagerArea";
 import WorkspaceGuard from "@core/guards/WorkspaceGuard";
 import OnboardingGuard from "@core/guards/OnboardingGuard";
-import AnnouncementStack from "../rework/features/announcements/AnnouncementStack";
-import PatchNoteGate from "../rework/features/announcements/PatchNoteGate";
 import appStyles from "../app/App.module.css";
 import {
   OrganizationSupervisionAccessProvider,
@@ -44,15 +41,11 @@ import {
 // Pages load on demand: each route's code arrives with its first visit, so
 // startup carries only the shell (guards, layout, landing redirect). The
 // Suspense boundaries are SuspenseWrapper around the two outlets below.
-const AdminTeamsPage = lazy(() => import("@components/pages/admin/AdminTeamsPage/AdminTeamsPage.tsx"));
-const AnalyticsPage = lazy(() => import("@components/pages/admin/AnalyticsPage/AnalyticsPage.tsx"));
-const AnnouncementsPage = lazy(() => import("@components/pages/admin/AnnouncementsPage/AnnouncementsPage.tsx"));
 const FeaturesPage = lazy(() => import("@components/pages/admin/FeaturesPage/FeaturesPage.tsx"));
 const PlatformPromptPage = lazy(() => import("@components/pages/admin/PlatformPromptPage/PlatformPromptPage.tsx"));
 const HomeSettingsSection = lazy(() => import("@components/pages/admin/UiSettingsPage/HomeSettingsSection"));
 const UiSettingsPage = lazy(() => import("@components/pages/admin/UiSettingsPage/UiSettingsPage.tsx"));
 const PlatformRolesPage = lazy(() => import("@components/pages/admin/PlatformRolesPage/PlatformRolesPage.tsx"));
-const PlatformAccessPage = lazy(() => import("@components/pages/admin/PlatformAccessPage/PlatformAccessPage"));
 const MonitorPage = lazy(() => import("@components/pages/admin/MonitorPage/MonitorPage"));
 const OrganizationsPage = lazy(() => import("@components/pages/admin/OrganizationsPage/OrganizationsPage"));
 const ProvisioningPage = lazy(() => import("@components/pages/admin/ProvisioningPage/ProvisioningPage"));
@@ -107,11 +100,14 @@ const TeamKnowledgeBasesPage = lazy(
 const KnowledgeBaseDocumentsPage = lazy(
   () => import("../rework/components/pages/TeamKnowledgeBasesPage/KnowledgeBaseDocumentsPage"),
 );
-const WeaverFeaturePage = lazy(() => import("@rework/features/weaver/WeaverFeaturePage"));
 const PlatformAccessDeniedPage = lazy(() => import("@components/pages/PlatformAccessPage/PlatformAccessDeniedPage"));
 const FreeEnrollmentPage = lazy(() => import("@components/pages/PlatformAccessPage/FreeEnrollmentPage"));
 const TaskPlayground = lazy(() => import("../pages/TaskPlayground"));
 const LibraryTreePlayground = lazy(() => import("@components/pages/LibraryTreePlayground/LibraryTreePlayground.tsx"));
+const NoticesPage = lazy(() => import("../rework/features/notices/NoticesPage"));
+const OrganizationNoticesRoute = lazy(() =>
+  import("../rework/features/notices/NoticesPage").then((module) => ({ default: module.OrganizationNoticesRoute })),
+);
 // The Help Center chunk carries its whole markdown corpus (HELP-01).
 const HelpCenterPage = lazy(() => import("@components/pages/HelpCenterPage/HelpCenterPage.tsx"));
 
@@ -123,17 +119,15 @@ const basename = getConfig().frontend_basename;
 
 function AdmittedContent() {
   const { pathname, search } = useLocation();
-  const agentManagement = isWeaverContentRoute(pathname);
   return (
     <OnboardingGuard key={KeyCloakService.GetSessionIdentity()} route={pathname + search}>
       <WorkingOrganizationProvider>
         <OrganizationSupervisionAccessProvider>
           <ManagerArea>
-            {(business) => (
+            {() => (
               <div className={appStyles.appContent}>
-                {business && !agentManagement && <AnnouncementStack />}
+                <NoticeHost />
                 <div className={appStyles.routedContent}>
-                  {business && !agentManagement && <PatchNoteGate />}
                   <WorkspaceGuard>
                     <SuspenseWrapper>
                       <Outlet />
@@ -167,22 +161,19 @@ const OrganizationPromptRoute = () => {
 
 const AdminIndexRoute = () => {
   const supervision = useOrganizationSupervisionAccess();
-  const { isLoading, ...capabilities } = useUserCapabilities();
   const manager = useManagerPlatformAdmin();
   const organization = useOrganizationOwner();
   const trace = useConversationTraceAccess();
   if (trace.isLoading) return null;
   if (organization.isLoading || (organization.isFetching && !organization.currentData)) return null;
-  if (isLoading || manager.isLoading || supervision.loading) return null;
+  if (manager.isLoading || supervision.loading) return null;
   const target = adminIndexPath({
     capabilities: {
-      ...capabilities,
       canManageFeatures: organization.isOwner,
       canManageConversationTraces: trace.canRead,
       canConfigureConversationTraces: trace.canManage,
     },
     supervision: supervision.allowed,
-    platformAccessEnabled: !!getConfig()?.platform_access_enabled,
     platformOwner: manager.isAdmin,
   });
   return <Navigate to={target} replace />;
@@ -351,38 +342,10 @@ const applicationRoutes: RouteObject[] = [
             ),
           },
           {
-            path: "admin/teams",
-            element: (
-              <Protected requires="teamRoster">
-                <AdminTeamsPage />
-              </Protected>
-            ),
-          },
-          {
-            // Platform roles (PLATFORM-ADMIN-DELEGATION-RFC.md §3.7, #2405). Gated
-            // on the admin role like the backend's `can_administer_users`; the
-            // stricter bootstrap-root-only rules on the platform_admin relation
-            // are enforced server-side and only mirrored in the page's UI.
-            path: "admin/platform-access",
-            element: (
-              <Protected requires="platformAccess">
-                <PlatformAccessPage />
-              </Protected>
-            ),
-          },
-          {
             path: "admin/platform-roles",
             element: (
               <Protected requires="admin">
                 <PlatformRolesPage />
-              </Protected>
-            ),
-          },
-          {
-            path: "admin/tasks",
-            element: (
-              <Protected requires="admin">
-                <WeaverFeaturePage feature="tasks" />
               </Protected>
             ),
           },
@@ -419,31 +382,12 @@ const applicationRoutes: RouteObject[] = [
             ),
           },
           {
-            path: "admin/analytics",
-            element: (
-              <Protected requires="observer">
-                <AnalyticsPage />
-              </Protected>
-            ),
-          },
-          {
             // Existing Features surface, guarded by the user's organization admin role.
             // Agent discovery is read-only; the Rust API checks organization can_manage.
             path: "admin/features",
             element: (
               <Protected requires="features">
                 <OrganizationFeaturesRoute />
-              </Protected>
-            ),
-          },
-          {
-            // Platform announcements: the banners every authenticated user sees at
-            // the top of the app. Full platform-admin gate, matching the backend's
-            // `can_manage_platform` on the admin routes.
-            path: "admin/annonces",
-            element: (
-              <Protected requires="admin">
-                <AnnouncementsPage />
               </Protected>
             ),
           },
@@ -474,31 +418,21 @@ const applicationRoutes: RouteObject[] = [
             element: <WeaverSelfTests />,
           },
           {
-            // Corpus audit (#2112): platform-admin-only surface over the document
-            // store audit/fix endpoints (`CAN_MANAGE_PLATFORM`) — same gate as the
-            // other admin-only pages above.
-            path: "admin/corpus-audit",
-            element: (
-              <Protected requires="admin">
-                <WeaverFeaturePage feature="audit" />
-              </Protected>
-            ),
-          },
-          {
-            path: "admin/migration",
-            element: (
-              <Protected requires="admin">
-                <WeaverFeaturePage feature="migration" />
-              </Protected>
-            ),
-          },
-          {
             path: "dev/tasks",
             element: import.meta.env.DEV ? <TaskPlayground /> : <PageError />,
           },
           {
             path: "dev/library",
             element: import.meta.env.DEV ? <LibraryTreePlayground /> : <PageError />,
+          },
+          { path: "admin/announcements", element: <OrganizationNoticesRoute /> },
+          {
+            path: "admin/platform-announcements",
+            element: (
+              <Protected requires="admin">
+                <NoticesPage />
+              </Protected>
+            ),
           },
           {
             path: "*",

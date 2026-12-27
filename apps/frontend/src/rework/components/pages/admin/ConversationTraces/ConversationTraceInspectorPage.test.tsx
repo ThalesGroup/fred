@@ -490,8 +490,9 @@ it("keeps an open transcript mounted during focus refresh and hides it when cons
     const header = host.querySelector('article[aria-label="turnSummary"] > header');
     expect(header?.textContent).toContain("outcome.completed");
     expect(header?.querySelector("[data-tone]")).toBeNull();
-    // CodeBlock shows a plain fallback until the highlighter chunk arrives; capture the final block.
-    await vi.waitFor(() => expect(history?.querySelector("pre")?.className).not.toMatch(/plainSource/));
+    // Flush the lazy highlighter and React's Suspense update before capturing the stable block.
+    await act(async () => vi.dynamicImportSettled());
+    expect(history?.querySelector("pre")?.className).not.toMatch(/plainSource/);
     const code = history?.querySelector("pre");
     expect(code?.textContent).toBe(focusFixture.text);
     focusFixture.pending = new Promise<void>((resolve) => {

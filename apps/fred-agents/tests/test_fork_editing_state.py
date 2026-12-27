@@ -101,6 +101,9 @@ async def editor_database(tmp_path, monkeypatch, request):
         async with engine.begin() as conn:
             await conn.execute(text("CREATE SCHEMA control_plane"))
             await conn.execute(
+                text("CREATE TABLE control_plane.space(id uuid PRIMARY KEY)")
+            )
+            await conn.execute(
                 text(
                     "CREATE TABLE control_plane.session_metadata(session_id uuid PRIMARY KEY)"
                 )

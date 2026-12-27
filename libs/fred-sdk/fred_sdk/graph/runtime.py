@@ -244,7 +244,11 @@ class GraphNodeContext(Protocol):
         output_schema: type[BaseModel] | None = None,
         scope: InvocationScope | None = None,
     ) -> AgentInvocationResult:
-        """Invoke another registered agent for one turn (RFC AGENT-INVOKE).
+        """Compose a turn by code definition reference through the runtime invoker.
+
+        Weaver's local adapter allows only the already admitted definition and
+        instance. Use the managed delegation capability for another instance;
+        it accepts a brief rather than forwarding these prior turns.
 
         Optional typed/scoped invocation:
         - ``output_schema``: ask the callee for a JSON object of this shape; the
