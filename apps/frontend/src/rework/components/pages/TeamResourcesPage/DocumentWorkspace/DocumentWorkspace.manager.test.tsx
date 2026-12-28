@@ -24,6 +24,9 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const probe = vi.hoisted(() => ({
+  actor: "writer",
+  download: vi.fn().mockResolvedValue(undefined),
+  showInfo: vi.fn(),
   findEntries: vi.fn(),
   createConflict: false,
   refetch: vi.fn(),
@@ -120,8 +123,8 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
       unwrap: () => {
         probe.creates.push(args.createFolder);
         if (probe.createConflict) return Promise.reject({ status: 409 });
-        return new Promise<void>((resolve) => {
-          probe.createResolve = resolve;
+        return new Promise<{ id: string }>((resolve) => {
+          probe.createResolve = () => resolve({ id: "created" });
         });
       },
     }),
@@ -166,7 +169,7 @@ vi.mock("../DocumentVersionsDialog/DocumentVersionsDialog", () => ({
 }));
 vi.mock("../../../../features/imports/managerImportRun", () => ({
   startManagerProcessing: (...args: unknown[]) => probe.starts(...args),
-  managerActor: () => "writer",
+  managerActor: () => probe.actor,
 }));
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
@@ -219,7 +222,7 @@ vi.mock("@shared/molecules/ConfirmationDialog/ConfirmationDialogProvider", () =>
   }),
 }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({
-  useToast: () => ({ showSuccess: probe.showSuccess, showError: probe.showError }),
+  useToast: () => ({ showSuccess: probe.showSuccess, showError: probe.showError, showInfo: probe.showInfo }),
 }));
 vi.mock("../../../../../slices/legacyControlPlane/legacyControlPlaneApiEnhancements", () => ({
   useGetTeamQuery: () => ({ data: { id: "team-1" } }),
@@ -237,13 +240,15 @@ vi.mock("@shared/organisms/DocumentUploadDrawer/DocumentUploadDrawer.tsx", () =>
 vi.mock("@shared/organisms/DocumentViewer/DocumentViewer.tsx", () => ({ DocumentViewer: () => null }));
 vi.mock("@shared/molecules/InlineDrawer/InlineDrawer.tsx", () => ({ InlineDrawer: () => null }));
 
+vi.mock("../../../../features/imports/managerDocuments", async (original) => ({
+  ...(await original<typeof import("../../../../features/imports/managerDocuments")>()),
+  downloadManagerDocuments: (...args: unknown[]) => probe.download(...args),
+}));
 import DocumentWorkspace from "./DocumentWorkspace";
 
 let container: HTMLDivElement;
 let root: Root;
-const view = (space = "space-1") => (
-  <DocumentWorkspace key={space} teamId={space} managerSpaceId={space} isPersonalTeam={false} />
-);
+const view = (space = "space-1") => <DocumentWorkspace key={space} managerSpaceId={space} />;
 const render = async (space = "space-1") => {
   await act(async () => {
     root.render(view(space));
@@ -281,6 +286,9 @@ async function menuAction(name: string) {
   );
 }
 beforeEach(async () => {
+  probe.actor = "writer";
+  probe.download.mockReset().mockResolvedValue(undefined);
+  probe.inclusion.mockReset().mockResolvedValue({});
   probe.documents = [];
   probe.deleteDocument.mockReset().mockResolvedValue({});
   probe.renameDocument.mockReset().mockResolvedValue({});
@@ -352,9 +360,14 @@ it("restores both original controls from manager authority, navigates by id and 
   await click(action("action.addFile"));
   const drawer = probe.drawerProps[probe.drawerProps.length - 1]!;
   expect(drawer.isOpen).toBe(true);
-  expect(drawer.managerDestination).toEqual({ spaceId: "space-1", folderId: "root-id", processingEnabled: false });
+  expect(drawer.managerDestination).toEqual({
+    spaceId: "space-1",
+    folderId: "root-id",
+    folderDepth: 1,
+    processingEnabled: false,
+  });
   expect(drawer.unavailableReason).toBeUndefined();
-  expect(drawer.metadata).toEqual({ tags: [] });
+  expect(drawer.metadata).toBeUndefined();
   expect(drawer.ensureFolderPath).toBeTypeOf("function");
   expect(probe.legacyRequests).toEqual([]);
 });
@@ -495,7 +508,12 @@ it("keeps a root-row file drop targeted at that folder in the original upload pa
   expect(drawer.initialFiles).toEqual([file]);
   expect(drawer.requireFolderPerFile).toBe(false);
   expect(drawer.destinationPath).toBe("Library");
-  expect(drawer.managerDestination).toEqual({ spaceId: "space-1", folderId: "root-id", processingEnabled: false });
+  expect(drawer.managerDestination).toEqual({
+    spaceId: "space-1",
+    folderId: "root-id",
+    folderDepth: 1,
+    processingEnabled: false,
+  });
   expect(drawer.unavailableReason).toBeUndefined();
   expect(probe.legacyRequests).toEqual([]);
 });
@@ -525,7 +543,7 @@ it("shows the uploader name the manager listing resolved, and the subject otherw
   expect(probe.legacyRequests).toEqual([]);
 });
 
-it("keeps document bulk deletion available while ZIP and search remain unavailable", async () => {
+it("enables canonical bulk download, search and delete actions", async () => {
   probe.folders = probe.folders.filter((f) => !f.parent_id);
   probe.documents = [
     {
@@ -563,8 +581,7 @@ it("keeps document bulk deletion available while ZIP and search remain unavailab
   for (const name of ["download", "includeInSearch"]) {
     const button = action(`bulkActions.${name}`) as HTMLButtonElement;
     expect(button).not.toBeNull();
-    expect(button.disabled).toBe(true);
-    await act(async () => button.click());
+    expect(button.disabled).toBe(false);
   }
   expect(probe.deletes).toEqual([]);
   expect(probe.confirm).toBeUndefined();
@@ -653,8 +670,8 @@ it("finds an existing upload folder in mixed entry pages after a create conflict
   probe.findEntries
     .mockResolvedValueOnce({ items: [{ kind: "document", data: { id: "wrong", name: "Nested" } }], total: 2 })
     .mockResolvedValueOnce({ items: [{ kind: "folder", data: { id: "existing", name: "Nested" } }], total: 2 });
-  const ensure = drawer.ensureFolderPath as (segments: string[]) => Promise<string | null>;
-  expect(await ensure(["Nested"])).toBe("existing");
+  const ensure = drawer.ensureFolderPath as (segments: string[], check: () => void) => Promise<string | null>;
+  expect(await ensure(["Nested"], () => {})).toBe("existing");
   expect(probe.findEntries.mock.calls.map(([args]) => args.offset)).toEqual([0, 1]);
   expect(probe.findEntries.mock.calls[0][0]).toMatchObject({ id: "space-1", parentId: "root-id", search: "Nested" });
 });
@@ -668,8 +685,8 @@ it("recovers an upload folder by its canonical name after a create conflict", as
     items: [{ kind: "folder", data: { id: "existing", name: "\u00c9t\u00e9" } }],
     total: 1,
   });
-  const ensure = drawer.ensureFolderPath as (segments: string[]) => Promise<string | null>;
-  expect(await ensure([" E\u0301te\u0301 "])).toBe("existing");
+  const ensure = drawer.ensureFolderPath as (segments: string[], check: () => void) => Promise<string | null>;
+  expect(await ensure([" E\u0301te\u0301 "], () => {})).toBe("existing");
   expect(probe.creates[probe.creates.length - 1]).toMatchObject({ name: "\u00c9t\u00e9" });
   expect(probe.findEntries.mock.calls[0][0]).toMatchObject({ search: "\u00c9t\u00e9" });
 });
@@ -1027,16 +1044,7 @@ it("names the agent next to the person who added a document from a conversation"
 
 it("roots a KB explorer inside its managed folder and withholds writes", async () => {
   await act(async () =>
-    root.render(
-      <DocumentWorkspace
-        key="kb"
-        teamId="space-1"
-        managerSpaceId="space-1"
-        rootFolderId="child-id"
-        isPersonalTeam={false}
-        readOnly
-      />,
-    ),
+    root.render(<DocumentWorkspace key="kb" managerSpaceId="space-1" rootFolderId="child-id" readOnly />),
   );
   expect(probe.query.parentId).toBe("child-id");
   expect(action("menu.newFolder")).toBeNull();
@@ -1159,16 +1167,7 @@ it("opens an inherited search folder without write actions even for a source edi
   copyListings();
   await openDocuments();
   await act(async () =>
-    root.render(
-      <DocumentWorkspace
-        key="inherited"
-        teamId="space-1"
-        managerSpaceId="space-1"
-        isPersonalTeam={false}
-        initialFolderId="root-id"
-        readOnly
-      />,
-    ),
+    root.render(<DocumentWorkspace key="inherited" managerSpaceId="space-1" initialFolderId="root-id" readOnly />),
   );
   expect(probe.query.parentId).toBe("root-id");
   expect(action("menu.newFolder")).toBeNull();
@@ -1188,4 +1187,260 @@ it("opens an inherited search folder without write actions even for a source edi
   await click(dialogButton("rework.resources.copyDialog.confirm"));
   expect(probe.copyDocument).toHaveBeenCalledOnce();
   expect(probe.deleteDocument).not.toHaveBeenCalled();
+});
+
+async function selectAll() {
+  await act(async () => {
+    (container.querySelector('input[type="checkbox"]') as HTMLInputElement).click();
+  });
+}
+it("downloads selected CP originals and supports readers without exposing writes", async () => {
+  probe.canWrite = false;
+  await openDocuments(2);
+  await selectAll();
+  expect(action("bulkActions.includeInSearch")).toBeNull();
+  expect(action("bulkActions.delete")).toBeNull();
+  await click(action("bulkActions.download"));
+  expect(probe.download).toHaveBeenCalledOnce();
+  expect(
+    probe.download.mock.calls[0][0].map((e: { document: { id: string }; filename: string }) => [
+      e.document.id,
+      e.filename,
+    ]),
+  ).toEqual([
+    ["doc-0", "report-0.pdf"],
+    ["doc-1", "report-1.pdf"],
+  ]);
+});
+it("offers explicit include and exclude for a mixed selection and reports partial refusal", async () => {
+  await openDocuments(2);
+  probe.documents[1].retrievable = true;
+  await render();
+  await selectAll();
+  expect(action("bulkActions.includeInSearch")).not.toBeNull();
+  expect(action("bulkActions.excludeFromSearch")).not.toBeNull();
+  probe.inclusion.mockRejectedValueOnce({ status: 409, data: { code: "document_not_indexed" } });
+  await click(action("bulkActions.includeInSearch"));
+  expect(probe.inclusion).toHaveBeenCalledWith({ id: "doc-0", setRetrievable: { retrievable: true } });
+  expect(probe.showError).toHaveBeenCalledWith(
+    expect.objectContaining({ summary: "rework.resources.bulkActions.partialFailure" }),
+  );
+});
+it("offers both directions recursively for folders and preserves their names in downloads", async () => {
+  const document = {
+    id: "deep",
+    name: "report.txt",
+    size: 2,
+    retrievable: false,
+    retrievable_pending: false,
+    space_id: "space-1",
+    folder_id: "root-id",
+    mime: "text/plain",
+    sha256: "a",
+    created_by: "writer",
+    created_at: "today",
+  };
+  probe.findEntries.mockResolvedValue({ items: [{ kind: "document", data: document }], total: 1 });
+  await selectAll();
+  expect(action("bulkActions.includeInSearch")).not.toBeNull();
+  await click(action("bulkActions.includeInSearch"));
+  expect(probe.inclusion).toHaveBeenCalledWith({ id: "deep", setRetrievable: { retrievable: true } });
+  await click(action("bulkActions.download"));
+  expect(probe.download.mock.calls[0][0]).toEqual([{ document, filename: "Library/report.txt" }]);
+});
+it("prevents repeated commands and stops remaining writes after an account switch", async () => {
+  await openDocuments(2);
+  await selectAll();
+  let finish: (value: unknown) => void;
+  probe.inclusion.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await click(action("bulkActions.includeInSearch"));
+  await click(action("bulkActions.includeInSearch"));
+  expect(probe.inclusion).toHaveBeenCalledTimes(1);
+  probe.actor = "other";
+  await act(async () => finish!({ retrievable_pending: true }));
+  expect(probe.inclusion).toHaveBeenCalledTimes(1);
+  expect(probe.showSuccess).not.toHaveBeenCalled();
+});
+it("cancels a folder enumeration on navigation and never publishes its ZIP", async () => {
+  let finish: (value: unknown) => void;
+  probe.findEntries.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await selectAll();
+  await click(action("bulkActions.download"));
+  await click(namedFolder("Library"));
+  await act(async () => finish!({ items: [], total: 0 }));
+  expect(probe.download).not.toHaveBeenCalled();
+  expect(probe.showError).not.toHaveBeenCalled();
+});
+it("reports a failed ZIP without clearing the selection and allows retry", async () => {
+  await openDocuments(2);
+  await selectAll();
+  probe.download.mockRejectedValueOnce(new Error("incomplete"));
+  await click(action("bulkActions.download"));
+  expect(probe.showError).toHaveBeenCalled();
+  expect(action("bulkActions.download")).not.toBeNull();
+  await click(action("bulkActions.download"));
+  expect(probe.download).toHaveBeenCalledTimes(2);
+});
+it("navigates by keyboard and back through IDs, preserving the upload tour anchor", async () => {
+  const folder = namedFolder("Library")!;
+  await act(async () =>
+    folder.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })),
+  );
+  expect(probe.query.parentId).toBe("root-id");
+  expect(container.querySelector('[data-tour="resources-upload"]')).not.toBeNull();
+  await click(namedFolder("Child"));
+  expect(probe.query.parentId).toBe("child-id");
+  await click(action("action.back"));
+  expect(probe.query.parentId).toBe("root-id");
+});
+it("keeps a failed KB root scoped without exposing the space root", async () => {
+  probe.error = true;
+  await act(async () => root.render(<DocumentWorkspace managerSpaceId="space-1" rootFolderId="deleted" readOnly />));
+  expect(probe.query.parentId).toBe("deleted");
+  expect(container.textContent).not.toContain("Library");
+  expect(container.querySelector('[role="alert"]')).not.toBeNull();
+});
+it("keeps status and error detail from CP, independent of the local task feed", async () => {
+  await openDocuments();
+  probe.processing["doc-0"] = {
+    id: "run",
+    document_id: "doc-0",
+    status: "failed",
+    stage: "extraction",
+    profile: "fast",
+    error_code: "deadline_exceeded",
+    revision: 2,
+    created_at: "today",
+    completed_at: null,
+    retry_of: null,
+    chunks: 0,
+    vectors: 0,
+    rows: null,
+  };
+  await render();
+  await act(async () =>
+    container.querySelector('[data-variant="failed"]')!.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })),
+  );
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain(
+    "rework.documentStorage.processingErrors.deadline_exceeded",
+  );
+});
+it("releases selection busy state when write authority disappears during a command", async () => {
+  await openDocuments(2);
+  await selectAll();
+  let finish: (value: unknown) => void;
+  probe.inclusion.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  await click(action("bulkActions.includeInSearch"));
+  probe.canWrite = false;
+  await render();
+  await act(async () => finish!({ retrievable_pending: true }));
+  probe.canWrite = true;
+  await render();
+  expect((action("bulkActions.includeInSearch") as HTMLButtonElement).disabled).toBe(false);
+  await click(action("bulkActions.download"));
+  expect(probe.download).toHaveBeenCalledOnce();
+  expect(probe.inclusion).toHaveBeenCalledTimes(1);
+});
+it("applies server search and sorting with pagination and selection reset", async () => {
+  await openDocuments(51);
+  await click(container.querySelector('button[aria-label="dataTable.pagination.next"]'));
+  expect(probe.query.offset).toBe(50);
+  const sizeHeader = [...container.querySelectorAll('button, th, [role="columnheader"]')].find((e) =>
+    e.textContent?.includes("rework.resources.columns.size"),
+  )!;
+  await click(sizeHeader);
+  expect(probe.query).toMatchObject({ offset: 0, order: "size_asc" });
+  await click(sizeHeader);
+  expect(probe.query.order).toBe("size_desc");
+  await click(sizeHeader);
+  expect(probe.query.order).toBe("size_asc");
+  await selectAll();
+  const input = container.querySelector('input[aria-label="rework.resources.search.ariaLabel"]') as HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "report");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(probe.query).toMatchObject({ search: "report", offset: 0 });
+  expect(action("bulkActions.delete")).toBeNull();
+  await click(container.querySelector('button[aria-label="rework.resources.search.clearAriaLabel"]'));
+  expect(probe.query.search).toBe("");
+});
+it("supports range selection and keeps portal menu clicks from changing selected rows", async () => {
+  await openDocuments(3);
+  const rows = [...container.querySelectorAll('[class*="datatable-row"]')].filter((e) =>
+    e.querySelector('input[type="checkbox"]'),
+  );
+  await act(async () => rows[0].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 })));
+  await act(async () => rows[2].dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1, shiftKey: true })));
+  expect(container.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(4);
+  const more = rows[1].querySelector('button[aria-label="rework.resources.action.more"]')!;
+  await click(more);
+  const labels = [...document.querySelectorAll('[role="option"]')].map((e) => e.textContent);
+  await click(
+    [...document.querySelectorAll('[role="option"]')].find((e) =>
+      e.textContent?.includes("rework.resources.action.versions"),
+    )!,
+  );
+  expect(container.querySelectorAll('input[type="checkbox"]:checked')).toHaveLength(4);
+  await act(async () => rows[1].dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })));
+  expect([...document.querySelectorAll('[role="option"]')].map((e) => e.textContent)).toEqual(labels);
+});
+it("stops resolving an upload folder chain when its caller cancels during creation", async () => {
+  await click(namedFolder("Library"));
+  await click(action("action.addFile"));
+  const ensure = probe.drawerProps[probe.drawerProps.length - 1].ensureFolderPath as (
+    segments: string[],
+    guard: () => void,
+  ) => Promise<string | null>;
+  let stopped = false;
+  const pending = ensure(["one", "two"], () => {
+    if (stopped) throw new Error("stopped");
+  });
+  const failed = expect(pending).rejects.toThrow("stopped");
+  stopped = true;
+  await act(async () => probe.createResolve!());
+  await failed;
+  expect(probe.creates).toHaveLength(1);
+});
+
+it("allows new selection commands after navigating away from a pending mutation", async () => {
+  await openDocuments(2);
+  await selectAll();
+  let finishOld: (value: unknown) => void;
+  let finishNew: (value: unknown) => void;
+  probe.inclusion.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishOld = resolve;
+    }),
+  );
+  await click(action("bulkActions.includeInSearch"));
+  await click(container.querySelector('button[aria-label="rework.resources.action.back"]'));
+  await click(namedFolder("Library"));
+  await selectAll();
+  probe.inclusion.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishNew = resolve;
+    }),
+  );
+  await click(action("bulkActions.includeInSearch"));
+  expect(probe.inclusion).toHaveBeenCalledTimes(2);
+  await act(async () => finishOld!({ retrievable_pending: true }));
+  expect((action("bulkActions.includeInSearch") as HTMLButtonElement).disabled).toBe(true);
+  expect(probe.showSuccess).not.toHaveBeenCalled();
+  await act(async () => finishNew!({ retrievable_pending: true }));
+  expect(probe.inclusion).toHaveBeenCalledTimes(3);
+  expect((action("bulkActions.includeInSearch") as HTMLButtonElement).disabled).toBe(false);
+  expect(probe.showSuccess).toHaveBeenCalledOnce();
 });

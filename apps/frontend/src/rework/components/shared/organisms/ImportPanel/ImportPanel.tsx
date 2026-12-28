@@ -24,103 +24,64 @@
 // permanent home of its document's status; this is the same state gathered in
 // one place, and later where actions on it are offered.
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useDispatch, useSelector } from "react-redux";
-import { useTranslation } from "react-i18next";
 import { usePaneResize } from "@rework/core/hooks/usePaneResize";
-import Button from "@shared/atoms/Button/Button";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import { TaskCard } from "@shared/molecules/TaskCard/TaskCard";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
-import { makeSelectImportTasks, selectImportPanelOpenRequest, taskEvicted } from "../../../../features/tasks/taskSlice";
-import { useTaskAcknowledgement } from "../../../../features/tasks/useTaskAcknowledgement";
-import { managerProcessingFailure } from "../../../../features/imports/managerDocuments";
-import { writeFailure } from "../../../../features/writeFailure";
-import { importFailure, INTERRUPTED_BEFORE_SEND } from "../../../../features/imports/importFailure";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useDispatch, useSelector } from "react-redux";
 import { importPhaseHintFor, importPhaseLabel } from "../../../../features/imports/importPhases";
+import { managerProcessingFailure } from "../../../../features/imports/managerDocuments";
 import {
-  cancelImport,
-  canCancelImport,
-  heldImport,
-  releaseHeldImport,
-  resolveConflict,
-  resumeUnfinishedImports,
-  retryImport,
-} from "../../../../features/imports/importRun";
-import {
-  forgetUnfinishedImports,
-  noteImportSettled,
-  unfinishedImports,
-  type UnfinishedFile,
-} from "../../../../features/imports/unfinishedImports";
-import { TERMINAL_STATES, type TaskViewModel } from "../../../../features/tasks/taskTypes";
-import type { ConflictDecision } from "../DocumentUploadDrawer/importConflicts";
-import { ImportStepper } from "./ImportStepper";
-import { useManagerImports } from "../../../../features/imports/useManagerImports";
-import {
-  managerAwaitsFile,
-  managerVersionFailed,
-  managerCanRetryWithoutFile,
   canCancelManagerImport,
   cancelManagerImport,
-  retryManagerImport,
   dismissManagerImport,
+  managerAwaitsFile,
+  managerCanRetryWithoutFile,
+  managerVersionFailed,
+  retryManagerImport,
   type ManagerDispatch,
 } from "../../../../features/imports/managerImportRun";
+import { useManagerImports } from "../../../../features/imports/useManagerImports";
+import { selectImportPanelOpenRequest } from "../../../../features/tasks/taskSlice";
+import { TERMINAL_STATES, type TaskViewModel } from "../../../../features/tasks/taskTypes";
+import { writeFailure } from "../../../../features/writeFailure";
 import styles from "./ImportPanel.module.css";
-
-/** A file the record still lists, drawn as what it is: an import that failed.
- *  Its cause is whatever we were told, or the interruption itself. Local-only
- *  and keyed on the entry, so nothing here can collide with a real task. */
-function cardForMissingFile(entry: UnfinishedFile): TaskViewModel {
-  return {
-    taskId: entry.entryId,
-    kind: "ingestion",
-    target: { type: "document", id: entry.entryId, label: entry.filename },
-    owner: null,
-    localOnly: true,
-    state: "failed",
-    progress: null,
-    step: null,
-    error: entry.cause ?? INTERRUPTED_BEFORE_SEND,
-    lastSeq: -1,
-    stage: "upload",
-    conflict: null,
-    teamId: entry.teamId,
-    // Null, never a stand-in: a record written before this field existed has no
-    // time, and 0 would date the card to 1970. The card is told to show none.
-    registeredAt: entry.notedAt ?? 0,
-    terminalAt: entry.notedAt ?? null,
-    acknowledgedAt: null,
-    warnings: null,
-    untracked: false,
-  };
-}
+import { ImportStepper } from "./ImportStepper";
 
 /** Long enough to read that a file made it, short enough that the panel empties
  *  itself instead of becoming a list of things already done. */
 const SETTLED_CARD_LINGER_MS = 3000;
 
-/** @param teamId whose resources the page beside this panel shows. */
-export function ImportPanel({
-  teamId,
-  unavailableReason,
-  managerSpaceId,
-}: {
-  teamId: string | null;
-  unavailableReason?: string;
-  managerSpaceId?: string;
-}) {
+/** Follow durable Control Plane receipts for this space, including locally queued files. */
+export function ImportPanel({ managerSpaceId }: { managerSpaceId: string }) {
   const { t } = useTranslation();
   const dispatch = useDispatch<ManagerDispatch>();
   const { showError } = useToast();
-  const selectImports = useMemo(() => makeSelectImportTasks(teamId), [teamId]);
-  const legacyImports = useSelector(selectImports);
   const manager = useManagerImports(managerSpaceId);
-  const allImports = managerSpaceId ? manager.tasks : legacyImports;
+  const allImports = manager.tasks;
   const runningCount = allImports.filter((vm) => !TERMINAL_STATES.has(vm.state) && !vm.untracked).length;
-  const { acknowledge, isAcknowledging } = useTaskAcknowledgement();
+  const [dismissing, setDismissing] = useState<ReadonlySet<string>>(new Set());
+  const pendingDismissals = useRef(new Set<string>());
+  const dismiss = useCallback(
+    async (taskId: string) => {
+      if (pendingDismissals.current.has(taskId)) return;
+      pendingDismissals.current.add(taskId);
+      setDismissing(new Set(pendingDismissals.current));
+      try {
+        await dismissManagerImport(dispatch, taskId);
+        setSettled((ids) => new Set(ids).add(taskId));
+      } catch {
+        showError({ summary: t("rework.documentStorage.retryFailed") });
+      } finally {
+        pendingDismissals.current.delete(taskId);
+        setDismissing(new Set(pendingDismissals.current));
+      }
+    },
+    [dispatch, showError, t],
+  );
   const [expanded, setExpanded] = useState(false);
 
   // An import that has just handed off opens the panel itself. Otherwise the
@@ -130,9 +91,8 @@ export function ImportPanel({
   // way.
   // A file that arrived has nothing left to say, and a panel that keeps every
   // success is a panel nobody reads. It stays long enough to be seen finishing,
-  // then leaves — this list only. The task itself stays in the store for its
-  // own five-minute window, which the documents table reads to mark a row as
-  // just completed.
+  // then is acknowledged through its durable receipt. Document rows keep
+  // following the directory, independently of this panel.
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   // What the panel still has to show: everything it follows, minus the
   // successes it has already let go of.
@@ -149,15 +109,11 @@ export function ImportPanel({
         task.taskId,
         window.setTimeout(() => {
           timers.delete(task.taskId);
-          if (managerSpaceId)
-            void dismissManagerImport(dispatch, task.taskId)
-              .then(() => setSettled((ids) => new Set(ids).add(task.taskId)))
-              .catch(() => {});
-          else setSettled((ids) => new Set(ids).add(task.taskId));
+          void dismiss(task.taskId);
         }, SETTLED_CARD_LINGER_MS),
       );
     }
-  }, [allImports, settled, managerSpaceId, dispatch]);
+  }, [allImports, settled, dismiss]);
 
   // Ids of tasks the store has since dropped: keeping them would grow for the
   // life of the tab. Only rebuilt when it has actually drifted.
@@ -184,141 +140,40 @@ export function ImportPanel({
     setExpanded(true);
   }, [openRequest]);
 
-  // What a previous visit left in the air. Read once: anything that happens
-  // from here on is in the store, where the panel can follow it properly.
-  const [interrupted, setInterrupted] = useState<UnfinishedFile[]>(() => (managerSpaceId ? [] : unfinishedImports()));
-  // Except for whatever is already listed below — coming back to this page
-  // re-reads the record, and a file the panel is still following is not a file
-  // that failed to arrive.
-  // From everything the panel follows, not from what it is still showing: a
-  // file whose card left after succeeding did arrive, and must not come back
-  // three seconds later as one that never did.
-  const listed = new Set(allImports.map((task) => task.target?.label));
-  const missing = (managerSpaceId ? [] : interrupted).filter(
-    (entry) => entry.teamId === teamId && !listed.has(entry.filename),
-  );
-
   const resumeInput = useRef<HTMLInputElement>(null);
-  // Which entry the open picker is for. One card asks at a time, so what comes
-  // back is offered to that entry alone — a name that matches another missing
-  // file is not an answer for it.
-  const resending = useRef<UnfinishedFile[]>([]);
-  const managerResending = useRef<string | null>(null);
+  const resending = useRef<string | null>(null);
   const onFilesPicked = (picked: File[]) => {
-    if (managerSpaceId && managerResending.current) {
-      if (picked[0])
-        void retryManagerImport(dispatch, managerResending.current, picked[0]).catch(() =>
-          showError({ summary: t("rework.documentStorage.wrongFile") }),
-        );
-      return;
-    }
-    if (unavailableReason) {
-      showError({ summary: unavailableReason });
-      return;
-    }
-    void resumeUnfinishedImports(picked, resending.current, {
-      dispatch,
-      onError: (detail) => showError({ summary: t("rework.imports.panel.title"), detail }),
-    }).then(({ resumed }) => {
-      // Nothing matched. Returning quietly left the user believing they had
-      // just relaunched the import: the card stays, nothing is sent, and the
-      // only clue is that nothing happened.
-      if (resumed.length === 0) {
-        const expected = resending.current.map((entry) => entry.filename).join(", ");
-        showError({
-          summary: t("rework.imports.panel.title"),
-          detail: t("rework.imports.resend.wrongFile", { name: expected }),
-        });
-        return;
-      }
-      // Only what was actually picked leaves the block. Clearing it outright
-      // would drop the rest of the prompt after a partial selection — the
-      // remaining files would never be offered again.
-      const done = new Set(resumed);
-      setInterrupted((entries) => entries.filter((entry) => !done.has(entry.entryId)));
-    });
+    const taskId = resending.current;
+    resending.current = null;
+    if (taskId && picked[0])
+      void retryManagerImport(dispatch, taskId, picked[0]).catch(() =>
+        showError({ summary: t("rework.documentStorage.wrongFile") }),
+      );
   };
-
-  // The card's own dismiss. Forgetting one entry, never the whole record: the
-  // rest may be carrying an import that is running right now.
-  const forgetMissing = useCallback((entryId: string) => {
-    forgetUnfinishedImports([entryId]);
-    setInterrupted((entries) => entries.filter((entry) => entry.entryId !== entryId));
+  const onResend = useCallback((taskId: string) => {
+    resending.current = taskId;
+    resumeInput.current?.click();
   }, []);
-
-  const onForgetMissing = useCallback((task: TaskViewModel) => forgetMissing(task.taskId), [forgetMissing]);
-
-  const onResend = useCallback(
-    (entryId: string) => {
-      if (managerSpaceId) {
-        managerResending.current = entryId;
-        resumeInput.current?.click();
-        return;
-      }
-      if (unavailableReason) {
-        showError({ summary: unavailableReason });
-        return;
-      }
-      const entry = interrupted.find((candidate) => candidate.entryId === entryId);
-      if (!entry) return;
-      resending.current = [entry];
-      resumeInput.current?.click();
-    },
-    [interrupted, unavailableReason, showError, managerSpaceId],
-  );
-
-  // Hoisted out of the list and keyed by task id: an arrow function built per
-  // card per render is what kept every card re-rendering on every task event,
-  // and an import dispatches a great many of those.
-  const failFast = (detail: string) => showError({ summary: t("rework.imports.panel.title"), detail });
   const onRetry = useCallback(
     (taskId: string) => {
-      if (managerSpaceId) {
-        void retryManagerImport(dispatch, taskId).catch(() => failFast(t("rework.documentStorage.retryFailed")));
-      } else if (unavailableReason) failFast(unavailableReason);
-      else void retryImport(taskId, { dispatch, onError: failFast });
+      void retryManagerImport(dispatch, taskId).catch(() =>
+        showError({ summary: t("rework.documentStorage.retryFailed") }),
+      );
     },
-    [dispatch, managerSpaceId, unavailableReason, t, showError],
-  );
-  const onDecide = useCallback(
-    (taskId: string, decision: ConflictDecision) =>
-      unavailableReason
-        ? failFast(unavailableReason)
-        : void resolveConflict(taskId, decision, { dispatch, onError: failFast }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above.
-    [dispatch, unavailableReason],
+    [dispatch, t, showError],
   );
   const onCancel = useCallback(
     (taskId: string) => {
-      if (unavailableReason) {
-        failFast(unavailableReason);
-        return;
-      }
-      if (!(managerSpaceId ? cancelManagerImport(taskId) : cancelImport(taskId, dispatch))) {
+      if (!cancelManagerImport(taskId))
         showError({ summary: t("rework.imports.panel.title"), detail: t("rework.imports.cancel.tooLate") });
-      }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above.
-    [dispatch, unavailableReason, managerSpaceId],
+    [t, showError],
   );
   const onDismiss = useCallback(
     (task: TaskViewModel) => {
-      if (managerSpaceId) {
-        void dismissManagerImport(dispatch, task.taskId).catch(() => failFast(t("rework.documentStorage.retryFailed")));
-        return;
-      }
-      // Dismissed for good: stop holding the file open for a retry that is no
-      // longer on offer, and stop expecting it — or it would be offered again
-      // as "did not arrive" on every visit.
-      releaseHeldImport(task.taskId);
-      noteImportSettled(task.taskId);
-      // The server still gets its acknowledgement, but the entry goes now
-      // rather than waiting for the visible-task cutoff: dismissing it
-      // here means being done with it.
-      void acknowledge(task.taskId, task.kind, task.localOnly);
-      dispatch(taskEvicted(task.taskId));
+      void dismiss(task.taskId);
     },
-    [dispatch, acknowledge, managerSpaceId, t, showError],
+    [dismiss],
   );
 
   const toggleLabel = expanded ? t("rework.imports.panel.collapse") : t("rework.imports.panel.expand");
@@ -338,7 +193,7 @@ export function ImportPanel({
   // The last card leaving means there is nothing left to follow: fold back into
   // the rail rather than leave an empty panel open. Only on that transition, so
   // a panel opened by hand with nothing in it stays open.
-  const cardCount = imports.length + missing.length;
+  const cardCount = imports.length;
   const previousCardCount = useRef(cardCount);
   useEffect(() => {
     const hadCards = previousCardCount.current > 0;
@@ -403,50 +258,30 @@ export function ImportPanel({
           <input
             ref={resumeInput}
             type="file"
-            multiple
             hidden
             onChange={(event) => {
               onFilesPicked([...(event.target.files ?? [])]);
               event.target.value = "";
             }}
           />
-          {managerSpaceId && manager.error && (
+          {manager.error && (
             <p role="alert" className={styles.empty}>
               {t("rework.documentStorage.unavailable")}
             </p>
           )}
-          {imports.length === 0 && missing.length === 0 ? (
+          {imports.length === 0 ? (
             <p className={styles.empty}>{t("rework.imports.panel.empty")}</p>
           ) : (
             <>
-              {/* What a previous visit left behind, above what is happening
-                  now: it is the older news and the only part asking for
-                  anything. */}
-              {missing.map((entry) => (
-                <ImportItem
-                  key={entry.entryId}
-                  task={cardForMissingFile(entry)}
-                  onRetry={onRetry}
-                  onDecide={onDecide}
-                  onCancel={onCancel}
-                  onDismiss={onForgetMissing}
-                  dismissing={false}
-                  onResend={onResend}
-                  timeUnknown={entry.notedAt === undefined}
-                />
-              ))}
               {imports.map((task) => (
                 <ImportItem
                   key={task.taskId}
                   task={task}
                   onRetry={onRetry}
-                  onDecide={onDecide}
                   onCancel={onCancel}
                   onDismiss={onDismiss}
-                  dismissing={isAcknowledging(task.taskId)}
-                  onResend={
-                    managerSpaceId && task.state === "failed" && managerAwaitsFile(task.taskId) ? onResend : undefined
-                  }
+                  dismissing={dismissing.has(task.taskId)}
+                  onResend={task.state === "failed" && managerAwaitsFile(task.taskId) ? onResend : undefined}
                 />
               ))}
             </>
@@ -465,41 +300,25 @@ export function ImportPanel({
 const ImportItem = memo(function ImportItem({
   task,
   onRetry,
-  onDecide,
   onCancel,
   onDismiss,
   dismissing,
   onResend,
-  timeUnknown,
 }: {
   task: TaskViewModel;
   onRetry: (taskId: string) => void;
-  onDecide: (taskId: string, decision: ConflictDecision) => void;
   onCancel: (taskId: string) => void;
   onDismiss: (task: TaskViewModel) => void;
   dismissing: boolean;
   /** Set only for a file the record still lists. The browser no longer holds
    *  it, so the offer is to send it again from disk, not to retry. */
   onResend?: (entryId: string) => void;
-  /** The record predates our writing down when an import started. Saying
-   *  nothing beats dating the card to the epoch. */
-  timeUnknown?: boolean;
 }) {
   const { t } = useTranslation();
   const failed = task.state === "failed";
-  const isManager = task.kind === "document_upload";
-  const storageOnly = isManager && task.stage === "upload";
-  const failure =
-    failed && !storageOnly
-      ? isManager
-        ? { summary: managerProcessingFailure(task.error, t), detail: null, hopeless: false }
-        : importFailure(task, t)
-      : null;
-  const awaitingDecision = task.stage === "decision";
-  // Sending the file again is the only way to replace or retry, and only the
-  // browser has the file. After a reload it does not, and offering an action
-  // that cannot work would be worse than saying so.
-  const stillHeld = isManager ? managerCanRetryWithoutFile(task.taskId) : heldImport(task.taskId) !== undefined;
+  const storageOnly = task.stage === "upload";
+  const failure = failed && !storageOnly ? managerProcessingFailure(task.error, t) : null;
+  const stillHeld = managerCanRetryWithoutFile(task.taskId);
 
   // The single line the markers opposite are about: the phase in flight, or —
   // when something interrupted it — why it stopped, or the question holding it.
@@ -507,24 +326,23 @@ const ImportItem = memo(function ImportItem({
     ? t(`rework.documentStorage.${task.step}`)
     : task.untracked
       ? t("rework.imports.untracked.summary")
-      : (failure?.summary ?? (awaitingDecision ? t("rework.imports.conflict.question") : importPhaseLabel(task, t)));
+      : (failure ?? importPhaseLabel(task, t));
   // What that line means, for a reader who has not imported before. The same
   // sentence the stepper's markers carry, on whichever phase the line names.
-  const statusDetail =
-    isManager && managerVersionFailed(task.taskId)
-      ? t("rework.resources.versions.failed")
-      : storageOnly
-        ? task.step === "uncertain"
-          ? t("rework.documentStorage.retryFailed")
-          : task.state === "failed"
-            ? writeFailure(task.error, t)
-            : t("rework.documentStorage.storedHint")
-        : task.untracked
-          ? t("rework.imports.untracked.detail")
-          : (failure?.detail ?? (awaitingDecision ? null : importPhaseHintFor(task, t)));
+  const statusDetail = managerVersionFailed(task.taskId)
+    ? t("rework.resources.versions.failed")
+    : storageOnly
+      ? task.step === "uncertain"
+        ? t("rework.documentStorage.retryFailed")
+        : task.state === "failed"
+          ? writeFailure(task.error, t)
+          : t("rework.documentStorage.storedHint")
+      : task.untracked
+        ? t("rework.imports.untracked.detail")
+        : importPhaseHintFor(task, t);
   // Sending it again cannot change what the folder holds, and the transfer is
   // not what went wrong — only clearing the duplicate name will do.
-  const retryable = failed && stillHeld && !failure?.hopeless;
+  const retryable = failed && stillHeld;
 
   return (
     <div className={styles.item}>
@@ -539,19 +357,11 @@ const ImportItem = memo(function ImportItem({
         progressSlot={null}
         // Only while something is moving — once the file is settled the footer
         // goes back to saying when.
-        trailingSlot={
-          TERMINAL_STATES.has(task.state) || task.untracked ? (
-            timeUnknown ? (
-              <span />
-            ) : undefined
-          ) : (
-            <ImportStepper task={task} />
-          )
-        }
+        trailingSlot={TERMINAL_STATES.has(task.state) || task.untracked ? undefined : <ImportStepper task={task} />}
         actions={
           // Sending it again from disk: the only offer left once the browser no
           // longer holds the file. Not for a cause re-sending cannot change.
-          onResend && !failure?.hopeless ? (
+          onResend ? (
             <Tooltip text={t("rework.imports.resend.action")}>
               <IconButton
                 variant="icon"
@@ -571,7 +381,7 @@ const ImportItem = memo(function ImportItem({
                 onClick={() => onRetry(task.taskId)}
               />
             </Tooltip>
-          ) : (isManager ? canCancelManagerImport(task.taskId) : canCancelImport(task.taskId)) ? (
+          ) : canCancelManagerImport(task.taskId) ? (
             // Only while its request has not left. A file already on the wire
             // is the server's, and offering to call it back would leave a
             // document behind that the panel said was cancelled.
@@ -590,26 +400,13 @@ const ImportItem = memo(function ImportItem({
         acknowledging={dismissing}
       />
 
-      {/* Replace or skip, as a file explorer asks it — never in the document
-          table, which is no place to be answering a question. */}
-      {awaitingDecision && stillHeld && (
-        <div className={styles.decision}>
-          <Button variant="text" size="small" color="primary" onClick={() => onDecide(task.taskId, "overwrite")}>
-            {t("rework.imports.conflict.replace")}
-          </Button>
-          <Button variant="text" size="small" color="on-surface-retreat" onClick={() => onDecide(task.taskId, "skip")}>
-            {t("rework.imports.conflict.skip")}
-          </Button>
-        </div>
-      )}
-
       {/* Only for a file the browser was still carrying: once the server has
           it, re-selecting it would import a second copy. A failure after the
           hand-off is relaunched from the document's own row. */}
-      {(failed || awaitingDecision) && !stillHeld && task.localOnly && !onResend && (
+      {failed && !stillHeld && task.localOnly && !onResend && (
         <p className={styles.reselect}>{t("rework.imports.retry.unavailable")}</p>
       )}
-      {failed && !stillHeld && !task.localOnly && !failure?.hopeless && (
+      {failed && !stillHeld && !task.localOnly && (
         <p className={styles.reselect}>{t("rework.imports.retry.relaunchFromRow")}</p>
       )}
     </div>

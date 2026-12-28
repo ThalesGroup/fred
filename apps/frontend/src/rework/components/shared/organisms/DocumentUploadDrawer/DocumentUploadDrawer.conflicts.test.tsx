@@ -13,15 +13,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The name question at Save: the drawer asks the destination folder what it
-// already holds, before a single byte leaves. Nothing is sent until every
-// conflict has an answer; a file the user chooses to skip is never uploaded at
-// all; and a conflict the server finds anyway, after the drawer asked, is
-// reported as a question rather than as a failure.
+// Preflight separates clean files from conflicts: clean files can be handed off
+// immediately; conflicting names require an explicit skip or new-version decision.
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 declare global {
   // eslint-disable-next-line no-var
@@ -30,6 +27,7 @@ declare global {
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const probe = vi.hoisted(() => ({
+  actor: "one",
   /** Files actually handed to the upload stream, with the metadata they carry. */
   sent: [] as { names: string[]; metadata: Record<string, unknown> }[],
   nameCheck: vi.fn(),
@@ -101,6 +99,7 @@ vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => 
   },
 }));
 vi.mock("../../../../features/imports/managerImportRun", () => ({
+  managerActor: () => probe.actor,
   runManagerImport: probe.managerRun,
   UPLOAD_PROFILE: "fast",
 }));
@@ -111,6 +110,10 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  probe.actor = "one";
+  probe.managerRun.mockReset().mockResolvedValue(undefined);
+  probe.managerPreflight.mockReset();
+  probe.managerEntries.mockReset();
   probe.sent.length = 0;
   probe.lateConflicts.length = 0;
   probe.nameCheck.mockReset();
@@ -131,24 +134,6 @@ afterEach(() => {
   container.remove();
 });
 
-function answering(conflicts: { tag_id: string; names: string[] }[]) {
-  probe.nameCheck.mockReturnValue({ unwrap: () => Promise.resolve({ conflicts }) });
-}
-
-function renderDrawer(names: string[]) {
-  act(() => {
-    root.render(
-      <DocumentUploadDrawer
-        isOpen
-        onClose={() => {}}
-        teamId="team-a"
-        metadata={{ tags: ["tag-base"] }}
-        initialFiles={names.map((name) => new File(["x"], name))}
-      />,
-    );
-  });
-}
-
 function button(label: string): HTMLButtonElement {
   const found = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes(label));
   if (!found) throw new Error(`no button labelled ${label}`);
@@ -161,214 +146,6 @@ async function click(target: HTMLButtonElement) {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
 }
-
-const sentNames = () => probe.sent.flatMap((request) => request.names);
-
-describe("DocumentUploadDrawer name conflicts", () => {
-  it("asks the destination folder about every name, once", async () => {
-    answering([]);
-    renderDrawer(["a.pdf", "b.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    expect(probe.nameCheck).toHaveBeenCalledTimes(1);
-    expect(probe.nameCheck).toHaveBeenCalledWith({
-      importNameCheckRequest: { destinations: [{ tag_id: "tag-base", names: ["a.pdf", "b.pdf"] }] },
-    });
-  });
-
-  it("no conflict means no question at all", async () => {
-    answering([]);
-    renderDrawer(["a.pdf", "b.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    expect(container.textContent).not.toContain("documentLibrary.conflictsTitle");
-    expect(sentNames()).toEqual(["a.pdf", "b.pdf"]);
-  });
-
-  it("some conflicts: nothing is sent until they are answered", async () => {
-    answering([{ tag_id: "tag-base", names: ["a.pdf"] }]);
-    renderDrawer(["a.pdf", "b.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    // The question names the conflicting file, and the non-conflicting one is
-    // not sent ahead of the answer — one import, one decision point.
-    expect(container.textContent).toContain("documentLibrary.conflictsTitle");
-    expect(probe.sent).toEqual([]);
-    expect(button("documentLibrary.importCount").hasAttribute("disabled")).toBe(true);
-
-    await click(button("documentLibrary.conflictReplaceAll"));
-    await click(button("documentLibrary.importCount"));
-
-    expect(sentNames()).toEqual(["a.pdf", "b.pdf"]);
-    expect(probe.sent[0].metadata.conflict_decisions).toEqual({ "a.pdf": "overwrite" });
-  });
-
-  it("a file the user skips is never uploaded", async () => {
-    answering([{ tag_id: "tag-base", names: ["a.pdf"] }]);
-    renderDrawer(["a.pdf", "b.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-    await click(button("documentLibrary.conflictSkipAll"));
-    await click(button("documentLibrary.importCount"));
-
-    // Sending its bytes for the server to refuse is exactly the transfer the
-    // question exists to avoid.
-    expect(sentNames()).toEqual(["b.pdf"]);
-    expect(probe.sent[0].metadata.conflict_decisions).toBeUndefined();
-    expect(probe.showInfo).toHaveBeenCalledWith(
-      expect.objectContaining({ detail: "documentLibrary.conflictSkippedSummary" }),
-    );
-  });
-
-  it("every conflict skipped: the import sends nothing", async () => {
-    answering([{ tag_id: "tag-base", names: ["a.pdf", "b.pdf"] }]);
-    renderDrawer(["a.pdf", "b.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-    await click(button("documentLibrary.conflictSkipAll"));
-    await click(button("documentLibrary.importCount"));
-
-    expect(probe.sent).toEqual([]);
-    expect(probe.showError).not.toHaveBeenCalled();
-  });
-
-  it("each file can be answered on its own", async () => {
-    answering([{ tag_id: "tag-base", names: ["a.pdf", "b.pdf"] }]);
-    renderDrawer(["a.pdf", "b.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    // Scoped to the conflict panel: the file list above it has a row per file too.
-    const panel = container.querySelector('[aria-labelledby="upload-conflicts-title"]')!;
-    const rowFor = (name: string) => [...panel.querySelectorAll("li")].find((li) => li.textContent?.startsWith(name))!;
-    const rowButton = (name: string, label: string) =>
-      [...rowFor(name).querySelectorAll("button")].find((b) => b.textContent?.includes(label))!;
-
-    await click(rowButton("a.pdf", "documentLibrary.conflictReplace"));
-    // One answered, one still open: Save stays out of reach.
-    expect(button("documentLibrary.importCount").hasAttribute("disabled")).toBe(true);
-
-    await click(rowButton("b.pdf", "documentLibrary.conflictSkip"));
-    await click(button("documentLibrary.importCount"));
-
-    expect(sentNames()).toEqual(["a.pdf"]);
-    expect(probe.sent[0].metadata.conflict_decisions).toEqual({ "a.pdf": "overwrite" });
-  });
-
-  it("offers the two options as one pick, unanswered until the user answers", async () => {
-    answering([{ tag_id: "tag-base", names: ["a.pdf"] }]);
-    renderDrawer(["a.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    const panel = container.querySelector('[aria-labelledby="upload-conflicts-title"]')!;
-    const options = [...panel.querySelectorAll('[role="radio"]')];
-    expect(options).toHaveLength(2);
-    // Nothing preselected: the import is waiting on an answer, and a default
-    // would answer for the user.
-    expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["false", "false"]);
-    // Still reachable by keyboard even with nothing picked.
-    expect(options.some((o) => o.getAttribute("tabindex") === "0")).toBe(true);
-
-    await click(options[0] as HTMLButtonElement);
-
-    expect(options.map((o) => o.getAttribute("aria-checked"))).toEqual(["true", "false"]);
-  });
-
-  it("offers the two bulk answers as outlined buttons", async () => {
-    // They act on every row at once — the same weight as one row's own pick
-    // would read as a third option on that row.
-    answering([{ tag_id: "tag-base", names: ["a.pdf"] }]);
-    renderDrawer(["a.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    for (const label of ["documentLibrary.conflictReplaceAll", "documentLibrary.conflictSkipAll"]) {
-      expect(button(label).className, label).toContain("outlined");
-    }
-  });
-
-  it("a conflict appearing after the question is carried to the panel, not raised as a failure", async () => {
-    answering([]);
-    probe.lateConflicts.push("b.pdf");
-    renderDrawer(["a.pdf", "b.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    expect(sentNames()).toEqual(["a.pdf", "b.pdf"]);
-    expect(probe.showError).not.toHaveBeenCalled();
-    // The panel is where the answer is given, so that is where the question
-    // goes — and it reopens if the user had closed it.
-    const conflicted = probe.dispatched.filter((a) => a.type === "tasks/uploadConflicted");
-    expect(conflicted.map((a) => (a.payload as { filename: string }).filename)).toEqual(["b.pdf"]);
-    expect(probe.dispatched.map((a) => a.type)).toContain("tasks/importPanelOpenRequested");
-  });
-
-  it("two files of the same name into one folder are refused, not silently merged", async () => {
-    // One decision cannot mean two things: replacing would let one file take
-    // the other's place with nothing said.
-    answering([]);
-    act(() => {
-      root.render(
-        <DocumentUploadDrawer
-          isOpen
-          onClose={() => {}}
-          teamId="team-a"
-          metadata={{ tags: ["tag-base"] }}
-          initialFiles={[new File(["x"], "jan/report.pdf"), new File(["y"], "feb/report.pdf")]}
-        />,
-      );
-    });
-
-    await click(button("documentLibrary.importCount"));
-
-    expect(probe.sent).toEqual([]);
-    expect(probe.showError).toHaveBeenCalledWith(expect.objectContaining({ detail: "documentLibrary.sameNameTwice" }));
-  });
-
-  it("a quota denial is not final when the folder may already hold these names", async () => {
-    // The declared total charges a replacement at full size; only the server
-    // can net it out, so the import goes on and the server answers.
-    probe.quotaPrecheck.mockReturnValue({
-      unwrap: () => Promise.resolve({ allowed: false, scope: "team", owner_id: "team-a", current: 950, limit: 1000 }),
-    });
-    answering([{ tag_id: "tag-base", names: ["a.pdf"] }]);
-    renderDrawer(["a.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    expect(container.textContent).not.toContain("documentLibrary.storageQuotaExceededTitle");
-    expect(container.textContent).toContain("documentLibrary.conflictsTitle");
-  });
-
-  it("a quota denial stands when nothing would be replaced", async () => {
-    probe.quotaPrecheck.mockReturnValue({
-      unwrap: () => Promise.resolve({ allowed: false, scope: "team", owner_id: "team-a", current: 950, limit: 1000 }),
-    });
-    answering([]);
-    renderDrawer(["a.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    expect(container.textContent).toContain("documentLibrary.storageQuotaExceededTitle");
-    expect(probe.sent).toEqual([]);
-  });
-
-  it("a name-check transport error does not block the import", async () => {
-    // The question only exists to save a transfer; the upload re-checks and
-    // reports whatever it finds.
-    probe.nameCheck.mockReturnValue({ unwrap: () => Promise.reject(new Error("503")) });
-    renderDrawer(["a.pdf"]);
-
-    await click(button("documentLibrary.importCount"));
-
-    expect(sentNames()).toEqual(["a.pdf"]);
-    expect(container.textContent).not.toContain("documentLibrary.conflictsTitle");
-  });
-});
 
 it("manager sends clean originals at once, then a replaced name as a version of its document", async () => {
   probe.managerRun.mockClear();
@@ -417,4 +194,185 @@ it("manager sends clean originals at once, then a replaced name as a version of 
   expect(probe.nameCheck).not.toHaveBeenCalled();
   expect(probe.quotaPrecheck).not.toHaveBeenCalled();
   expect(probe.sent).toEqual([]);
+});
+
+const allowed = (conflicts: string[] = []) => ({
+  conflicts,
+  storage: {
+    uploads_enabled: true,
+    processing_enabled: true,
+    max_file_bytes: 104857600,
+    quota_bytes: 1000,
+    used_bytes: 0,
+    reserved_bytes: 0,
+  },
+});
+function openFiles(files: File[], overrides: Partial<React.ComponentProps<typeof DocumentUploadDrawer>> = {}) {
+  act(() =>
+    root.render(
+      <DocumentUploadDrawer
+        isOpen
+        managerDestination={{ spaceId: "space", folderId: "folder" }}
+        onClose={() => {}}
+        initialFiles={files}
+        {...overrides}
+      />,
+    ),
+  );
+}
+function nestedFile(path: string) {
+  const file = new File(["ok"], path.split("/").slice(-1)[0]);
+  Object.defineProperty(file, "path", { value: path });
+  return file;
+}
+it("preserves nested files and groups each CP folder once, including identical leaf names", async () => {
+  probe.managerPreflight.mockResolvedValue(allowed());
+  const files = [
+    nestedFile("/batch/a/report.txt"),
+    nestedFile("/batch/a/other.txt"),
+    nestedFile("/batch/b/report.txt"),
+  ];
+  const ensure = vi.fn(async (segments) => segments.join("/"));
+  openFiles(files, { ensureFolderPath: ensure });
+  await click(button("documentLibrary.importCount"));
+  expect(ensure.mock.calls.map(([segments]) => segments)).toEqual([
+    ["batch", "a"],
+    ["batch", "b"],
+  ]);
+  expect(probe.managerRun.mock.calls[0][2]).toEqual([
+    { file: files[0], folderId: "batch/a" },
+    { file: files[1], folderId: "batch/a" },
+    { file: files[2], folderId: "batch/b" },
+  ]);
+});
+it("filters loose files at the root and refuses a failed folder resolution before sending", async () => {
+  probe.managerPreflight.mockResolvedValue(allowed());
+  openFiles([new File(["x"], "loose.txt"), nestedFile("/batch/a.txt")], {
+    requireFolderPerFile: true,
+    ensureFolderPath: async () => {
+      throw new Error("folder refused");
+    },
+  });
+  expect(container.textContent).not.toContain("loose.txt");
+  await click(button("documentLibrary.importCount"));
+  expect(probe.managerRun).not.toHaveBeenCalled();
+  expect(probe.showError).toHaveBeenCalled();
+});
+it.each(["quota", "disabled", "size", "transport"])(
+  "keeps files after a %s preflight refusal and sends nothing",
+  async (reason) => {
+    const verdict = allowed();
+    if (reason === "quota") verdict.storage.quota_bytes = 1;
+    if (reason === "disabled") verdict.storage.uploads_enabled = false;
+    if (reason === "size") verdict.storage.max_file_bytes = 1;
+    if (reason === "transport") probe.managerPreflight.mockRejectedValue({ status: 503 });
+    else probe.managerPreflight.mockResolvedValue(verdict);
+    const close = vi.fn();
+    openFiles([new File(["contents"], "a.txt")], { onClose: close });
+    await click(button("documentLibrary.importCount"));
+    expect(probe.managerRun).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect(container.textContent).toContain("a.txt");
+    if (reason === "quota") expect(container.querySelector('[role="alert"]')).not.toBeNull();
+    else expect(probe.showError).toHaveBeenCalled();
+  },
+);
+it.each(["count", "file", "duplicate"])("rejects %s overflow before preflight", async (kind) => {
+  const files =
+    kind === "count"
+      ? Array.from({ length: 201 }, (_, i) => new File(["x"], `${i}.txt`))
+      : kind === "duplicate"
+        ? [new File(["x"], "é.txt"), new File(["x"], "e\u0301.txt")]
+        : [new File(["x"], "large.txt")];
+  if (kind === "file") Object.defineProperty(files[0], "size", { value: 104857601 });
+  openFiles(files);
+  await click(button("documentLibrary.importCount"));
+  expect(probe.managerPreflight).not.toHaveBeenCalled();
+  expect(probe.managerRun).not.toHaveBeenCalled();
+});
+it("skips all conflicting files without sending or creating versions", async () => {
+  probe.managerPreflight.mockResolvedValue(allowed(["old.txt"]));
+  openFiles([new File(["x"], "old.txt")]);
+  await click(button("documentLibrary.importCount"));
+  await click(button("documentLibrary.conflictSkipAll"));
+  await click(button("documentLibrary.importCount"));
+  expect(probe.managerRun).not.toHaveBeenCalled();
+  expect(probe.managerEntries).not.toHaveBeenCalled();
+});
+it("hands off exact files, opens the panel and finishes after the drawer closes", async () => {
+  probe.managerPreflight.mockResolvedValue(allowed());
+  let finish: () => void;
+  probe.managerRun.mockReturnValue(
+    new Promise<void>((resolve) => {
+      finish = resolve;
+    }),
+  );
+  const close = vi.fn(),
+    complete = vi.fn(),
+    file = new File(["content"], "a.txt");
+  openFiles([file], { onClose: close, onUploadComplete: complete });
+  await click(button("documentLibrary.importCount"));
+  expect(close).toHaveBeenCalledOnce();
+  expect(complete).not.toHaveBeenCalled();
+  expect(probe.managerRun.mock.calls[0][2][0].file).toBe(file);
+  expect(probe.dispatched.some((a) => a.type === "tasks/importPanelOpenRequested")).toBe(true);
+  await act(async () => finish!());
+  expect(complete).toHaveBeenCalledOnce();
+});
+it.each(["account", "close", "destination"])("does not hand off stale preparation after %s changes", async (kind) => {
+  let finish: (value: ReturnType<typeof allowed>) => void;
+  probe.managerPreflight.mockReturnValue(
+    new Promise((resolve) => {
+      finish = resolve;
+    }),
+  );
+  openFiles([new File(["x"], "a.txt")]);
+  await click(button("documentLibrary.importCount"));
+  if (kind === "account") probe.actor = "two";
+  if (kind === "close") await click(button("documentLibrary.cancel"));
+  if (kind === "destination")
+    openFiles([new File(["x"], "b.txt")], { managerDestination: { spaceId: "elsewhere", folderId: "other" } });
+  await act(async () => finish!(allowed()));
+  expect(probe.managerRun).not.toHaveBeenCalled();
+});
+it("stops a version-name lookup after an identity change between pages", async () => {
+  probe.managerPreflight.mockResolvedValue(allowed(["old.txt"]));
+  openFiles([new File(["x"], "old.txt")]);
+  await click(button("documentLibrary.importCount"));
+  await click(button("documentLibrary.conflictReplaceAll"));
+  probe.managerEntries.mockImplementationOnce(() => {
+    probe.actor = "other";
+    return { items: [{ kind: "document", data: { name: "old.txt.bak", id: "other" } }], total: 2 };
+  });
+  await click(button("documentLibrary.importCount"));
+  expect(probe.managerEntries).toHaveBeenCalledOnce();
+  expect(probe.managerRun).not.toHaveBeenCalled();
+});
+
+it("keeps a reopened preparation busy when an older preflight finishes", async () => {
+  let finishOld: (value: ReturnType<typeof allowed>) => void;
+  let finishNew: (value: ReturnType<typeof allowed>) => void;
+  probe.managerPreflight.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishOld = resolve;
+    }),
+  );
+  openFiles([new File(["old"], "old.txt")]);
+  await click(button("documentLibrary.importCount"));
+  await click(button("documentLibrary.cancel"));
+  openFiles([], { isOpen: false });
+  openFiles([new File(["new"], "new.txt")]);
+  probe.managerPreflight.mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishNew = resolve;
+    }),
+  );
+  await click(button("documentLibrary.importCount"));
+  expect(probe.managerPreflight).toHaveBeenCalledTimes(2);
+  await act(async () => finishOld!(allowed()));
+  expect(button("documentLibrary.importCount").disabled).toBe(true);
+  expect(probe.managerRun).not.toHaveBeenCalled();
+  await act(async () => finishNew!(allowed()));
+  expect(probe.managerRun).toHaveBeenCalledOnce();
+  expect(probe.managerRun.mock.calls[0][2][0].file.name).toBe("new.txt");
 });

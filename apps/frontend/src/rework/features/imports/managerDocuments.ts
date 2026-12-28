@@ -7,7 +7,7 @@ import type {
 } from "../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi";
 import { KeyCloakService } from "../../../security/KeycloakService";
 import { handlePlatformAccessResponse } from "../../../common/platformAccess";
-import { downloadFile } from "../../../utils/downloadUtils";
+import { downloadManyAsZip } from "../../../utils/downloadUtils";
 import { managerActor } from "./managerImportRun";
 
 export type ResourceDocument = DocumentMetadata & { managerDocument?: Document; managerProcessing?: Summary };
@@ -80,33 +80,86 @@ export function managerTypeStats(summary?: StorageSummary): ResourceTypeStatsEnt
   }
   return [...buckets.values()];
 }
-const MAX_BYTES = 100 * 1024 * 1024;
+export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 let downloading = false;
-/** One individual Blob at a time, the current version or a kept one; the existing save helper owns the browser link. */
+
+/** Individual and bulk reads share one memory budget and one download slot. */
+export async function downloadManagerDocuments(
+  files: { document: Pick<Document, "id" | "name" | "size">; filename: string; versionId?: string }[],
+  signal?: AbortSignal,
+): Promise<void> {
+  if (downloading) throw new Error("download_busy");
+  const total = files.reduce((sum, { document }) => sum + document.size, 0);
+  if (!Number.isSafeInteger(total) || total > MAX_DOWNLOAD_BYTES || files.some(({ document }) => document.size < 0))
+    throw new Error("file_too_large");
+  downloading = true;
+  const actor = managerActor();
+  const controller = new AbortController();
+  const active = () => {
+    if (managerActor() !== actor) controller.abort();
+    controller.signal.throwIfAborted();
+    signal?.throwIfAborted();
+  };
+  const requestSignal = AbortSignal.any([controller.signal, ...(signal ? [signal] : []), AbortSignal.timeout(610_000)]);
+  try {
+    active();
+    await downloadManyAsZip(
+      files.map(({ document, filename, versionId }) => ({
+        filename,
+        fetchBlob: async () => {
+          active();
+          await KeyCloakService.ensureFreshToken(30);
+          active();
+          const path = versionId ? `/versions/${encodeURIComponent(versionId)}/content` : "/content";
+          const response = await fetch(`/control-plane/v1/documents/${encodeURIComponent(document.id)}${path}`, {
+            headers: { Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}` },
+            cache: "no-store",
+            redirect: "error",
+            signal: requestSignal,
+          });
+          await handlePlatformAccessResponse(response);
+          active();
+          if (!response.ok) throw new Error(`download_failed_${response.status}`);
+          if (
+            response.headers.get("content-length") === null ||
+            Number(response.headers.get("content-length")) !== document.size
+          )
+            throw new Error("download_integrity_failure");
+          const reader = response.body?.getReader();
+          if (!reader) throw new Error("download_integrity_failure");
+          const chunks: Uint8Array<ArrayBuffer>[] = [];
+          let size = 0;
+          try {
+            for (;;) {
+              active();
+              const { value, done } = await reader.read();
+              active();
+              if (done) break;
+              size += value.byteLength;
+              if (size > document.size) throw new Error("download_integrity_failure");
+              chunks.push(value as Uint8Array<ArrayBuffer>);
+            }
+          } finally {
+            await reader.cancel().catch(() => {});
+            reader.releaseLock();
+          }
+          if (size !== document.size) throw new Error("download_integrity_failure");
+          return new Blob(chunks);
+        },
+      })),
+      "resources.zip",
+      requestSignal,
+      active,
+    );
+  } finally {
+    downloading = false;
+  }
+}
+
+/** The current version or a kept one, with the same integrity and identity guards as a ZIP. */
 export async function downloadManagerDocument(
   document: Pick<Document, "id" | "name" | "size">,
   versionId?: string,
 ): Promise<void> {
-  if (downloading) throw new Error("download_busy");
-  if (document.size < 0 || document.size > MAX_BYTES) throw new Error("file_too_large");
-  downloading = true;
-  const actor = managerActor();
-  try {
-    await KeyCloakService.ensureFreshToken(30);
-    if (managerActor() !== actor) throw new Error("account_changed");
-    const path = versionId ? `/versions/${encodeURIComponent(versionId)}/content` : "/content";
-    const response = await fetch(`/control-plane/v1/documents/${encodeURIComponent(document.id)}${path}`, {
-      headers: { Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}` },
-      cache: "no-store",
-      signal: AbortSignal.timeout(610_000),
-    });
-    await handlePlatformAccessResponse(response);
-    if (!response.ok) throw new Error(`download_failed_${response.status}`);
-    if (Number(response.headers.get("content-length")) !== document.size) throw new Error("download_integrity_failure");
-    const blob = await response.blob();
-    if (blob.size !== document.size) throw new Error("download_integrity_failure");
-    if (managerActor() === actor) downloadFile(blob, document.name);
-  } finally {
-    downloading = false;
-  }
+  return downloadManagerDocuments([{ document, filename: document.name, versionId }]);
 }

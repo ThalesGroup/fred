@@ -126,3 +126,61 @@ it("clears protected state and redirects on admission denial from a download", a
   await expect(fetchAuthedBlob("/knowledge-flow/v1/fs/download/file")).rejects.toThrow("Download failed (403)");
   expect(clear).toHaveBeenCalledOnce();
 });
+it("keeps a single nested file inside an archive and avoids file/directory collisions", async () => {
+  await downloadManyAsZip([{ filename: "folder/one.txt", fetchBlob: async () => blob("one") }], "resources.zip");
+  expect(clickedDownloads).toEqual(["resources.zip"]);
+  let zip = await JSZip.loadAsync(createdUrls[0]);
+  expect(await zip.file("folder/one.txt")!.async("string")).toBe("one");
+  await downloadManyAsZip(
+    [
+      { filename: "folder", fetchBlob: async () => blob("root-file") },
+      { filename: "folder/report.txt", fetchBlob: async () => blob("child") },
+      { filename: "folder/report.txt", fetchBlob: async () => blob("duplicate") },
+    ],
+    "resources.zip",
+  );
+  zip = await JSZip.loadAsync(createdUrls[1]);
+  expect(await zip.file("folder (2)")!.async("string")).toBe("root-file");
+  expect(await zip.file("folder/report.txt")!.async("string")).toBe("child");
+  expect(await zip.file("folder/report (2).txt")!.async("string")).toBe("duplicate");
+});
+it("reads sequentially and never saves an incomplete archive", async () => {
+  let finish: (value: Blob) => void;
+  const second = vi.fn().mockRejectedValue(new Error("denied"));
+  const pending = downloadManyAsZip(
+    [
+      {
+        filename: "a",
+        fetchBlob: () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      },
+      { filename: "b", fetchBlob: second },
+    ],
+    "resources.zip",
+  );
+  const failed = expect(pending).rejects.toThrow("denied");
+  expect(second).not.toHaveBeenCalled();
+  finish!(blob("A"));
+  await failed;
+  expect(clickedDownloads).toEqual([]);
+  expect(createdUrls).toEqual([]);
+});
+it("rechecks the actor before publishing the archive", async () => {
+  let calls = 0;
+  await expect(
+    downloadManyAsZip(
+      [
+        { filename: "a", fetchBlob: async () => blob("A") },
+        { filename: "b", fetchBlob: async () => blob("B") },
+      ],
+      "resources.zip",
+      undefined,
+      () => {
+        if (++calls === 5) throw new Error("changed");
+      },
+    ),
+  ).rejects.toThrow("changed");
+  expect(clickedDownloads).toEqual([]);
+});

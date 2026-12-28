@@ -5186,7 +5186,15 @@
         "excludeFromSearch": "Exclude from search",
         "includeInSearch": "Include in search",
         "relaunchIngestion_one": "Relaunch ingestion for {{count}} document",
-        "relaunchIngestion_other": "Relaunch ingestion for {{count}} documents"
+        "relaunchIngestion_other": "Relaunch ingestion for {{count}} documents",
+        "searchSubmitted": "Search commands submitted",
+        "searchResult": "Accepted: {{accepted}} (still pending: {{pending}}). Unchanged: {{unchanged}}. Failed or not submitted: {{failed}}. Unconfirmed: {{unconfirmed}}. Refresh to check the current state.",
+        "partialFailure": "Some documents could not be updated",
+        "selectionLimit": "Select a smaller set: at most 1,000 entries can be traversed per action. No action was started.",
+        "downloadLimit": "The selected originals exceed the 100 MiB download limit. Select fewer files.",
+        "downloadBusy": "Another download is in progress. Try again when it has finished.",
+        "actionFailed": "The selection could not be read or downloaded completely. No incomplete archive was saved. Refresh the folder and try again.",
+        "busy": "Another selection action is in progress."
       },
       "stats": {
         "toggle": "Statistics",

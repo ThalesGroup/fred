@@ -12,116 +12,75 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { useDispatch } from "react-redux";
-import { useDropzone } from "react-dropzone";
-import { useTranslation } from "react-i18next";
-import { Portal } from "@shared/utils/Portal";
-import { useFocusHandoff } from "@shared/utils/useFocusHandoff";
+import type { OptionModel } from "@models/Option.model";
+import { readOnce } from "@rework/core/utils/readOnce";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { RAG_TOUR } from "@rework/features/onboarding/tours";
+import { cancelRequestedTour } from "@rework/features/onboarding/tutorialStore";
 import Button from "@shared/atoms/Button/Button";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
+import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import Select from "@shared/molecules/Select/Select";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import UploadWarningBanner from "@shared/molecules/UploadWarningBanner/UploadWarningBanner";
 import { formatBytes } from "@shared/utils/formatBytes";
+import { Portal } from "@shared/utils/Portal";
+import { useFocusHandoff } from "@shared/utils/useFocusHandoff";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useDropzone } from "react-dropzone";
+import { useTranslation } from "react-i18next";
+import { useDispatch } from "react-redux";
+import { enhancedControlPlaneApi as managerApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
+import type { Profile } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import { leafFileName } from "../../../../../slices/streamDocumentUpload";
 import {
-  IngestionProcessingProfile,
-  useImportNameCheckKnowledgeFlowV1DocumentsNameCheckPostMutation,
-  useQuotaPrecheckKnowledgeFlowV1QuotaPrecheckPostMutation,
-  type ImportNameConflicts,
-  type QuotaPrecheckResponse,
-} from "../../../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi";
-import type { OptionModel } from "@models/Option.model";
+  UPLOAD_PROFILE,
+  managerActor,
+  runManagerImport,
+  type ManagerDispatch,
+} from "../../../../features/imports/managerImportRun";
 import { importPanelOpenRequested } from "../../../../features/tasks/taskSlice";
-import {
-  UPLOAD_BATCH_SIZE,
-  chunkFilesByLeafName,
-  runImport,
-  type ImportBatch,
-} from "../../../../features/imports/importRun";
-import {
-  MAX_FOLDER_DEPTH,
-  displayPath,
-  exceedsMaxFolderDepth,
-  folderPathDepth,
-  relativeDirSegments,
-} from "./droppedPaths";
-import {
-  conflictKey,
-  conflictsToAsk,
-  decisionsForGroup,
-  destinationsToCheck,
-  namesArrivingTwice,
-  splitByDecision,
-  type ConflictDecision,
-  type ImportConflict,
-  type UploadGroup,
-} from "./importConflicts";
-import { enhancedControlPlaneApi as managerApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { UPLOAD_PROFILE, runManagerImport, type ManagerDispatch } from "../../../../features/imports/managerImportRun";
-import { readOnce } from "@rework/core/utils/readOnce";
 import styles from "./DocumentUploadDrawer.module.css";
-import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
-import { RAG_TOUR } from "@rework/features/onboarding/tours";
-import { cancelRequestedTour } from "@rework/features/onboarding/tutorialStore";
+import { MAX_FOLDER_DEPTH, displayPath, exceedsMaxFolderDepth, relativeDirSegments } from "./droppedPaths";
+import { type ConflictDecision } from "./importConflicts";
 
 interface DocumentUploadDrawerProps {
   isOpen: boolean;
-  managerDestination?: { spaceId: string; folderId?: string; processingEnabled?: boolean };
-  /** Keep the existing panel available while its destination cannot accept uploads. */
-  unavailableReason?: string;
+  managerDestination: { spaceId: string; folderId?: string; folderDepth?: number; processingEnabled?: boolean };
   onClose: () => void;
   onUploadComplete?: () => void;
-  metadata?: Record<string, unknown>;
-  teamId?: string;
-  /** The team an import is filed under, for the panel that follows it. Distinct
-   *  from `teamId`, which may be the "personal" URL alias: the server reports
-   *  the owning team's real id, and the two have to agree after a reload. */
-  importScopeId?: string | null;
   /** Destination folder path shown prominently in the header, e.g. "CIR" or "CIR/Sub". */
   destinationPath?: string;
   /** Files picked before the drawer opened (dropped on a folder row) — seeded into the
    * list on open so the user only has to choose mode/profile and save. */
   initialFiles?: File[];
-  /** Resolves (creating tags as needed) the nested folder chain `segments` under the
-   * upload destination and returns the tag id files in that folder attach to — how a
-   * dropped directory keeps its on-disk structure as nested corpus tags. Owned by the
-   * caller (it knows the tag tree); absent => structure is ignored and every file
-   * lands flat in the destination folder, the historical behavior. */
-  ensureFolderPath?: (segments: string[]) => Promise<string | null>;
-  /** Destination with no tag of its own (the corpus root): every file must sit
-   * inside a dropped folder — its chain becomes the file's library — because a
-   * loose file would upload tagless and be invisible in the corpus. Loose
-   * files are filtered out of the list (with a toast when it happens). */
+  /** Resolve or create the CP folder chain for a dropped directory. */
+  ensureFolderPath?: (segments: string[], checkActive: () => void) => Promise<string | null>;
+  /** The space root accepts folders only: each original needs a destination folder.
+   * Filter loose files with an explanatory toast. */
   requireFolderPerFile?: boolean;
 }
 
 export function DocumentUploadDrawer({
   isOpen,
   managerDestination,
-  unavailableReason,
   onClose,
   onUploadComplete,
-  metadata,
-  teamId,
-  importScopeId,
   destinationPath,
   initialFiles,
   ensureFolderPath,
   requireFolderPerFile,
 }: DocumentUploadDrawerProps) {
   const { t } = useTranslation();
-  const { showError, showInfo } = useToast();
+  const { showError } = useToast();
 
   const dispatch = useDispatch<ManagerDispatch>();
   const [uploadMode, setUploadMode] = useState<"upload" | "process">("process");
-  const processingAvailable = !managerDestination || managerDestination.processingEnabled === true;
+  const processingAvailable = managerDestination.processingEnabled === true;
   const effectiveMode = processingAvailable ? uploadMode : "upload";
-  const [profile, setProfile] = useState<IngestionProcessingProfile>(UPLOAD_PROFILE);
+  const [profile, setProfile] = useState<Profile>(UPLOAD_PROFILE);
 
   const uploadModeOptions = useMemo<OptionModel<"upload" | "process">[]>(
     () => [
@@ -130,7 +89,7 @@ export function DocumentUploadDrawer({
     ],
     [t],
   );
-  const profileOptions = useMemo<OptionModel<IngestionProcessingProfile>[]>(
+  const profileOptions = useMemo<OptionModel<Profile>[]>(
     () => [
       {
         key: "fast",
@@ -155,11 +114,21 @@ export function DocumentUploadDrawer({
   );
   const [files, setFiles] = useState<File[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const preparation = useRef<symbol | null>(null);
+  const destinationKey = JSON.stringify([managerDestination.spaceId, managerDestination.folderId, isOpen]);
+  const currentDestination = useRef(destinationKey);
+  currentDestination.current = destinationKey;
+  useEffect(
+    () => () => {
+      preparation.current = null;
+    },
+    [],
+  );
 
   // Depth guardrail (#2355): destination folder + a file's own subdirectory
   // chain may not exceed MAX_FOLDER_DEPTH — the backend rejects the mirrored
-  // tag chain past that cap, so too-deep files are filtered out up front.
-  const destinationDepth = folderPathDepth(destinationPath);
+  // folder chain past that cap, so too-deep files are filtered out up front.
+  const destinationDepth = managerDestination.folderDepth ?? 0;
   const withinDepth = (f: File) => !exceedsMaxFolderDepth(f, destinationDepth);
 
   // Seed on open only: `files` stays local state afterwards (user can still add
@@ -173,17 +142,14 @@ export function DocumentUploadDrawer({
         : initialFiles;
       setFiles(seeded.filter(withinDepth));
     }
-    // withinDepth derives from destinationPath, stable while the drawer is open.
+    // Depth is supplied by the canonical destination folder.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, initialFiles, requireFolderPerFile, destinationPath]);
-
-  const resolvedTeamId = teamId ?? "personal";
-  const canSelectProfile = !!managerDestination;
+  }, [isOpen, initialFiles, requireFolderPerFile, destinationDepth]);
 
   const newFilesSize = useMemo(() => files.reduce((acc, f) => acc + f.size, 0), [files]);
 
   // Distinct subdirectories carried by the listed files (a dropped folder) that
-  // saving will mirror as nested corpus tags — 0 when the list is flat or when
+  // saving will mirror as nested folders — 0 when the list is flat or when
   // the caller provided no ensureFolderPath (structure is then ignored).
   const nestedDirCount = useMemo(() => {
     if (!ensureFolderPath) return 0;
@@ -195,35 +161,24 @@ export function DocumentUploadDrawer({
   // personal quotas, replacing the old client-side team-only computation. A
   // denial keeps the drawer open with the server's numbers; editing the list
   // clears it (the next Save re-asks).
-  const [quotaDenial, setQuotaDenial] = useState<QuotaPrecheckResponse | null>(null);
-  const [quotaPrecheck] = useQuotaPrecheckKnowledgeFlowV1QuotaPrecheckPostMutation();
+  const [quotaDenial, setQuotaDenial] = useState<{ current: number; limit: number } | null>(null);
   useEffect(() => setQuotaDenial(null), [files]);
 
-  // Names the destination folder already holds. Asked once, on Save, before
-  // any byte leaves: until every one has an answer, nothing is sent. Editing
-  // the list drops the answers with it — they were about that selection.
+  // Preflight hands clean files off immediately; conflicting names wait for an
+  // explicit skip or new-version decision. Editing the selection resets answers.
   const handingOffManagerFiles = useRef(false);
   const [managerConflicts, setManagerConflicts] = useState<{ key: string; name: string; label: string }[]>([]);
-  const [conflicts, setConflicts] = useState<ImportConflict[]>([]);
   const [decisions, setDecisions] = useState<Map<string, ConflictDecision>>(new Map());
-  const [checkNames] = useImportNameCheckKnowledgeFlowV1DocumentsNameCheckPostMutation();
   useEffect(() => {
     if (handingOffManagerFiles.current) {
       handingOffManagerFiles.current = false;
       return;
     }
-    setConflicts([]);
     setManagerConflicts([]);
     setDecisions(new Map());
   }, [files]);
 
-  const displayedConflicts = managerDestination
-    ? managerConflicts
-    : conflicts.map((conflict) => ({
-        key: conflictKey(conflict.tagId, conflict.name),
-        name: conflict.name,
-        label: conflict.label,
-      }));
+  const displayedConflicts = managerConflicts;
   const unansweredCount = displayedConflicts.filter((conflict) => !decisions.has(conflict.key)).length;
   const decideOne = (key: string, decision: ConflictDecision) =>
     setDecisions((prev) => new Map(prev).set(key, decision));
@@ -233,41 +188,6 @@ export function DocumentUploadDrawer({
       for (const conflict of displayedConflicts) next.set(conflict.key, decision);
       return next;
     });
-
-  /** Whether the destination folder already holds any of the selected names,
-   * so an import into it may be replacing rather than adding. Scoped to that
-   * one folder: a dropped subdirectory's folder may not exist yet, and finding
-   * out would mean creating it before the quota question is settled. */
-  const destinationMayHoldTheseNames = async (): Promise<boolean> => {
-    const destination = ((metadata?.tags as string[] | undefined) ?? [])[0];
-    if (!destination) return false;
-    try {
-      const answer = await checkNames({
-        importNameCheckRequest: { destinations: [{ tag_id: destination, names: files.map(leafFileName) }] },
-      }).unwrap();
-      return (answer.conflicts ?? []).some((entry) => entry.names.length > 0);
-    } catch {
-      return false;
-    }
-  };
-
-  /** Which of these files the destination folders already hold and the user
-   * has not answered about yet. Advisory: a transport failure returns nothing
-   * to ask, because the upload re-checks and reports what it finds — the
-   * import must not be blocked by a check that only exists to save a transfer. */
-  const askAboutConflicts = async (groups: UploadGroup[]): Promise<ImportConflict[]> => {
-    const destinations = destinationsToCheck(groups);
-    if (!destinations.length) return [];
-    let answer: ImportNameConflicts[] = [];
-    try {
-      answer = (await checkNames({ importNameCheckRequest: { destinations } }).unwrap()).conflicts ?? [];
-    } catch {
-      return [];
-    }
-    return conflictsToAsk(groups, answer, displayPath).filter(
-      (conflict) => !decisions.has(conflictKey(conflict.tagId, conflict.name)),
-    );
-  };
 
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     // Keyboard-accessible: the dropzone root becomes focusable (tabIndex) and
@@ -292,8 +212,8 @@ export function DocumentUploadDrawer({
         });
       }
       setFiles((prev) => {
-        const existing = new Set(prev.map((f) => `${f.name}-${f.size}-${f.lastModified}`));
-        return [...prev, ...usable.filter((f) => !existing.has(`${f.name}-${f.size}-${f.lastModified}`))];
+        const existing = new Set(prev.map((f) => `${displayPath(f)}-${f.size}-${f.lastModified}`));
+        return [...prev, ...usable.filter((f) => !existing.has(`${displayPath(f)}-${f.size}-${f.lastModified}`))];
       });
     },
   });
@@ -301,6 +221,7 @@ export function DocumentUploadDrawer({
   const handleRemove = (index: number) => setFiles((prev) => prev.filter((_, i) => i !== index));
 
   const handleClose = () => {
+    preparation.current = null;
     setFiles([]);
     setIsLoading(false);
     onClose();
@@ -308,16 +229,18 @@ export function DocumentUploadDrawer({
 
   /** The document of `folderId` named exactly `name`, read page by page from the listing
    * the search narrows; a name only a pending import holds has no document to take a version yet. */
-  const documentNamed = async (folderId: string, name: string) => {
+  const documentNamed = async (folderId: string, name: string, checkActive: () => void) => {
     for (let offset = 0; ; ) {
+      checkActive();
       const listing = await readOnce((options) =>
         dispatch(
           managerApi.endpoints.entries.initiate(
-            { id: managerDestination!.spaceId, parentId: folderId, search: name, offset, limit: 100 },
+            { id: managerDestination.spaceId, parentId: folderId, search: name, offset, limit: 100 },
             options,
           ),
         ),
       );
+      checkActive();
       const held = listing.items.find(
         (entry) => entry.kind === "document" && entry.data.name.normalize("NFC") === name,
       );
@@ -329,7 +252,14 @@ export function DocumentUploadDrawer({
   };
 
   const saveOriginals = async () => {
-    if (!managerDestination || !files.length || isLoading) return;
+    if (!files.length || preparation.current) return;
+    const request = Symbol();
+    const actor = managerActor();
+    preparation.current = request;
+    const checkActive = () => {
+      if (preparation.current !== request || managerActor() !== actor || currentDestination.current !== destinationKey)
+        throw new Error("upload_context_changed");
+    };
     setIsLoading(true);
     try {
       if (files.length > 200) throw new Error(t("rework.documentStorage.batchLimit"));
@@ -348,10 +278,12 @@ export function DocumentUploadDrawer({
       const found: typeof managerConflicts = [];
       let budget: { used: number; limit: number } | undefined;
       for (const group of destinations.values()) {
+        checkActive();
         const folderId =
           group.segments.length && ensureFolderPath
-            ? await ensureFolderPath(group.segments)
+            ? await ensureFolderPath(group.segments, checkActive)
             : managerDestination.folderId;
+        checkActive();
         if (!folderId) throw new Error(t("documentLibrary.folderRequired"));
         const verdict = await dispatch(
           managerApi.endpoints.preflight.initiate({
@@ -359,6 +291,7 @@ export function DocumentUploadDrawer({
             preflight: { files: group.files.map((file) => ({ name: leafFileName(file), size: file.size })) },
           }),
         ).unwrap();
+        checkActive();
         if (group.files.some((file) => file.size > verdict.storage.max_file_bytes))
           throw new Error(t("rework.documentStorage.fileLimit"));
         if (effectiveMode === "process" && !verdict.storage.processing_enabled)
@@ -377,14 +310,15 @@ export function DocumentUploadDrawer({
             found.push({ key, name, label: displayPath(file) });
             // Replacing adds the file as a new version of the document holding the name.
             if (decisions.get(key) === "overwrite")
-              selected.push({ file, folderId, documentId: await documentNamed(folderId, name) });
+              selected.push({ file, folderId, documentId: await documentNamed(folderId, name, checkActive) });
           }
         }
       }
+      checkActive();
       setManagerConflicts(found);
       const awaitingAnswer = found.some((conflict) => !decisions.has(conflict.key));
       if (budget && selected.reduce((sum, { file }) => sum + file.size, 0) > budget.limit - budget.used) {
-        setQuotaDenial({ allowed: false, current: budget.used, limit: budget.limit });
+        setQuotaDenial({ current: budget.used, limit: budget.limit });
         return;
       }
       const completion = selected.length
@@ -407,12 +341,17 @@ export function DocumentUploadDrawer({
         .catch(() => showError({ summary: t("rework.documentStorage.unavailable") }))
         .finally(onUploadComplete);
     } catch (error) {
+      if (preparation.current !== request || managerActor() !== actor || currentDestination.current !== destinationKey)
+        return;
       showError({
         summary: t("documentLibrary.uploadDrawerTitle"),
         detail: error instanceof Error ? error.message : t("rework.documentStorage.unavailable"),
       });
     } finally {
-      setIsLoading(false);
+      if (preparation.current === request) {
+        preparation.current = null;
+        setIsLoading(false);
+      }
     }
   };
 
@@ -421,161 +360,7 @@ export function DocumentUploadDrawer({
     handleClose();
   };
 
-  const handleSave = async () => {
-    if (managerDestination) return saveOriginals();
-    if (unavailableReason) {
-      showInfo({ summary: unavailableReason });
-      return;
-    }
-    if (!files.length || isLoading) return;
-    setIsLoading(true);
-    // Quota precheck FIRST (#2360): one request with the batch's declared
-    // total rejects the whole batch before any tag is created or any byte
-    // uploaded — including against the personal quota, which the client
-    // cannot see. Advisory only: the upload endpoints re-check against the
-    // actually-received sizes, so a precheck transport error falls through
-    // to the save rather than blocking it.
-    try {
-      const verdict = await quotaPrecheck({
-        quotaPrecheckRequest: {
-          tags: (metadata?.tags as string[] | undefined) ?? [],
-          team_id: resolvedTeamId,
-          total_size: newFilesSize,
-        },
-      }).unwrap();
-      // A denial counts every file at full size, but a file replacing an
-      // existing document only costs the difference — which only the server
-      // can work out. So a denial is not final while the destination may
-      // already hold one of these names: the upload endpoint nets it out and
-      // answers for real. Asked against the destination folder alone, which
-      // needs no folder created to answer.
-      if (!verdict.allowed && !(await destinationMayHoldTheseNames())) {
-        setQuotaDenial(verdict);
-        setIsLoading(false);
-        return;
-      }
-    } catch {
-      // Precheck unavailable — let the enforcement path answer.
-    }
-    // Each file's subdirectory key, computed once and reused below both to
-    // resolve folder tags and to group files by destination.
-    const dirKeyByFile = new Map<File, string>();
-    const dirSegmentsByFile = new Map<File, string[]>();
-    for (const file of files) {
-      const segments = relativeDirSegments(file);
-      dirSegmentsByFile.set(file, segments);
-      dirKeyByFile.set(file, segments.join("/"));
-    }
-
-    // Mirror a dropped folder's structure first: one tag chain per distinct
-    // subdirectory, resolved before any upload starts so a failed/forbidden tag
-    // creation aborts the save with nothing half-uploaded (the drawer stays open
-    // for a retry). Sequential on purpose — sibling chains share parent
-    // prefixes, which the caller's resolver caches between calls.
-    const tagIdByDir = new Map<string, string | null>();
-    if (ensureFolderPath) {
-      const chains = new Map<string, string[]>();
-      for (const file of files) {
-        const key = dirKeyByFile.get(file)!;
-        if (key) chains.set(key, dirSegmentsByFile.get(file)!);
-      }
-      try {
-        for (const [key, segments] of chains) tagIdByDir.set(key, await ensureFolderPath(segments));
-      } catch (err) {
-        setIsLoading(false);
-        showError?.({
-          summary: t("documentLibrary.uploadDrawerTitle"),
-          detail: err instanceof Error ? err.message : String(err),
-        });
-        return;
-      }
-    }
-    // Group files that share the same destination tags into batches (same
-    // request metadata => one request can carry several files, see
-    // scheduleFiles' doc comment), then run those batches through a bounded
-    // pool rather than firing one request per file unbounded.
-    const base = canSelectProfile ? { ...(metadata ?? {}), profile } : { ...(metadata ?? {}) };
-    const destinationTag = ((metadata?.tags as string[] | undefined) ?? [])[0] ?? null;
-    const groups = new Map<string, { requestMetadata: Record<string, unknown>; group: UploadGroup }>();
-    for (const file of files) {
-      // A file inside a dropped subdirectory attaches to that subdirectory's
-      // tag instead of the destination folder's (`base` keeps the latter).
-      const dirTagId = tagIdByDir.get(dirKeyByFile.get(file)!);
-      const requestMetadata = dirTagId ? { ...base, tags: [dirTagId] } : base;
-      const groupKey = dirTagId ?? "";
-      const existing = groups.get(groupKey);
-      if (existing) existing.group.files.push(file);
-      else groups.set(groupKey, { requestMetadata, group: { tagId: dirTagId ?? destinationTag, files: [file] } });
-    }
-
-    const uploadGroups = Array.from(groups.values(), (entry) => entry.group);
-
-    // Two files of the same name into the same folder have no answer: one
-    // decision cannot mean two things, and replacing would let one take the
-    // other's place unnoticed. Refuse before anything is sent or created.
-    const arrivingTwice = namesArrivingTwice(uploadGroups);
-    if (arrivingTwice.length) {
-      showError?.({
-        summary: t("documentLibrary.uploadDrawerTitle"),
-        detail: t("documentLibrary.sameNameTwice", { count: arrivingTwice.length, names: arrivingTwice.join(", ") }),
-      });
-      setIsLoading(false);
-      return;
-    }
-
-    // Ask about the names before sending any byte, and outside the block below
-    // whose `finally` closes the drawer: an unanswered conflict must leave it
-    // open on the question, since resolving it either way would be resolving
-    // it for the user.
-    const unanswered = await askAboutConflicts(uploadGroups);
-    if (unanswered.length) {
-      setConflicts(unanswered);
-      setIsLoading(false);
-      return;
-    }
-
-    const batches: ImportBatch[] = [];
-    let skippedCount = 0;
-    for (const { requestMetadata, group } of groups.values()) {
-      const { toUpload, skipped } = splitByDecision(group, decisions);
-      skippedCount += skipped.length;
-      if (!toUpload.length) continue;
-      const decided = decisionsForGroup({ ...group, files: toUpload }, decisions);
-      const metadataWithDecisions = Object.keys(decided).length
-        ? { ...requestMetadata, conflict_decisions: decided }
-        : requestMetadata;
-      for (const batchFiles of chunkFilesByLeafName(toUpload, UPLOAD_BATCH_SIZE)) {
-        batches.push({ requestMetadata: metadataWithDecisions, files: batchFiles });
-      }
-    }
-
-    if (skippedCount) {
-      // A skipped file is never sent: the whole point of asking first is not
-      // to transfer bytes the answer makes useless.
-      showInfo?.({
-        summary: t("documentLibrary.uploadDrawerTitle"),
-        detail: t("documentLibrary.conflictSkippedSummary", { count: skippedCount }),
-      });
-    }
-
-    // Everything that had to be settled before sending is settled. Give the
-    // application back now: the transfer is the long part, and the panel is
-    // where it is followed from here. `runImport` deliberately runs detached —
-    // it holds no reference to this component, only to the store and the toast
-    // provider, both of which outlive the dialog.
-    setIsLoading(false);
-    handleClose();
-    dispatch(importPanelOpenRequested());
-    // Detached on purpose: every outcome reaches the panel through the store,
-    // so nothing about the transfer depends on this dialog still being mounted.
-    void runImport(batches, {
-      dispatch,
-      uploadMode,
-      teamId: importScopeId ?? teamId ?? null,
-      onError: (detail) => showError?.({ summary: t("documentLibrary.uploadDrawerTitle"), detail }),
-      onComplete: onUploadComplete,
-    });
-  };
+  const handleSave = saveOriginals;
 
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusHandoff(isOpen, dialogRef);
@@ -641,18 +426,14 @@ export function DocumentUploadDrawer({
                 {/* No error slot held open under a field that has no error
                     to report: neither of these can fail. */}
                 <Select<"upload" | "process">
-                  options={
-                    managerDestination
-                      ? uploadModeOptions.map((option) => ({
-                          ...option,
-                          disabled: option.value === "process" && !processingAvailable,
-                          tooltip:
-                            option.value === "process" && !processingAvailable
-                              ? t("rework.documentStorage.noProcessing")
-                              : undefined,
-                        }))
-                      : uploadModeOptions
-                  }
+                  options={uploadModeOptions.map((option) => ({
+                    ...option,
+                    disabled: option.value === "process" && !processingAvailable,
+                    tooltip:
+                      option.value === "process" && !processingAvailable
+                        ? t("rework.documentStorage.noProcessing")
+                        : undefined,
+                  }))}
                   value={effectiveMode}
                   onChange={setUploadMode}
                   size="small"
@@ -660,10 +441,10 @@ export function DocumentUploadDrawer({
                 />
               </div>
 
-              {canSelectProfile && (
+              {
                 <div className={styles.field}>
                   <label className={styles.label}>{t("documentLibrary.processingProfile")}</label>
-                  <Select<IngestionProcessingProfile>
+                  <Select<Profile>
                     options={profileOptions}
                     disabled={effectiveMode === "upload"}
                     value={profile}
@@ -672,7 +453,7 @@ export function DocumentUploadDrawer({
                     compact
                   />
                 </div>
-              )}
+              }
             </div>
 
             <div
@@ -730,11 +511,9 @@ export function DocumentUploadDrawer({
                   {t("documentLibrary.conflictsTitle", { count: displayedConflicts.length })}
                 </strong>
                 <p className={styles.conflictsMessage}>
-                  {managerDestination
-                    ? t("rework.documentStorage.replaceAddsVersion", {
-                        names: displayedConflicts.map((conflict) => conflict.label).join(", "),
-                      })
-                    : t("documentLibrary.conflictsMessage")}
+                  {t("rework.documentStorage.replaceAddsVersion", {
+                    names: displayedConflicts.map((conflict) => conflict.label).join(", "),
+                  })}
                 </p>
                 <div className={styles.conflictsBulk}>
                   <Button color="on-surface" variant="outlined" size="small" onClick={() => decideAll("overwrite")}>
@@ -779,16 +558,12 @@ export function DocumentUploadDrawer({
               </div>
             )}
 
-            {managerDestination && effectiveMode === "upload" && (
+            {effectiveMode === "upload" && (
               <div className={styles.quotaWarning} role="status">
                 {t("rework.documentStorage.storedHint")}
               </div>
             )}
-            {unavailableReason && (
-              <div className={styles.quotaWarning} role="status">
-                {unavailableReason}
-              </div>
-            )}
+
             {quotaDenial && (
               <div className={styles.quotaWarning} role="alert">
                 <strong className={styles.quotaTitle}>{t("documentLibrary.storageQuotaExceededTitle")}</strong>
@@ -822,7 +597,7 @@ export function DocumentUploadDrawer({
               variant="filled"
               size="small"
               onClick={handleSave}
-              disabled={!!unavailableReason || !files.length || isLoading || !!quotaDenial || unansweredCount > 0}
+              disabled={!files.length || isLoading || !!quotaDenial || unansweredCount > 0}
             >
               {/* What the button does, and to how many files — "Save" said
                   neither, and nothing is being saved here. */}

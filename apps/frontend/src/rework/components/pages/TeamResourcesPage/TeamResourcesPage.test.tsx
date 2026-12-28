@@ -111,7 +111,6 @@ vi.mock("@shared/organisms/ImportPanel/ImportPanel.tsx", () => ({
 vi.mock("./DocumentWorkspace/DocumentWorkspace.tsx", () => ({
   default: (props: {
     onDocumentsChanged?: () => void;
-    isPersonalTeam?: boolean;
     readOnly?: boolean;
     managerSpaceId?: string;
     initialFolderId?: string;
@@ -120,7 +119,6 @@ vi.mock("./DocumentWorkspace/DocumentWorkspace.tsx", () => ({
     return (
       <div
         data-testid="panel-resources"
-        data-personal={props.isPersonalTeam}
         data-readonly={props.readOnly}
         data-space={props.managerSpaceId}
         data-folder={props.initialFolderId}
@@ -338,7 +336,7 @@ it("uses manager personal-space metadata even when the local display subject dif
   probe.isPersonalTeam = true;
   render();
   expect(container.querySelector("h1")?.textContent).toBe("rework.resources.pageTitle");
-  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-personal")).toBe("true");
+  expect(container.querySelector('[data-testid="panel-resources"]')?.getAttribute("data-space")).toBe("team-1");
 });
 
 const addOrganization = () =>

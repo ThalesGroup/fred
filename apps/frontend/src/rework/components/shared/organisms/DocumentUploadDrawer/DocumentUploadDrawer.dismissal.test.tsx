@@ -95,7 +95,14 @@ function pressEscape() {
 describe("DocumentUploadDrawer dismissal", () => {
   it("stays open on an outside click and closes on cancel", () => {
     const onClose = vi.fn();
-    render(<DocumentUploadDrawer isOpen onClose={onClose} initialFiles={[new File(["a"], "a.pdf")]} />);
+    render(
+      <DocumentUploadDrawer
+        managerDestination={{ spaceId: "space", folderId: "folder", processingEnabled: true }}
+        isOpen
+        onClose={onClose}
+        initialFiles={[new File(["a"], "a.pdf")]}
+      />,
+    );
 
     const overlay = container.querySelector('[role="dialog"]')?.parentElement as HTMLElement;
     act(() => {
@@ -111,7 +118,14 @@ describe("DocumentUploadDrawer dismissal", () => {
 
   it("ignores Escape once files are selected", () => {
     const onClose = vi.fn();
-    render(<DocumentUploadDrawer isOpen onClose={onClose} initialFiles={[new File(["a"], "a.pdf")]} />);
+    render(
+      <DocumentUploadDrawer
+        managerDestination={{ spaceId: "space", folderId: "folder", processingEnabled: true }}
+        isOpen
+        onClose={onClose}
+        initialFiles={[new File(["a"], "a.pdf")]}
+      />,
+    );
 
     pressEscape();
     expect(onClose).not.toHaveBeenCalled();
@@ -119,7 +133,13 @@ describe("DocumentUploadDrawer dismissal", () => {
 
   it("closes on Escape while nothing is selected", () => {
     const onClose = vi.fn();
-    render(<DocumentUploadDrawer isOpen onClose={onClose} />);
+    render(
+      <DocumentUploadDrawer
+        managerDestination={{ spaceId: "space", folderId: "folder", processingEnabled: true }}
+        isOpen
+        onClose={onClose}
+      />,
+    );
 
     pressEscape();
     expect(onClose).toHaveBeenCalledTimes(1);

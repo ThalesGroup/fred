@@ -150,12 +150,3 @@
   outline-offset: -1.5px;
   background: color-mix(in srgb, var(--primary) 6%, transparent);
 }
-
-/* A document whose name a pending import is waiting on. The marker goes after
-   the name and never grows the row: the name still truncates first. */
-.contestedName {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2xs);
-  min-width: 0;
-}

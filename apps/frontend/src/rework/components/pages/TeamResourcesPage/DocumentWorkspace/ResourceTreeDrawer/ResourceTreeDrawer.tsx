@@ -21,7 +21,7 @@ import IconButton from "@shared/atoms/IconButton/IconButton.tsx";
 import { InlineDrawer } from "@shared/molecules/InlineDrawer/InlineDrawer.tsx";
 import { FOLDER_ICON } from "../../../../../utils/fileIconSpec.ts";
 import { useEntriesQuery } from "../../../../../../slices/controlPlane/controlPlaneApiEnhancements";
-import { folderNode, type TagNode } from "../managerFolderNode.ts";
+import { folderNode, type FolderNode } from "../managerFolderNode.ts";
 import styles from "./ResourceTreeDrawer.module.css";
 
 const TREE_PAGE_SIZE = 50;
@@ -39,17 +39,17 @@ export type TreeAction =
   | "delete";
 
 export interface ResourceTreeDrawerProps {
-  root: TagNode;
+  root: FolderNode;
   rootLabel: string;
   rootFull: string | null;
   currentFull: string | null;
   onNavigate: (full: string | null) => void;
-  folderOptions: (node: TagNode) => OptionModel<TreeAction>[];
-  getFolderDropProps: (node: TagNode) => React.HTMLAttributes<HTMLDivElement>;
-  onFolderAction: (node: TagNode, action: TreeAction) => void;
+  folderOptions: (node: FolderNode) => OptionModel<TreeAction>[];
+  getFolderDropProps: (node: FolderNode) => React.HTMLAttributes<HTMLDivElement>;
+  onFolderAction: (node: FolderNode, action: TreeAction) => void;
   /** Control Plane libraries: each open folder lists its own sub-folders, so the
    *  tree follows folder changes without a manual refresh. */
-  manager?: { spaceId: string; rootFolderId?: string; currentAncestorIds: string[] };
+  manager: { spaceId: string; rootFolderId?: string; currentAncestorIds: string[] };
 }
 
 /** The library's folders beside the main table: choosing one opens it there. */
@@ -68,29 +68,20 @@ export default function ResourceTreeDrawer({
   // Closed by default: the table needs the width more than the tree does.
   const [panelOpen, setPanelOpen] = useState(false);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([root.full]));
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: TagNode } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; node: FolderNode } | null>(null);
   const contextRef = useRef<HTMLDivElement>(null);
   const contextTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   // Joined so a new array with the same folders does not re-run the effect.
-  const managerAncestors = manager?.currentAncestorIds.join("/");
+  const managerAncestors = manager.currentAncestorIds.join("/");
   useEffect(() => {
     setExpanded((previous) => {
       const next = new Set(previous);
       next.add(root.full);
-      if (managerAncestors !== undefined) {
-        managerAncestors
-          .split("/")
-          .filter(Boolean)
-          .forEach((id) => next.add(id));
-        return next;
-      }
-      const full = currentFull ?? rootFull ?? "";
-      let path = "";
-      for (const part of full.split("/").filter(Boolean).slice(0, -1)) {
-        path = path ? `${path}/${part}` : part;
-        next.add(path);
-      }
+      managerAncestors
+        .split("/")
+        .filter(Boolean)
+        .forEach((id) => next.add(id));
       return next;
     });
   }, [currentFull, rootFull, root.full, managerAncestors]);
@@ -117,7 +108,7 @@ export default function ResourceTreeDrawer({
     };
   }, [contextMenu]);
 
-  const showContext = (event: React.MouseEvent, node: TagNode) => {
+  const showContext = (event: React.MouseEvent, node: FolderNode) => {
     if (folderOptions(node).length === 0) return;
     event.preventDefault();
     contextTriggerRef.current =
@@ -142,10 +133,9 @@ export default function ResourceTreeDrawer({
     });
   };
 
-  const renderNode = (node: TagNode, depth: number, hasFolders: boolean, label = node.name): ReactNode => {
+  const renderNode = (node: FolderNode, depth: number, hasFolders: boolean, label = node.name): ReactNode => {
     const isExpanded = hasFolders && expanded.has(node.full);
     const isCurrent = (currentFull ?? rootFull ?? "") === node.full;
-    const children = [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name));
     return (
       <li key={node.full || "root"}>
         <div
@@ -186,17 +176,12 @@ export default function ResourceTreeDrawer({
             <span className={styles.label}>{label}</span>
           </button>
         </div>
-        {isExpanded && manager && (
+        {isExpanded && (
           <ManagerFolderEntries
             spaceId={manager.spaceId}
             parentId={node.managerFolder?.id ?? manager.rootFolderId}
             renderFolder={(child, childHasFolders) => renderNode(child, depth + 1, childHasFolders)}
           />
-        )}
-        {isExpanded && !manager && (
-          <ul className={styles.list}>
-            {children.map((child) => renderNode(child, depth + 1, child.children.size > 0))}
-          </ul>
         )}
       </li>
     );
@@ -221,15 +206,13 @@ export default function ResourceTreeDrawer({
       {panelOpen && (
         <nav className={styles.tree} aria-label={t("rework.resources.tree.title")}>
           <ul className={styles.list}>
-            {manager ? (
+            {
               <ManagerRoot
                 spaceId={manager.spaceId}
                 rootFolderId={manager.rootFolderId}
                 render={(hasFolders) => renderNode(root, 0, hasFolders, rootLabel)}
               />
-            ) : (
-              renderNode(root, 0, root.children.size > 0, rootLabel)
-            )}
+            }
           </ul>
         </nav>
       )}
@@ -304,7 +287,7 @@ function ManagerFolderEntries({
 }: {
   spaceId: string;
   parentId?: string;
-  renderFolder: (node: TagNode, hasFolders: boolean) => ReactNode;
+  renderFolder: (node: FolderNode, hasFolders: boolean) => ReactNode;
 }) {
   const [pages, setPages] = useState(1);
   return (
@@ -337,7 +320,7 @@ function ManagerEntriesPage({
   offset: number;
   last: boolean;
   onLoadMore: () => void;
-  renderFolder: (node: TagNode, hasFolders: boolean) => ReactNode;
+  renderFolder: (node: FolderNode, hasFolders: boolean) => ReactNode;
 }) {
   const { t } = useTranslation();
   const { currentData, isError, isFetching, refetch } = useEntriesQuery({

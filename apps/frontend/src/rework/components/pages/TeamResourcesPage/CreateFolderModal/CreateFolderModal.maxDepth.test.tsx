@@ -91,7 +91,12 @@ const parentAtDepth = (depth: number) => Array.from({ length: depth }, (_, i) =>
 describe("CreateFolderModal guards", () => {
   it("blocks creation inside a parent already at MAX_FOLDER_DEPTH, with an inline explanation", () => {
     render(
-      <CreateFolderModal open onClose={() => {}} onCreated={() => {}} parentPath={parentAtDepth(MAX_FOLDER_DEPTH)} />,
+      <CreateFolderModal
+        open
+        onClose={() => {}}
+        onSubmit={async () => {}}
+        parentPath={parentAtDepth(MAX_FOLDER_DEPTH)}
+      />,
     );
 
     expect(container.textContent).toContain("rework.resources.folderModal.tooDeep");
@@ -105,7 +110,7 @@ describe("CreateFolderModal guards", () => {
       <CreateFolderModal
         open
         onClose={() => {}}
-        onCreated={() => {}}
+        onSubmit={async () => {}}
         parentPath={parentAtDepth(MAX_FOLDER_DEPTH - 1)}
       />,
     );
@@ -116,20 +121,20 @@ describe("CreateFolderModal guards", () => {
   });
 
   it("rejects a slashed name inline — it would smuggle extra levels past the cap", () => {
-    render(<CreateFolderModal open onClose={() => {}} onCreated={() => {}} parentPath="CIR" />);
+    render(<CreateFolderModal open onClose={() => {}} onSubmit={async () => {}} parentPath="CIR" />);
 
     typeName("a/b/c");
     expect(container.textContent).toContain("rework.resources.folderModal.nameNoSlash");
     expect(createButton().hasAttribute("disabled")).toBe(true);
   });
 
-  it("does not apply the tag depth cap to the fs mkdir variant (custom onSubmit)", () => {
+  it("honors an explicit depth limit", () => {
     render(
       <CreateFolderModal
         open
         onClose={() => {}}
-        onCreated={() => {}}
         onSubmit={async () => {}}
+        maxDepth={30}
         parentPath={parentAtDepth(MAX_FOLDER_DEPTH + 3)}
       />,
     );

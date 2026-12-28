@@ -414,17 +414,55 @@ registry and reservations. Storage and processing have separate outcomes; neithe
 implies search/chat availability. With processing configured, existing row/bulk
 processing actions and the upload drawer's fast/medium/rich choices use manager.
 An editor deletes a document through `DELETE /documents/{id}`, which records a
-durable deletion receipt with a retention deadline before the purge. Bulk ZIP
-remains unavailable. The separate
-knowledge-base consumer retains its existing service bindings.
+durable deletion receipt with a retention deadline before the purge. The document
+explorer and the read-only knowledge-base view both use Control Plane directory
+identities; neither falls back to Knowledge Flow tags or their task history.
 
 Individual download checks current read permission and streams the original with
 bounded server buffers and deadlines. It forces attachment, octet-stream,
 `nosniff` and private/no-store headers. A missing object or inconsistent declared
 length fails before the response; corruption discovered while streaming aborts
-the body. The browser checks the final length and keeps at most one original Blob,
-bounded by the 100 MiB ceiling. No presigned public URL or content conversion is
-involved.
+the body. The browser checks declared and received lengths, reads sequentially
+and permits one download operation at a time. Individual and selection downloads
+share a 100 MiB ceiling on the sum of original bytes. A selection of several
+files, or a file inside a selected folder, is saved as a ZIP with relative folder
+names and collision-safe filenames. Any read failure prevents saving the archive;
+changing accounts or leaving the view stops subsequent requests and publication.
+No presigned public URL or content conversion is involved.
+
+Selection actions resolve directories page by page before sending commands, with
+at most 1,000 traversed entries per action. Empty folders count towards the bound;
+overlapping selections are deduplicated. This is a bounded browser operation, not
+a transactional snapshot of a concurrently changing tree. ZIP construction holds
+buffers in memory in addition to the originals; the byte ceiling is not a browser
+RSS guarantee. Larger selections must be split.
+
+Search inclusion and exclusion are explicit directions, including mixed or folder
+selections. Write permission and processing readiness remain server decisions.
+Commands are submitted sequentially; the summary distinguishes accepted/pending,
+unchanged, rejected/not submitted and unconfirmed results. In particular, a
+`503 retrieval_pending` follows a durable command, while a `409 retrieval_pending`
+refuses an incompatible request. Lost acknowledgments remain unconfirmed. The
+directory's canonical `retrievable_pending` state and polling drive the row;
+submission does not optimistically rewrite search availability.
+
+### Frontend responsibilities
+
+The existing [DocumentWorkspace](../../apps/frontend/src/rework/components/pages/TeamResourcesPage/DocumentWorkspace/DocumentWorkspace.tsx)
+composes navigation, selection and upload placement. Its collaborators have one
+responsibility each:
+
+| Owner | Responsibility |
+| --- | --- |
+| [`useDocumentDirectory`](../../apps/frontend/src/rework/components/pages/TeamResourcesPage/DocumentWorkspace/useDocumentDirectory.ts) | Current-folder reads, focus refresh, processing polling and withholding stale rights after an error. |
+| [`useDocumentColumns`](../../apps/frontend/src/rework/components/pages/TeamResourcesPage/DocumentWorkspace/useDocumentColumns.tsx) / [`useDocumentDialogs`](../../apps/frontend/src/rework/components/pages/TeamResourcesPage/DocumentWorkspace/useDocumentDialogs.tsx) | Accessible row presentation / rename, copy, move and version dialogs, including idempotent copy retry. |
+| [`documentSelection`](../../apps/frontend/src/rework/features/imports/documentSelection.ts) / [`useDocumentSelectionActions`](../../apps/frontend/src/rework/components/pages/TeamResourcesPage/DocumentWorkspace/useDocumentSelectionActions.ts) | Bounded enumeration and submission outcomes / view lifetime and feedback. |
+| [`DocumentUploadDrawer`](../../apps/frontend/src/rework/components/shared/organisms/DocumentUploadDrawer/DocumentUploadDrawer.tsx) / [`ImportPanel`](../../apps/frontend/src/rework/components/shared/organisms/ImportPanel/ImportPanel.tsx) | Preflight, name/version decisions and file handoff / durable receipt progress and retry through the existing `managerImportRun`. |
+
+Closing preparation stops further folder creation and name lookup; an import
+already handed off continues independently of the drawer. The shared preview and
+ZIP primitives are reused. Presentation adapters supply the existing design-system
+components without introducing a second document store or authorization model.
 
 See the [Resources journey](02.1-user-journeys.md#elena-opens-documents),
 [request costs](09-quality.md#original-storage-costs-and-failure-evidence),

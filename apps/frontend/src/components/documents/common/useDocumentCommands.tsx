@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import {
   useUpdateTagMutation,
   useSearchDocumentMetadataKnowledgeFlowV1DocumentsMetadataSearchPostMutation,
@@ -26,28 +26,24 @@ import { useTranslation } from "react-i18next";
 import { downloadFile, fetchAuthedBlob } from "../../../utils/downloadUtils";
 import { collectDescendantTags, rewriteTagUnderFolder, type TagNode } from "../../../shared/utils/tagTree";
 
+import { useDocumentPreview } from "./useDocumentPreview";
+
 type DocumentRefreshers = {
   setRetrievable?: (doc: DocumentMetadata, value: boolean) => Promise<unknown>;
   refetchTags?: () => Promise<any>;
   refetchDocs?: (tagId?: string) => Promise<any>;
 };
 
-export interface DocumentPreviewTarget {
-  documentUid: string;
-  fileName?: string;
-  manager?: boolean;
-}
-
 export function useDocumentCommands({ refetchTags, refetchDocs, setRetrievable }: DocumentRefreshers = {}) {
   const { t } = useTranslation();
-  const { showSuccess, showError, showInfo } = useToast();
+  const { showSuccess, showError } = useToast();
 
   const [updateTag] = useUpdateTagMutation();
   const [updateRetrievable] =
     useUpdateDocumentMetadataRetrievableKnowledgeFlowV1DocumentMetadataDocumentUidPutMutation();
   const [renameDocumentMutation] = useRenameDocumentKnowledgeFlowV1DocumentMetadataDocumentUidNamePutMutation();
   const [fetchAllDocuments] = useSearchDocumentMetadataKnowledgeFlowV1DocumentsMetadataSearchPostMutation();
-  const [previewTarget, setPreviewTarget] = useState<DocumentPreviewTarget | null>(null);
+  const { preview, previewTarget, closePreview } = useDocumentPreview();
   const refresh = useCallback(
     async (tagId?: string) => {
       await Promise.all([refetchTags?.(), refetchDocs ? refetchDocs(tagId) : fetchAllDocuments({ filters: {} })]);
@@ -157,33 +153,6 @@ export function useDocumentCommands({ refetchTags, refetchDocs, setRetrievable }
     },
     [updateTag, refresh, showSuccess, showError, t],
   );
-  const preview = useCallback(
-    (doc: DocumentMetadata) => {
-      const manager = "managerDocument" in doc;
-      const previewReady =
-        doc.processing?.stages?.preview === "done" ||
-        (manager && doc.identity.document_name.toLowerCase().endsWith(".pdf"));
-
-      if (!previewReady) {
-        showInfo?.({
-          summary: t("documentLibrary.previewNotReadySummary"),
-          detail: t("documentLibrary.previewNotReadyDetail"),
-        });
-        return;
-      }
-
-      // fileName carries the real extension (identity.document_name), not the
-      // display title — DocumentViewer needs it to pick the PDF vs. markdown
-      // render strategy (FRONT-13).
-      setPreviewTarget({
-        documentUid: doc.identity.document_uid,
-        fileName: doc.identity.document_name,
-        manager,
-      });
-    },
-    [showInfo, t],
-  );
-  const closePreview = useCallback(() => setPreviewTarget(null), []);
   // Fetch-only, no save — the building block `download` (below) uses, and
   // that bulk-zip downloads (DocumentWorkspace's BulkActionsBar) need
   // directly: zipping N documents needs every blob before any of them can
