@@ -199,9 +199,17 @@ to save the file yourself. Agents created by applying a process to a project
 already have both. A team agent that has it works in each of its projects that
 follows a process; elsewhere, it says there is no process.
 
-**Its limits** — the agent files a copy: the original stays where it was. It
-does not move activities forward and makes no decision: finishing, skipping,
-reopening and deciding stay on the process page.
+**Change the project in chat** — try “Finish activities 1.1 and 1.2 and
+add a test activity after 1.2.” The card lists the proposed changes. Expand
+the details to review the YAML edits, including dependencies. **Apply to project**
+saves the entire card with your permissions. **Refuse** leaves the project
+untouched. If the process changed, ask for a new proposal. Review any pending
+draft in the editor before requesting plan edits in chat.
+
+You can also reopen an activity. Each committee decision requires a separate
+card. Review the date, outcome and any conditions before accepting. Only an
+authorized person can record it. Use the progress page to skip work or reopen
+a decision. Use the editor to create or attach an agent to the plan.
 
 **An example** — "Put the summary you just wrote in the deliverables of
 activity 1.1." The agent files it, then asks whether to link it to the

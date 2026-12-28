@@ -660,3 +660,23 @@
 .textAction:focus-visible {
   outline: 2px solid var(--primary);
 }
+
+.checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.checklist li {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-s);
+  padding: var(--spacing-xs) 0;
+}
+
+.checklist .textAction {
+  flex: 1;
+  align-self: center;
+  text-align: left;
+  overflow-wrap: anywhere;
+}

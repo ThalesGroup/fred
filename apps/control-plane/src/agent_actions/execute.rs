@@ -598,6 +598,21 @@ async fn execute(
                 .accept_folder(pool, uid, *folder_id, false, attempt)
                 .await?;
         }
+        ActionRequest::ProcessChange { change } => {
+            let attempt = Attempt::new(person, row, async |_: &mut PgConnection, _: &()| {
+                Ok(AgentActionResult::default())
+            });
+            crate::process::change::accept(
+                state,
+                person,
+                space,
+                change,
+                row.preview.0.process.as_ref(),
+                attempt,
+            )
+            .await
+            .map_err(process_refusal)?;
+        }
         ActionRequest::LinkDeliverable {
             deliverable_key,
             document_id,
@@ -616,7 +631,7 @@ async fn execute(
             };
             crate::process::act(state, person, space, row.id, &request, None, attempt)
                 .await
-                .map_err(link_refusal)?;
+                .map_err(process_refusal)?;
         }
         ActionRequest::DocumentCopy { folder_id, copy } => {
             transfer(
@@ -669,7 +684,7 @@ async fn execute(
 
 /// A link is the person's process action, journaled under the proposal's id and
 /// checked against the process as it is now; a refusal of the process says why.
-fn link_refusal(error: AppError) -> Unwritten {
+fn process_refusal(error: AppError) -> Unwritten {
     let message = match &error {
         AppError::Conflict(detail) | AppError::Unprocessable(detail) => detail.clone(),
         AppError::NotFound => "This project has no process anymore.".to_owned(),

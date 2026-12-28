@@ -528,12 +528,59 @@ impl Checker<'_> {
             );
         }
         let tree = def.tree();
+        self.check_priorities(&tree);
         self.check_texts(&tree);
         self.check_keys(&tree);
         self.check_references(&tree);
         self.check_cycles(&tree);
         self.check_flow(&tree);
         self.check_warnings(&tree);
+    }
+
+    fn check_priorities(&mut self, tree: &WorkTree<'_>) {
+        let levels = &tree.definition().priorities;
+        self.keys(
+            "priority",
+            levels
+                .iter()
+                .enumerate()
+                .map(|(i, level)| (format!("priorities[{i}].key"), level.key.as_str())),
+        );
+        let mut names = BTreeSet::new();
+        for (i, level) in levels.iter().enumerate() {
+            let path = format!("priorities[{i}].name");
+            self.name(path.clone(), &level.name);
+            if !names.insert(level.name.trim().to_lowercase()) {
+                self.error(
+                    path,
+                    "duplicate_priority",
+                    "Priority names must be distinct.".into(),
+                );
+            }
+            if level.color.len() != 7
+                || !level.color.starts_with('#')
+                || !level.color[1..].bytes().all(|c| c.is_ascii_hexdigit())
+            {
+                self.error(
+                    format!("priorities[{i}].color"),
+                    "invalid_color",
+                    "Use a quoted hex color such as '#2563eb'.".into(),
+                );
+            }
+        }
+        let keys: BTreeSet<_> = levels.iter().map(|level| level.key.as_str()).collect();
+        for item in tree.work() {
+            if let Some(key) = &item.work.priority
+                && !keys.contains(key.as_str())
+            {
+                self.unknown(
+                    format!("{}.priority", item.path()),
+                    "priority",
+                    key,
+                    keys.iter().copied(),
+                );
+            }
+        }
     }
 
     fn check_texts(&mut self, tree: &WorkTree<'_>) {

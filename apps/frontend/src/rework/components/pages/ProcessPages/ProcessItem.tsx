@@ -3,6 +3,7 @@
 
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { usePaneResize } from "@rework/core/hooks/usePaneResize";
 import Chip, { type ChipProps } from "@shared/atoms/Chip/Chip";
 import Icon from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
@@ -206,10 +207,41 @@ export function ProcessAgentCard({
  */
 export function ProcessGuidance({ text }: { text?: string | null }) {
   const { t } = useTranslation();
+  const paneRef = useRef<HTMLDivElement>(null);
+  const resize = usePaneResize({
+    storageKey: "process-guidance:height",
+    anchor: "top",
+    paneRef,
+    initialWidth: 200,
+    minWidth: 96,
+    maxViewportFraction: 0.6,
+  });
   if (!text?.trim()) return null;
+  const resizeLabel = t("rework.processes.project.resizeGuidance");
   return (
     <ExpandableInfoContainer color="neutral" icon="notes" title={t("rework.processes.project.guidance")}>
-      <MarkdownRenderer text={text} compact linksInNewTab externalImagesAsLinks />
+      <div
+        ref={paneRef}
+        className={styles.guidance}
+        style={{ maxHeight: `min(${resize.width}px, 60vh)` }}
+        role="region"
+        aria-label={t("rework.processes.project.guidance")}
+        tabIndex={0}
+      >
+        <MarkdownRenderer text={text} compact linksInNewTab externalImagesAsLinks />
+      </div>
+      <div
+        className={styles.guidanceHandle}
+        role="separator"
+        aria-label={resizeLabel}
+        title={resizeLabel}
+        aria-orientation="horizontal"
+        aria-valuenow={resize.width}
+        aria-valuemin={resize.min}
+        aria-valuemax={resize.max}
+        tabIndex={0}
+        {...resize.handleProps}
+      />
     </ExpandableInfoContainer>
   );
 }

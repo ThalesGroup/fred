@@ -56,6 +56,8 @@ export const TOUR_ANCHORS = {
   processPhase: "process-phase",
   processActivity: "process-activity",
   processAddActivity: "process-add-activity",
+  processReview: "process-review",
+  processChoices: "process-choices",
   processYaml: "process-yaml",
   agentsPage: "agents-page",
   agentCreate: "agent-create",

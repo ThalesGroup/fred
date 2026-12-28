@@ -15,13 +15,8 @@
 /**
  * usePaneResize
  * -------------
- * Pointer-drag resize for a side pane. Ported from the legacy chat's
- * `useResizablePane` (ResizablePaneShell, pre-rework), which the writable-
- * document editor and the PPT preview shared on `main`: the width is the
- * distance between the pane's fixed edge and the pointer, clamped to
- * [minWidth, min(maxWidth, 45vw)] — the same viewport guard a push layout
- * applies in CSS — and the last chosen width persists per `storageKey` so it
- * survives reloads.
+ * Resize a pane from its fixed edge and remember the chosen size.
+ * For a top anchor the width options and result measure height instead.
  *
  * Pointer capture keeps every move/up event on the handle element itself, so
  * no window listeners are needed and the drag stays 1:1 with the pointer even
@@ -35,20 +30,19 @@ import { useCallback, useRef, useState } from "react";
 import { useLocalStorageState } from "../../../hooks/useLocalStorageState.ts";
 
 interface UsePaneResizeOptions {
-  /** Full localStorage key for the persisted width. */
+  /** Full localStorage key for the persisted size. */
   storageKey: string;
-  /** Width (px) before the user ever drags. */
+  /** Initial size in pixels along the resize axis. */
   initialWidth: number;
   minWidth?: number;
   maxWidth?: number;
-  /** Viewport-width cap as a fraction (0–1). Mirrors the CSS `min(width, Nvw)`
-   * guard so the stored width never diverges from the rendered one. Default 0.45. */
+  /** Fraction of the viewport along the resize axis. Default 0.45. */
   maxViewportFraction?: number;
   /** The pane's FIXED edge — the one the drag does not move. A right-hand
    *  drawer grows leftwards from its right edge; a left-hand rail grows
    *  rightwards from its left one. Default "right". */
-  anchor?: "left" | "right";
-  /** The pane element, whose anchored edge the width is measured from. */
+  anchor?: "left" | "right" | "top";
+  /** The pane element whose anchored edge stays fixed. */
   paneRef: React.RefObject<HTMLElement | null>;
 }
 
@@ -62,6 +56,12 @@ export interface PaneResizeHandleProps {
 
 /** Pixels moved by one arrow key press. */
 const KEYBOARD_STEP = 16;
+
+const arrows = {
+  right: ["ArrowLeft", "ArrowRight"],
+  left: ["ArrowRight", "ArrowLeft"],
+  top: ["ArrowDown", "ArrowUp"],
+};
 
 export function usePaneResize({
   storageKey,
@@ -88,16 +88,12 @@ export function usePaneResize({
 
   const clamp = useCallback(
     (value: number) => {
-      // Mirror the CSS `min(width, 45vw)` cap so the stored width can never
-      // diverge from the rendered one (a diverged drag feels dead past the cap).
-      // `window` is absent outside a browser (SSR / non-jsdom test render) —
-      // this hook runs unconditionally from every InlineDrawer, so it must not
-      // assume one exists.
-      const viewportWidth = typeof window !== "undefined" ? window.innerWidth : maxWidth;
-      const cap = Math.min(maxWidth, Math.floor(viewportWidth * maxViewportFraction));
+      const axis = anchor === "top" ? "innerHeight" : "innerWidth";
+      const viewport = typeof window === "undefined" ? maxWidth : window[axis];
+      const cap = Math.min(maxWidth, Math.floor(viewport * maxViewportFraction));
       return Math.min(cap, Math.max(minWidth, value));
     },
-    [minWidth, maxWidth, maxViewportFraction],
+    [anchor, minWidth, maxWidth, maxViewportFraction],
   );
 
   const onPointerDown = useCallback(
@@ -105,7 +101,8 @@ export function usePaneResize({
       const pane = paneRef.current;
       if (!pane) return;
       const rect = pane.getBoundingClientRect();
-      dragAnchorRef.current = anchor === "right" ? rect.right : rect.left;
+      // The bottom grip sits below the scroll area. Keep the grab point under the pointer.
+      dragAnchorRef.current = anchor === "top" ? e.clientY - rect.height : rect[anchor];
       e.currentTarget.setPointerCapture(e.pointerId);
       setDragging(true);
       e.preventDefault();
@@ -118,7 +115,8 @@ export function usePaneResize({
       // Capture doubles as the "is a drag in progress" flag — a plain hover
       // emits moves too, but never holds the capture.
       if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-      const distance = anchor === "right" ? dragAnchorRef.current - e.clientX : e.clientX - dragAnchorRef.current;
+      const position = anchor === "top" ? e.clientY : e.clientX;
+      const distance = anchor === "right" ? dragAnchorRef.current - position : position - dragAnchorRef.current;
       const next = clamp(Math.round(distance));
       setWidth(next);
     },
@@ -129,9 +127,7 @@ export function usePaneResize({
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      // The arrow pointing away from the fixed edge widens the pane.
-      const widen = anchor === "right" ? "ArrowLeft" : "ArrowRight";
-      const narrow = anchor === "right" ? "ArrowRight" : "ArrowLeft";
+      const [widen, narrow] = arrows[anchor];
       const current = clamp(width);
       const next =
         e.key === widen

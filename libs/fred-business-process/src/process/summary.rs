@@ -79,6 +79,7 @@ fn compare(all: &mut Vec<DraftChange>, before: &ProcessDefinition, after: &Proce
         push(all, "label_changed", &after.name, None);
     }
     if before.expected != after.expected
+        || before.priorities != after.priorities
         || before.completion != after.completion
         || before.guidance != after.guidance
     {

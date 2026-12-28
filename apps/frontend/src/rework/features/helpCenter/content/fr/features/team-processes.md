@@ -99,6 +99,10 @@ Le brouillon s'enregistre tout seul pendant que vous écrivez : l'état
 processus en même temps, sa dernière version est rechargée et un message vous
 prévient.
 
+Dans **Vue**, ouvrez **Priorités** pour définir les noms, les couleurs et
+l'ordre des niveaux du processus. Choisissez ensuite un niveau avec le crayon
+d'une phase ou d'une activité. Par défaut, les étapes restent sans priorité.
+
 ## Publier une version
 
 Un projet ne peut associer qu'un processus **publié**. Quand le brouillon est

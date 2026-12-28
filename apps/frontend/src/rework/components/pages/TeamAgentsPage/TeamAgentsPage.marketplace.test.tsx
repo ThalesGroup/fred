@@ -35,6 +35,7 @@ vi.mock("../../../../security/KeycloakService", () => ({
   KeyCloakService: {
     GetToken: () => "fixture",
     GetUserId: () => "reader",
+    GetUserFullName: () => "Reader",
     GetSessionIdentity: () => "reader-session",
     ensureFreshToken: vi.fn(async () => false),
     CallLogout: vi.fn(),
@@ -561,7 +562,21 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
     await click("rework.teams.formAgent.sections.commitments");
     await input("rework.teams.formAgent.fields.usageStatement.label", "My use");
     await click("rework.create");
+    expect(writes()).toHaveLength(0);
+    const review = document.querySelector<HTMLInputElement>('input[type="checkbox"][required]')!;
+    expect(review.getAttribute("aria-invalid")).toBe("true");
+    const tab = button("rework.teams.formAgent.sections.commitments");
+    expect(tab.getAttribute("aria-checked")).toBe("true");
+    expect(tab.getAttribute("data-selected-color")).toBe("error");
+    act(() => review.click());
+    expect(tab.getAttribute("data-selected-color")).toBeNull();
+    await input("rework.teams.formAgent.fields.usageStatement.label", "Revised use");
+    expect(review.checked).toBe(false);
+    expect(tab.getAttribute("data-selected-color")).toBe("error");
+    act(() => review.click());
+    await click("rework.create");
     expect(writes()[0].body).toMatchObject({
+      usage_validated: true,
       template_id: TEMPLATE.template_id,
       capability_ids: [],
       tuning_field_values: { prompt: "CATALOG DEFAULT", temperature: 0.8 },
@@ -605,6 +620,7 @@ describe("Weaver agent management and unavailable adjacent actions", () => {
       await click("rework.teams.agents.create");
       await click("rework.teams.formAgent.sections.commitments");
       await input("rework.teams.formAgent.fields.usageStatement.label", "My use");
+      act(() => document.querySelector<HTMLInputElement>('input[type="checkbox"][required]')!.click());
       await click("rework.teams.formAgent.sections.general");
     } else {
       await menu("rework.agentCard.edit");

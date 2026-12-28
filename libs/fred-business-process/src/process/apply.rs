@@ -126,6 +126,10 @@ pub fn diff_for_apply(
         ),
         ("guidance", differs(&applied.guidance, &draft.guidance)),
         ("roles", differs(&applied.roles, &draft.roles)),
+        (
+            "priorities",
+            differs(&applied.priorities, &draft.priorities),
+        ),
         ("expected", differs(&applied.expected, &draft.expected)),
         (
             "completion",

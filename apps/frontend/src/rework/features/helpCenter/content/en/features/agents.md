@@ -72,8 +72,9 @@ automatically.
 A **person must review** this text before the agent can be used. Below the
 text, tick **I have read and validated this content**, then save:
 
-- On creation, the agent is created **enabled** if the box is ticked, and
-  **disabled** otherwise. Creation is never blocked: you can review it later.
+- The creation form requires this checkbox. Clicking **Create** without
+  ticking it highlights **Commitments** in red and keeps the form open.
+  Agents created by a process still await review.
 - Once validated, the tab shows **Validated by** the person who ticked the box,
   with the date and time. Anyone who can edit the agent can validate it.
 - **Editing the text** removes the validation: the box is unticked and, if you

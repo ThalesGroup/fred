@@ -1896,7 +1896,7 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
             .as_array()
             .unwrap()
             .len(),
-        3
+        4
     );
     let editing = conversation("editor", project).await;
     let reading = conversation("reader", project).await;
@@ -2042,7 +2042,8 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
         [
             "read_process_state",
             "read_process_element",
-            "propose_deliverable_link"
+            "propose_deliverable_link",
+            "propose_process_change"
         ],
         "{listed:?}"
     );
@@ -2070,8 +2071,18 @@ async fn process_project_tools_follow_the_conversation_and_the_person() {
             .as_array()
             .unwrap()
             .len(),
-        3
+        4
     );
+
+    let raw = tool(
+        "reader",
+        project,
+        reading,
+        "read_process_state",
+        json!({"include_yaml":true}),
+    )
+    .await;
+    assert_eq!(raw["isError"], true, "{raw}");
 
     // Linked by the person, the deliverable reads as linked.
     let unchanged = call(

@@ -441,11 +441,12 @@ export default function AgentFormModal({
   );
   const nameTaken = isAgentNameTaken(form.displayName, takenNames);
   const showNameTaken = nameTaken && (displayNameChecked || submitAttempted);
+  const engagementValid = !!form.usageStatement.trim() && (mode === "edit" || form.usageValidated);
   const isFormValid =
     !!form.templateId &&
     selectedTemplate?.status !== "dependency_unavailable" &&
     !!form.displayName.trim() &&
-    !!form.usageStatement.trim() &&
+    engagementValid &&
     !missingRequired &&
     !missingRequiredTeamDocuments &&
     reservedTagFields.length === 0 &&
@@ -472,7 +473,7 @@ export default function AgentFormModal({
       .map((f) => sectionOfField(f)),
     ...reservedTagFields.map((f) => sectionOfField(f)),
     ...(!form.displayName.trim() || nameTaken ? (["general"] as const) : []),
-    ...(!form.usageStatement.trim() ? (["commitments"] as const) : []),
+    ...(!engagementValid ? (["commitments"] as const) : []),
   ]);
   const errorSections = submitAttempted ? sectionsWithErrors : new Set<SectionKey>();
 
@@ -483,6 +484,7 @@ export default function AgentFormModal({
       const firstErrorSection = (["general", "prompts", "tools", "commitments"] as const).find((s) =>
         sectionsWithErrors.has(s),
       );
+      if (activeSection === "commitments" && mode === "create" && !engagementValid) return;
       if (firstErrorSection) setActiveSection(firstErrorSection);
       return;
     }

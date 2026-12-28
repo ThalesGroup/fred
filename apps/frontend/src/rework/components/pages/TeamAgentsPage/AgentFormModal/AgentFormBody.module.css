@@ -86,6 +86,10 @@
   font: var(--font-body-medium);
 }
 
+.engagementReviewStatus[data-error] {
+  color: var(--error);
+}
+
 .engagementReviewStatus {
   color: var(--on-surface-retreat);
   font: var(--font-body-small);

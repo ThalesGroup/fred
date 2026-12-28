@@ -80,7 +80,11 @@ struct Server {
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
-struct ReadProcessState {}
+struct ReadProcessState {
+    /// Include the applied YAML for a requested plan edit. Writers only.
+    #[serde(default)]
+    include_yaml: bool,
+}
 
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -282,6 +286,9 @@ struct RoleState {
 
 #[derive(Serialize)]
 struct ProcessStateOut {
+    state_revision: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    yaml: Option<String>,
     process: String,
     /// running, done or no_go (stopped by a checkpoint's No-Go: the phases after it stay locked).
     status: ProcessStatus,
@@ -1062,7 +1069,11 @@ fn linked(state: &bp::ProcessState, key: &str) -> Option<Uuid> {
         .and_then(|id| Uuid::parse_str(id).ok())
 }
 
-async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<ProcessStateOut> {
+async fn read_state(
+    state: &AppState,
+    bound: &Conversation,
+    input: ReadProcessState,
+) -> AppResult<ProcessStateOut> {
     let reading = Reading::load(state, bound, None).await?;
     let def = reading.def();
     let tree = def.tree();
@@ -1070,6 +1081,13 @@ async fn read_state(state: &AppState, bound: &Conversation) -> AppResult<Process
     let deciding = def.deciding_roles();
     let roles: &RoleAssignments = &reading.opened.row.role_assignments;
     Ok(ProcessStateOut {
+        state_revision: reading.opened.row.state_revision,
+        yaml: if input.include_yaml {
+            require_write(&reading.opened)?;
+            Some(reading.opened.row.applied_yaml.clone())
+        } else {
+            None
+        },
         process: name(&def.name),
         status: reading.view.status,
         current_phase: reading.view.current_phase.clone(),
@@ -1379,11 +1397,23 @@ impl Server {
         meta: &serde_json::Map<String, Value>,
     ) -> AppResult<Value> {
         match name {
-            "read_process_state" => {
-                let _: ReadProcessState = decode(args)?;
-                json(read_state(&self.state, bound).await?)
-            }
+            "read_process_state" => json(read_state(&self.state, bound, decode(args)?).await?),
             "read_process_element" => json(read_element(&self.state, bound, decode(args)?).await?),
+            "propose_process_change" => {
+                let call = Call::new(bound, meta, name, &args)?;
+                agent_actions::propose(&self.state, &call, async {
+                    let opened = open(&self.state, bound).await?;
+                    require_write(&opened)?;
+                    project::change::propose(
+                        &self.state,
+                        &opened.space,
+                        &bound.person,
+                        decode(args)?,
+                    )
+                    .await
+                })
+                .await
+            }
             "propose_deliverable_link" => {
                 let call = Call::new(bound, meta, name, &args)?;
                 agent_actions::propose(&self.state, &call, async {
@@ -1438,6 +1468,10 @@ impl ServerHandler for Server {
                 agent_actions::proposing(tool::<ProposeDeliverableLink>(
                     "propose_deliverable_link",
                     "Link a project document to an expected deliverable of a phase or activity without activities, designated by its number (e.g. \"1.1\") or key, or of a checkpoint, designated by its key (such as its minutes). The person accepts or refuses it on a card first; the result says what they decided. A phase or an activity locked by a checkpoint not decided Go refuses it and says which. Call read_process_state first.",
+                )?),
+                agent_actions::proposing(tool::<project::change::Change>(
+                    "propose_process_change",
+                    "Propose one atomic change for explicit human acceptance. Read state_revision first. For YAML edits read_process_state(include_yaml=true), then use operations (set, add, remove, move with key paths such as phases.scope.activities.gc01.name). actions use stable keys: finish_activity or reopen_activity, up to 20. A committee decision must be alone: decide_go, decide_go_with_conditions or decide_no_go with decision.decided_on (YYYY-MM-DD), decision.conditions for conditional Go and comment for No-Go. Never invent a decision.",
                 )?),
             ],
             ..Default::default()

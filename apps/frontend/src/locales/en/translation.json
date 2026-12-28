@@ -1071,7 +1071,7 @@
     },
     "project_process": {
       "name": "Project process",
-      "description": "Follow a project's process: see where its phases and activities stand, put documents in the deliverables folders and link them to the expected deliverables, with your agreement."
+      "description": "Read project progress and propose changes to the plan, activities, decisions or deliverable links. Each proposal requires your approval."
     },
     "document_organization": {
       "name": "Document folders",
@@ -4477,7 +4477,8 @@
             "read_process_state": "Reading the project process",
             "read_process_element": "Reading a process element",
             "file_deliverable": "Filing a deliverable",
-            "propose_deliverable_link": "Proposing a deliverable link"
+            "propose_deliverable_link": "Proposing a deliverable link",
+            "propose_process_change": "Proposing a process change"
           },
           "documentOrganization": {
             "list_folder": "Browsing folders",
@@ -6102,6 +6103,7 @@
             "intro": "To ensure your agent complies with applicable standards and regulations, please describe in detail this agent's purpose, its intended uses, and the associated risks.",
             "placeholder": "Purpose, target users, impacted parties, data handled, outputs/deliverables, impact if the agent errs...",
             "review": {
+              "required": "Review this text and tick this box to create the agent.",
               "checkbox": "I have read and validated this content",
               "validatedBy": "Validated by {{user}} on {{date}} - {{time}}",
               "legacy": "Validated before validation was introduced",
@@ -7971,6 +7973,19 @@
         "summary": "Ask a question, add context and find the conversation panels."
       },
       "gotIt": "Got it",
+      "process-review": {
+        "label": "Confirm a process change",
+        "summary": "Review a proposal in chat and decide whether to apply it or refuse it.",
+        "where": "In a project, ask an agent with Project process to propose a change. Leave the card open.",
+        "review": {
+          "title": "Check the proposal",
+          "body": "Review the activities and their consequences. For plan changes, expand the details to see the YAML operations. Each committee decision has a separate card."
+        },
+        "confirm": {
+          "title": "Accept or refuse",
+          "body": "After this tour, Apply to project saves all changes on the card with your permissions. Refuse leaves the project unchanged. If the plan changed, ask for a new proposal."
+        }
+      },
       "process-plan": {
         "label": "Edit a process plan",
         "summary": "Add, edit and remove phases and activities in the graphical view.",
@@ -7981,7 +7996,7 @@
         },
         "phase": {
           "title": "Edit a phase",
-          "body": "Use the pencil to change the title and description. Save updates the draft. The trash button asks for confirmation before removing the phase and its activities."
+          "body": "Use Priorities to create colored levels. Use the pencil to assign one or edit the title and description. Save updates the draft. The trash button asks for confirmation before removing the phase and its activities."
         },
         "activity": {
           "title": "Adjust an activity",
@@ -8216,7 +8231,7 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab, read it and tick \"I have read and validated this content\" so the agent is enabled. Click Next to highlight Create, or click Create directly to create the agent.",
+          "body": "Required: the agent's purpose, its users, the data it uses and the impact of a mistake. Paste our example in the Commitments tab, read it and tick \"I have read and validated this content\" to create the agent. Click Next to highlight Create, or click Create directly to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",
@@ -8457,7 +8472,7 @@
         },
         "commitments": {
           "title": "The use case, then Create",
-          "body": "Required before creating the agent. Paste our example in the Commitments tab, read it and tick \"I have read and validated this content\" so the agent is enabled. Click Next to highlight Create, or click Create directly to create the agent.",
+          "body": "Required before creating the agent. Paste our example in the Commitments tab, read it and tick \"I have read and validated this content\" to create the agent. Click Next to highlight Create, or click Create directly to create the agent.",
           "suggest": {
             "usage": {
               "label": "Use case",
@@ -8622,6 +8637,18 @@
         "lastRequired": "At least one activity must be required. Add one or remove the remaining optional activities.",
         "orphan": "The checkpoint “{{name}}” depends on this step alone. Delete it or change its dependencies first.",
         "editStep": "Edit “{{name}}”",
+        "priorities": "Priorities",
+        "priority": "Priority",
+        "noPriority": "No priority",
+        "raisePriority": "Move {{name}} up",
+        "lowerPriority": "Move {{name}} down",
+        "addPriority": "Add level",
+        "priorityName": "Level name",
+        "priorityColor": "Level color",
+        "deletePriority": "Remove level {{name}}",
+        "priorityHelp": "Put the most urgent level first. Choose a color for each level, then use the pencil on a phase or activity to assign its priority.",
+        "priorityUsed": "This level is in use. Unassign it from all steps before removing it.",
+        "duplicatePriority": "Each level needs a distinct name.",
         "stepTitle": "Title",
         "synced": "View and YAML stay in sync · both can be edited",
         "staleView": "The YAML has an error: the view shows the last valid version, read-only.",
@@ -8787,7 +8814,7 @@
         "linkResults_other": "{{count}} documents found",
         "linkSearching": "Searching the project documents…",
         "linkNoMatch": "No document matches “{{query}}”.",
-        "linkEmptyFolder": "No documents in this folder.",
+        "linkEmptyFolder": "No files here. Choose another folder or upload the file to the project’s Documents first.",
         "linkHint": "Double-click to link right away.",
         "decidedBy": "Only the {{role}} role can decide",
         "deciderOnly": "Only the {{role}} role or the project Owner can do this",
@@ -8802,6 +8829,7 @@
         "stopped": "Process stopped",
         "stoppedBy": "The decision point “{{checkpoint}}” ended in a No-Go: the work after it stays locked.",
         "guidance": "Guidance",
+        "resizeGuidance": "Resize guidance height",
         "owner": "Owner: {{role}}",
         "contributors": "Contributors: {{roles}}",
         "after": "After {{numbers}}",
@@ -9058,6 +9086,14 @@
         }
       },
       "process": {
+        "change": {
+          "title": "Change process",
+          "question": "Review the proposed changes before applying them to the project.",
+          "accept": "Apply to project",
+          "summary": "Process “{{name}}” · {{space}}",
+          "details": "Plan edit details",
+          "decision": "Accepting records this decision on behalf of the committee."
+        },
         "link_deliverable": {
           "title": "Link a deliverable",
           "question": "The agent asks to link a document to a deliverable of the project process.",
@@ -9118,7 +9154,7 @@
       "not_found": "The document, folder or version is no longer there. Nothing changed.",
       "other": "It could not be done. Try again.",
       "other_space": "Documents and folders move only within their space. Nothing changed.",
-      "process_refused": "The process does not take this link now. Nothing changed.",
+      "process_refused": "The process changed or refused this action. Ask for a new proposal.",
       "processing_active": "The document is being analysed, receiving a new version, or entering or leaving search. Try again once it is done.",
       "processing_active_folder": "A document in this folder is being analysed, receiving a new version, or entering or leaving search. Try again once it is done.",
       "quota_exceeded": "The space's storage is full. Free some space, then try again.",

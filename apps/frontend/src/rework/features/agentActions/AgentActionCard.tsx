@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { stringify } from "yaml";
 import Icon from "@shared/atoms/Icon/Icon";
 import { Spinner } from "@shared/atoms/Spinner/Spinner";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
@@ -29,6 +30,9 @@ import type { CapabilityHitlRendererProps } from "../capabilities/types";
 import { deletedDeliverables, isPhaseNumber } from "../deletedDeliverables";
 import { writeFailure, writeRefusal } from "../writeFailure";
 import { AGENT_ACTION_KINDS, closable } from "./agentActionStage";
+import { ProcessChangeList } from "@components/pages/ProcessPages/ProcessChangeList";
+import { corpusLine, toApplyPlan } from "@components/pages/ProcessPages/processApi";
+import { TOUR_ANCHORS } from "../onboarding/tourAnchors";
 import styles from "./AgentActionCard.module.css";
 
 /** What the card says about a proposal no longer waiting for the person. */
@@ -139,6 +143,14 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
     );
   }
   const { preview } = action;
+  const application = preview.process?.application;
+  const labels = new Map<string, string>();
+  for (const edit of preview.process?.operations ?? []) {
+    if (edit.op !== "add" || !edit.value || typeof edit.value !== "object") continue;
+    const { key, name } = edit.value as { key?: unknown; name?: unknown };
+    if (typeof key === "string" && typeof name === "string") labels.set(key, name);
+  }
+  const plan = application && toApplyPlan(application.plan, application.corpus, labels, t);
   const space = preview.space.kind === "personal" ? t("rework.resources.copyDialog.personalSpace") : preview.space.name;
   const place = (path: string) => (path ? path.split("/").join(" / ") : t("rework.resources.copyDialog.root"));
   const status = notice ?? (onDecide && action.status === "proposed" ? null : statusNotice(action, t));
@@ -165,6 +177,48 @@ export function AgentActionCard({ actionId, summaryId, onDecide }: AgentActionCa
           })}
         </span>
         <span className={styles.summary}>{t("rework.agentActions.proposedBy", { agent: action.agent_name })}</span>
+        {preview.process && (
+          <div
+            className={styles.process}
+            data-tour={onDecide && !closable(action) ? TOUR_ANCHORS.processReview : undefined}
+          >
+            {plan && (
+              <>
+                <ProcessChangeList title={t("rework.processes.apply.toConfirm")} changes={plan.to_confirm} />
+                <ProcessChangeList title={t("rework.processes.apply.direct")} changes={plan.direct} />
+                <span className={styles.summary}>{corpusLine(plan.corpus, t)}</span>
+                <details>
+                  <summary>{t("rework.agentActions.process.change.details")}</summary>
+                  <pre>{stringify(preview.process.operations)}</pre>
+                </details>
+              </>
+            )}
+            {preview.process.actions.map(({ name, request }) => (
+              <div key={request.target}>
+                <strong>{t(`rework.processes.actions.${request.action}`)}</strong> · {name}
+                {request.decision && (
+                  <>
+                    <div>
+                      {t("rework.processes.checkpoint.decidedOn")} · {request.decision.decided_on}
+                    </div>
+                    {request.decision.conditions && (
+                      <div>
+                        {t("rework.processes.checkpoint.conditions")} · {request.decision.conditions}
+                      </div>
+                    )}
+                    {request.action === "decide_no_go" && <div>{t("rework.processes.project.noGoConfirm")}</div>}
+                    <div>{t("rework.agentActions.process.change.decision")}</div>
+                  </>
+                )}
+                {request.comment && (
+                  <div>
+                    {t("rework.processes.project.comment")} · {request.comment}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
         {preview.source && (
           <span className={styles.summary}>
             {t(`rework.agentActions.source.${preview.source.kind}`, { name: preview.source.name })}

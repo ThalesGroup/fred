@@ -188,6 +188,12 @@ folder will have, and the agent that asks. Its button (**Create**, **Save**,
 **Rename**, **Move**, **Delete**, **Add version** or **Link**) does it with your rights at
 that moment; **Refuse** changes nothing, and the agent is told.
 
+In a project, ask the agent to [change the process](/help/en/features/capabilities#project-process)
+or finish activities. The card shows the changes and their consequences.
+**Apply to project** saves them together. A committee decision always has its
+own card. To explore the controls, leave the card open and choose **Discover**
+in your profile, then **Confirm a process change**.
+
 On a deletion card, the **Delete** button is red: check the name before you
 accept. A deleted document disappears from the space and from search, as if you
 had deleted it yourself.

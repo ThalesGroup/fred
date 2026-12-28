@@ -79,9 +79,10 @@ processus en reçoit un rédigé automatiquement.
 Ce texte doit être **relu par une personne** avant que l'agent puisse servir.
 Sous le texte, cochez **J'ai relu et validé ce contenu**, puis enregistrez :
 
-- À la création, l'agent est créé **activé** si la case est cochée, et
-  **désactivé** sinon. Il n'est jamais bloqué : vous pouvez le relire plus
-  tard.
+- Dans le formulaire de création, la case est obligatoire. Si vous cliquez sur
+  **Créer** sans la cocher, l'onglet **Engagement** passe en rouge et le
+  formulaire reste ouvert. Les agents créés par un processus restent en attente
+  de validation.
 - Une fois validé, l'onglet indique **Validé par** la personne qui a coché la
   case, avec la date et l'heure. Toute personne qui peut modifier l'agent peut
   le valider.

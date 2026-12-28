@@ -718,7 +718,24 @@ export const PROCESS_PLAN_TOUR: TourDefinition = {
   ],
 };
 
-export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [INHERITED_RESOURCES_TOUR, PROCESS_PLAN_TOUR];
+export const PROCESS_REVIEW_TOUR: TourDefinition = {
+  id: "process-review",
+  version: 1,
+  group: "discover",
+  icon: "account_tree",
+  page: TOUR_ANCHORS.processReview,
+  whereKey: "rework.onboarding.process-review.where",
+  steps: [
+    { key: "review", anchor: TOUR_ANCHORS.processReview, side: "top", lookOnly: true },
+    { key: "confirm", anchor: TOUR_ANCHORS.processChoices, side: "top", lookOnly: true },
+  ],
+};
+
+export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [
+  INHERITED_RESOURCES_TOUR,
+  PROCESS_PLAN_TOUR,
+  PROCESS_REVIEW_TOUR,
+];
 
 export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
 

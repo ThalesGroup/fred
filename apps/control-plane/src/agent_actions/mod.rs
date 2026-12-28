@@ -82,6 +82,9 @@ pub enum AgentActionKind {
     #[serde(rename = "process.link_deliverable")]
     #[sqlx(rename = "process.link_deliverable")]
     LinkDeliverable,
+    #[serde(rename = "process.change")]
+    #[sqlx(rename = "process.change")]
+    ProcessChange,
 }
 
 /// A stored proposal's lifecycle.
@@ -136,6 +139,10 @@ pub(crate) enum ActionRequest {
         document_id: Uuid,
         expected_document_id: Option<Uuid>,
     },
+    #[serde(rename = "process.change")]
+    ProcessChange {
+        change: crate::process::change::Change,
+    },
     /// The rename the Documents page would make, to a canonical `name`.
     #[serde(rename = "document.rename")]
     DocumentRename { document_id: Uuid, name: String },
@@ -181,7 +188,8 @@ impl ActionRequest {
             | Self::FolderDelete { folder_id, .. } => Some(Subject::Folder(*folder_id)),
             Self::FolderCreate { .. }
             | Self::DocumentCopy { .. }
-            | Self::LinkDeliverable { .. } => None,
+            | Self::LinkDeliverable { .. }
+            | Self::ProcessChange { .. } => None,
         }
     }
 }
@@ -229,6 +237,9 @@ pub struct AgentActionPreview {
     /// Whether a copy or a version is processed for search.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processed: Option<bool>,
+    /// Exact consequences of a project process change, frozen before the person decides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub process: Option<crate::process::change::ProcessReview>,
     /// The deliverable a link fills.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link: Option<AgentActionLink>,
@@ -253,6 +264,7 @@ impl AgentActionPreview {
             source: None,
             processed: None,
             link: None,
+            process: None,
             deliverables: Vec::new(),
         }
     }
@@ -842,6 +854,9 @@ impl Row {
                     self.preview.0.name
                 ));
             }
+            ActionRequest::ProcessChange { .. } => notes.push(
+                "The person accepted the changes. Read the updated process state before continuing.".into(),
+            ),
             ActionRequest::LinkDeliverable { .. } => notes.push(
                 "The person accepted the card: the document is linked to this deliverable \
                  now, and nothing is left for them to accept. Finishing the activity and \

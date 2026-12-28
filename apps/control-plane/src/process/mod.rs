@@ -33,6 +33,7 @@ pub(crate) use assistant::{configure_turn, is_platform_agent};
 pub use assistant_mcp::routes as assistant_mcp_routes;
 pub use project::FilledDeliverable;
 pub(crate) use project::act;
+pub(crate) use project::change;
 pub(crate) use project::{filled_by, process_uses_team_agent, progress};
 pub use project_mcp::routes as project_mcp_routes;
 
@@ -374,7 +375,7 @@ pub struct LinkedDocument {
     pub name: String,
 }
 
-#[derive(Serialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct ProcessApplyPreview {
     pub draft_revision: i32,
     pub state_revision: i32,
@@ -434,7 +435,7 @@ pub struct ProcessActionRequest {
 }
 
 /// A checkpoint's decision, recorded by one person on behalf of its committee.
-#[derive(Deserialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointDecisionRequest {
     /// The day the committee decided; never after today.

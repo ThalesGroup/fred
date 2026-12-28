@@ -16,7 +16,7 @@ vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
 }));
 import { ProcessEditorView } from "./ProcessEditorView";
-import { ProcessAgentCard, ProcessAgentChip } from "./ProcessItem";
+import { ProcessAgentCard, ProcessAgentChip, ProcessGuidance } from "./ProcessItem";
 import { ProjectProcessView } from "./ProjectProcessView";
 import { ProcessRoleLine } from "./ProcessRoleAssign";
 import {
@@ -29,7 +29,7 @@ import {
   SPEC_EXAMPLE_YAML,
 } from "./process.testUtils";
 import type { ProcessViewState } from "./processTypes";
-import { parseProcessYaml } from "./processYaml";
+import { applyProcessEdit, parseProcessYaml } from "./processYaml";
 
 let container: HTMLDivElement;
 const buttonWithText = (label: string) =>
@@ -1050,13 +1050,19 @@ it("opens a parent activity on its progress and who carries it, and its leaves o
     ),
   );
   const card = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}, "]`)!;
-  // The parent shows its progress, never who carries it (the roles are on the process
-  // card); its activities stay in the graph, and its status comes from them, so no button.
+  // The parent's status comes from its activities. Only the leaves can be checked.
   expect(panel()!.getAttribute("aria-label")).toBe("Know the customer");
   expect(panel()!.textContent).toContain("rework.processes.project.progress:1|2");
   expect(panel()!.textContent).not.toContain("rework.processes.project.owner");
   expect(panel()!.textContent).not.toContain("rework.processes.project.contributors");
-  expect(panel()!.textContent).not.toContain("Map the people");
+  expect(panel()!.textContent).toContain("1.1.1 Map the people");
+  const [done, todo] = panel()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+  expect(done.checked).toBe(true);
+  expect(todo.checked).toBe(false);
+  act(() => todo.click());
+  expect(onAction).toHaveBeenLastCalledWith({ action: "finish_activity", target: "meet" });
+  act(() => done.click());
+  expect(onAction).toHaveBeenLastCalledWith({ action: "reopen_activity", target: "map_people" });
   expect(panel()!.textContent).not.toContain("rework.processes.actions");
   // An activity that follows another says so, by number; one that does not says nothing.
   act(() => card("1.1.2 Meet them").click());
@@ -1075,6 +1081,66 @@ it("opens a parent activity on its progress and who carries it, and its leaves o
   const toggle = panel()!.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(toggle.textContent).toContain("rework.processes.project.guidance");
+});
+
+it("keeps locked, skipped, read-only and unavailable work out of checklist mutations", () => {
+  const onAction = vi.fn();
+  const render = (state: ProcessViewState, readOnly = false, busy = false) =>
+    act(() =>
+      root.render(
+        inRouter(
+          <ProjectProcessView
+            definition={nested}
+            state={state}
+            agents={{}}
+            roleAssignments={{}}
+            onAction={onAction}
+            readOnly={readOnly}
+            busy={busy}
+          />,
+          "customer",
+        ),
+      ),
+    );
+  const boxes = () => [...panel()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  render(NESTED_STATE, true);
+  expect(boxes().map((box) => box.disabled)).toEqual([true, true]);
+  render(NESTED_STATE, false, true);
+  expect(boxes().map((box) => box.disabled)).toEqual([true, true]);
+  render({ ...NESTED_STATE, work: { ...NESTED_STATE.work, meet: work("todo") } });
+  expect(boxes().map((box) => box.disabled)).toEqual([false, true]);
+  render({
+    ...NESTED_STATE,
+    work: {
+      ...NESTED_STATE.work,
+      map_people: work("skipped", { actions: ["reopen_activity"] }),
+      meet: work("todo", { locked_by: ["review_gate"] }),
+    },
+  });
+  expect(boxes()).toHaveLength(0);
+  expect(panel()!.textContent).toContain("rework.processes.activityStatus.skipped");
+  expect(onAction).not.toHaveBeenCalled();
+});
+
+it("resizes guidance vertically and remembers the chosen height when reopened", () => {
+  act(() => root.render(<ProcessGuidance text={"Long instructions. ".repeat(120)} />));
+  const toggle = container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  const grip = container.querySelector<HTMLElement>('[role="separator"]')!;
+  const region = container.querySelector<HTMLElement>('[role="region"]')!;
+  const press = (key: string) =>
+    act(() => {
+      grip.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+  act(() => toggle.click());
+  const initial = region.style.maxHeight;
+  press("ArrowDown");
+  expect(region.style.maxHeight).not.toBe(initial);
+  const taller = region.style.maxHeight;
+  act(() => toggle.click());
+  act(() => toggle.click());
+  expect(region.style.maxHeight).toBe(taller);
+  press("ArrowUp");
+  expect(region.style.maxHeight).toBe(initial);
 });
 
 it("opens a role's guidance from a button beside its holders, and none for a role without", () => {
@@ -1286,11 +1352,11 @@ it("shows each phase's activities as small cards that open them", () => {
   });
   expect(panel()).toBeNull();
   expect(document.activeElement).toBe(costing);
-  // The parent opens on its progress, without its activities' cards.
+  // The parent lists direct activities alongside its progress.
   act(() => solution.click());
   expect(panel()!.getAttribute("aria-label")).toBe("Solution");
   expect(panel()!.textContent).toContain("rework.processes.project.progress:1|2");
-  expect(panel()!.textContent).not.toContain("Costing");
+  expect(panel()!.textContent).toContain("Costing");
   // The phase head opens the phase.
   const baseline = [...container.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((button) =>
     button.textContent?.includes("Baseline"),
@@ -1792,4 +1858,71 @@ it("has no resize handle when the panel stands under the graph", () => {
   } finally {
     narrow.mockRestore();
   }
+});
+
+it("creates a colored priority, assigns it with the pencil and shows it on a nested project checklist", () => {
+  let yaml = NESTED_EXAMPLE_YAML;
+  const editor = () => {
+    root.render(
+      <ProcessEditorView
+        definition={parseProcessYaml(yaml).definition!}
+        agents={{}}
+        onEdit={(edit) => {
+          yaml = applyProcessEdit(yaml, edit);
+          editor();
+        }}
+      />,
+    );
+  };
+  act(editor);
+  const openLevels = () =>
+    act(() =>
+      [...container.querySelectorAll("button")]
+        .find((node) => node.textContent?.includes("rework.processes.editor.priorities"))!
+        .click(),
+    );
+  openLevels();
+  expect(button("common.save").disabled).toBe(true);
+  fill("input", "Urgente");
+  const color = document.querySelector<HTMLInputElement>('input[type="color"]')!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(color, "#c83355");
+    color.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  act(() => button("common.save").click());
+  expect(parseProcessYaml(yaml).definition!.priorities[0]).toMatchObject({ name: "Urgente", color: "#c83355" });
+  act(() => buttonWithText("rework.processes.editor.editStep:Meet them")!.click());
+  act(() => document.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-haspopup="listbox"]')!.click());
+  act(() =>
+    [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((item) => item.textContent?.includes("Urgente"))!
+      .click(),
+  );
+  act(() => button("common.save").click());
+  expect(container.textContent).toContain("Urgente");
+  openLevels();
+  expect(
+    document.querySelector<HTMLButtonElement>('button[aria-label="rework.processes.editor.deletePriority:Urgente"]')
+      ?.disabled,
+  ).toBe(true);
+  act(() => button("common.cancel").click());
+  act(() =>
+    root.render(
+      inRouter(
+        <ProjectProcessView
+          definition={parseProcessYaml(yaml).definition!}
+          state={NESTED_STATE}
+          agents={{}}
+          roleAssignments={{}}
+          onAction={vi.fn()}
+        />,
+        "customer",
+      ),
+    ),
+  );
+  expect(panel()!.textContent).toContain("Urgente");
+  const card = container.querySelector<HTMLButtonElement>('button[data-item="meet"]')!;
+  expect(card.textContent).toContain("Urgente");
+  act(() => card.click());
+  expect(panel()!.textContent).toContain("Urgente");
 });

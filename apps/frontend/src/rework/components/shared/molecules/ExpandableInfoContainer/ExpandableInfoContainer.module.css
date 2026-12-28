@@ -16,6 +16,7 @@
 
 .container {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   border-radius: var(--radius-s);
   background: var(--eic-container);
@@ -95,19 +96,20 @@
   font: var(--font-label-large);
 }
 
-/* max-height + overflow:hidden, not `display` toggling or `height: auto`:
- * the former doesn't animate, the latter can't — this is the reliable way
- * to animate a reveal that pushes the content below it (M3 "pusher"
- * pattern). max-height is a generous cap above the real content height,
- * not a pixel-accurate match. */
+/* Expand to the full content height and let the surrounding panel scroll. */
 .content {
-  transition: max-height var(--duration-short-4) var(--easing-standard);
-  max-height: 0;
+  display: grid;
+  grid-template-rows: minmax(0, 0fr);
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--duration-short-4) var(--easing-standard),
+    visibility var(--duration-short-4);
   overflow: hidden;
 }
 
 .contentOpen {
-  max-height: 280px;
+  grid-template-rows: minmax(0, 1fr);
+  visibility: visible;
 }
 
 .body {

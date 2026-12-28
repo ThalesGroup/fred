@@ -8,8 +8,8 @@
 // activity holding activities: a graph in the graph, each card and diamond selecting its
 // item. The selected item's work opens in a side panel over the graph's right side
 // (under the graph on a narrow screen), named in the address so a reload or a shared
-// link reopens it: a phase's or an activity's head, and its own work when it has no
-// activities; a checkpoint's detail and decision; the end's final deliverables. The
+// link reopens it: a phase's or an activity's own work or checklist of children,
+// a checkpoint's detail and decision, or the end's final deliverables. The
 // process guides and shares progress; only a checkpoint not decided Go locks the work
 // after it.
 // Statuses and possible actions come from the server's derived view; this component
@@ -20,6 +20,7 @@ import { useTranslation } from "react-i18next";
 import { BetaBadge } from "@shared/atoms/BetaBadge/BetaBadge";
 import { useSearchParams } from "react-router-dom";
 import Button from "@shared/atoms/Button/Button";
+import Checkbox from "@shared/atoms/Checkbox/Checkbox";
 import Icon, { type IconProps } from "@shared/atoms/Icon/Icon";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/StatusBadge";
@@ -38,6 +39,7 @@ import {
   ProcessItemGroup,
 } from "./ProcessItem";
 import { ProcessFlow } from "./ProcessFlow";
+import { PriorityBadge } from "./ProcessPriorities";
 import { ProcessMiniCards, ProcessWorkBadge } from "./ProcessMiniCards";
 import { ProcessRoleLine, ProcessRoleTag, UnassignedRoleNotice, type ProcessRoleEditing } from "./ProcessRoleAssign";
 import { decidingRoles } from "./processApi";
@@ -163,6 +165,7 @@ export function ProjectProcessView({
   const { t } = useTranslation();
   const columns = flowColumns(definition);
   const items = workItems(definition);
+  const priorityOf = (work: ProcessWork) => definition.priorities.find((level) => level.key === work.priority);
   // Every checkpoint, between phases or inside the work, with the work holding it.
   const placedCheckpoints = checkpointItems(definition);
   const allCheckpoints = placedCheckpoints.map((item) => item.checkpoint);
@@ -401,6 +404,7 @@ export function ProjectProcessView({
           aria-label={[
             t("rework.processes.editor.phase", { number: number(phase.key) }),
             phase.name,
+            ...(phase.priority ? [priorityOf(phase)?.name] : []),
             locks.length > 0 ? locked : t(`rework.processes.phaseStatus.${status}`),
             ...(isLeaf(phase) ? [] : [t("rework.processes.project.progress", { done: view.done, total: view.total })]),
           ].join(", ")}
@@ -417,9 +421,11 @@ export function ProjectProcessView({
             />
           </span>
           <span className={styles.cardName}>{phase.name}</span>
+          <PriorityBadge level={priorityOf(phase)} />
         </button>
         {!isLeaf(phase) && (
           <ProcessMiniCards
+            priorityOf={priorityOf}
             work={phase}
             numberOf={number}
             statusOf={(key) => workView(key).status}
@@ -651,9 +657,40 @@ export function ProjectProcessView({
     />
   );
 
-  // A phase or an activity: its head, then, without activities, its own work, straight
-  // in the panel that is already about it.
-  // A phase or an activity holding activities shows its progress: the graph shows them.
+  // The checklist uses the same server actions as Finish and Reopen in the detail.
+  const renderChecklist = (work: ProcessWork) => (
+    <ul className={styles.checklist}>
+      {work.activities.map((child) => {
+        const { key } = child;
+        const { status, actions } = workView(key);
+        const lock = lockOf(key);
+        const checkable = isLeaf(child) && status !== "skipped" && !lock;
+        const done = status === "done";
+        const action = done ? "reopen_activity" : "finish_activity";
+        const name = `${number(key)} ${child.name}`;
+        return (
+          <li key={key}>
+            {checkable && (
+              <Checkbox
+                checked={done}
+                aria-label={`${t(`rework.processes.actions.${action}`)} · ${name}`}
+                disabled={readOnly || busy || !actions.includes(action)}
+                onChange={() => act({ action, target: key })}
+              />
+            )}
+            <button type="button" className={styles.textAction} onClick={() => select(key)}>
+              {name}
+            </button>
+            <PriorityBadge level={priorityOf(child)} />
+            {(!checkable || status === "in_progress") && (
+              <ProcessWorkBadge status={status} label={t(`rework.processes.activityStatus.${status}`)} lock={lock} />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   const renderWorkDetail = (work: ProcessWork, number: string, isPhase: boolean) => {
     const view = workView(work.key);
     const leaf = isLeaf(work);
@@ -681,6 +718,7 @@ export function ProjectProcessView({
                   : t("rework.processes.editor.activityNumber", { number })}
                 {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
               </span>
+              <PriorityBadge level={priorityOf(work)} />
               <StatusBadge
                 label={t(`rework.processes.${isPhase ? "phaseStatus" : "activityStatus"}.${view.status}`)}
                 tone={WORK_TONES[view.status]}
@@ -707,13 +745,13 @@ export function ProjectProcessView({
           )}
           {/* Its own guidance only: the phase's is on the phase. Agents, who cannot
             navigate, read the whole chain. */}
-          <ProcessGuidance text={work.guidance} />
+          <ProcessGuidance key={work.key} text={work.guidance} />
           {leaf && sparse && (
             <span className={styles.description}>
               {t(isPhase ? "rework.processes.project.sparsePhase" : "rework.processes.project.sparseActivity")}
             </span>
           )}
-          {leaf && renderLeafBody(work)}
+          {leaf ? renderLeafBody(work) : renderChecklist(work)}
         </div>
         {leaf && renderLeafActions(work)}
       </>
