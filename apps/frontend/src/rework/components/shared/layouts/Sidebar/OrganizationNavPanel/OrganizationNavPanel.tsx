@@ -15,11 +15,10 @@
 import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
 import styles from "./OrganizationNavPanel.module.scss";
 
-/** Global pages have no active space; the picker remains in its usual location. */
 export default function OrganizationNavPanel() {
   return (
     <div className={styles.panel}>
-      <SpaceSwitcher />
+      <SpaceSwitcher onHome />
     </div>
   );
 }

@@ -97,6 +97,11 @@
     overflow: auto;
   }
 
+  /* Let the whole strip scroll when Home lists expand, including the links below them. */
+  .nav-panel-body:has([data-home-spaces]) {
+    flex: none;
+  }
+
   /* Container-qualified so it beats each panel's own width whatever the load order. */
   .sidebar-container .nav-panel-body > *,
   .sidebar-container .section-navigation > * {

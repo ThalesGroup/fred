@@ -38,6 +38,7 @@ export interface NavigationActionProps extends NavigationMenuItemBase {
   type: "button";
   onClick: () => void;
   selected: boolean;
+  expanded?: boolean;
 }
 
 export type NavigationMenuItemProps = NavigationLinkProps | NavigationActionProps;
@@ -72,6 +73,7 @@ export default function NavigationMenuItem({
     return (
       <NavLink
         to={props.linkProps.to}
+        onClick={props.linkProps.onClick}
         end={false}
         data-tour={tourAnchor}
         children={({ isActive }) => (
@@ -90,7 +92,8 @@ export default function NavigationMenuItem({
       onClick={props.onClick}
       data-tour={tourAnchor}
       data-selected={props.selected}
-      aria-selected={props.selected}
+      aria-expanded={props.expanded}
+      aria-selected={props.expanded === undefined ? props.selected : undefined}
     >
       {Content}
     </button>

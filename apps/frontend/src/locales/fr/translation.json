@@ -4904,6 +4904,11 @@
         "deleteAllCancel": "Annuler"
       },
       "spaces": {
+        "title": "Mes espaces",
+        "teams": "Mes équipes",
+        "projects": "Mes projets",
+        "search": "Rechercher par nom",
+        "noTeams": "Vous ne faites partie d’aucune équipe dans cette organisation.",
         "choose": "Choisir un espace",
         "switch": "Changer d’espace de travail : {{name}}",
         "empty": "Aucun espace accessible dans cette organisation.",
@@ -7928,7 +7933,7 @@
         },
         "home": {
           "title": "Changer d’espace",
-          "body": "Ce sélecteur ouvre la liste des espaces accessibles dans l’organisation sélectionnée. Recherchez un espace par son nom, puis sélectionnez-le. À la connexion, Fred reprend le dernier espace encore accessible ; sans historique, il propose de choisir un espace."
+          "body": "Depuis l’accueil, ouvrez votre espace personnel ou recherchez une équipe dans Mes équipes. Pour changer d’espace, cliquez sur son nom en haut à gauche, puis dépliez Mes équipes ou Mes projets."
         },
         "marketplace": {
           "title": "Marketplace",
@@ -8103,11 +8108,11 @@
         },
         "goHome": {
           "title": "Choisir un espace",
-          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
+          "body": "Choisissez un espace en haut à gauche du panneau de navigation."
         },
         "openTeam": {
           "title": "Ouvrir une équipe",
-          "body": "Dans le sélecteur en haut à gauche, choisissez une équipe."
+          "body": "En haut à gauche, cliquez sur le nom de l’espace si vous en avez déjà ouvert un. Dépliez Mes équipes, puis choisissez votre équipe."
         },
         "conversationSearch": {
           "title": "Rechercher dans les conversations",
@@ -8139,11 +8144,11 @@
         },
         "goHome": {
           "title": "Choisir un espace",
-          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
+          "body": "Choisissez un espace en haut à gauche du panneau de navigation."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel."
+          "body": "En haut à gauche, choisissez Mon espace personnel."
         }
       },
       "create-agent": {
@@ -8185,11 +8190,11 @@
         },
         "goHome": {
           "title": "Choisir un espace",
-          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
+          "body": "Choisissez un espace en haut à gauche du panneau de navigation."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : un espace rien qu'à vous, idéal pour essayer. Vous arriverez sur vos agents."
+          "body": "En haut à gauche, choisissez Mon espace personnel : un espace rien qu'à vous, idéal pour essayer. Vous arriverez sur vos agents."
         },
         "openPage": {
           "title": "Vos agents",
@@ -8237,11 +8242,11 @@
         },
         "goHome": {
           "title": "Choisir un espace",
-          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
+          "body": "Choisissez un espace en haut à gauche du panneau de navigation."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : vos prompts personnels vous suivent dans toutes vos conversations."
+          "body": "En haut à gauche, choisissez Mon espace personnel : vos prompts personnels vous suivent dans toutes vos conversations."
         },
         "openPage": {
           "title": "Vos prompts",
@@ -8350,11 +8355,11 @@
         },
         "goHome": {
           "title": "Choisir un espace",
-          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
+          "body": "Choisissez un espace en haut à gauche du panneau de navigation."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : votre wiki s'y trouve."
+          "body": "En haut à gauche, choisissez Mon espace personnel : votre wiki s'y trouve."
         },
         "openPage": {
           "title": "Ouvrir le wiki",
@@ -8378,11 +8383,11 @@
         },
         "goHome": {
           "title": "Choisir un espace",
-          "body": "Ouvrez le sélecteur d’espace en haut du panneau de navigation, puis choisissez un espace dans l’organisation sélectionnée."
+          "body": "Choisissez un espace en haut à gauche du panneau de navigation."
         },
         "openPersonal": {
           "title": "Votre espace personnel",
-          "body": "Dans le sélecteur en haut à gauche, choisissez Mon espace personnel : vos documents y restent privés."
+          "body": "En haut à gauche, choisissez Mon espace personnel : vos documents y restent privés."
         },
         "openPage": {
           "title": "Vos documents",
