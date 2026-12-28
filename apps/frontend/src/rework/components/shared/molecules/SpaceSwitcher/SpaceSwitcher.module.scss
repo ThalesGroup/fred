@@ -2,16 +2,90 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 .root {
-  padding: var(--spacing-2xs);
-}
-
-.row {
   display: flex;
+  position: relative;
   align-items: center;
   gap: var(--spacing-2xs);
+  padding-inline-end: var(--spacing-2xs);
 }
 
 .select {
   flex: 1;
   min-width: 0;
+}
+
+.dropdown {
+  position: absolute;
+  z-index: 20;
+  inset-inline: var(--spacing-2xs);
+  top: 100%;
+  @media (max-width: 767px) {
+    position: fixed;
+    top: auto;
+  }
+}
+
+.menu {
+  max-height: 65dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.menu .shortcuts {
+  padding: 0;
+}
+
+.home {
+  overflow-y: auto;
+}
+
+.shortcuts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  border: 0;
+  padding: var(--spacing-xs);
+  min-width: 0;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2xs);
+  margin: var(--spacing-2xs) var(--spacing-xs) var(--spacing-xs) var(--spacing-m);
+  border-inline-start: 1px solid var(--outline-variant);
+  padding-inline-start: var(--spacing-s);
+  color: var(--on-surface-retreat);
+  font: var(--font-body-medium);
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  border-radius: var(--radius-s);
+  padding: var(--spacing-2xs) var(--spacing-xs);
+  min-height: 2rem;
+  color: var(--on-surface);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+
+  small {
+    color: var(--on-surface-retreat);
+    font: var(--font-label-small);
+  }
+
+  &:hover,
+  &:focus-visible {
+    background-color: var(--state-on-surface-hover);
+  }
+
+  &[aria-current] {
+    background-color: var(--secondary-container);
+    color: var(--on-secondary-container);
+  }
+
+  @media (pointer: coarse) {
+    min-height: 3rem;
+  }
 }

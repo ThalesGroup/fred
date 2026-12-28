@@ -4904,6 +4904,11 @@
         "deleteAllCancel": "Cancel"
       },
       "spaces": {
+        "title": "My spaces",
+        "teams": "My teams",
+        "projects": "My projects",
+        "search": "Search by name",
+        "noTeams": "You have no teams in this organization.",
         "choose": "Choose a space",
         "switch": "Switch workspace: {{name}}",
         "empty": "No accessible spaces in this organization.",
@@ -7928,7 +7933,7 @@
         },
         "home": {
           "title": "Switch spaces",
-          "body": "This picker lists the accessible spaces in the selected organization. Search for a space by name, then select it. On entry, Fred resumes the last accessible space; without visit history, it offers a choice of spaces."
+          "body": "From Home, open your personal space or find a team in My teams. To switch spaces, click the current name at the top left, then expand My teams or My projects."
         },
         "marketplace": {
           "title": "Marketplace",
@@ -8103,11 +8108,11 @@
         },
         "goHome": {
           "title": "Choose a space",
-          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
+          "body": "Choose a space at the top left of the navigation panel."
         },
         "openTeam": {
           "title": "Open a team",
-          "body": "Use the selector at the top left and choose a team."
+          "body": "If you are in a space, click its name at the top left. Expand My teams and choose a team."
         },
         "conversationSearch": {
           "title": "Search conversations",
@@ -8139,11 +8144,11 @@
         },
         "goHome": {
           "title": "Choose a space",
-          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
+          "body": "Choose a space at the top left of the navigation panel."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "Use the selector at the top left and choose My personal space."
+          "body": "Choose My personal space at the top left."
         }
       },
       "create-agent": {
@@ -8185,11 +8190,11 @@
         },
         "goHome": {
           "title": "Choose a space",
-          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
+          "body": "Choose a space at the top left of the navigation panel."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "In the selector at the top left, choose My personal space: a space just for you, ideal to try things. You will land on your agents."
+          "body": "Choose My personal space at the top left: a space just for you, ideal to try things. You will land on your agents."
         },
         "openPage": {
           "title": "Your agents",
@@ -8237,11 +8242,11 @@
         },
         "goHome": {
           "title": "Choose a space",
-          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
+          "body": "Choose a space at the top left of the navigation panel."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "In the selector at the top left, choose My personal space: your personal prompts follow you in all your conversations."
+          "body": "Choose My personal space at the top left: your personal prompts follow you in all your conversations."
         },
         "openPage": {
           "title": "Your prompts",
@@ -8350,11 +8355,11 @@
         },
         "goHome": {
           "title": "Choose a space",
-          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
+          "body": "Choose a space at the top left of the navigation panel."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "In the selector at the top left, choose My personal space: your wiki is there."
+          "body": "Choose My personal space at the top left: your wiki is there."
         },
         "openPage": {
           "title": "Open the wiki",
@@ -8378,11 +8383,11 @@
         },
         "goHome": {
           "title": "Choose a space",
-          "body": "Open the space picker at the top of the navigation panel, then choose a space in the selected organization."
+          "body": "Choose a space at the top left of the navigation panel."
         },
         "openPersonal": {
           "title": "Your personal space",
-          "body": "In the selector at the top left, choose My personal space: your documents stay private there."
+          "body": "Choose My personal space at the top left: your documents stay private there."
         },
         "openPage": {
           "title": "Your documents",

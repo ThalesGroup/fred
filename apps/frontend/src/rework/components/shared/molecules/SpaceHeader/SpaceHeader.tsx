@@ -23,7 +23,7 @@ export interface SpaceHeaderProps {
   /** The section, e.g. "Accueil": the panel heading. */
   title: string;
   /** Turns the block into the trigger of a space menu, rendered as `children`. */
-  menu?: { open: boolean; onToggle: () => void; ref?: Ref<HTMLButtonElement> };
+  menu?: { open: boolean; onToggle: () => void; ref?: Ref<HTMLButtonElement>; disclosureLabel?: string };
   /** The space's mark before its labels: a team avatar, or the organization icon. */
   leading?: ReactNode;
   /** A tiny third line under the labels, such as the person's roles in the space. */
@@ -68,7 +68,8 @@ export default function SpaceHeader({
             type="button"
             ref={menu.ref}
             className={`${styles.block} ${styles.trigger}`}
-            aria-haspopup="menu"
+            aria-haspopup={menu.disclosureLabel ? undefined : "menu"}
+            aria-label={menu.disclosureLabel}
             aria-expanded={menu.open}
             onClick={menu.onToggle}
           >
