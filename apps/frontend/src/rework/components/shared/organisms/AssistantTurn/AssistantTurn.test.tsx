@@ -101,6 +101,21 @@ const A_TRACE_MESSAGE: ChatMessage = {
 const PROBE_CARD: RawUiPart = { type: "probe_card", title: "Probe card", body: "HELLO" };
 const UNKNOWN: RawUiPart = { type: "part_kind_from_the_future", payload: "??" };
 
+it("places the model and provider between the actions and token counts on a completed reply", () => {
+  const html = renderToStaticMarkup(
+    <AssistantTurn
+      text="answer"
+      traceMessages={[]}
+      sources={[]}
+      uiParts={[]}
+      isStreaming={false}
+      modelLabel="Shared model | Provider A"
+      tokenUsage={{ input_tokens: 5, output_tokens: 3, total_tokens: 8 }}
+    />,
+  );
+  expect(html).toMatch(/action-bar.*>Shared model \| Provider A<.*token-usage/);
+});
+
 describe("AssistantTurn × chat parts (#1977)", () => {
   it("renders a capability card inline with the answer", () => {
     const html = renderTurn([PROBE_CARD]);

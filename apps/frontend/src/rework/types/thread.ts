@@ -54,6 +54,8 @@ export interface ThreadMessage {
    *  re-sends the whole context per call, so this legitimately counts the
    *  same history several times. */
   tokenUsage?: TokenUsage | null;
+  /** Shown on the last completed reply before a change of model or source. */
+  modelLabel?: string;
   /** Context size at the end of the turn (#2403) — the anchor the next turn
    *  subtracts from to work out what it genuinely added. */
   contextTokens?: number | null;

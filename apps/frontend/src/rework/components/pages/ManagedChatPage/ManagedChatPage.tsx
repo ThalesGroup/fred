@@ -834,8 +834,8 @@ export function ManagedChatContent({
     onSearchPolicyChange: chat.setSearchPolicy,
     ragScope: chat.ragScope,
     onRagScopeChange: chat.setRagScope,
-    reasoning: chat.reasoning,
-    onReasoningChange: chat.setReasoning,
+    reasoningEffort: chat.reasoningEffort,
+    onReasoningEffortChange: chat.setReasoningEffort,
     askUser: chat.askUser,
     onAskUserChange: chat.setAskUser,
   };

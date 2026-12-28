@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   listFailed: false,
   state: undefined as ResourceActivation | undefined,
   saved: vi.fn(),
+  showError: vi.fn(),
   fetchImpact: vi.fn(),
   refetch: vi.fn(),
   teams: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("react-i18next", () => ({
       key + (args?.count !== undefined ? `:${args.count}` : args?.name ? `:${args.name}` : ""),
   }),
 }));
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showError: h.showError }) }));
 vi.mock("@core/hooks/useSpaceAccess", () => ({ useSpaceAccess: () => ({ allowed: h.allowed, visible: h.allowed }) }));
 vi.mock("../../../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
   useListResourceActivationsQuery: () => ({
@@ -235,4 +237,90 @@ it("enables a first decision without granting teams or personal spaces implicitl
     team_ids: [],
     personal_enabled: false,
   });
+});
+
+const renderSwitch = () =>
+  act(() =>
+    root.render(<ResourceAvailability modelSwitch organizationId="org" target={h.state!.target} name="Resource" />),
+  );
+
+it("toggles a model in the row without changing the saved team or personal audience", async () => {
+  h.state!.target.kind = "model";
+  h.state!.personal_enabled = true;
+  renderSwitch();
+  const toggle = host.querySelector<HTMLInputElement>('[role="switch"]')!;
+  expect(toggle.checked).toBe(true);
+  expect(toggle.getAttribute("aria-label")).toContain("Resource");
+  await act(async () => toggle.click());
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(h.saved).toHaveBeenCalledExactlyOnceWith({
+    organizationId: "org",
+    replaceResourceActivation: {
+      target: h.state!.target,
+      expected_revision: 3,
+      enabled: false,
+      team_scope: "selected",
+      team_ids: ["a"],
+      personal_enabled: true,
+    },
+  });
+  h.state = { ...h.state!, revision: 4, enabled: false };
+  renderSwitch();
+  expect(toggle.checked).toBe(false);
+  await act(async () => toggle.click());
+  expect(h.saved.mock.calls[1][0].replaceResourceActivation).toMatchObject({
+    expected_revision: 4,
+    enabled: true,
+    team_scope: "selected",
+    team_ids: ["a"],
+    personal_enabled: true,
+  });
+});
+
+it("starts from a closed audience and refreshes the list on a concurrent activation", async () => {
+  h.state!.target.kind = "model";
+  h.persisted = false;
+  h.conflict = true;
+  renderSwitch();
+  const toggle = host.querySelector<HTMLInputElement>('[role="switch"]')!;
+  expect(toggle.checked).toBe(false);
+  await act(async () => toggle.click());
+  expect(h.saved.mock.calls[0][0].replaceResourceActivation).toMatchObject({
+    expected_revision: 0,
+    enabled: true,
+    team_scope: "selected",
+    team_ids: [],
+    personal_enabled: false,
+  });
+  expect(h.refetch).toHaveBeenCalledOnce();
+  expect(h.showError).toHaveBeenCalledOnce();
+  expect(toggle.checked).toBe(false);
+});
+
+it("respects model locks and hides the row switch for other resources or missing access", () => {
+  renderSwitch();
+  expect(host.querySelector('[role="switch"]')).toBeNull();
+  h.state!.target.kind = "model";
+  const locked = () =>
+    act(() =>
+      root.render(
+        <ResourceAvailability
+          modelSwitch
+          organizationId="org"
+          target={h.state!.target}
+          name="Model"
+          canEnable={false}
+          canDisable={false}
+        />,
+      ),
+    );
+  locked();
+  expect(host.querySelector<HTMLInputElement>('[role="switch"]')?.disabled).toBe(true);
+  h.state!.enabled = false;
+  locked();
+  expect(host.querySelector<HTMLInputElement>('[role="switch"]')?.disabled).toBe(true);
+  h.allowed = false;
+  renderSwitch();
+  expect(host.querySelector('[role="switch"]')).toBeNull();
+  expect(h.saved).not.toHaveBeenCalled();
 });

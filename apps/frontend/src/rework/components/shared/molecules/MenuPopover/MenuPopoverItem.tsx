@@ -22,6 +22,8 @@ export interface MenuPopoverItemProps {
   icon?: IconProps;
   /** Primary row label. */
   label: string;
+  /** Show the description beside the label when there is room, below it otherwise. */
+  inlineDescription?: boolean;
   /** Supporting text under the label (e.g. the roles held in a listed space). */
   description?: string;
   /** Current value shown on the right in muted text (e.g. "Hybride", "aucun"). */
@@ -71,6 +73,7 @@ export interface MenuPopoverItemProps {
 export default function MenuPopoverItem({
   icon,
   label,
+  inlineDescription,
   description,
   value,
   badge,
@@ -115,7 +118,7 @@ export default function MenuPopoverItem({
         </span>
       )}
       {description != null ? (
-        <span className={styles.itemText}>
+        <span className={styles.itemText} data-inline={inlineDescription || undefined}>
           <span className={styles.itemLabel}>{label}</span>
           <span className={styles.itemDescription}>{description}</span>
         </span>

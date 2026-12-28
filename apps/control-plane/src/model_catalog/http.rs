@@ -29,6 +29,7 @@ pub(crate) fn routes() -> OpenApiRouter<AppState> {
         .merge(super::local_policy::routes())
         .merge(super::sources::routes())
         .merge(super::metadata::routes())
+        .routes(routes!(super::reasoning_probe::admit_reasoning_probe))
         .routes(routes!(organization_models))
         .routes(routes!(refresh_model_source))
         .routes(routes!(
@@ -43,6 +44,8 @@ pub struct OrganizationModelInventory {
     pub sources: Vec<ModelInventory>,
     /// Only this organization's choices; none is a proof of executability.
     pub policy: OrganizationModelPolicy,
+    /// Same-origin ingress of the first enabled public chat pod, if configured.
+    pub reasoning_test_url: Option<String>,
 }
 
 #[utoipa::path(
@@ -72,6 +75,13 @@ async fn organization_models(
     let inventory = OrganizationModelInventory {
         sources: store::read_inventory(&mut tx, None, Some(organization_id)).await?,
         policy: policy::read(&mut tx, organization_id).await?,
+        reasoning_test_url: s
+            .agent_catalog
+            .runtime_catalog_sources
+            .iter()
+            .filter(|pod| pod.enabled)
+            .find_map(|pod| pod.public_base_url.as_deref())
+            .map(|base| format!("{base}/agents/reasoning-test")),
     };
     tx.commit().await?;
     authorization::authorize_organization(&s.pool, &user.uid, organization_id, Permission::Manage)

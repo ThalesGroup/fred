@@ -304,6 +304,20 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     });
   });
 
+  it.each(["send", "hitl"])("keeps the prepared offer for a %s reply that reports only an alias", async (turn) => {
+    const frame = { kind: "final", content: "Done", model_name: "aliasalias", sequence: 1 };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(`data: ${JSON.stringify(frame)}\n\n`)),
+    );
+    await act(async () => {
+      if (turn === "hitl") await latest.sendHitlResume(pending, "yes");
+      else await latest.send("question", "saved-session");
+    });
+    const reply = latest.messages.find((message) => message.role === "assistant" && message.channel === "final");
+    expect(reply?.metadata?.model_choice).toEqual(preparation.inference.key);
+  });
+
   it.each(["first", "reopened", "hitl"])("sends canonical space without team on %s turn", async (turn) => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ detail: "Refused" }), { status: 403 }));
     vi.stubGlobal("fetch", fetchMock);
@@ -346,25 +360,72 @@ describe("Weaver execution context and HTTP diagnostics", () => {
     expect(onError).toHaveBeenCalledWith(message);
   });
 
-  it.each(["send", "hitl", "controls"])(
-    "passes the explicit choice and requested reasoning to preparation for %s",
-    async (turn) => {
-      const choice = { source_id: "source", upstream_model_id: "model" };
-      vi.stubGlobal(
-        "fetch",
-        vi.fn(async () => new Response("", { status: 403 })),
-      );
-      await act(async () => {
-        if (turn === "hitl")
-          await latest.sendHitlResume(pending, "yes", undefined, { model_choice: choice, reasoning: true });
-        else if (turn === "controls") await latest.prepareChatControls("saved-session", choice, true);
-        else await latest.send("bonjour", "saved-session", { model_choice: choice, reasoning: true });
-      });
-      expect(prepare).toHaveBeenCalledWith(
-        expect.objectContaining({ modelSourceId: "source", modelUpstreamId: "model", reasoning: true }),
-      );
-    },
-  );
+  it.each(["send", "hitl"])("keeps the boolean reasoning request for %s without an effort", async (turn) => {
+    const choice = { source_id: "source", upstream_model_id: "model" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 403 })),
+    );
+    await act(async () => {
+      if (turn === "hitl")
+        await latest.sendHitlResume(pending, "yes", undefined, {
+          model_choice: choice,
+          reasoning: true,
+          reasoning_effort: null,
+        });
+      else await latest.send("bonjour", "saved-session", { model_choice: choice, reasoning: true });
+    });
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ modelSourceId: "source", modelUpstreamId: "model", reasoning: true }),
+    );
+    expect(prepare.mock.calls[0][0]).not.toHaveProperty("reasoningEffort");
+    const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
+    expect(body.runtime_context.reasoning).toBe(true);
+    expect(body.runtime_context).not.toHaveProperty("reasoning_effort");
+  });
+
+  it.each([
+    ["send", "max"],
+    ["send", "none"],
+    ["hitl", "xhigh"],
+    ["hitl", "none"],
+    ["controls", "minimal"],
+    ["controls", "none"],
+  ] as const)("uses only the explicit %s effort %s for preparation and execution", async (turn, effort) => {
+    const choice = { source_id: "source", upstream_model_id: "model" };
+    const context = { model_choice: choice, reasoning_effort: effort, reasoning: true };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("", { status: 403 })),
+    );
+    await act(async () => {
+      if (turn === "hitl") await latest.sendHitlResume(pending, "yes", undefined, context);
+      else if (turn === "controls") await latest.prepareChatControls("saved-session", choice, effort);
+      else await latest.send("bonjour", "saved-session", context);
+    });
+    expect(prepare.mock.calls[0][0]).toMatchObject({
+      modelSourceId: "source",
+      modelUpstreamId: "model",
+      reasoningEffort: effort,
+    });
+    expect(prepare.mock.calls[0][0]).not.toHaveProperty("reasoning");
+    if (turn === "controls") {
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      return;
+    }
+    const body = JSON.parse(String(vi.mocked(globalThis.fetch).mock.calls[0][1]?.body));
+    expect(body.runtime_context).toMatchObject({ model_choice: choice, reasoning_effort: effort });
+    expect(body.runtime_context).not.toHaveProperty("reasoning");
+    expect(context.reasoning).toBe(true);
+  });
+
+  it("keeps the initial preparation default until an effort is selected", async () => {
+    await act(async () => {
+      await latest.prepareChatControls();
+    });
+    expect(prepare.mock.calls[0][0]).toHaveProperty("reasoning", false);
+    expect(prepare.mock.calls[0][0]).not.toHaveProperty("reasoningEffort");
+  });
 
   it("blocks runtime when preparation lacks an admitted selection", async () => {
     prepare.mockImplementation(() => ({

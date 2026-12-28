@@ -334,6 +334,11 @@ async fn a_declared_list_follows_the_published_path_without_discovery_or_permiss
     assert_eq!(offers[0]["metadata"]["chat"], true);
     assert_eq!(offers[0]["metadata"]["chat_provenance"], "source_guarantee");
     assert_eq!(offers[0]["metadata"]["reasoning"], true);
+    assert_eq!(offers[0]["metadata"]["request_parameters"], json!({}));
+    assert_eq!(
+        offers[0]["detected_metadata"]["request_parameters"],
+        json!({})
+    );
     assert_eq!(offers[0]["metadata"]["display_name"], "Chat");
     assert_eq!(offers[0]["metadata"]["max_output_tokens"], 100);
     assert_eq!(offers[1]["metadata"]["reasoning"], Value::Null);
@@ -3000,6 +3005,10 @@ async fn managed_catalogues_preserve_credentials_ownership_metadata_and_file_sou
     assert_eq!(offer["metadata"]["context_window_tokens"], 8192);
     assert_eq!(offer["metadata_complements"]["context_window_tokens"], 4096);
     assert_eq!(offer["metadata"]["tool_calling"], true);
+    assert_eq!(
+        offer["metadata"]["request_parameters"],
+        json!({"temperature":0})
+    );
     assert_eq!(offer["detected_metadata"]["license"], provider_license);
     assert_eq!(
         offer["detected_metadata"]["provenance"]["license"],

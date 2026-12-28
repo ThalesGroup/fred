@@ -13,7 +13,6 @@ from fred_core.history.history_schema import ChatTokenUsage
 from fred_sdk.contracts.context import PortableContext, RuntimeContext
 from fred_sdk.contracts.weaver import (
     InferenceAdmission,
-    InferenceSelection,
     ModelOfferKey,
     RuntimeAttachment,
     WeaverRuntimeBinding,
@@ -43,7 +42,7 @@ class InferenceAuthority:
         self.admissions = admissions
         self._scope: RunScope | None = None
         self._ended = False
-        self.models: dict[InferenceSelection, BaseChatModel] = {}
+        self.models: dict[str, BaseChatModel] = {}
 
     def start(self, scope: RunScope) -> None:
         if self._scope is not None or self._ended:

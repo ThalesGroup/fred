@@ -15,6 +15,7 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useTraceDrawer } from "@shared/molecules/ThoughtTrace/traceDrawerContext";
 import type { ChatMessage } from "../../../../../slices/runtime/runtimeOpenApi";
 import { DelegatedConversationPanel } from "./DelegatedConversationPanel";
 
@@ -44,7 +45,16 @@ vi.mock("@shared/organisms/UserTurn/UserTurn", () => ({
   UserTurn: ({ text }: { text: string }) => <div data-user>{text}</div>,
 }));
 vi.mock("@shared/organisms/AssistantTurn/AssistantTurn", () => ({
-  AssistantTurn: ({ text }: { text: string }) => <div data-assistant>{text}</div>,
+  AssistantTurn: ({ text, modelLabel, readOnly }: { text: string; modelLabel?: string; readOnly?: boolean }) => (
+    <div
+      data-assistant
+      data-model={modelLabel}
+      data-read-only={readOnly}
+      data-file-link={useTraceDrawer().linkAliases?.["/source"]}
+    >
+      {text}
+    </div>
+  ),
 }));
 
 const base = { session_id: "child-1", exchange_id: "x1", timestamp: "2026-01-01T00:00:00.000Z" };
@@ -199,6 +209,39 @@ describe("DelegatedConversationPanel", () => {
     expect(markup).toContain("Check the clause");
     expect(markup).toContain("The clause is fine.");
     expect(markup).not.toContain("rework.delegatedConversation.unavailable");
+    expect(mocks.getSession.mock.calls[0][1].skip).toBe(true);
+    expect(mocks.history.mock.calls[0][0].sessionId).toBeNull();
+  });
+
+  it("keeps model identity, copied links and read-only replies after the source is gone", () => {
+    mocks.getSession.mockReturnValue({ isError: true, isFetching: false });
+    mocks.history.mockReturnValue({ isLoading: false, isUnavailable: true });
+    const reply = (exchange: string, rank: number, model: string): ChatMessage => ({
+      ...MESSAGES[1],
+      session_id: "fork",
+      exchange_id: exchange,
+      rank,
+      metadata: { model_choice: { source_id: "source", upstream_model_id: model } },
+    });
+    const markup = renderToStaticMarkup(
+      <DelegatedConversationPanel
+        open
+        onClose={() => {}}
+        spaceId="space"
+        childSessionId="purged-child"
+        agentName="Legal"
+        callerName="Sales"
+        snapshot={{
+          status: "copied",
+          messages: [reply("first", 0, "first-model"), reply("second", 1, "second-model")],
+          links: { "0": { "/source": "/first-copy" }, "1": { "/source": "/second-copy" } },
+        }}
+      />,
+    );
+    expect(markup).toContain('data-model="first-model | source"');
+    expect(markup.match(/data-read-only="true"/g)).toHaveLength(2);
+    expect(markup).toContain('data-file-link="/first-copy"');
+    expect(markup).toContain('data-file-link="/second-copy"');
     expect(mocks.getSession.mock.calls[0][1].skip).toBe(true);
     expect(mocks.history.mock.calls[0][0].sessionId).toBeNull();
   });

@@ -5,7 +5,10 @@
 //! label, and the provider owns the technical facts it reports.
 use super::{
     config::{ModelSource, SourceInventory, public_reference_url},
-    discovery::{DiscoveredOffer, ModelLicense, ModelMetadata},
+    discovery::{
+        DiscoveredOffer, ModelLicense, ModelMetadata, REASONING_REPLAYS,
+        REASONING_WRITE_TRANSPORTS, valid_reasoning_read_transport,
+    },
     policy,
 };
 use crate::{
@@ -45,10 +48,127 @@ const FIELDS: &[&str] = &[
     "reasoning_efforts",
     "reasoning_default",
     "reasoning_transport",
+    "reasoning_write_transport",
     "reasoning_replay",
+    "request_parameters",
     "tool_calling",
     "structured_output",
 ];
+
+// Only an explicitly named scalar field on an assistant message is extensible.
+// A custom format cannot replace message text, routing or protected reasoning.
+fn custom_field(value: &str) -> bool {
+    value.strip_prefix("field:").is_some_and(|key| {
+        key.len() <= 26
+            && key.starts_with(|c: char| c.is_ascii_alphabetic())
+            && key.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            && !matches!(
+                key.to_ascii_lowercase().as_str(),
+                "id" | "role"
+                    | "name"
+                    | "content"
+                    | "refusal"
+                    | "audio"
+                    | "function_call"
+                    | "tool_calls"
+                    | "tool_call_id"
+                    | "annotations"
+                    | "reasoning_details"
+                    | "signature"
+                    | "encrypted_content"
+                    | "reasoning"
+                    | "reasoning_content"
+                    | "model_extra"
+                    | "model_fields_set"
+            )
+    })
+}
+
+fn validate_parameters(value: &Value, depth: usize) -> bool {
+    if depth > 8 {
+        return false;
+    }
+    match value {
+        Value::Object(map) => {
+            map.len() <= 64
+                && map.iter().all(|(key, item)| {
+                    let normalized = key.to_ascii_lowercase().replace('-', "_");
+                    let reserved = matches!(
+                        normalized.as_str(),
+                        "__proto__"
+                            | "prototype"
+                            | "constructor"
+                            | "authorization"
+                            | "api_key"
+                            | "apikey"
+                            | "password"
+                            | "secret"
+                            | "token"
+                            | "access_token"
+                            | "headers"
+                            | "extra_headers"
+                            | "base_url"
+                            | "api_root"
+                            | "credentials"
+                            | "api_version"
+                            | "api_base"
+                            | "auth"
+                    );
+                    let managed = depth == 0
+                        && matches!(
+                            normalized.as_str(),
+                            "model"
+                                | "messages"
+                                | "input"
+                                | "instructions"
+                                | "system"
+                                | "prompt"
+                                | "tools"
+                                | "functions"
+                                | "function_call"
+                                | "tool_choice"
+                                | "stream"
+                                | "stream_options"
+                                | "extra_body"
+                                | "extra_query"
+                                | "reasoning"
+                                | "reasoning_effort"
+                                | "reasoning_content"
+                                | "previous_response_id"
+                                | "conversation"
+                                | "store"
+                                | "include"
+                                | "background"
+                                | "max_output_tokens"
+                                | "max_completion_tokens"
+                                | "n"
+                                | "user"
+                                | "metadata"
+                                | "url"
+                                | "endpoint"
+                                | "models"
+                                | "route"
+                                | "provider"
+                                | "fallbacks"
+                                | "chat_template"
+                        );
+                    !reserved
+                        && !managed
+                        && !key.is_empty()
+                        && key.len() <= 80
+                        && key
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                        && validate_parameters(item, depth + 1)
+                })
+        }
+        Value::Array(items) => {
+            items.len() <= 128 && items.iter().all(|v| validate_parameters(v, depth + 1))
+        }
+        Value::String(s) => !s.contains('\0'),
+        _ => true,
+    }
+}
 
 pub(super) fn project(detected: &Value, complements: &Value) -> AppResult<ModelMetadata> {
     let mut result = detected.clone();
@@ -61,6 +181,50 @@ pub(super) fn project(detected: &Value, complements: &Value) -> AppResult<ModelM
     .map_err(anyhow::Error::from)?;
     if let Some(values) = complements.as_object() {
         for (field, value) in values {
+            // Editor attribution lives and resets with the complement. It is
+            // never a provider fact, a lock or evidence of successful replay.
+            if field == "reasoning_origins" {
+                if !value.as_object().is_some_and(|origins| {
+                    !origins.is_empty()
+                        && origins.iter().all(|(key, origin)| {
+                            matches!(
+                                (key.as_str(), origin.as_str(), complements[key].as_str()),
+                                (
+                                    "reasoning_transport",
+                                    Some("detected" | "automatic"),
+                                    Some("reasoning" | "reasoning_content" | "content_blocks")
+                                ) | ("reasoning_transport", Some("automatic"), Some("responses"))
+                                    | ("reasoning_replay", Some("automatic"), Some("auto"))
+                            )
+                        })
+                }) {
+                    return Err(AppError::Unprocessable(
+                        "Invalid reasoning setting origin.".into(),
+                    ));
+                }
+                continue;
+            }
+            if field == "request_parameters"
+                && (!value.is_object()
+                    || value.to_string().len() > 16384
+                    || !validate_parameters(value, 0)
+                    || value
+                        .get("chat_template_kwargs")
+                        .is_some_and(|v| !v.is_object())
+                    || value
+                        .get("temperature")
+                        .is_some_and(|v| v.as_f64().is_none_or(|t| t < 0.0))
+                    || value
+                        .get("top_p")
+                        .is_some_and(|v| v.as_f64().is_none_or(|p| !(0.0..=1.0).contains(&p)))
+                    || value
+                        .get("max_tokens")
+                        .is_some_and(|v| v.as_i64().is_none_or(|n| n <= 0)))
+            {
+                return Err(AppError::Unprocessable(
+                    "Invalid or reserved model request parameter.".into(),
+                ));
+            }
             if !FIELDS.contains(&field.as_str()) {
                 return Err(AppError::Unprocessable(
                     "Unknown model metadata field.".into(),
@@ -118,24 +282,18 @@ pub(super) fn project(detected: &Value, complements: &Value) -> AppResult<ModelM
             .display_name
             .as_ref()
             .is_some_and(|v| !super::config::bounded_text(v, 256))
-        || metadata.reasoning_transport.as_deref().is_some_and(|v| {
-            ![
-                "responses",
-                "reasoning_content",
-                "content_blocks",
-                "text_tags",
-            ]
-            .contains(&v)
-        })
-        || metadata.reasoning_replay.as_deref().is_some_and(|v| {
-            ![
-                "server_reference",
-                "opaque_items",
-                "assistant_message",
-                "none",
-            ]
-            .contains(&v)
-        })
+        || metadata
+            .reasoning_transport
+            .as_deref()
+            .is_some_and(|v| !valid_reasoning_read_transport(v) && !custom_field(v))
+        || metadata
+            .reasoning_write_transport
+            .as_deref()
+            .is_some_and(|v| !REASONING_WRITE_TRANSPORTS.contains(&v) && !custom_field(v))
+        || metadata
+            .reasoning_replay
+            .as_deref()
+            .is_some_and(|v| v != "auto" && !REASONING_REPLAYS.contains(&v))
     {
         return Err(AppError::Unprocessable(
             "Inconsistent model metadata.".into(),
@@ -291,7 +449,14 @@ fn enrich_offers(offers: &mut [DiscoveredOffer], records: Option<&Value>, models
         let mut provenance = BTreeMap::new();
         for field in FIELDS {
             if values.get(*field).is_some_and(|v| !v.is_null()) {
-                provenance.insert((*field).to_owned(), "provider".to_owned());
+                // Exchange formats are overridable hints, even on a later refresh.
+                let origin = match *field {
+                    "reasoning_transport" | "reasoning_write_transport" | "reasoning_replay" => {
+                        "provider_hint"
+                    }
+                    _ => "provider",
+                };
+                provenance.insert((*field).to_owned(), origin.to_owned());
             }
         }
         if let Some(record) = records.and_then(|records| records.get(&offer.upstream_model_id)) {
@@ -352,13 +517,12 @@ fn enrich_offers(offers: &mut [DiscoveredOffer], records: Option<&Value>, models
             {
                 fallback["reasoning_efforts"] = values.clone();
             }
-            if record
+            if let Some(field @ ("reasoning" | "reasoning_content")) = record
                 .get("interleaved")
                 .and_then(|v| v.get("field"))
                 .and_then(Value::as_str)
-                == Some("reasoning_content")
             {
-                fallback["reasoning_transport"] = "reasoning_content".into();
+                fallback["reasoning_transport"] = field.into();
             }
             if let Some(fields) = fallback.as_object() {
                 for (field, value) in fields {
@@ -528,6 +692,118 @@ mod tests {
     }
 
     #[test]
+    fn registry_supplies_a_flat_transport_without_guessing_replay() {
+        for field in ["reasoning", "reasoning_content", "invalid"] {
+            let mut offers = [DiscoveredOffer {
+                upstream_model_id: "lab/model".into(),
+                metadata: ModelMetadata::default(),
+            }];
+            enrich_offers(
+                &mut offers,
+                Some(&json!({"lab/model":{"interleaved":{"field":field}}})),
+                None,
+            );
+            let detected = &offers[0].metadata;
+            assert_eq!(
+                detected.reasoning_transport.as_deref(),
+                (field != "invalid").then_some(field)
+            );
+            assert_eq!(detected.reasoning_replay, None);
+            assert_eq!(detected.reasoning_write_transport, None);
+            let projected = project(
+                &serde_json::to_value(detected).unwrap(),
+                &json!({"reasoning_transport":"reasoning", "reasoning_replay":"assistant_message"}),
+            )
+            .unwrap();
+            assert_eq!(projected.reasoning_transport.as_deref(), Some("reasoning"));
+            assert_eq!(projected.provenance["reasoning_transport"], "manual");
+            assert_eq!(
+                projected.reasoning_replay.as_deref(),
+                Some("assistant_message")
+            );
+        }
+    }
+
+    #[test]
+    fn reasoning_origins_describe_only_applied_settings_and_never_grant_authority() {
+        let values = json!({
+            "reasoning_transport": "reasoning", "reasoning_replay": "auto",
+            "reasoning_origins": {"reasoning_transport": "detected", "reasoning_replay": "automatic"}
+        });
+        let projected = project(&json!({}), &values).unwrap();
+        assert_eq!(projected.provenance["reasoning_transport"], "manual");
+        assert!(!projected.provenance.contains_key("reasoning_origins"));
+        for invalid in [
+            json!({"reasoning_origins": {"reasoning_transport": "detected"}}),
+            json!({"reasoning_transport": "reasoning", "reasoning_origins": {"reasoning_transport": "provider"}}),
+            json!({"reasoning_replay": "none", "reasoning_origins": {"reasoning_replay": "automatic"}}),
+        ] {
+            assert!(project(&json!({}), &invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn refresh_keeps_manual_exchange_settings_over_provider_hints() {
+        let mut offers = [DiscoveredOffer {
+            upstream_model_id: "opaque".into(),
+            metadata: ModelMetadata {
+                reasoning: Some(true),
+                reasoning_transport: Some("reasoning".into()),
+                reasoning_write_transport: Some("reasoning".into()),
+                reasoning_replay: Some("none".into()),
+                ..Default::default()
+            },
+        }];
+        enrich_offers(&mut offers, None, None);
+        let detected = serde_json::to_value(&offers[0].metadata).unwrap();
+        let projected = project(
+            &detected,
+            &json!({
+                "reasoning_transport":"reasoning_content",
+                "reasoning_write_transport": null,
+                "reasoning_replay":"assistant_message",
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            projected.reasoning_transport.as_deref(),
+            Some("reasoning_content")
+        );
+        assert_eq!(projected.reasoning_write_transport, None);
+        assert_eq!(
+            projected.reasoning_replay.as_deref(),
+            Some("assistant_message")
+        );
+        assert_eq!(projected.provenance["reasoning"], "provider");
+    }
+
+    #[test]
+    fn a_write_override_preserves_the_provider_read_format_and_can_be_cleared() {
+        let detected = json!({
+            "reasoning_transport": "reasoning",
+            "provenance": {"reasoning_transport": "provider"}
+        });
+        for write in [
+            "reasoning_content",
+            "reasoning",
+            "responses",
+            "content_blocks",
+        ] {
+            let projected = project(
+                &detected,
+                &json!({"reasoning_transport":"text_tags", "reasoning_write_transport":write}),
+            )
+            .unwrap();
+            assert_eq!(projected.reasoning_transport.as_deref(), Some("reasoning"));
+            assert_eq!(projected.reasoning_write_transport.as_deref(), Some(write));
+            assert_eq!(projected.provenance["reasoning_write_transport"], "manual");
+        }
+        let reset = project(&detected, &json!({})).unwrap();
+        assert_eq!(reset.reasoning_write_transport, None);
+        assert!(!reset.provenance.contains_key("reasoning_write_transport"));
+    }
+
+    #[test]
     fn registry_enriches_exact_offers_and_excludes_typed_retrieval_models_from_chat() {
         let mut offers = ["lab/conversation", "lab/retrieval", "unknown", "override"].map(|id| {
             DiscoveredOffer {
@@ -644,12 +920,44 @@ mod tests {
         let detected = json!({"chat":true,"reasoning":false,"provenance":{"chat":"provider","reasoning":"provider"}});
         let result = project(
             &detected,
-            &json!({"embedding":true,"reasoning_required":true,"vision":true}),
+            &json!({"embedding":true,"reasoning_required":true,"reasoning_write_transport":"reasoning","vision":true}),
         )
         .unwrap();
         assert_eq!(result.embedding, None);
         assert_eq!(result.reasoning_required, None);
+        assert_eq!(result.reasoning_write_transport, None);
         assert_eq!(result.vision, Some(true));
+    }
+
+    #[test]
+    fn accepts_plain_fields_and_bounded_parameters_but_protects_the_request() {
+        let params = json!({"temperature":0, "chat_template_kwargs":{"preserve_thinking":true}, "stop":["end"]});
+        let metadata = project(
+            &json!({}),
+            &json!({
+                "request_parameters":params, "reasoning_transport":"field:thought",
+                "reasoning_write_transport":"field:analysis_text", "reasoning_replay":"auto"
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(metadata.request_parameters).unwrap(),
+            params
+        );
+        for invalid in [
+            json!({"tools":[]}),
+            json!({"messages":[]}),
+            json!({"extra_body":{}}),
+            json!({"chat_template_kwargs":{"api-key":"secret"}}),
+            json!({"store":true}),
+            json!({"max_tokens":0}),
+            json!({"temperature":-1}),
+            json!({"top_p":2}),
+            json!({"key":"x".repeat(16384)}),
+            json!({"stop":vec!["a";129]}),
+        ] {
+            assert!(project(&json!({}), &json!({"request_parameters":invalid})).is_err());
+        }
     }
 
     #[test]
@@ -660,6 +968,12 @@ mod tests {
             json!({"reasoning":false,"reasoning_required":true}),
             json!({"reasoning_default":"high","reasoning_efforts":["low"]}),
             json!({"reasoning_transport":"made_up"}),
+            json!({"reasoning_transport":"field:content"}),
+            json!({"reasoning_write_transport":"field:tool_calls"}),
+            json!({"reasoning_write_transport":"field:private.value"}),
+            json!({"reasoning_write_transport":"text_tags"}),
+            json!({"reasoning_write_transport":"made_up"}),
+            json!({"reasoning_replay":"made_up"}),
             json!({"tool_calling":"yes"}),
         ] {
             assert!(project(&json!({}), &values).is_err(), "{values}");

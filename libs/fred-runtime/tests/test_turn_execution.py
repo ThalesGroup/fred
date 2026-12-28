@@ -146,11 +146,12 @@ async def test_internal_and_sse_publish_only_after_real_history_commit(
     reported = AsyncMock()
     monkeypatch.setattr(agent_app, "report_run_usage", reported)
     closed = []
+    model_choice = {"source_id": "catalogue", "upstream_model_id": "admitted-model"}
 
     async def source(*args, **kwargs) -> AsyncGenerator[dict[str, Any], None]:
         try:
             yield {"kind": "assistant_delta", "delta": "answer"}
-            yield {"kind": "final", "content": "answer"}
+            yield {"kind": "final", "content": "answer", "model_choice": model_choice}
         finally:
             closed.append(True)
 
@@ -184,6 +185,13 @@ async def test_internal_and_sse_publish_only_after_real_history_commit(
                     for part in message.parts
                     if isinstance(part, TextPart)
                 ] == ["answer"]
+                final = next(
+                    message for message in messages if message.role == Role.assistant
+                )
+                assert final.metadata is not None
+                assert final.metadata.model_choice is not None
+                assert final.metadata.model_choice.model_dump() == model_choice
+                assert payload["model_choice"] == model_choice
                 assert await store.get("child", "other-person") == []
                 assert payload["forkable"] is False
         await asyncio.sleep(0)

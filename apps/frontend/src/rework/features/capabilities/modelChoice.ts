@@ -21,6 +21,10 @@ import type {
   ReplaceModelPolicy,
 } from "../../../slices/controlPlane/controlPlaneOpenApi";
 
+import type { RuntimeContext } from "../../../slices/runtime/runtimeOpenApi";
+
+export type ComposerReasoningEffort = NonNullable<RuntimeContext["reasoning_effort"]>;
+
 // A lossless UI key, never a profile or a model name inferred from a label.
 export const modelChoiceKey = (key: ModelOfferKey): string => JSON.stringify([key.source_id, key.upstream_model_id]);
 
@@ -64,13 +68,32 @@ export function offersReasoning(
   models: PreparationModels | undefined,
   choice: string | null,
 ): boolean {
+  const offer = currentModelRow(models, choice);
   return (
-    currentModelRow(models, choice)?.reasoning_enabled === true &&
+    offer?.reasoning_enabled === true &&
+    offer.reasoning_efforts.length > 0 &&
     controls.some((control) => control.widget === "reasoning_toggle")
   );
 }
+/** Resolve a saved choice against the current preparation, including after a model refresh. */
+export function effectiveReasoningEffort(
+  offer: PreparationModelOffer | undefined,
+  choice: ComposerReasoningEffort | null,
+): ComposerReasoningEffort {
+  if (!offer?.reasoning_enabled || !offer.reasoning_efforts.length) return "none";
+  const levels = offer.reasoning_efforts;
+  if (choice && choice !== "none" && levels.includes(choice)) return choice;
+  if (!offer.metadata?.reasoning_required && (choice === "none" || !offer.reasoning_default_on)) return "none";
+  // Preparation orders the allowed levels from weakest to strongest.
+  return levels.find((level) => level === offer.metadata?.reasoning_default) ?? levels[levels.length - 1];
+}
+
+export function offerModelName(offer: PreparationModelOffer): string {
+  return offer.metadata?.display_name ?? offer.key.upstream_model_id;
+}
+
 export function offerLabel(offer: PreparationModelOffer): string {
-  const modelName = offer.metadata?.display_name ?? offer.key.upstream_model_id;
+  const modelName = offerModelName(offer);
   return offer.source_name ? `${modelName} (${offer.source_name})` : modelName;
 }
 

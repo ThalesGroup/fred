@@ -45,8 +45,8 @@ function composerState(over: Partial<ChatTurnControlComposerState> = {}): ChatTu
     onSearchPolicyChange: () => undefined,
     ragScope: "hybrid",
     onRagScopeChange: () => undefined,
-    reasoning: false,
-    onReasoningChange: () => undefined,
+    reasoningEffort: "none",
+    onReasoningEffortChange: () => undefined,
     ...over,
   } as ChatTurnControlComposerState;
 }
@@ -74,14 +74,14 @@ const models: PreparationModels = {
 
 function render(
   controls: ChatControlDescriptor[],
-  reasoning: boolean,
+  reasoningEffort: ChatTurnControlComposerState["reasoningEffort"],
   disabled = false,
   model?: PreparationModels,
 ): string {
   return renderToStaticMarkup(
     <ReasoningChip
       chatControls={controls}
-      composer={composerState({ reasoning })}
+      composer={composerState({ reasoningEffort })}
       disabled={disabled}
       effectiveModel={model}
     />,
@@ -90,36 +90,37 @@ function render(
 
 describe("ReasoningChip Weaver preparation", () => {
   it("renders nothing without advertised controls or model facts", () => {
-    expect(render([], false)).toBe("");
+    expect(render([], "none")).toBe("");
   });
   it("shows the recommendation with its source and no unadvertised reasoning control", () => {
-    const html = render([], false, false, models);
-    expect(html).toContain("Shared model (source-a)");
+    const html = render([], "none", false, models);
+    expect(html).toContain(">Shared model<");
+    expect(html).toContain(">source-a<");
     expect(html).not.toContain("reasoningRowLabel");
   });
   it("shows a retained unavailable recommendation instead of picking a candidate", () => {
-    const html = render([], false, false, { ...models, offers: models.offers.slice(1) });
+    const html = render([], "none", false, { ...models, offers: models.offers.slice(1) });
     expect(html).toContain(">same/model<");
     expect(html).not.toContain("source-a");
     expect(html).toContain("data-unavailable");
   });
   it("flags a forbidden retained offer", () => {
-    const html = render([], false, false, {
+    const html = render([], "none", false, {
       ...models,
       offers: models.offers.map((offer) => ({ ...offer, candidate: false, selectable: false })),
     });
     expect(html).toContain("data-unavailable");
   });
   it("does not offer another model's reasoning permission", () => {
-    const html = render([reasoningControl()], true, false, {
+    const html = render([reasoningControl()], "high", false, {
       ...models,
       offers: models.offers.map((offer, index) => ({ ...offer, reasoning_enabled: index !== 0 })),
     });
-    expect(html).not.toContain("reasoningOn");
+    expect(html).not.toContain("reasoningEffort.high");
   });
   it("only offers reasoning when preparation advertises its widget", () => {
-    expect(render([reasoningControl()], false, true, models)).toContain("disabled");
-    expect(render([reasoningControl()], true, false, models)).toContain("reasoningOn");
+    expect(render([reasoningControl()], "none", true, models)).toContain("disabled");
+    expect(render([reasoningControl()], "high", false, models)).toContain("reasoningEffort.high");
     expect(COMPOSER_CHIP_WIDGETS.has("reasoning_toggle")).toBe(true);
   });
 });
@@ -155,10 +156,16 @@ it("shows catalogue names and lets the user choose an unverified model by its ke
       ),
     );
     const trigger = mount.querySelector("button")!;
-    expect(trigger.textContent).toContain(label);
+    expect(trigger.textContent).toContain(managed.key.upstream_model_id);
+    expect(trigger.textContent).not.toContain(managed.source_name);
+    expect(trigger.getAttribute("aria-label")).toContain(label);
     await act(async () => trigger.click());
     const choices = [...mount.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-    expect(choices.map((choice) => choice.textContent)).toEqual(["Shared model (Other catalogue)", label]);
+    expect(choices).toHaveLength(2);
+    expect(choices[0].getAttribute("aria-label")).toBe("Shared model (Other catalogue)");
+    expect(choices[0].textContent).toContain(other.source_name);
+    expect(choices[1].textContent).toContain(managed.source_name);
+    expect(choices[1].getAttribute("aria-label")).toContain(label);
     expect(choices[1].getAttribute("aria-label")).toContain("usages.unverifiedHint");
     await act(async () => choices[1].click());
     expect(select).toHaveBeenCalledWith(JSON.stringify([managed.key.source_id, managed.key.upstream_model_id]));

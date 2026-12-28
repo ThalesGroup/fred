@@ -14,36 +14,48 @@
  * limitations under the License.
  */
 
-/* Composer.html mockup (2026-08-12): a plain text button + chevron, no pill —
-   hover surfaces like the composer's icon buttons, menu opens above-right. */
 .wrap {
+  display: inline-flex;
   position: relative;
-  flex-shrink: 0;
+  min-width: 0;
   max-width: 100%;
 }
 
-.trigger {
+.wrap:has(.trigger) {
+  max-width: min(100%, 32ch, 50dvw);
+  font: var(--font-body-medium);
+}
+
+.trigger,
+.static,
+.picker {
   display: inline-flex;
   align-items: center;
   gap: var(--spacing-2xs);
-  cursor: pointer;
-  border: none;
-  border-radius: var(--radius-ms);
-  background: transparent;
-  padding: 0 var(--spacing-s);
+  padding: 0 var(--spacing-xs);
   max-width: 100%;
-  height: 38px;
-  overflow: hidden;
+  height: var(--spacing-xl);
   color: var(--on-surface);
-  /* Same font as the chat message being typed (RichInputField's textarea):
-     plain regular text, never the weight-500 label tokens that read as bold. */
   font: var(--font-body-medium);
   white-space: nowrap;
 }
 
-.trigger:hover,
-.trigger[data-open="true"] {
+.trigger,
+button.picker {
+  cursor: pointer;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+}
+
+.trigger {
+  padding-inline: var(--spacing-xs) var(--spacing-2xs);
+}
+
+.trigger[aria-expanded="true"],
+.reset {
   background: var(--state-on-surface-hover);
+  color: var(--on-surface);
 }
 
 .trigger:disabled {
@@ -51,95 +63,322 @@
   cursor: default;
 }
 
-.trigger:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-
-.value {
-  line-height: 1;
+.trigger:focus-visible,
+.picker:focus-visible {
+  outline: var(--spacing-3xs) solid var(--primary);
+  outline-offset: var(--spacing-3xs);
 }
 
 .model {
-  line-height: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* Model label with no reasoning menu behind it (#2387) — same metrics as
-   .trigger so the composer row keeps its rhythm, but no hover surface, no
-   pointer, no focus ring: nothing here is actionable. */
-.static {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-2xs);
-  padding: 0 var(--spacing-s);
-  height: 38px;
-  color: var(--on-surface);
-  font: var(--font-body-medium);
-  white-space: nowrap;
+.provider {
+  flex-shrink: 0;
+  margin-inline-start: var(--spacing-2xs);
+  border-inline-start: 1px solid var(--outline-variant);
+  padding-inline-start: var(--spacing-xs);
+  max-width: min(42%, 19ch);
+  overflow: hidden;
+  color: var(--on-surface-retreat);
+  font: var(--font-body-small-emphasized);
+  text-overflow: ellipsis;
 }
 
-/* The resolved model is not can_use-enabled for this team, so the turn will
-   fail before the LLM call. Colour alone would be the only signal for a
-   colour-blind reader, so the icon below carries it too and the accessible
-   name spells it out. */
 .model[data-unavailable] {
   color: var(--error);
   text-decoration: line-through;
 }
 
-.warning {
+.warning,
+.chevron {
   display: inline-flex;
   align-items: center;
+  font-size: var(--spacing-m);
+}
+
+.warning {
   color: var(--error);
-  font-size: 1rem;
-  line-height: 1;
+}
+
+.state,
+.chevron {
+  color: var(--on-surface-retreat);
 }
 
 .state {
-  /* Extra breathing room on this side only, so the mode reads as a separate
-     piece of information rather than a suffix to the model name. Applied here
-     rather than widening the row's `gap`, which would push the chevron out
-     too and re-open the space the mockup keeps tight. */
   margin-left: var(--spacing-2xs);
-  /* Uniform muted styling for the effort word in BOTH modes (Faible/Élevé):
-     no gradient, no per-mode accent — the word alone carries the state, one
-     step fainter than the model name so the colour contrast still separates
-     the two. */
-  color: var(--on-surface-retreat);
-  line-height: 1;
 }
 
-.chevron {
+.trigger[aria-expanded="true"] .chevron {
+  rotate: 180deg;
+  color: var(--primary);
+}
+
+/* Keep both panels flush with the trigger's right edge. On narrow screens
+   shrink first, then shift only enough to keep the controls usable. */
+.menu {
+  --room: calc(var(--anchor-right) - var(--spacing-xs));
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + var(--spacing-xs));
+  translate: max(0px, 100% - var(--room)) 0;
+  z-index: 1600;
+  width: min(
+    calc(100dvw - var(--spacing-m)),
+    clamp(calc(6 * var(--spacing-2xl)), var(--room), calc(6 * var(--spacing-2xl) + var(--spacing-xl)))
+  );
+}
+
+.menu .menuSurface {
+  border-radius: var(--radius-m);
+  max-block-size: min(28rem, 42dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sectionTitle {
   display: flex;
   flex-shrink: 0;
-  justify-content: center;
   align-items: center;
-  width: 16px;
-  height: 16px;
+  gap: var(--spacing-2xs);
+  padding: 0 var(--spacing-xs) var(--spacing-2xs);
   color: var(--on-surface-retreat);
-  font-size: 16px;
+  font: var(--font-title-small);
 }
 
-/* Section heading inside the menu ("Modèles", "Effort") — a quiet label that
-   groups the rows below it, one step above the muted body so it reads as a
-   heading without competing with the selectable rows. */
-.sectionTitle {
-  padding: var(--spacing-2xs) var(--spacing-xs) var(--spacing-3xs);
-  color: var(--on-surface-muted);
-  font: var(--font-label-small);
+.list {
+  display: flex;
+  flex-direction: column;
+  padding: var(--spacing-2xs);
+  min-height: 0;
 }
 
-/* Muted line standing in for the effort rows when the model offers none. */
+.list [role="listbox"] {
+  isolation: isolate;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  user-select: none;
+}
+
+.list [role="listbox"]:not([data-dragging]) [role="option"]:focus-visible {
+  outline: var(--spacing-3xs) solid var(--primary);
+  outline-offset: calc(-1 * var(--spacing-3xs));
+}
+
+.list [role="listbox"] [role="option"] {
+  position: relative;
+  gap: var(--spacing-xs);
+  background: transparent;
+  padding: var(--spacing-2xs) var(--spacing-xl) var(--spacing-2xs) var(--spacing-xs);
+  min-height: var(--spacing-xl);
+}
+
+.list [role="option"][data-preview] {
+  color: var(--primary);
+}
+
+.list [role="listbox"]:not([data-dragging]) [aria-selected="true"] {
+  font: var(--font-title-small-emphasized);
+}
+
+.list [aria-selected="true"]:not(:only-child) {
+  cursor: grab;
+  touch-action: none;
+}
+
+.list [role="listbox"][data-dragging],
+.list [role="listbox"][data-dragging] [role="option"] {
+  cursor: grabbing;
+  outline: none;
+}
+
+/* Move only the highlight and grip. Model labels stay in place during the drag. */
+.list [aria-selected="true"]::before {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  translate: 0 calc(-50% + var(--row-offset, 0px));
+  z-index: -1;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 36%, transparent);
+  border-radius: var(--radius-s);
+  background: var(--state-primary-selected);
+  height: var(--row-height, 100%);
+  pointer-events: none;
+  content: "";
+}
+
+.list [aria-selected="true"]:not(:only-child) > :last-child {
+  position: absolute;
+  right: var(--spacing-xs);
+  translate: 0 var(--row-offset, 0px);
+  pointer-events: none;
+  color: var(--primary);
+  font-size: calc(var(--spacing-m) + var(--spacing-2xs));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .list [aria-selected="true"]::before,
+  .list [aria-selected="true"]:not(:only-child) > :last-child {
+    transition: translate var(--duration-short-1) linear;
+  }
+
+  .list [role="listbox"]:not([data-dragging]) [aria-selected="true"]::before {
+    animation: settle var(--duration-medium-1) var(--easing-emphasized-decelerate);
+  }
+}
+
+@keyframes settle {
+  from {
+    scale: 0.985 0.925;
+  }
+  55% {
+    scale: 1 1.035;
+  }
+}
+
 .sectionEmpty {
-  padding: var(--spacing-3xs) var(--spacing-xs) var(--spacing-xs);
+  padding: var(--spacing-xs);
   color: var(--on-surface-muted);
   font: var(--font-body-small);
 }
 
-.menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + var(--spacing-xs));
-  z-index: 1600;
-  min-width: 260px;
+.effort {
+  padding: var(--spacing-2xs) var(--spacing-xs);
+}
+
+.heading {
+  display: grid;
+  grid-template-columns: var(--spacing-xl) minmax(0, 1fr) var(--spacing-xl);
+  align-items: center;
+}
+
+.heading .reset {
+  grid-row: 1;
+  grid-column: 3;
+}
+
+.level {
+  grid-column: 2;
+  justify-self: center;
+  color: var(--primary);
+  font: var(--font-title-medium-emphasized);
+}
+
+.picker {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  justify-content: center;
+  padding: var(--spacing-2xs);
+  width: 100%;
+  height: auto;
+  min-height: calc(var(--spacing-l) + var(--spacing-2xs));
+  color: var(--on-surface);
+  font: var(--font-body-small);
+}
+
+.picker .model {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@supports not (corner-shape: squircle) {
+  .heading .reset {
+    border-radius: var(--radius-ms);
+  }
+}
+
+.picker > :last-child:not(.model) {
+  flex-shrink: 0;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--spacing-3xs) / 2);
+  width: calc(var(--spacing-m) + var(--spacing-2xs));
+  height: var(--spacing-m);
+}
+
+.bars i {
+  flex: 1;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  height: 100%;
+  color: inherit;
+}
+
+.bars i:nth-child(1) {
+  height: 30%;
+}
+.bars i:nth-child(2) {
+  height: 44%;
+}
+.bars i:nth-child(3) {
+  height: 58%;
+}
+.bars i:nth-child(4) {
+  height: 72%;
+}
+.bars i:nth-child(5) {
+  height: 86%;
+}
+.bars i[data-lit="false"] {
+  opacity: 0.2;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .trigger .model > span {
+    display: block;
+    width: max-content;
+  }
+
+  .trigger .model[data-overflow] > span {
+    animation: revealName calc(5 * var(--duration-extra-long-4)) ease-in-out infinite alternate;
+  }
+
+  .trigger:is(:hover, :focus-visible, [aria-expanded="true"]) .model > span {
+    animation-play-state: paused;
+  }
+
+  .chevron {
+    transition:
+      rotate var(--duration-medium-1) var(--easing-emphasized-decelerate),
+      color var(--duration-short-3);
+  }
+
+  /* Sliding a panel into its scroll container briefly creates a scrollbar. */
+  .effort,
+  .list {
+    animation: enter var(--duration-short-3) var(--easing-standard-decelerate);
+  }
+  .bars i {
+    transition: opacity var(--duration-short-2);
+  }
+}
+
+@keyframes revealName {
+  0%,
+  20% {
+    translate: 0;
+  }
+  80%,
+  100% {
+    translate: var(--name-offset);
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0.65;
+  }
+}
+
+@media (pointer: coarse) {
+  button.picker,
+  .list [role="listbox"] [role="option"] {
+    min-height: calc(var(--spacing-2xl) + var(--spacing-2xs));
+  }
 }

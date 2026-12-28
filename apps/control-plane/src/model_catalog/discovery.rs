@@ -15,6 +15,22 @@ use fred_rust_sdk::inference::ModelWire;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_BYTES: usize = 1024 * 1024;
+pub(super) const REASONING_WRITE_TRANSPORTS: &[&str] = &[
+    "responses",
+    "reasoning",
+    "reasoning_content",
+    "content_blocks",
+];
+pub(super) const REASONING_REPLAYS: &[&str] = &[
+    "server_reference",
+    "opaque_items",
+    "assistant_message",
+    "none",
+];
+
+pub(super) fn valid_reasoning_read_transport(value: &str) -> bool {
+    value == "text_tags" || REASONING_WRITE_TRANSPORTS.contains(&value)
+}
 
 /// Closed error vocabulary: never contains provider bodies, URLs, headers or secrets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -162,8 +178,14 @@ pub struct ModelMetadata {
     pub reasoning_required: Option<bool>,
     pub reasoning_efforts: Option<Vec<String>>,
     pub reasoning_default: Option<String>,
+    /// Format read from assistant responses.
     pub reasoning_transport: Option<String>,
+    /// Format written into subsequent requests. Defaults to the read format if writable.
+    pub reasoning_write_transport: Option<String>,
     pub reasoning_replay: Option<String>,
+    /// Organization-owned chat defaults. Discovery never imports provider-supplied request bodies.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_parameters: Option<std::collections::BTreeMap<String, Value>>,
     pub tool_calling: Option<bool>,
     pub structured_output: Option<bool>,
     /// Bounded, provider-reported capabilities for catalogue descriptions only.
@@ -204,10 +226,13 @@ fn metadata(item: &Value, qualification: Qualification) -> ModelMetadata {
             .and_then(Value::as_bool),
         Qualification::ChatSource => None,
     };
+    // OpenRouter reports mandatory reasoning separately from the on/off default.
+    let reasoning = &item["reasoning"];
+    let mandatory = reasoning["mandatory"].as_bool();
     ModelMetadata {
         chat,
         chat_provenance,
-        reasoning: capability("reasoning"),
+        reasoning: capability("reasoning").or(mandatory.map(|_| true)),
         rerank: None,
         embedding: capability("embedding"),
         audio_transcription: item
@@ -234,10 +259,11 @@ fn metadata(item: &Value, qualification: Qualification) -> ModelMetadata {
             .find_map(|key| positive(*key)),
         max_input_tokens: positive("max_input_tokens"),
         max_output_tokens: positive("max_output_tokens"),
-        reasoning_required: capability("reasoning_required"),
+        reasoning_required: capability("reasoning_required").or(mandatory),
         reasoning_efforts: item
             .get("reasoning_efforts")
             .and_then(Value::as_array)
+            .or_else(|| reasoning["supported_efforts"].as_array())
             .filter(|values| values.len() <= 16)
             .and_then(|values| {
                 values
@@ -253,33 +279,23 @@ fn metadata(item: &Value, qualification: Qualification) -> ModelMetadata {
         reasoning_default: item
             .get("reasoning_default")
             .and_then(Value::as_str)
+            .or_else(|| reasoning["default_effort"].as_str())
             .filter(|value| bounded_text(value, 64))
             .map(str::to_owned),
         reasoning_transport: item
             .get("reasoning_transport")
             .and_then(Value::as_str)
-            .filter(|value| {
-                [
-                    "responses",
-                    "reasoning_content",
-                    "content_blocks",
-                    "text_tags",
-                ]
-                .contains(value)
-            })
+            .filter(|value| valid_reasoning_read_transport(value))
+            .map(str::to_owned),
+        reasoning_write_transport: item
+            .get("reasoning_write_transport")
+            .and_then(Value::as_str)
+            .filter(|value| REASONING_WRITE_TRANSPORTS.contains(value))
             .map(str::to_owned),
         reasoning_replay: item
             .get("reasoning_replay")
             .and_then(Value::as_str)
-            .filter(|value| {
-                [
-                    "server_reference",
-                    "opaque_items",
-                    "assistant_message",
-                    "none",
-                ]
-                .contains(value)
-            })
+            .filter(|value| REASONING_REPLAYS.contains(value))
             .map(str::to_owned),
         tool_calling: capability("function_calling"),
         structured_output: capability("structured_output"),
@@ -634,6 +650,30 @@ mod tests {
     }
 
     #[test]
+    fn provider_reports_independent_read_and_write_formats() {
+        for (read, write, expected) in [
+            ("reasoning", "reasoning_content", Some("reasoning_content")),
+            ("reasoning_content", "reasoning", Some("reasoning")),
+            ("text_tags", "text_tags", None),
+        ] {
+            let detected = metadata(
+                &serde_json::json!({
+                    "reasoning_transport":read,
+                    "reasoning_write_transport":write,
+                    "reasoning_replay":"assistant_message",
+                }),
+                Qualification::ChatSource,
+            );
+            assert_eq!(detected.reasoning_transport.as_deref(), Some(read));
+            assert_eq!(detected.reasoning_write_transport.as_deref(), expected);
+            assert_eq!(
+                detected.reasoning_replay.as_deref(),
+                Some("assistant_message")
+            );
+        }
+    }
+
+    #[test]
     fn descriptive_capabilities_are_bounded_and_survive_complement_projection() {
         let mut capabilities: serde_json::Map<String, Value> = (0..80)
             .map(|index| (format!("capability_{index:02}"), Value::Bool(true)))
@@ -730,6 +770,28 @@ mod tests {
             metadata(&item, Qualification::MixedCapabilitiesV1).reasoning,
             None
         );
+    }
+
+    #[test]
+    fn reasoning_enabled_by_default_is_not_always_mandatory() {
+        let payload = br#"{"data":[
+            {"id":"required","reasoning":{"mandatory":true,"default_enabled":true,
+                "supported_efforts":["max","high","low"],"default_effort":"high"}},
+            {"id":"optional","reasoning":{"mandatory":false,"default_enabled":true}},
+            {"id":"unknown","reasoning":{"default_enabled":true}}
+        ]}"#;
+        let offers = parse(payload, Qualification::ChatSource, true).unwrap();
+        let required = &offers[0].metadata;
+        assert_eq!(required.reasoning, Some(true));
+        assert_eq!(required.reasoning_required, Some(true));
+        assert_eq!(required.reasoning_default.as_deref(), Some("high"));
+        assert_eq!(
+            required.reasoning_efforts.as_ref().unwrap(),
+            &["max", "high", "low"]
+        );
+        assert_eq!(offers[1].metadata.reasoning, Some(true));
+        assert_eq!(offers[1].metadata.reasoning_required, Some(false));
+        assert_eq!(offers[2].metadata.reasoning_required, None);
     }
 
     #[tokio::test]

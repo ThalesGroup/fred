@@ -25,6 +25,7 @@ import type { IconType } from "@shared/utils/Type";
 import type { RawUiPart } from "@rework/types/parts";
 import type { HumanInputRequest, PendingToolCall } from "../../../slices/runtime/runtimeOpenApi";
 import type { SearchPolicyName } from "../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi";
+import type { ComposerReasoningEffort } from "./modelChoice";
 
 export interface UiPartRendererProps {
   /** The raw part; renderers narrow it to their generated type. */
@@ -114,16 +115,9 @@ export interface ChatTurnControlComposerState {
   onSearchPolicyChange: (value: SearchPolicyName) => void;
   ragScope: RagScopeName;
   onRagScopeChange: (value: RagScopeName) => void;
-  /**
-   * Per-question reasoning activation (REASON-01 level 4,
-   * MODEL-REASONING-ENABLEMENT-RFC.md §7 + §15). Travels on `RuntimeContext`
-   * exactly like `searchPolicy`/`ragScope` above — reasoning is not a
-   * capability, so it has no typed `turn_options` slice to belong to. On/off
-   * only: the effort a reasoning turn runs with is the ops-authored
-   * `reasoning_effort` of the routed model profile, never a user pick.
-   */
-  reasoning: boolean;
-  onReasoningChange: (value: boolean) => void;
+  /** Effort for the current model, sent with the next question in RuntimeContext. */
+  reasoningEffort: ComposerReasoningEffort;
+  onReasoningEffortChange: (value: ComposerReasoningEffort) => void;
   askUser: boolean;
   onAskUserChange: (value: boolean) => void;
 }

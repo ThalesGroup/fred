@@ -89,6 +89,18 @@ def test_runtime_model_facts_round_trip(
     assert RuntimeModels.model_validate_json(facts.model_dump_json()) == facts
 
 
+def test_runtime_reasoning_read_and_write_formats_are_independent(runtime_models):
+    settings = {
+        "reasoning_transport": "reasoning_content",
+        "reasoning_write_transport": "reasoning",
+        "reasoning_replay": "assistant_message",
+    }
+    runtime_models["offers"][0]["metadata"].update(settings)
+    facts = RuntimeModels.model_validate_json(json.dumps(runtime_models))
+    metadata = facts.model_dump(mode="json")["offers"][0]["metadata"]
+    assert {key: metadata[key] for key in settings} == settings
+
+
 @pytest.mark.parametrize(
     "license",
     [

@@ -20,7 +20,7 @@ Why this module exists:
   thinking, DeepSeek/OpenAI-compatible gateways) interleave reasoning blocks with
   the answer inside `AIMessage(Chunk).content`
 - those blocks MUST NOT leak into the plain assistant transcript or the final answer
-  text; Mistral endpoints can explicitly opt in to native replay
+  text. The admitted offer controls how they can be replayed
 - they belong on the `THOUGHT_*` stream as `source="model_native"`
 
 This lives in `support/` because both the ReAct stream/codec layer (`react/`) and
@@ -41,12 +41,8 @@ How to use:
 - `extract_thinking_text(item)` — pull the plain reasoning text out of one block
 - `content_to_text(content)` — render message content as text, dropping reasoning
 - `strip_reasoning_from_history(messages)` — sanitise assistant messages before replay
-- `thread_reasoning_within_open_turn(messages)` — same, but keeping the current
-  turn's reasoning as text. This is the #1780 reasoning-drift fix and it IS
-  wired: `CheckpointHygieneMiddleware` calls it on every ReAct turn (the
-  docstring said "not yet wired" long after it shipped).
-- `keep_native_reasoning(messages)` — the Mistral alternative: every assistant
-  message keeps its reasoning as one native `thinking` chunk
+- `thread_reasoning_within_open_turn` and `keep_native_reasoning` handle legacy
+  callers without an admitted offer. Managed models use `reasoning_replay.py`.
 """
 
 from __future__ import annotations
@@ -59,12 +55,12 @@ from langchain_core.messages import AIMessage, BaseMessage
 # Content-block `type` discriminators that mark provider-native reasoning.
 # `thinking` covers Anthropic extended thinking and Mistral `ThinkChunk`;
 # `reasoning` covers OpenAI-compatible reasoning blocks.
-THINKING_BLOCK_TYPES = frozenset({"thinking", "reasoning"})
+THINKING_BLOCK_TYPES = frozenset({"thinking", "reasoning", "redacted_thinking"})
 FLAT_REASONING_METADATA_KEY = "fred_flat_reasoning"
 # Provider blocks that carry no answer text (Mistral's call `reference`, tool-call
 # blocks); rendering them would put their Python repr in the answer and history.
 _NON_TEXT_BLOCK_TYPES = frozenset(
-    {"reference", "tool_use", "tool_call", "input_json_delta"}
+    {"reference", "tool_use", "tool_call", "function_call", "input_json_delta"}
 )
 _PAYLOADLESS_KEYS = frozenset({"type", "index", "id"})
 
@@ -141,7 +137,11 @@ def extract_thinking_text(item: object) -> str:
     Returns "" when no reasoning text can be recovered.
     """
 
+    if block_type(item) == "redacted_thinking":
+        return ""
     if isinstance(item, dict):
+        if "encrypted_content" in item or "summary" in item:
+            return ""
         for key in ("thinking", "reasoning"):
             value = item.get(key)
             if isinstance(value, str):
@@ -165,7 +165,12 @@ def extract_thinking_text(item: object) -> str:
     return ""
 
 
-def content_to_text(content: object, *, out_fragments: list[str] | None = None) -> str:
+def content_to_text(
+    content: object,
+    *,
+    out_fragments: list[str] | None = None,
+    include_summaries: bool = False,
+) -> str:
     """
     Render LangChain message content as one plain string, dropping reasoning blocks.
 
@@ -187,6 +192,22 @@ def content_to_text(content: object, *, out_fragments: list[str] | None = None) 
     for item in content:
         if is_thinking_block(item):
             if out_fragments is not None:
+                # Responses summaries are display-only, never assistant reasoning for replay.
+                if (
+                    include_summaries
+                    and isinstance(item, dict)
+                    and item.get("type") == "reasoning"
+                    and isinstance(item.get("summary"), list)
+                ):
+                    out_fragments.extend(
+                        part["text"]
+                        for part in item["summary"]
+                        if isinstance(part, dict)
+                        and part.get("type") == "summary_text"
+                        and isinstance(part.get("text"), str)
+                        and part["text"]
+                    )
+                    continue
                 fragment = extract_thinking_text(item)
                 if fragment:
                     out_fragments.append(fragment)
@@ -347,6 +368,10 @@ def store_flat_reasoning(message: AIMessage) -> None:
     reasoning = message.additional_kwargs.pop("reasoning", None)
     if isinstance(reasoning, str) and reasoning:
         content = message.content
+        if isinstance(content, list) and any(
+            is_thinking_block(item) for item in content
+        ):
+            return
         if isinstance(content, str):
             content = [{"type": "text", "text": content}] if content else []
         message.content = [mistral_thinking_block(reasoning), *content]

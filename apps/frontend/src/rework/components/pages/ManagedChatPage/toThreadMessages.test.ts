@@ -49,6 +49,103 @@ const GEO = { type: "geo", geojson: { type: "FeatureCollection", features: [] } 
 const DEMO_CARD = { type: "demo_card", title: "Demo echo", body: "HELLO" };
 const UNKNOWN = { type: "part_kind_from_the_future", payload: { x: 1 } };
 
+describe("model attribution", () => {
+  const first = { source_id: "a", upstream_model_id: "shared" };
+  const second = { ...first, source_id: "b" };
+  function answer(rank: number, metadata: ChatMessage["metadata"]) {
+    return msg({ rank, exchange_id: String(rank), parts: [{ type: "text", text: "Reply" }], metadata });
+  }
+
+  const offers = [first, second].map((key) => ({
+    key,
+    source_name: key.source_id === "a" ? "Provider A" : "Provider B",
+    metadata: { display_name: "Shared model" },
+    candidate: true,
+    permitted: true,
+    selectable: true,
+    reasoning_enabled: false,
+    reasoning_efforts: [],
+    reasoning_default_on: false,
+    diagnostics: [],
+  }));
+
+  it("labels the end of each run, including a change of source and a return to the first model", () => {
+    const messages = [
+      answer(0, { fork_settings: { model_choice: first } }),
+      msg({ rank: 1, exchange_id: "2", role: "user", parts: [{ type: "text", text: "Next" }] }),
+      answer(2, { model_choice: first, model: "provider alias", token_usage: { total_tokens: 15 } }),
+      answer(3, { model_choice: second }),
+      answer(4, { model_choice: second }),
+      answer(5, { model_choice: first }),
+    ];
+    const rows = toThreadMessages(messages, false, undefined, undefined, false, undefined, offers);
+    expect(rows.map((row) => row.modelLabel)).toEqual([
+      undefined,
+      undefined,
+      "Shared model | Provider A",
+      undefined,
+      "Shared model | Provider B",
+      undefined,
+    ]);
+    expect(rows[2].tokenUsage?.total_tokens).toBe(15);
+  });
+
+  it("recovers a unique catalogue label from a repeated model ID without guessing between providers", () => {
+    const id = "deepseek/deepseek-v4.1-flash-1214";
+    const catalogue = {
+      ...offers[0],
+      key: { ...first, upstream_model_id: id },
+      metadata: { display_name: "DeepSeek V4.1 Flash" },
+      source_name: "Openrouter",
+    };
+    const messages = [
+      answer(0, { model_choice: catalogue.key }),
+      answer(1, { model: id + id }),
+      answer(2, { model_choice: first }),
+      answer(3, { model: "shared" }),
+      answer(4, { model: "unknownunknown" }),
+    ];
+    const rows = toThreadMessages(messages, false, undefined, undefined, false, undefined, [...offers, catalogue]);
+    expect(rows.map((row) => row.modelLabel)).toEqual([
+      undefined,
+      "DeepSeek V4.1 Flash | Openrouter",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it("labels only the last answer of the model just left, even before the next send", () => {
+    const messages = [answer(0, { model_choice: first }), answer(1, { model_choice: first })];
+    const labels = (selected?: typeof first) =>
+      toThreadMessages(messages, false, undefined, undefined, false, undefined, offers, selected).map(
+        (row) => row.modelLabel,
+      );
+    expect(labels()).toEqual([undefined, undefined]);
+    expect(labels(first)).toEqual([undefined, undefined]);
+    expect(labels(second)).toEqual([undefined, "Shared model | Provider A"]);
+    expect(labels(first)).toEqual([undefined, undefined]);
+  });
+
+  it("keeps the boundary during streaming and distinguishes models from the same source", () => {
+    const other = answer(2, { model_choice: { ...first, upstream_model_id: "other" } });
+    const messages = [answer(1, { model_choice: first }), other];
+    for (const streaming of [true, false]) {
+      const rows = toThreadMessages(
+        messages,
+        streaming,
+        undefined,
+        undefined,
+        false,
+        undefined,
+        [],
+        other.metadata?.model_choice,
+      );
+      expect(rows.map((row) => row.modelLabel)).toEqual(["shared | a", undefined]);
+    }
+  });
+});
+
 it("keeps a provisional user message at the bottom while tool trace advances", () => {
   const pending = msg({
     role: "user",

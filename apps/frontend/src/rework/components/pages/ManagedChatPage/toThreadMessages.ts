@@ -24,6 +24,8 @@ import type {
   VectorSearchHit,
 } from "../../../../slices/runtime/runtimeOpenApi";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
+import type { ModelOfferKey, PreparationModelOffer } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import { modelChoiceKey, offerModelName } from "@rework/features/capabilities/modelChoice";
 import type { SessionAttachment } from "@rework/types/attachments";
 import type { RawUiPart } from "@rework/types/parts";
 import type { ThreadMessage } from "@rework/types/thread";
@@ -353,6 +355,8 @@ export function toThreadMessages(
   attachmentInventory?: readonly SessionAttachment[],
   inventoryVerified = false,
   deletedAttachmentIds?: ReadonlySet<string>,
+  offers?: readonly PreparationModelOffer[],
+  selectedModel?: ModelOfferKey,
 ): ThreadMessage[] {
   const pending = messages
     .filter((message) => message.metadata?.extras?.steering_state === "pending")
@@ -388,6 +392,25 @@ export function toThreadMessages(
   }
 
   const result: ThreadMessage[] = [];
+  const offersByKey = new Map<string, PreparationModelOffer>();
+  const byReportedName = new Map<string, PreparationModelOffer | null>();
+  for (const offer of offers ?? []) {
+    offersByKey.set(modelChoiceKey(offer.key), offer);
+    // Older replies can contain the ID twice. Neither spelling identifies a
+    // source if multiple catalogues match.
+    const id = offer.key.upstream_model_id;
+    for (const name of [id, id + id]) byReportedName.set(name, byReportedName.has(name) ? null : offer);
+  }
+  let previousReply: { choice: ModelOfferKey; row: ThreadMessage } | undefined;
+  function markModelChange(next?: ModelOfferKey) {
+    if (!previousReply || !next) return;
+    const { choice, row } = previousReply;
+    const key = modelChoiceKey(choice);
+    if (key === modelChoiceKey(next)) return;
+    const offer = offersByKey.get(key);
+    const name = offer ? offerModelName(offer) : choice.upstream_model_id;
+    row.modelLabel = `${name} | ${offer?.source_name || choice.source_id}`;
+  }
   const lastEid = [...order]
     .reverse()
     .find((eid) => groups.get(eid)!.some((message) => message.metadata?.extras?.steering_state !== "pending"));
@@ -627,8 +650,10 @@ export function toThreadMessages(
       const partKeys = new Set<string>();
       let tokenUsage: TokenUsage | null = null;
       let contextTokens: number | null = null;
+      let replyMetadata: ChatMessage["metadata"];
       for (const message of metadataMessages) {
         const meta = message.metadata;
+        if (message.role === "assistant" && message.channel === "final") replyMetadata = meta;
         if (meta?.token_usage) {
           const usage = meta.token_usage;
           tokenUsage ??= { input_tokens: 0, output_tokens: 0, total_tokens: 0 };
@@ -674,7 +699,7 @@ export function toThreadMessages(
       }
       // Raw retention (#1977): every ui_part — link, geo, capability kinds,
       // and kinds this build does not know — survives into the view model.
-      result.push({
+      const reply: ThreadMessage = {
         id: `${eid}:assistant`,
         historyRanks: finalMessages.flatMap((message) =>
           message.role === "assistant" && message.channel === "final" ? [message.rank] : [],
@@ -693,9 +718,21 @@ export function toThreadMessages(
         tokenUsage,
         contextTokens,
         marginalTokenUsage: marginal,
-      });
+      };
+      if (!reply.isStreaming && reply.text) {
+        const choice =
+          replyMetadata?.model_choice ??
+          replyMetadata?.fork_settings?.model_choice ??
+          byReportedName.get(replyMetadata?.model?.trim() ?? "")?.key;
+        markModelChange(choice);
+        previousReply = choice ? { choice, row: reply } : undefined;
+      }
+      result.push(reply);
     }
   }
 
+  // The composer already names the active model. Its selection can end the
+  // last run before a new question is sent, without relabelling older runs.
+  markModelChange(selectedModel);
   return result;
 }

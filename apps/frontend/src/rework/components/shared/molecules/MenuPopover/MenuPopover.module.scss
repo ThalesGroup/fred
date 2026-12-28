@@ -154,6 +154,24 @@
   white-space: nowrap;
 }
 
+.itemText[data-inline] {
+  column-gap: var(--spacing-xs);
+  flex: 1;
+  flex-flow: row wrap;
+  align-items: center;
+
+  .itemLabel {
+    margin-right: 0;
+  }
+
+  .itemLabel,
+  .itemDescription {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 .itemTrailing {
   display: inline-flex;
   flex-shrink: 0;

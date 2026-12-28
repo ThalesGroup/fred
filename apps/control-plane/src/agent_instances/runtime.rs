@@ -46,16 +46,19 @@ struct RuntimeQuery {
     resume: bool,
 }
 
-impl RuntimeQuery {
-    fn validate_reasoning(&self) -> AppResult<()> {
-        if self.reasoning.is_some() && self.reasoning_effort.is_some() {
-            return Err(AppError::Unprocessable(
-                "Reasoning and reasoning effort must not be supplied together.".into(),
-            ));
-        }
-        Ok(())
+pub(super) fn validate_reasoning(
+    reasoning: Option<bool>,
+    effort: Option<RequestedReasoningEffort>,
+) -> AppResult<()> {
+    if reasoning.is_some() && effort.is_some() {
+        return Err(AppError::Unprocessable(
+            "Reasoning and reasoning effort must not be supplied together.".into(),
+        ));
     }
+    Ok(())
+}
 
+impl RuntimeQuery {
     fn subject<'a>(
         &'a self,
         state: &AppState,
@@ -492,11 +495,11 @@ async fn admit_runtime(
 pub(crate) async fn resolve_person_runtime_binding(
     state: &AppState,
     caller: &CurrentUser,
-    space_id: Uuid,
-    instance_id: Uuid,
+    (space_id, instance_id): (Uuid, Uuid),
     session_id: Option<Uuid>,
     choice: Option<&models::ModelOfferKey>,
-    reasoning: bool,
+    reasoning: Option<bool>,
+    reasoning_effort: Option<RequestedReasoningEffort>,
 ) -> AppResult<RuntimeBinding> {
     let query = RuntimeQuery {
         person: None,
@@ -505,8 +508,8 @@ pub(crate) async fn resolve_person_runtime_binding(
         conversation: session_id.map(|id| id.to_string()),
         model_source_id: choice.map(|k| k.source_id.clone()),
         model_upstream_id: choice.map(|k| k.upstream_model_id.clone()),
-        reasoning: Some(reasoning),
-        reasoning_effort: None,
+        reasoning,
+        reasoning_effort,
         resume: false,
     };
     resolve_runtime_binding(
@@ -557,7 +560,7 @@ async fn resolve_runtime_binding(
     private: bool,
     title_attempt: Option<bool>,
 ) -> AppResult<RuntimeBinding> {
-    query.validate_reasoning()?;
+    validate_reasoning(query.reasoning, query.reasoning_effort)?;
     let subject = query.subject(state, caller, instance_id)?;
     if query
         .conversation
@@ -988,18 +991,27 @@ mod tests {
     use tower::ServiceExt;
 
     #[test]
-    fn explicit_effort_schema_is_resolvable_on_both_runtime_routes() {
-        let spec = serde_json::to_value(routes().into_openapi()).unwrap();
+    fn preparation_and_runtime_share_the_explicit_effort_schema() {
+        let spec = serde_json::to_value(
+            routes()
+                .merge(super::super::preparation::routes())
+                .into_openapi(),
+        )
+        .unwrap();
         assert_eq!(
             spec["components"]["schemas"]["RequestedReasoningEffort"]["enum"],
-            serde_json::json!(["none", "low", "medium", "high"])
+            serde_json::json!(["none", "minimal", "low", "medium", "high", "xhigh", "max"])
         );
-        for method in ["get", "post"] {
-            let parameters =
-                spec["paths"]["/spaces/{space_id}/agent-instances/{agent_instance_id}/runtime"]
-                    [method]["parameters"]
-                    .as_array()
-                    .unwrap();
+        for (resource, method) in [
+            ("runtime", "get"),
+            ("runtime", "post"),
+            ("prepare-execution", "post"),
+        ] {
+            let path =
+                format!("/spaces/{{space_id}}/agent-instances/{{agent_instance_id}}/{resource}");
+            let parameters = spec["paths"][path][method]["parameters"]
+                .as_array()
+                .unwrap();
             let effort = parameters
                 .iter()
                 .find(|p| p["name"] == "reasoning_effort")
@@ -1015,7 +1027,7 @@ mod tests {
     #[tokio::test]
     async fn runtime_query_rejects_conflicting_and_invalid_efforts() {
         async fn validate(ApiQuery(query): ApiQuery<RuntimeQuery>) -> AppResult<()> {
-            query.validate_reasoning()
+            validate_reasoning(query.reasoning, query.reasoning_effort)
         }
         let app = Router::new().route("/runtime", get(validate).post(validate));
         for method in ["GET", "POST"] {
@@ -1029,9 +1041,12 @@ mod tests {
                     StatusCode::UNPROCESSABLE_ENTITY,
                 ),
                 ("reasoning_effort=none", StatusCode::OK),
+                ("reasoning_effort=minimal", StatusCode::OK),
                 ("reasoning_effort=low", StatusCode::OK),
                 ("reasoning_effort=medium", StatusCode::OK),
                 ("reasoning_effort=high", StatusCode::OK),
+                ("reasoning_effort=xhigh", StatusCode::OK),
+                ("reasoning_effort=max", StatusCode::OK),
                 ("reasoning=true", StatusCode::OK),
             ] {
                 let response = app
@@ -1050,7 +1065,7 @@ mod tests {
         }
         assert!(
             serde_json::from_value::<RuntimeQuery>(
-                serde_json::json!({"reasoning_effort": "minimal"})
+                serde_json::json!({"reasoning_effort": "provider-specific"})
             )
             .is_err()
         );

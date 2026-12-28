@@ -31,6 +31,28 @@ pub struct ModelOptions {
 }
 
 impl ModelOptions {
+    pub(super) fn with_defaults(&self, metadata: &ModelMetadata) -> EffectiveModelOptions {
+        let mut extra_body = metadata.request_parameters.clone().unwrap_or_default();
+        let temperature = extra_body.remove("temperature").and_then(|v| v.as_f64());
+        let top_p = extra_body.remove("top_p").and_then(|v| v.as_f64());
+        EffectiveModelOptions {
+            temperature: self.temperature.or(temperature),
+            top_p: self.top_p.or(top_p),
+            max_tokens: [
+                self.max_tokens,
+                extra_body.remove("max_tokens").and_then(|v| v.as_i64()),
+                metadata.max_output_tokens,
+                metadata.context_window_tokens,
+            ]
+            .into_iter()
+            .flatten()
+            .min()
+            .and_then(|n| u64::try_from(n).ok()),
+            extra_body,
+            ..Default::default()
+        }
+    }
+
     pub(crate) fn validate(&self) -> AppResult<()> {
         if self.temperature.is_some_and(|v| !v.is_finite())
             || self.max_tokens.is_some_and(|v| v <= 0)
@@ -149,8 +171,7 @@ pub struct RuntimeModelOffer {
 }
 
 impl RuntimeModelOffer {
-    /// Effective request levels, in canonical order. Provider-only values such as
-    /// `minimal` are ignored; missing metadata retains the historical High effort.
+    /// Effective request levels, in canonical order. Missing metadata retains High.
     pub(crate) fn reasoning_efforts(&self) -> Vec<ReasoningEffort> {
         if !self.supports_reasoning() {
             return Vec::new();
@@ -160,14 +181,12 @@ impl RuntimeModelOffer {
             .as_ref()
             .and_then(|m| m.reasoning_efforts.as_ref())
         {
-            Some(levels) => [
-                ("low", ReasoningEffort::Low),
-                ("medium", ReasoningEffort::Medium),
-                ("high", ReasoningEffort::High),
-            ]
-            .into_iter()
-            .filter_map(|(name, level)| levels.iter().any(|value| value == name).then_some(level))
-            .collect(),
+            Some(levels) => ReasoningEffort::LEVELS
+                .into_iter()
+                .filter_map(|(name, level)| {
+                    levels.iter().any(|value| value == name).then_some(level)
+                })
+                .collect(),
             None => vec![ReasoningEffort::High],
         }
     }
@@ -181,11 +200,11 @@ impl RuntimeModelOffer {
     }
 }
 
-pub use fred_rust_sdk::inference::ModelConnection;
 use fred_rust_sdk::inference::{
     EffectiveModelOptions, InferenceAdmission, InferenceSelection, ModelSelectionSource,
     ReasoningEffort,
 };
+pub use fred_rust_sdk::inference::{ModelConnection, RequestedReasoningEffort};
 
 #[derive(Serialize, ToSchema)]
 pub struct RuntimeModels {
@@ -256,7 +275,7 @@ pub(crate) async fn resolve_for_space(
     Ok(models)
 }
 
-fn describe_offer(
+pub(super) fn describe_offer(
     key: ModelOfferKey,
     permitted: bool,
     source: Option<&ModelInventory>,
@@ -385,16 +404,6 @@ impl ModelPreparationErrorCode {
     }
 }
 
-/// An explicit turn request distinguishes disabling reasoning from an absent override.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum RequestedReasoningEffort {
-    None,
-    Low,
-    Medium,
-    High,
-}
-
 /// One decision for public preparation, trusted delegation and internal Rust admission.
 /// Existing candidates tolerate discovery outages; fallback requires confirmed withdrawal.
 pub(crate) fn decide(
@@ -467,22 +476,15 @@ pub(crate) fn decide(
         .metadata
         .as_ref()
         .ok_or_else(|| Error::OfferUnavailable.diagnostic())?;
-    // Materialize the known ceiling, including when no instance override was saved.
-    let max_tokens = [
-        models.options.max_tokens,
-        metadata.max_output_tokens,
-        metadata.context_window_tokens,
-    ]
-    .into_iter()
-    .flatten()
-    .min()
-    .and_then(|n| u64::try_from(n).ok());
     let reasoning_effort = match reasoning_effort {
         Some(requested) => {
             let level = match requested {
+                RequestedReasoningEffort::Minimal => Some(ReasoningEffort::Minimal),
                 RequestedReasoningEffort::Low => Some(ReasoningEffort::Low),
                 RequestedReasoningEffort::Medium => Some(ReasoningEffort::Medium),
                 RequestedReasoningEffort::High => Some(ReasoningEffort::High),
+                RequestedReasoningEffort::XHigh => Some(ReasoningEffort::XHigh),
+                RequestedReasoningEffort::Max => Some(ReasoningEffort::Max),
                 RequestedReasoningEffort::None => None,
             };
             if level.is_some_and(|level| !offer.reasoning_efforts().contains(&level)) {
@@ -500,10 +502,8 @@ pub(crate) fn decide(
         key: offer.key.clone(),
         source,
         options: EffectiveModelOptions {
-            temperature: models.options.temperature,
-            max_tokens,
-            top_p: models.options.top_p,
             reasoning_effort,
+            ..models.options.with_defaults(metadata)
         },
         source_revision: observation.source_revision,
         snapshot_revision: observation.snapshot_revision,
@@ -549,18 +549,11 @@ fn auxiliary_selection(
     Some(InferenceSelection {
         key: key.clone(),
         source,
-        options: EffectiveModelOptions {
-            max_tokens: [
-                Some(max_tokens),
-                metadata.max_output_tokens,
-                metadata.context_window_tokens,
-            ]
-            .into_iter()
-            .flatten()
-            .min()
-            .and_then(|n| u64::try_from(n).ok()),
+        options: ModelOptions {
+            max_tokens: Some(max_tokens),
             ..Default::default()
-        },
+        }
+        .with_defaults(metadata),
         source_revision: observation.source_revision,
         snapshot_revision: observation.snapshot_revision,
         policy_revision: models.policy.revision,
@@ -730,6 +723,31 @@ pub(crate) async fn catalogue_credential(
 #[cfg(test)]
 mod preparation_tests {
     use super::*;
+
+    #[test]
+    fn model_defaults_respect_instance_settings_and_output_ceilings() {
+        let metadata: ModelMetadata = serde_json::from_value(serde_json::json!({
+            "request_parameters":{"temperature":0,"top_p":0.95,"max_tokens":512,"seed":42},
+            "max_output_tokens":400
+        }))
+        .unwrap();
+        let options = ModelOptions::default().with_defaults(&metadata);
+        assert_eq!(options.temperature, Some(0.0));
+        assert_eq!(
+            options.extra_body,
+            BTreeMap::from([("seed".into(), serde_json::json!(42))])
+        );
+        assert_eq!(options.max_tokens, Some(400));
+        let options = ModelOptions {
+            temperature: Some(0.2),
+            max_tokens: Some(128),
+            ..Default::default()
+        }
+        .with_defaults(&metadata);
+        assert_eq!(options.temperature, Some(0.2));
+        assert_eq!(options.top_p, Some(0.95));
+        assert_eq!(options.max_tokens, Some(128));
+    }
 
     #[test]
     fn title_selection_uses_the_admitted_model_or_explicit_permitted_choice() {
@@ -1083,10 +1101,15 @@ mod preparation_tests {
             ),
             (
                 true,
-                Some(vec!["minimal", "medium", "xhigh"]),
-                vec![ReasoningEffort::Medium],
+                Some(vec!["max", "medium", "none", "xhigh", "minimal"]),
+                vec![
+                    ReasoningEffort::Minimal,
+                    ReasoningEffort::Medium,
+                    ReasoningEffort::XHigh,
+                    ReasoningEffort::Max,
+                ],
             ),
-            (true, Some(vec!["minimal"]), vec![]),
+            (true, Some(vec!["none", "provider-specific"]), vec![]),
             (true, Some(vec![]), vec![]),
             (true, None, vec![ReasoningEffort::High]),
         ] {
@@ -1130,13 +1153,26 @@ mod preparation_tests {
             .metadata
             .as_mut()
             .unwrap()
-            .reasoning_efforts = Some(vec!["low".into(), "medium".into(), "high".into()]);
+            .reasoning_efforts = Some(vec!["low".into(), "medium".into(), "max".into()]);
         assert_eq!(
             decide(&models, None, None, medium)
                 .unwrap()
                 .options
                 .reasoning_effort,
             Some(ReasoningEffort::Medium)
+        );
+        assert_eq!(
+            decide(&models, None, None, Some(RequestedReasoningEffort::Max))
+                .unwrap()
+                .options
+                .reasoning_effort,
+            Some(ReasoningEffort::Max)
+        );
+        assert_eq!(
+            decide(&models, None, None, Some(RequestedReasoningEffort::XHigh))
+                .unwrap_err()
+                .code,
+            ModelPreparationErrorCode::ReasoningEffortUnsupported
         );
         assert_eq!(
             decide(&models, None, None, Some(RequestedReasoningEffort::None))

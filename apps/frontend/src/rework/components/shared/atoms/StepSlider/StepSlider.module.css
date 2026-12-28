@@ -1,0 +1,190 @@
+/*
+ * Copyright Thales 2026
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+.slider {
+  --radius: calc(var(--spacing-m) + var(--spacing-3xs));
+  display: grid;
+  position: relative;
+  align-items: center;
+  cursor: grab;
+  margin-inline: var(--radius);
+  height: var(--spacing-3xl);
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.slider::before {
+  position: absolute;
+  inset: 0 calc(-1 * var(--radius));
+  content: "";
+}
+
+.slider:active {
+  cursor: grabbing;
+}
+
+.slider input {
+  position: absolute;
+  opacity: 0;
+  margin: 0;
+  width: 100%;
+  pointer-events: none;
+}
+
+.track {
+  --accent: color-mix(in srgb, var(--primary) 55%, var(--core-indigo-60));
+  --ink: color-mix(in srgb, var(--primary) 45%, var(--core-indigo-40));
+  position: relative;
+  height: calc(2 * var(--radius));
+  pointer-events: none;
+}
+
+.track::before,
+.track::after {
+  position: absolute;
+  top: 50%;
+  right: calc(-1 * var(--radius));
+  left: calc(-1 * var(--radius));
+  translate: 0 -50%;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--on-surface) 15%, var(--surface-floating));
+  height: var(--spacing-l);
+  content: "";
+  color: var(--on-surface);
+}
+
+.track::after {
+  right: auto;
+  opacity: min(1, calc(var(--position) * 32));
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  background: linear-gradient(95deg, var(--accent), color-mix(in srgb, var(--accent) 78%, var(--core-indigo-90)));
+  width: calc(100% * var(--position) + var(--radius));
+  color: var(--on-primary);
+}
+
+.ticks {
+  display: flex;
+  position: absolute;
+  justify-content: space-between;
+  align-items: center;
+  z-index: 1;
+  inset: 0;
+}
+
+.ticks i {
+  display: grid;
+  place-content: center;
+  width: 0;
+}
+
+.ticks i::before {
+  opacity: 0.3;
+  border-radius: var(--radius-full);
+  background: currentColor;
+  width: calc(var(--spacing-3xs) / 2);
+  height: var(--spacing-2xs);
+  content: "";
+  color: light-dark(var(--core-indigo-30), var(--core-indigo-100));
+}
+
+.ticks i:nth-child(6n + 1)::before,
+.ticks i:last-child::before {
+  opacity: 0.75;
+  width: var(--spacing-2xs);
+}
+
+.thumb {
+  display: grid;
+  position: absolute;
+  left: calc(var(--position) * 100%);
+  place-items: center;
+  translate: -50% 0;
+  z-index: 2;
+  box-shadow: var(--shadow-s);
+  border-radius: var(--radius-full);
+  background: linear-gradient(155deg, var(--core-indigo-100) 40%, var(--core-indigo-95));
+  aspect-ratio: 1;
+  height: 100%;
+  color: var(--ink);
+  font-size: var(--spacing-l);
+}
+
+.slider:has(input:focus-visible) .thumb {
+  outline: var(--spacing-3xs) solid var(--primary);
+  outline-offset: var(--spacing-3xs);
+}
+
+.track[data-dragging] .thumb {
+  box-shadow:
+    0 0 0 var(--spacing-2xs) var(--state-primary-selected),
+    var(--shadow-m);
+}
+
+@supports not (corner-shape: squircle) {
+  .thumb {
+    border-radius: var(--radius-ms);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .thumb {
+    transition:
+      transform var(--duration-short-3) var(--easing-emphasized-decelerate),
+      box-shadow var(--duration-short-3);
+  }
+  .track[data-dragging] .thumb {
+    transform: scale(1.065);
+  }
+  .track[data-landed] .thumb {
+    animation: land var(--duration-medium-1) ease-in-out;
+  }
+  .track[data-landed] .thumb::after {
+    corner-shape: inherit;
+    position: absolute;
+    opacity: 0;
+    animation: ripple var(--duration-medium-3) ease-out;
+    inset: 0;
+    border: var(--spacing-3xs) solid var(--accent);
+    border-radius: inherit;
+    content: "";
+  }
+}
+
+@keyframes land {
+  21% {
+    scale: 1.035 0.895;
+  }
+  50% {
+    scale: 0.98 1.065;
+  }
+  78% {
+    scale: 1.01 0.985;
+  }
+}
+
+@keyframes ripple {
+  0% {
+    transform: scale(0.94);
+  }
+  20% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
