@@ -79,12 +79,11 @@ fn review_actions(
                         "Propose a decision on its own card.".into(),
                     ));
                 }
-                if request.action != ActionKind::DecideGoWithConditions
-                    && request
-                        .decision
-                        .as_ref()
-                        .is_some_and(|d| d.conditions.is_some())
-                {
+                let conditions = request
+                    .decision
+                    .as_ref()
+                    .and_then(|d| d.conditions.as_ref());
+                if conditions.is_some() && request.action != ActionKind::DecideGoWithConditions {
                     return Err(AppError::Unprocessable(
                         "Only a conditional Go can include conditions.".into(),
                     ));
@@ -116,7 +115,8 @@ async fn review(
     uid: &str,
     change: &Change,
     row: &mut InstanceRow,
-) -> AppResult<ProcessReview> {
+    original: ProcessDefinition,
+) -> AppResult<(ProcessReview, ProcessDefinition)> {
     if row.state_revision != change.state_revision {
         return Err(AppError::Conflict(
             "The process changed. Read it again before proposing changes.".into(),
@@ -127,9 +127,8 @@ async fn review(
             "Provide edits or up to 20 actions.".into(),
         ));
     }
-    let mut def = applied(row)?;
-    let application = if change.operations.is_empty() {
-        None
+    let (def, application) = if change.operations.is_empty() {
+        (original, None)
     } else {
         if row.draft_yaml != row.applied_yaml {
             return Err(AppError::Conflict(
@@ -139,13 +138,13 @@ async fn review(
         let edited =
             bp::apply_operations(&row.applied_yaml, ProcessScope::Project, &change.operations)
                 .map_err(|e| AppError::Unprocessable(e.message))?;
-        def = edited
+        check_yaml(&edited.yaml)?;
+        let draft = edited
             .report
             .valid_definition()
-            .ok_or_else(|| invalid(&edited.report))?
-            .clone();
+            .ok_or_else(|| invalid(&edited.report))?;
         row.draft_yaml = edited.yaml;
-        let preview = apply_preview(tx, uid, space, row).await?;
+        let preview = apply_preview(tx, uid, space, row, &original, draft).await?;
         if !preview.plan.agents_to_create.is_empty()
             || !preview.plan.team_agents.is_empty()
             || preview
@@ -158,8 +157,8 @@ async fn review(
                 "Use the process editor to provision or attach agents.".into(),
             ));
         }
-        row.state.0 = bp::reconcile_state(&def, &row.state);
-        Some(preview)
+        row.state.0 = bp::reconcile_state(draft, &row.state);
+        (draft.clone(), Some(preview))
     };
     let (roles, is_owner) = person(tx, row, uid, space.id).await?;
     let actor = bp::Actor {
@@ -168,11 +167,12 @@ async fn review(
         is_owner,
     };
     let actions = review_actions(change, &def, &row.state, &actor)?;
-    Ok(ProcessReview {
+    let review = ProcessReview {
         application,
         operations: change.operations.clone(),
         actions,
-    })
+    };
+    Ok((review, def))
 }
 
 pub(crate) async fn propose(
@@ -184,15 +184,10 @@ pub(crate) async fn propose(
     let (mut tx, space) =
         spaces::authorized_mutation(&s.pool, uid, space.id, Permission::Write).await?;
     let mut row = load(&mut tx, space.id, false).await?;
-    let process = review(&mut tx, &space, uid, &change, &mut row).await?;
-    let mut preview = AgentActionPreview::new(
-        (&space).into(),
-        AgentActionFolder {
-            id: None,
-            path: String::new(),
-        },
-        applied(&row)?.name,
-    );
+    let original = applied(&row)?;
+    let name = original.name.clone();
+    let (process, _) = review(&mut tx, &space, uid, &change, &mut row, original).await?;
+    let mut preview = AgentActionPreview::new((&space).into(), AgentActionFolder::default(), name);
     preview.process = Some(process);
     Ok(Proposal::Action(Box::new((
         ActionRequest::ProcessChange { change },
@@ -214,16 +209,15 @@ pub(crate) async fn accept(
     require_kind(&space, SpaceKind::Project)?;
     join.begin(&mut tx).await?;
     let mut row = load(&mut tx, id, true).await?;
-    let current = review(&mut tx, &space, &user.uid, change, &mut row).await?;
+    let original = applied(&row)?;
+    let (current, draft) = review(&mut tx, &space, &user.uid, change, &mut row, original).await?;
     if Some(&current) != expected {
         return Err(AppError::Conflict(
             "The proposal changed. Review a new proposal.".into(),
         ));
     }
     if let Some(preview) = current.application {
-        let report = parse(&row.draft_yaml, ProcessScope::Project)?;
-        let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
-        apply_reviewed(&mut tx, user, &space, &row, draft, preview.plan, &[]).await?;
+        apply_reviewed(&mut tx, user, &space, &row, &draft, preview.plan, &[]).await?;
     }
     for action in &change.actions {
         act_in_transaction(

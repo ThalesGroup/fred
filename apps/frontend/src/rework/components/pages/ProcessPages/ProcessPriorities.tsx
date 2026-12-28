@@ -23,7 +23,7 @@ export function PriorityBadge({ level }: { level?: PriorityLevel }) {
   );
 }
 
-const addLevel = (): PriorityLevel => ({
+const newLevel = (): PriorityLevel => ({
   key: "level_" + crypto.randomUUID().slice(0, 8),
   name: "",
   color: "#2563eb",
@@ -48,7 +48,7 @@ export function ProcessPriorities({
         variant="filled"
         color="primary"
         icon={{ category: "outlined", type: "palette" }}
-        onClick={() => setDraft(levels.length ? levels : [addLevel()])}
+        onClick={() => setDraft(levels.length ? levels : [newLevel()])}
       >
         {title}
       </Button>
@@ -62,10 +62,23 @@ export function ProcessPriorities({
     const duplicate = new Set(names).size !== names.length;
     const update = (index: number, patch: Partial<PriorityLevel>) =>
       setDraft(draft.map((level, i) => (i === index ? { ...level, ...patch } : level)));
-    const move = (from: number, to: number) => {
-      const next = [...draft];
-      [next[from], next[to]] = [next[to], next[from]];
-      setDraft(next);
+    const moveButton = (index: number, offset: -1 | 1) => {
+      const target = index + offset;
+      const label = offset < 0 ? "rework.processes.editor.raisePriority" : "rework.processes.editor.lowerPriority";
+      return (
+        <IconButton
+          variant="icon"
+          size="small"
+          icon={{ category: "outlined", type: offset < 0 ? "arrow_upward" : "arrow_downward" }}
+          title={t(label, { name: draft[index].name })}
+          disabled={!draft[target]}
+          onClick={() => {
+            const next = [...draft];
+            [next[index], next[target]] = [next[target], next[index]];
+            setDraft(next);
+          }}
+        />
+      );
     };
     return (
       <Dialog
@@ -86,6 +99,7 @@ export function ProcessPriorities({
         <div className={styles.body}>
           <span className={styles.muted}>{t("rework.processes.editor.priorityHelp")}</span>
           {draft.map(({ key, name, color }, i) => {
+            const inUse = used.has(key);
             const remove = t("rework.processes.editor.deletePriority", { name });
             return (
               <div key={key} className={styles.priorityRow}>
@@ -103,33 +117,15 @@ export function ProcessPriorities({
                   aria-label={t("rework.processes.editor.priorityColor") + " " + name}
                   onChange={(event) => update(i, { color: event.target.value })}
                 />
-                {([-1, 1] as const).map((offset) => {
-                  const label = t(
-                    offset === -1 ? "rework.processes.editor.raisePriority" : "rework.processes.editor.lowerPriority",
-                    { name },
-                  );
-                  return (
-                    <IconButton
-                      key={offset}
-                      variant="icon"
-                      size="small"
-                      color="on-surface-retreat"
-                      icon={{ category: "outlined", type: offset === -1 ? "arrow_upward" : "arrow_downward" }}
-                      aria-label={label}
-                      title={label}
-                      disabled={!draft[i + offset]}
-                      onClick={() => move(i, i + offset)}
-                    />
-                  );
-                })}
+                {moveButton(i, -1)}
+                {moveButton(i, 1)}
                 <IconButton
                   variant="icon"
                   size="small"
-                  color="on-surface-retreat"
                   icon={{ category: "outlined", type: "delete" }}
                   aria-label={remove}
-                  title={used.has(key) ? t("rework.processes.editor.priorityUsed") : remove}
-                  disabled={used.has(key)}
+                  title={inUse ? t("rework.processes.editor.priorityUsed") : remove}
+                  disabled={inUse}
                   onClick={() => setDraft(draft.filter((level) => level.key !== key))}
                 />
               </div>
@@ -145,7 +141,7 @@ export function ProcessPriorities({
             variant="text"
             color="primary"
             icon={{ category: "outlined", type: "add" }}
-            onClick={() => setDraft([...draft, addLevel()])}
+            onClick={() => setDraft([...draft, newLevel()])}
           >
             {t("rework.processes.editor.addPriority")}
           </Button>

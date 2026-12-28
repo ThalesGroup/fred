@@ -454,27 +454,18 @@ export function terminalKeys(steps: Dependency[]) {
   return steps.filter((step) => !previous.has(step.key)).map((step) => step.key);
 }
 
+export interface StepDetails {
+  name: string;
+  description: string;
+  priority?: string;
+}
+
 /** An edit the Vue tab emits; `applyProcessEdit` turns it into new YAML text. */
 export type ProcessViewEdit =
   | { kind: "set_priorities"; levels: PriorityLevel[] }
-  | {
-      kind: "add_work";
-      parentKey?: string;
-      priority?: string;
-      name: string;
-      description: string;
-      parallel?: boolean;
-      position?: ActivityPosition;
-    }
+  | (StepDetails & { kind: "add_work"; parentKey?: string; parallel?: boolean; position?: ActivityPosition })
   | { kind: "remove_work"; key: string }
-  | {
-      kind: "set_step_details";
-      key: string;
-      priority?: string;
-      name: string;
-      description: string;
-      position?: ActivityPosition;
-    }
+  | (StepDetails & { kind: "set_step_details"; key: string; position?: ActivityPosition })
   /** `after`: the phase, or the activity among its siblings, the checkpoint comes after. */
   | { kind: "add_checkpoint"; after: string; name: string }
   | { kind: "remove_checkpoint"; checkpointKey: string }
@@ -812,8 +803,9 @@ export function applyProcessEdit(text: string, change: ProcessViewEdit): string 
           setAfter(document, document.contents, "priorities", document.createNode(change.levels), "roles");
         } else {
           // Reuse existing nodes so renames preserve YAML comments and stable references.
+          const existing = new Map(mapsOf(list).map((node) => [keyOf(node), node]));
           list.items = change.levels.map((level) => {
-            const node = findByKey(list, level.key);
+            const node = existing.get(level.key);
             if (!node) return document.createNode(level);
             node.set("name", level.name);
             node.set("color", level.color);

@@ -1076,6 +1076,53 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
     assert_eq!(status, 404);
 }
 
+async fn writer_project(a: &Agent, name: &str) -> Uuid {
+    let pool = &a.d.e.pool;
+    let project = control_plane::spaces::create_space(
+        pool,
+        "alice",
+        SpaceKind::Project,
+        a.team,
+        name.into(),
+        "alice",
+    )
+    .await
+    .unwrap()
+    .id;
+    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    project
+}
+
+async fn attach_process(a: &Agent, project: Uuid, yaml: &str, role: &str) -> Value {
+    let body = json!({"source": {"yaml": yaml}, "role_assignments": {(role): ["writer"]}});
+    let (status, associated) = json_response(
+        a.d.request(
+            "writer",
+            "POST",
+            &format!("/spaces/{project}/process"),
+            Body::from(body.to_string()),
+            "application/json",
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 201, "{associated}");
+    associated
+}
+
+async fn process_calls(a: &Agent, project: Uuid) -> impl Fn(&'static str) -> ToolCall<'static> {
+    let (session, agent) = conversation(&a.d, "writer", project).await;
+    move |id| ToolCall {
+        service: "project-process",
+        person: "writer",
+        session,
+        agent,
+        space: project,
+        meta: json!({"fred/graph_task":"review","fred/tool_call_id":id}),
+    }
+}
+
 // A deliverable link: proposing changes no process; the person's acceptance is their
 // process decision, journaled under the proposal's id and checked against the process
 // as it is then.
@@ -1084,37 +1131,11 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
 async fn agent_actions_link_deliverables_as_the_persons_decision() {
     let a = Box::pin(setup_agent()).await;
     let pool = &a.d.e.pool;
-    let project = control_plane::spaces::create_space(
-        pool,
-        "alice",
-        SpaceKind::Project,
-        a.team,
-        "Offre".into(),
-        "alice",
-    )
-    .await
-    .unwrap()
-    .id;
-    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    let project = writer_project(&a, "Offre").await;
     crate::grant(&a.d.e, project, Role::Member, "reader").await;
-    let (status, associated) = json_response(
-        a.d.request(
-            "writer",
-            "POST",
-            &format!("/spaces/{project}/process"),
-            Body::from(
-                json!({"source": {"yaml": include_str!(
-                    "../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml"
-                )}, "role_assignments": {"chef_offre": ["writer"]}})
-                .to_string(),
-            ),
-            "application/json",
-            None,
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, 201, "{associated}");
+    let yaml =
+        include_str!("../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml");
+    let associated = attach_process(&a, project, yaml, "chef_offre").await;
     let livrables: Uuid = associated["folders"]["work"]["analyser_dce"]["deliverables_folder_id"]
         .as_str()
         .unwrap()
@@ -1125,15 +1146,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     let second = Uuid::new_v4();
     sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'synthese-2.pdf','writer',$4,'source')")
         .bind(second).bind(project).bind(livrables).bind(a.team).execute(pool).await.unwrap();
-    let (session, agent) = conversation(&a.d, "writer", project).await;
-    let call = |id: &'static str| ToolCall {
-        service: "project-process",
-        person: "writer",
-        session,
-        agent,
-        space: project,
-        meta: json!({"fred/graph_task": "x1", "fred/tool_call_id": id}),
-    };
+    let call = process_calls(&a, project).await;
     let link = |document: Uuid| json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document});
     let events = "select count(*) from process_event where kind = 'deliverable_linked'";
 
@@ -2677,18 +2690,7 @@ async fn agent_actions_accept_and_refuse_lock_the_conversation_first() {
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]
 async fn agent_actions_process_change_is_one_reviewed_transaction() {
     let a = Box::pin(setup_agent()).await;
-    let project = control_plane::spaces::create_space(
-        &a.d.e.pool,
-        "alice",
-        SpaceKind::Project,
-        a.team,
-        "Plan".into(),
-        "alice",
-    )
-    .await
-    .unwrap()
-    .id;
-    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    let project = writer_project(&a, "Plan").await;
     let yaml = r#"schema: 2
 key: migration
 name: Migration
@@ -2704,30 +2706,8 @@ phases:
 checkpoints:
   - {key: approval, name: Approval, needs: [review], by: lead}
 "#;
-    let (status, associated) = json_response(
-        a.d.request(
-            "writer",
-            "POST",
-            &format!("/spaces/{project}/process"),
-            Body::from(
-                json!({"source":{"yaml":yaml},"role_assignments":{"lead":["writer"]}}).to_string(),
-            ),
-            "application/json",
-            None,
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, 201, "{associated}");
-    let (session, agent) = conversation(&a.d, "writer", project).await;
-    let call = |id: &'static str| ToolCall {
-        service: "project-process",
-        person: "writer",
-        session,
-        agent,
-        space: project,
-        meta: json!({"fred/graph_task":"review","fred/tool_call_id":id}),
-    };
+    attach_process(&a, project, yaml, "lead").await;
+    let call = process_calls(&a, project).await;
     let writer = a.person("writer");
     let read = async || {
         a.tool(
@@ -2814,14 +2794,11 @@ checkpoints:
         json!({"state_revision":after["state_revision"],"actions":[decision,{"action":"finish_activity","target":"launch"}]}),
     ).await;
     assert!(mixed["error"].is_string(), "{mixed}");
-    let decision_id = awaiting(
-        &a.tool(
-            &call("go"),
-            propose,
-            json!({"state_revision":after["state_revision"],"actions":[decision]}),
-        )
-        .await,
-    );
+    let propose_go = async |id, revision: Value| {
+        let args = json!({"state_revision":revision,"actions":[decision]});
+        awaiting(&a.tool(&call(id), propose, args).await)
+    };
+    let decision_id = propose_go("go", after["state_revision"].clone()).await;
     sqlx::query("update process_instance set role_assignments='{}' where space_id=$1")
         .bind(project)
         .execute(&a.d.e.pool)
@@ -2851,14 +2828,7 @@ checkpoints:
         .execute(&a.d.e.pool)
         .await
         .unwrap();
-    let approved = awaiting(
-        &a.tool(
-            &call("approve"),
-            propose,
-            json!({"state_revision":reopened["state_revision"],"actions":[decision]}),
-        )
-        .await,
-    );
+    let approved = propose_go("approve", reopened["state_revision"].clone()).await;
     let (_, accepted) = a.card(&writer, &approved, Some("acceptance")).await;
     assert_eq!(accepted["status"], "done", "{accepted}");
     assert_eq!(read().await["checkpoints"][0]["decision"]["outcome"], "go");

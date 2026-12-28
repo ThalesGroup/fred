@@ -457,13 +457,18 @@ fn require_kind(space: &Space, kind: SpaceKind) -> AppResult<()> {
 }
 
 /// The text is bounded before parsing, as the database column is.
-fn parse(yaml: &str, scope: ProcessScope) -> AppResult<ProcessReport> {
+fn check_yaml(yaml: &str) -> AppResult<()> {
     if yaml.chars().count() > bp::MAX_TOTAL_CHARS || yaml.contains('\0') {
         return Err(AppError::Unprocessable(format!(
             "A process holds at most {} characters and no NUL.",
             bp::MAX_TOTAL_CHARS
         )));
     }
+    Ok(())
+}
+
+fn parse(yaml: &str, scope: ProcessScope) -> AppResult<ProcessReport> {
+    check_yaml(yaml)?;
     Ok(bp::parse_process(yaml, scope))
 }
 

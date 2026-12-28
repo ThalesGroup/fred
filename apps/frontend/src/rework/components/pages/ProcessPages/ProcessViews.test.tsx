@@ -15,9 +15,9 @@ vi.mock("react-i18next", () => ({
 vi.mock("../../../../hooks/useFrontendProperties", () => ({
   useFrontendProperties: () => ({ agentIconName: "smart_toy" }),
 }));
-import { ProcessEditorView } from "./ProcessEditorView";
+import { ProcessEditorView, type ProcessEditorViewProps } from "./ProcessEditorView";
 import { ProcessAgentCard, ProcessAgentChip, ProcessGuidance } from "./ProcessItem";
-import { ProjectProcessView } from "./ProjectProcessView";
+import { ProjectProcessView, type ProjectProcessViewProps } from "./ProjectProcessView";
 import { ProcessRoleLine } from "./ProcessRoleAssign";
 import {
   ACTIVITY_CARDS_EXAMPLE_YAML,
@@ -50,9 +50,10 @@ const definition = parseProcessYaml(SPEC_EXAMPLE_YAML).definition!;
 const panel = () =>
   container.querySelector('button[aria-label="rework.processes.project.closeDetail"]')?.closest("section") ?? null;
 
-const field = (selector: "input" | "textarea") =>
+type FieldSelector = "input" | "textarea" | 'input[type="color"]';
+const field = (selector: FieldSelector) =>
   document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[role="dialog"] ${selector}`)!;
-const fill = (selector: "input" | "textarea", value: string) =>
+const fill = (selector: FieldSelector, value: string) =>
   act(() => {
     const input = field(selector);
     Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
@@ -1033,22 +1034,14 @@ const NESTED_STATE: ProcessViewState = {
   deliverables: {},
 };
 
+function renderCustomer(overrides: Partial<ProjectProcessViewProps>) {
+  const props = { definition: nested, state: NESTED_STATE, agents: {}, roleAssignments: {}, onAction: vi.fn() };
+  act(() => root.render(inRouter(<ProjectProcessView {...props} {...overrides} />, "customer")));
+}
+
 it("opens a parent activity on its progress and who carries it, and its leaves on their order", () => {
   const onAction = vi.fn();
-  act(() =>
-    root.render(
-      inRouter(
-        <ProjectProcessView
-          definition={nested}
-          state={NESTED_STATE}
-          agents={{}}
-          roleAssignments={{}}
-          onAction={onAction}
-        />,
-        "customer",
-      ),
-    ),
-  );
+  renderCustomer({ onAction });
   const card = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}, "]`)!;
   // The parent's status comes from its activities. Only the leaves can be checked.
   expect(panel()!.getAttribute("aria-label")).toBe("Know the customer");
@@ -1085,37 +1078,23 @@ it("opens a parent activity on its progress and who carries it, and its leaves o
 
 it("keeps locked, skipped, read-only and unavailable work out of checklist mutations", () => {
   const onAction = vi.fn();
-  const render = (state: ProcessViewState, readOnly = false, busy = false) =>
-    act(() =>
-      root.render(
-        inRouter(
-          <ProjectProcessView
-            definition={nested}
-            state={state}
-            agents={{}}
-            roleAssignments={{}}
-            onAction={onAction}
-            readOnly={readOnly}
-            busy={busy}
-          />,
-          "customer",
-        ),
-      ),
-    );
+  const render = (props: Partial<ProjectProcessViewProps>) => renderCustomer({ onAction, ...props });
   const boxes = () => [...panel()!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-  render(NESTED_STATE, true);
+  render({ readOnly: true });
   expect(boxes().map((box) => box.disabled)).toEqual([true, true]);
-  render(NESTED_STATE, false, true);
+  render({ busy: true });
   expect(boxes().map((box) => box.disabled)).toEqual([true, true]);
-  render({ ...NESTED_STATE, work: { ...NESTED_STATE.work, meet: work("todo") } });
+  const withWork = (changes: ProcessViewState["work"]) => ({
+    ...NESTED_STATE,
+    work: { ...NESTED_STATE.work, ...changes },
+  });
+  render({ state: withWork({ meet: work("todo") }) });
   expect(boxes().map((box) => box.disabled)).toEqual([false, true]);
   render({
-    ...NESTED_STATE,
-    work: {
-      ...NESTED_STATE.work,
+    state: withWork({
       map_people: work("skipped", { actions: ["reopen_activity"] }),
       meet: work("todo", { locked_by: ["review_gate"] }),
-    },
+    }),
   });
   expect(boxes()).toHaveLength(0);
   expect(panel()!.textContent).toContain("rework.processes.activityStatus.skipped");
@@ -1862,19 +1841,13 @@ it("has no resize handle when the panel stands under the graph", () => {
 
 it("creates a colored priority, assigns it with the pencil and shows it on a nested project checklist", () => {
   let yaml = NESTED_EXAMPLE_YAML;
-  const editor = () => {
-    root.render(
-      <ProcessEditorView
-        definition={parseProcessYaml(yaml).definition!}
-        agents={{}}
-        onEdit={(edit) => {
-          yaml = applyProcessEdit(yaml, edit);
-          editor();
-        }}
-      />,
-    );
+  const renderEditor = () =>
+    root.render(<ProcessEditorView definition={parseProcessYaml(yaml).definition!} agents={{}} onEdit={onEdit} />);
+  const onEdit: ProcessEditorViewProps["onEdit"] = (edit) => {
+    yaml = applyProcessEdit(yaml, edit);
+    renderEditor();
   };
-  act(editor);
+  act(renderEditor);
   const openLevels = () =>
     act(() =>
       [...container.querySelectorAll("button")]
@@ -1884,11 +1857,7 @@ it("creates a colored priority, assigns it with the pencil and shows it on a nes
   openLevels();
   expect(button("common.save").disabled).toBe(true);
   fill("input", "Urgente");
-  const color = document.querySelector<HTMLInputElement>('input[type="color"]')!;
-  act(() => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(color, "#c83355");
-    color.dispatchEvent(new Event("input", { bubbles: true }));
-  });
+  fill('input[type="color"]', "#c83355");
   act(() => button("common.save").click());
   expect(parseProcessYaml(yaml).definition!.priorities[0]).toMatchObject({ name: "Urgente", color: "#c83355" });
   act(() => buttonWithText("rework.processes.editor.editStep:Meet them")!.click());
@@ -1906,20 +1875,7 @@ it("creates a colored priority, assigns it with the pencil and shows it on a nes
       ?.disabled,
   ).toBe(true);
   act(() => button("common.cancel").click());
-  act(() =>
-    root.render(
-      inRouter(
-        <ProjectProcessView
-          definition={parseProcessYaml(yaml).definition!}
-          state={NESTED_STATE}
-          agents={{}}
-          roleAssignments={{}}
-          onAction={vi.fn()}
-        />,
-        "customer",
-      ),
-    ),
-  );
+  renderCustomer({ definition: parseProcessYaml(yaml).definition! });
   expect(panel()!.textContent).toContain("Urgente");
   const card = container.querySelector<HTMLButtonElement>('button[data-item="meet"]')!;
   expect(card.textContent).toContain("Urgente");

@@ -306,7 +306,7 @@ impl From<&Space> for AgentActionSpace {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, ToSchema)]
 pub struct AgentActionFolder {
     /// None for the top level.
     pub id: Option<Uuid>,

@@ -838,7 +838,11 @@ pub(super) async fn preview_project_process_apply(
         spaces::governance_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_kind(&space, SpaceKind::Project)?;
     let row = load(&mut tx, space.id, true).await?;
-    Ok(Json(apply_preview(&mut tx, &user.uid, &space, &row).await?))
+    let report = parse(&row.draft_yaml, ProcessScope::Project)?;
+    let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
+    let original = applied(&row)?;
+    let preview = apply_preview(&mut tx, &user.uid, &space, &row, &original, draft).await?;
+    Ok(Json(preview))
 }
 
 /// Recompute the same visible consequences under the mutation's organization lock.
@@ -847,9 +851,9 @@ async fn apply_preview(
     uid: &str,
     space: &Space,
     row: &InstanceRow,
+    original: &ProcessDefinition,
+    draft: &ProcessDefinition,
 ) -> AppResult<ProcessApplyPreview> {
-    let report = parse(&row.draft_yaml, ProcessScope::Project)?;
-    let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
     let corpus = corpus::preview(
         conn,
         space.id,
@@ -860,7 +864,7 @@ async fn apply_preview(
         &row.wiki_pages,
     )
     .await?;
-    let mut plan = plan(&applied(row)?, draft, row);
+    let mut plan = plan(original, draft, row);
     for agent in agents::missing_team_agents(conn, uid, space, draft).await? {
         plan.direct
             .retain(|c| !(c.rule == "team_agent_added" && c.target == agent.key));
@@ -927,7 +931,8 @@ pub(super) async fn apply_project_process(
             "The process changed during the application; review it again.".into(),
         ));
     }
-    let preview = apply_preview(&mut tx, &user.uid, &space, &current).await?;
+    let original = applied(&current)?;
+    let preview = apply_preview(&mut tx, &user.uid, &space, &current, &original, draft).await?;
     if preview.plan != body.expected_plan || preview.corpus != body.expected_corpus {
         return Err(AppError::Conflict(
             "The application changed since the preview; refresh and review it again.".into(),

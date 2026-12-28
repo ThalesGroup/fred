@@ -13,6 +13,7 @@ import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import {
   terminalKeys,
   type ActivityPosition,
+  type StepDetails,
   type ProcessWork,
   type PriorityLevel,
   type ProcessCheckpoint,
@@ -36,7 +37,7 @@ export function StepForm({
   onEdit: (edit: ProcessViewEdit) => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<{ name: string; description: string; priority?: string } | null>(null);
+  const [draft, setDraft] = useState<StepDetails | null>(null);
   const [parallel, setParallel] = useState(false);
   const [position, setPosition] = useState<ActivityPosition>();
   const moved =
