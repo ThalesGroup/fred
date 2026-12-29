@@ -217,6 +217,7 @@ const TOOL_LABEL_GROUPS: Record<string, readonly string[]> = {
     "read_process_element",
     "file_deliverable",
     "propose_deliverable_link",
+    "propose_process_change",
   ],
   "capabilities.documentOrganization": ["list_folder", "create_folder", "save_to_folder"],
   skills: ["load_skill", "read_skill_file"],

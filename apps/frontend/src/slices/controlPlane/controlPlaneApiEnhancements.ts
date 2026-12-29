@@ -223,6 +223,7 @@ const WRITES = {
   "document.move": ["Documents"],
   "document.delete": ["Documents"],
   "process.link_deliverable": ["ProjectProcess"],
+  "process.change": ["ProjectProcess", "Wiki", "Folders"],
 } as const satisfies Record<AgentActionKind, readonly string[]>;
 
 const membershipTags = [

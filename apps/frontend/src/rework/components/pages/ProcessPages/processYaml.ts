@@ -70,6 +70,7 @@ export interface ProcessCheckpoint {
  * without is a leaf, the only kind a person acts on (a phase can be one).
  */
 export interface ProcessWork {
+  priority?: string;
   key: string;
   name: string;
   /** One or two sentences for the card. */
@@ -111,7 +112,14 @@ export interface ProcessCompletion {
   deliverables: string[];
 }
 
+export interface PriorityLevel {
+  key: string;
+  name: string;
+  color: string;
+}
+
 export interface ProcessDefinition {
+  priorities: PriorityLevel[];
   schema: number;
   key: string;
   name: string;
@@ -175,6 +183,7 @@ function toWork(item: Record<string, unknown>, key: string, name: string, ancest
     guidance: asText(item.guidance),
     needs: asTexts(item.needs),
     owner: asText(item.owner),
+    priority: asText(item.priority),
     contributors: asTexts(item.contributors),
     agent: oneOrMany(item.agent),
     inputs: asTexts(item.inputs),
@@ -235,6 +244,10 @@ export function parseProcessYaml(text: string): ProcessParseResult {
         name: asText(data.name) ?? "",
         description: asText(data.description),
         guidance: asText(data.guidance),
+        priorities: asList(data.priorities).map((entry) => {
+          const { key, name, item } = named(entry);
+          return { key, name, color: asText(item.color) ?? "" };
+        }),
         roles: asList(data.roles).map((entry) => {
           const role = named(entry);
           return {
@@ -441,18 +454,18 @@ export function terminalKeys(steps: Dependency[]) {
   return steps.filter((step) => !previous.has(step.key)).map((step) => step.key);
 }
 
+export interface StepDetails {
+  name: string;
+  description: string;
+  priority?: string;
+}
+
 /** An edit the Vue tab emits; `applyProcessEdit` turns it into new YAML text. */
 export type ProcessViewEdit =
-  | {
-      kind: "add_work";
-      parentKey?: string;
-      name: string;
-      description: string;
-      parallel?: boolean;
-      position?: ActivityPosition;
-    }
+  | { kind: "set_priorities"; levels: PriorityLevel[] }
+  | (StepDetails & { kind: "add_work"; parentKey?: string; parallel?: boolean; position?: ActivityPosition })
   | { kind: "remove_work"; key: string }
-  | { kind: "set_step_details"; key: string; name: string; description: string; position?: ActivityPosition }
+  | (StepDetails & { kind: "set_step_details"; key: string; position?: ActivityPosition })
   /** `after`: the phase, or the activity among its siblings, the checkpoint comes after. */
   | { kind: "add_checkpoint"; after: string; name: string }
   | { kind: "remove_checkpoint"; checkpointKey: string }
@@ -625,6 +638,7 @@ function addWork(text: string, change: Extract<ProcessViewEdit, { kind: "add_wor
     // Never recycle a removed step's identity on the next project upgrade.
     const key = uniqueKey(document, `${field === "phases" ? "phase" : "activity"}_${crypto.randomUUID().slice(0, 12)}`);
     const entry: YAMLMap = document.createNode({ key, name });
+    if (change.priority) entry.set("priority", change.priority);
     if (change.description.trim()) entry.set("description", change.description);
     if (needs.length) entry.set("needs", document.createNode(needs, { flow: true }));
     // Only leaves carry these fields. Preserve their YAML nodes, including comments.
@@ -777,6 +791,29 @@ function pruneDeliverable(document: Document, deliverableKey: string) {
 /** Applies an edit emitted by the Vue tab. */
 export function applyProcessEdit(text: string, change: ProcessViewEdit): string {
   switch (change.kind) {
+    case "set_priorities":
+      return edit(text, (document) => {
+        if (!isMap(document.contents)) return false;
+        const list = document.get("priorities");
+        const keys = new Set(change.levels.map((level) => level.key));
+        if (work(document).some((step) => step.has("priority") && !keys.has(String(step.get("priority")))))
+          return false;
+        if (!change.levels.length) return document.delete("priorities");
+        if (!isSeq(list)) {
+          setAfter(document, document.contents, "priorities", document.createNode(change.levels), "roles");
+        } else {
+          // Reuse existing nodes so renames preserve YAML comments and stable references.
+          const existing = new Map(mapsOf(list).map((node) => [keyOf(node), node]));
+          list.items = change.levels.map((level) => {
+            const node = existing.get(level.key);
+            if (!node) return document.createNode(level);
+            node.set("name", level.name);
+            node.set("color", level.color);
+            return node;
+          });
+        }
+        return true;
+      });
     case "add_work":
       return addWork(text, change);
     case "remove_work":
@@ -791,6 +828,8 @@ export function applyProcessEdit(text: string, change: ProcessViewEdit): string 
         setAfter(document, step, "name", name, "key");
         if (change.description.trim()) setAfter(document, step, "description", change.description, "name");
         else step.delete("description");
+        if (change.priority) setAfter(document, step, "priority", change.priority, "name");
+        else if (change.priority === "") step.delete("priority");
         return !change.position || positionActivity(document, step, change.position);
       });
     case "add_checkpoint":

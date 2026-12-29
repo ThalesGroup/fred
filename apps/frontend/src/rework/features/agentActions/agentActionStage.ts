@@ -20,6 +20,7 @@ export const AGENT_ACTION_KINDS: Record<AgentActionKind, { icon: IconType; folde
   "document.move": { icon: "drive_file_move" },
   "document.delete": { icon: "delete", destructive: true },
   "process.link_deliverable": { icon: "account_tree" },
+  "process.change": { icon: "account_tree", destructive: true },
 };
 
 /** Whether accepting can no longer carry the proposal out (done, refused, unanswered,

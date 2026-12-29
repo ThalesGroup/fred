@@ -322,8 +322,13 @@ export function AgentFormBody({
       date: formatLocalDate(date, false),
       time: formatLocalTime(date, false),
     });
+  const reviewMissing = mode === "create" && !usageValidated;
   const reviewStatus = !usageValidated
-    ? t("rework.teams.formAgent.fields.usageStatement.review.pending")
+    ? t(
+        reviewMissing
+          ? "rework.teams.formAgent.fields.usageStatement.review.required"
+          : "rework.teams.formAgent.fields.usageStatement.review.pending",
+      )
     : reviewDate && editInstance?.usage_validated_by
       ? stamp(editInstance.usage_validated_by_name ?? t("rework.mcp.authorUnavailable"), reviewDate)
       : reviewDate
@@ -527,6 +532,7 @@ export function AgentFormBody({
                   label: t(SECTION_LABEL_KEYS[s]),
                   icon: SECTION_ICONS[s],
                   hasError: errorSections.has(s),
+                  selectedColor: errorSections.has(s) ? "error" : undefined,
                   badge:
                     s === "memory"
                       ? {
@@ -760,6 +766,8 @@ export function AgentFormBody({
                     id={reviewId}
                     className={styles.engagementCheckbox}
                     checked={usageValidated}
+                    required={mode === "create"}
+                    aria-invalid={(submitAttempted && reviewMissing) || undefined}
                     disabled={isSubmitting}
                     aria-labelledby={`${reviewId}-label`}
                     aria-describedby={reviewStatus ? `${reviewId}-status` : undefined}
@@ -770,7 +778,11 @@ export function AgentFormBody({
                       {t("rework.teams.formAgent.fields.usageStatement.review.checkbox")}
                     </span>
                     {reviewStatus && (
-                      <span id={`${reviewId}-status`} className={styles.engagementReviewStatus}>
+                      <span
+                        id={`${reviewId}-status`}
+                        className={styles.engagementReviewStatus}
+                        data-error={(submitAttempted && reviewMissing) || undefined}
+                      >
                         {reviewStatus}
                       </span>
                     )}

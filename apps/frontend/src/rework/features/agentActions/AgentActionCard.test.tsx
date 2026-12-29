@@ -385,3 +385,65 @@ it("names where a move takes a document or a folder from and to, in both languag
     }
   }
 });
+
+it("shows the proposed edits and work together without submitting either", async () => {
+  await render({
+    ...copy,
+    kind: "process.change",
+    preview: {
+      space: copy.preview.space,
+      folder: { path: "" },
+      name: "Migration",
+      process: {
+        application: {
+          state_revision: 3,
+          draft_revision: 2,
+          corpus: { folders_created: 3, folders_renamed: 0, pages_created: 0, pages_renamed: 0 },
+          plan: {
+            agents_to_create: [],
+            direct: [{ rule: "activity_added", target: "gc03", message: "Third added" }],
+            to_confirm: [],
+          },
+        },
+        operations: [{ op: "add", path: "phases.review.activities", value: { key: "gc03", name: "Third" } }],
+        actions: [{ name: "1.1 First", request: { action: "finish_activity", target: "gc01" } }],
+      },
+    },
+  });
+  expect(container.querySelector("li")?.textContent).toContain("Third");
+  expect(container.textContent).toContain("gc03");
+  expect(container.textContent).toContain("1.1 First");
+  expect(container.querySelector("details")?.textContent).toContain("Third");
+  expect(container.querySelector('[data-tour="process-review"]')).toBeTruthy();
+  expect(state.accept).not.toHaveBeenCalled();
+});
+
+it("shows the committee decision, date, conditions and comment before acceptance", async () => {
+  await render({
+    ...copy,
+    kind: "process.change",
+    preview: {
+      space: copy.preview.space,
+      folder: { path: "" },
+      name: "Migration",
+      process: {
+        operations: [],
+        actions: [
+          {
+            name: "Pilot review",
+            request: {
+              action: "decide_go_with_conditions",
+              target: "pilot",
+              comment: "Committee minutes",
+              decision: { decided_on: "2025-01-15", conditions: "Test only" },
+            },
+          },
+        ],
+      },
+    },
+  });
+  for (const text of ["decide_go_with_conditions", "Pilot review", "2025-01-15", "Test only", "Committee minutes"]) {
+    expect(container.textContent).toContain(text);
+  }
+  expect(state.accept).not.toHaveBeenCalled();
+});

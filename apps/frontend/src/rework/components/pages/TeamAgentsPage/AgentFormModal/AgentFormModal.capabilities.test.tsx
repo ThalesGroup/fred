@@ -125,6 +125,7 @@ function createForm(tpl = template) {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, "Internal use");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
+  click(container.querySelector<HTMLInputElement>('input[type="checkbox"][required]')!);
   section("tools");
 }
 async function submit() {

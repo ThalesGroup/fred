@@ -90,6 +90,10 @@ The draft saves itself as you write: **Saved** shows next to the title. If
 someone else edits the same process at the same time, their latest version is
 reloaded and a message tells you so.
 
+In **View**, open **Priorities** to define the names, colors and order of
+this process's levels. Use the pencil on a phase or activity to assign a level.
+Steps have no priority by default.
+
 ## Publishing a version
 
 A project can only associate a **published** process. When the draft is

@@ -198,6 +198,25 @@ export function processLabels(...definitions: (ProcessDefinition | undefined)[])
 
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
+/** "Crée 3 dossiers … et 1 page …" then "Renomme …", leaving out what is zero. */
+export function corpusLine(corpus: ProcessCorpusPlan, t: Translate) {
+  const sentence = (verb: string, folders: number, pages: number) => {
+    const parts = [
+      folders > 0 && t(`rework.processes.apply.${verb}Folders`, { count: folders }),
+      pages > 0 && t(`rework.processes.apply.${verb}Pages`, { count: pages }),
+    ].filter(Boolean);
+    return parts.length > 0
+      ? t(`rework.processes.apply.${verb}`, { items: parts.join(t("rework.processes.apply.and")) })
+      : null;
+  };
+  return [
+    sentence("create", corpus.folders_created, corpus.pages_created),
+    sentence("rename", corpus.folders_renamed, corpus.pages_renamed),
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 /** The apply plan for the F4 dialog: a translated consequence for what needs care. */
 export function toApplyPlan(
   plan: ApplyPlan,
@@ -313,6 +332,7 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
   };
 
   if (before.name !== after.name || before.description !== after.description) push("label_changed", after.name);
+  if (!same(before.priorities, after.priorities)) push("process_changed", after.name);
   if (before.guidance !== after.guidance) push("guidance_changed", after.name);
   compare(before.roles, after.roles, "role_added", "role_removed", (old, updated) => {
     if (!same(old, updated)) push("role_changed", updated.name);
@@ -348,7 +368,8 @@ export function diffProcesses(before: ProcessDefinition | undefined, after: Proc
     if (previous.parent !== item.parent) push(`${previous.kind}_moved`, is.name);
     if (sameLevel && !same([...was.needs].sort(), [...is.needs].sort())) push("needs_changed", is.name);
     if (was.guidance !== is.guidance) push("guidance_changed", is.name);
-    if (was.owner !== is.owner || !same(was.contributors, is.contributors)) push(`${item.kind}_changed`, is.name);
+    if (was.priority !== is.priority || was.owner !== is.owner || !same(was.contributors, is.contributors))
+      push(`${item.kind}_changed`, is.name);
     if ("optional" in was && "optional" in is && was.optional !== is.optional) push("phase_changed", is.name);
     if ("required" in was && "required" in is && was.required !== is.required) push("required_changed", is.name);
     if (!same(was.agent, is.agent)) push("agent_changed", is.name);

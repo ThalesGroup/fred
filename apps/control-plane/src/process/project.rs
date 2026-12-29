@@ -33,6 +33,8 @@ use crate::{
     user_preferences::{self, Language},
 };
 
+pub(crate) mod change;
+
 const JOURNAL_SIZE: i64 = 50;
 /// Characters of a comment or of a decision's conditions.
 const MAX_TEXT_CHARS: usize = 4000;
@@ -42,13 +44,13 @@ const MAX_TEXT_CHARS: usize = 4000;
 pub(super) struct InstanceRow {
     source_definition_id: Option<Uuid>,
     source_version: Option<i32>,
-    applied_yaml: String,
+    pub(super) applied_yaml: String,
     applied_revision: i32,
     draft_yaml: String,
     draft_revision: i32,
     pub(super) role_assignments: SqlJson<RoleAssignments>,
     pub(super) state: SqlJson<ProcessState>,
-    state_revision: i32,
+    pub(super) state_revision: i32,
     pub(super) folders: SqlJson<ProcessFolders>,
     pub(super) wiki_pages: SqlJson<ProcessWikiPages>,
     /// What the platform writes in the project's content is in this language.
@@ -836,7 +838,11 @@ pub(super) async fn preview_project_process_apply(
         spaces::governance_mutation(&s.pool, &user.uid, space_id, Permission::Write).await?;
     require_kind(&space, SpaceKind::Project)?;
     let row = load(&mut tx, space.id, true).await?;
-    Ok(Json(apply_preview(&mut tx, &user.uid, &space, &row).await?))
+    let report = parse(&row.draft_yaml, ProcessScope::Project)?;
+    let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
+    let original = applied(&row)?;
+    let preview = apply_preview(&mut tx, &user.uid, &space, &row, &original, draft).await?;
+    Ok(Json(preview))
 }
 
 /// Recompute the same visible consequences under the mutation's organization lock.
@@ -845,9 +851,9 @@ async fn apply_preview(
     uid: &str,
     space: &Space,
     row: &InstanceRow,
+    original: &ProcessDefinition,
+    draft: &ProcessDefinition,
 ) -> AppResult<ProcessApplyPreview> {
-    let report = parse(&row.draft_yaml, ProcessScope::Project)?;
-    let draft = report.valid_definition().ok_or_else(|| invalid(&report))?;
     let corpus = corpus::preview(
         conn,
         space.id,
@@ -858,7 +864,7 @@ async fn apply_preview(
         &row.wiki_pages,
     )
     .await?;
-    let mut plan = plan(&applied(row)?, draft, row);
+    let mut plan = plan(original, draft, row);
     for agent in agents::missing_team_agents(conn, uid, space, draft).await? {
         plan.direct
             .retain(|c| !(c.rule == "team_agent_added" && c.target == agent.key));
@@ -925,16 +931,40 @@ pub(super) async fn apply_project_process(
             "The process changed during the application; review it again.".into(),
         ));
     }
-    let preview = apply_preview(&mut tx, &user.uid, &space, &current).await?;
+    let original = applied(&current)?;
+    let preview = apply_preview(&mut tx, &user.uid, &space, &current, &original, draft).await?;
     if preview.plan != body.expected_plan || preview.corpus != body.expected_corpus {
         return Err(AppError::Conflict(
             "The application changed since the preview; refresh and review it again.".into(),
         ));
     }
-    let changes = preview.plan;
-    let created = agents::save(&mut tx, user, &space, &prepared).await?;
-    let team_agents = agents::link_team_agents(&mut tx, &user.uid, &space, draft).await?;
-    let yaml = agents::rewrite(&row.draft_yaml, draft, &created, &team_agents)?;
+    apply_reviewed(
+        &mut tx,
+        user,
+        &space,
+        &current,
+        draft,
+        preview.plan,
+        &prepared,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(view(&s, user, &space).await?))
+}
+
+/// Write the reviewed plan, its content and journal in the caller's transaction.
+async fn apply_reviewed(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    user: &CurrentUser,
+    space: &Space,
+    current: &InstanceRow,
+    draft: &ProcessDefinition,
+    changes: bp::ApplyPlan,
+    prepared: &[agents::PreparedAgent],
+) -> AppResult<()> {
+    let created = agents::save(tx, user, space, prepared).await?;
+    let team_agents = agents::link_team_agents(tx, &user.uid, space, draft).await?;
+    let yaml = agents::rewrite(&current.draft_yaml, draft, &created, &team_agents)?;
     let rewritten = bp::parse_process(&yaml, ProcessScope::Project);
     let final_def = rewritten
         .valid_definition()
@@ -952,28 +982,14 @@ pub(super) async fn apply_project_process(
     .bind(&yaml)
     .bind(SqlJson(&state))
     .bind(status.as_str())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await?;
-    let folders = corpus::folders(
-        &mut tx,
-        space.id,
-        current.language,
-        final_def,
-        &current.folders,
-    )
-    .await?;
-    let pages = corpus::pages(
-        &mut tx,
-        space.id,
-        &user.uid,
-        final_def,
-        &current.wiki_pages,
-        &[],
-    )
-    .await?;
-    corpus::store(&mut tx, space.id, Some(&folders), &pages).await?;
+    let folders =
+        corpus::folders(tx, space.id, current.language, final_def, &current.folders).await?;
+    let pages = corpus::pages(tx, space.id, &user.uid, final_def, &current.wiki_pages, &[]).await?;
+    corpus::store(tx, space.id, Some(&folders), &pages).await?;
     journal(
-        &mut tx,
+        tx,
         Event {
             project: space.id,
             request_id: Uuid::new_v4(),
@@ -984,9 +1000,7 @@ pub(super) async fn apply_project_process(
         },
         json!({"changes": changes, "agents_created": created, "team_agents_added": team_agents}),
     )
-    .await?;
-    tx.commit().await?;
-    Ok(Json(view(&s, user, &space).await?))
+    .await
 }
 
 #[utoipa::path(operation_id = "process_assign_roles", put, path = "/spaces/{space_id}/process/roles",
@@ -1070,6 +1084,34 @@ pub(super) async fn act_on_project_process(
     ApiJson(body): ApiJson<ProcessActionRequest>,
 ) -> AppResult<Json<ProjectProcess>> {
     let user = person.token();
+    let request = checked_action(
+        body.action,
+        body.target,
+        body.comment,
+        body.document_id,
+        body.decision,
+    )?;
+    let expected = Some(body.expected_state_revision);
+    let space = act(
+        &s,
+        &person,
+        space_id,
+        body.request_id,
+        &request,
+        expected,
+        (),
+    )
+    .await?;
+    Ok(Json(view(&s, user, &space).await?))
+}
+
+fn checked_action(
+    action: ActionKind,
+    target: Option<String>,
+    comment: Option<String>,
+    document_id: Option<Uuid>,
+    decision: Option<CheckpointDecisionRequest>,
+) -> AppResult<bp::ProcessAction> {
     let text = |value: Option<&str>, what: &str| -> AppResult<Option<String>> {
         let value = value.map(str::trim).filter(|v| !v.is_empty());
         if value.is_some_and(|v| v.chars().count() > MAX_TEXT_CHARS) {
@@ -1079,9 +1121,8 @@ pub(super) async fn act_on_project_process(
         }
         Ok(value.map(str::to_owned))
     };
-    let comment = text(body.comment.as_deref(), "A comment")?;
-    let decision = body
-        .decision
+    let comment = text(comment.as_deref(), "A comment")?;
+    let decision = decision
         .map(|decision| -> AppResult<bp::DecisionDetails> {
             // A day ahead leaves room for the time zones of the people recording.
             let latest = chrono::Utc::now().date_naive() + chrono::Days::new(1);
@@ -1096,25 +1137,13 @@ pub(super) async fn act_on_project_process(
             })
         })
         .transpose()?;
-    let request = bp::ProcessAction {
-        action: body.action,
-        target: body.target,
+    Ok(bp::ProcessAction {
+        action,
+        target,
         comment,
-        document_id: body.document_id.map(|id| id.to_string()),
+        document_id: document_id.map(|id| id.to_string()),
         decision,
-    };
-    let expected = Some(body.expected_state_revision);
-    let space = act(
-        &s,
-        &person,
-        space_id,
-        body.request_id,
-        &request,
-        expected,
-        (),
-    )
-    .await?;
-    Ok(Json(view(&s, user, &space).await?))
+    })
 }
 
 /// One action of `person` on project `space_id`'s process, in its own transaction with

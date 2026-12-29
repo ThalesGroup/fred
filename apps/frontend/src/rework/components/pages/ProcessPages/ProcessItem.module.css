@@ -167,3 +167,31 @@
 .actionBar > :only-child {
   margin-left: auto;
 }
+
+.guidance {
+  padding-right: var(--spacing-xs);
+  overflow-y: auto;
+  scrollbar-color: var(--outline) transparent;
+  scrollbar-gutter: stable;
+  white-space: normal;
+}
+
+.guidanceHandle {
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  height: var(--spacing-m);
+  touch-action: none;
+}
+
+.guidanceHandle::before {
+  border-radius: var(--radius-s);
+  background: var(--outline);
+  width: 40px;
+  height: 4px;
+  content: "";
+}
+
+.guidanceHandle:is(:hover, :focus-visible, :active)::before {
+  background: var(--primary);
+}

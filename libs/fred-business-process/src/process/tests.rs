@@ -1755,3 +1755,43 @@ fn a_decision_stored_with_participants_still_reads() {
             .is_none()
     );
 }
+
+#[test]
+fn priority_levels_validate_and_change_without_resetting_work() {
+    let source = r##"schema: 2
+key: migration
+name: Migration
+roles: [{key: lead, name: Lead}]
+priorities: [{key: urgent, name: Urgent, color: '#A61b20'}]
+phases:
+  - key: review
+    name: Review
+    priority: urgent
+    activities:
+      - key: checks
+        name: Checks
+        activities: [{key: gc01, name: Access, priority: urgent}]
+"##;
+    let original = definition(source);
+    let next = definition(&source.replace("#A61b20", "#123abc"));
+    let state = ProcessState::default();
+    let plan = diff_for_apply(&original, &next, &state);
+    assert_eq!(plan.direct.len(), 1);
+    assert!(plan.to_confirm.is_empty());
+    let cleared = definition(&source.replace(", priority: urgent", ""));
+    let change = diff_for_apply(&original, &cleared, &state);
+    assert_eq!(change.direct[0].rule, "activity_changed");
+    assert!(change.to_confirm.is_empty());
+    for invalid in [
+        source.replace("#A61b20", "red"),
+        source.replace(", priority: urgent", ", priority: absent"),
+        source.replace("priority: urgent", "priority: absent"),
+        source.replace(
+            "20'}]",
+            "20'}, {key: other, name: URGENT, color: '#124522'}]",
+        ),
+        source.replace("20'}]", "20'}, {key: urgent, name: Low, color: '#124522'}]"),
+    ] {
+        assert!(!parse_process(&invalid, ProcessScope::Team).is_valid());
+    }
+}

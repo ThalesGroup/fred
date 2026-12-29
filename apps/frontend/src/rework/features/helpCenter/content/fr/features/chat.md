@@ -205,6 +205,13 @@ demande. Son bouton (**Créer**, **Enregistrer**, **Renommer**, **Déplacer**, *
 **Ajouter la version** ou **Relier**) le fait avec vos droits du moment ;
 **Refuser** ne change rien, et l'agent en est informé.
 
+Dans un projet, demandez à l'agent de [modifier le processus](/help/fr/features/capabilities#processus-du-projet)
+ou de terminer des activités. La carte montre les changements et leurs
+conséquences. **Appliquer au projet** les enregistre ensemble. Une décision
+du comité a toujours sa propre carte. Pour découvrir ces commandes, laissez
+la carte ouverte et choisissez **Découvrir** dans votre profil, puis
+**Confirmer une modification du processus**.
+
 Sur une carte de suppression, le bouton **Supprimer** est en rouge : vérifiez
 le nom avant d'accepter. Un
 document supprimé disparaît de l'espace et de la recherche, comme si vous

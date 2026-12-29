@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { ProcessItem } from "./ProcessItem";
 import { ProcessChangeList } from "./ProcessChangeList";
-import type { ProcessCorpusPlan } from "../../../../slices/controlPlane/controlPlaneOpenApi";
+import { corpusLine } from "./processApi";
 import type { ProcessApplyPlan } from "./processTypes";
 import styles from "./ProcessDialogs.module.css";
 
@@ -22,25 +22,6 @@ export interface ApplyToProjectDialogProps {
   onCancel: () => void;
   /** Keys of the `process/` agents still listed: the server creates them in the project. */
   onApply: (createAgents: string[]) => void;
-}
-
-/** "Crée 3 dossiers … et 1 page …" then "Renomme …", leaving out what is zero. */
-function corpusLine(corpus: ProcessCorpusPlan, t: (key: string, options?: Record<string, unknown>) => string) {
-  const sentence = (verb: string, folders: number, pages: number) => {
-    const parts = [
-      folders > 0 && t(`rework.processes.apply.${verb}Folders`, { count: folders }),
-      pages > 0 && t(`rework.processes.apply.${verb}Pages`, { count: pages }),
-    ].filter(Boolean);
-    return parts.length > 0
-      ? t(`rework.processes.apply.${verb}`, { items: parts.join(t("rework.processes.apply.and")) })
-      : null;
-  };
-  return [
-    sentence("create", corpus.folders_created, corpus.pages_created),
-    sentence("rename", corpus.folders_renamed, corpus.pages_renamed),
-  ]
-    .filter(Boolean)
-    .join(" ");
 }
 
 /** F4: the draft's changes for a running project, and the project agents to create. */

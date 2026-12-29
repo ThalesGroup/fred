@@ -71,6 +71,7 @@ vi.mock("./AgentFormBody.tsx", () => ({
     displayName: string;
     usageStatement: string;
     onUsageStatementChange: (v: string) => void;
+    onUsageValidatedChange: (v: boolean) => void;
     nameTaken?: boolean;
     onDisplayNameChange: (v: string) => void;
     onDisplayNameBlur?: () => void;
@@ -87,6 +88,9 @@ vi.mock("./AgentFormBody.tsx", () => ({
         value={props.usageStatement}
         onChange={(e) => props.onUsageStatementChange(e.target.value)}
       />
+      <button data-testid="review" onClick={() => props.onUsageValidatedChange(true)}>
+        Review
+      </button>
       {props.nameTaken && <p data-testid="taken">taken</p>}
     </div>
   ),
@@ -154,6 +158,7 @@ function type(value: string, input = nameInput()) {
 function fillUsageStatement() {
   expect(container.querySelector('[data-testid="pick-template"]')).toBeNull();
   type("Internal team use.", container.querySelector('[data-testid="usage"]') as HTMLInputElement);
+  act(() => container.querySelector<HTMLButtonElement>('[data-testid="review"]')!.click());
 }
 
 function leaveField() {

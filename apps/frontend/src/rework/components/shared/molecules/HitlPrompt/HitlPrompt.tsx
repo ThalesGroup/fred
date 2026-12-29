@@ -26,6 +26,7 @@ import { countUnicodeCodePoints } from "@core/utils/chatInput";
 import type { HitlRequestPart, HitlResponsePart } from "../../../../../slices/runtime/runtimeOpenApi";
 import type { RuntimeAwaitingHumanEvent } from "@hooks/useChatSse";
 import { hitlRendererForTool } from "@rework/features/capabilities/hitlRendererRegistry";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { AgentActionCard } from "@rework/features/agentActions/AgentActionCard";
 import {
   AGENT_ACTION_KINDS,
@@ -114,6 +115,7 @@ export function HitlPrompt({
   // An agent action's card reads its proposal, by the occurrence id, from Control Plane.
   const agentActionId = payload.stage === AGENT_ACTION_STAGE ? payload.occurrence_id : undefined;
   const agentAction = useAgentActionQuery({ id: agentActionId ?? "" }, { skip: !agentActionId }).currentData;
+  const processReview = agentAction?.kind === "process.change" && !readonly && !agentActionClosable(agentAction);
   const actionKeys = agentAction && `rework.agentActions.${agentAction.kind}`;
   // A deletion de-emphasizes accepting and emphasizes keeping, like a critical dialog.
   const destructive = !!agentAction && !!AGENT_ACTION_KINDS[agentAction.kind].destructive;
@@ -256,7 +258,7 @@ export function HitlPrompt({
   // Number keys pick a choice, Enter sends, Escape skips. Keys never act from a field or
   // from inside an open drawer or dialog; focus left on any other button still counts.
   useEffect(() => {
-    if (readonly || busy) return;
+    if (readonly || busy || processReview) return;
     const overlay = 'aside[data-open="true"], [role="dialog"], [aria-modal="true"]';
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || event.isComposing) return;
@@ -286,7 +288,7 @@ export function HitlPrompt({
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [readonly, busy]);
+  }, [readonly, busy, processReview]);
   const setFreeText = (value: string) => {
     if (onFreeTextChange) onFreeTextChange(value);
     else setLocalFreeText(value);
@@ -432,7 +434,7 @@ export function HitlPrompt({
       {/* Read-only prompts hide choices; answered agent questions show their
           result under the matching tool line instead. */}
       {choices.length > 0 && (
-        <div className={styles.choices}>
+        <div className={styles.choices} data-tour={processReview ? TOUR_ANCHORS.processChoices : undefined}>
           {choices.map((c, index) => {
             const selected =
               collectingAnswers && stagedAnswer?.answer === c.id && !stagedAnswer.skipped && !freeText.trim();
@@ -452,11 +454,11 @@ export function HitlPrompt({
                 size={isAgentQuestion ? "small" : "medium"}
                 disabled={isOverLimit || busy}
                 aria-pressed={collectingAnswers ? selected : undefined}
-                aria-keyshortcuts={index < 9 ? String(index + 1) : undefined}
+                aria-keyshortcuts={!processReview && index < 9 ? String(index + 1) : undefined}
                 aria-describedby={agentActionId ? summaryId : undefined}
                 onClick={() => chooseChoice(c.id)}
               >
-                {index < 9 && <ChoiceBadge label={String(index + 1)} />}
+                {!processReview && index < 9 && <ChoiceBadge label={String(index + 1)} />}
                 {c.description ? (
                   <span className={styles.choiceContent}>
                     <span>{c.label}</span>

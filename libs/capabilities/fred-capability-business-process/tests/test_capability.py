@@ -103,4 +103,5 @@ async def test_project_process_contract_follows_the_offered_tools(available, as_
     assert "read_process_element" in tools and "It holds no guidance." in tools
     assert "never a lock" in tools
     assert "save_to_folder" in tools and "propose_deliverable_link" in tools
+    assert "propose_process_change" in tools and "state_revision" in tools
     assert "file_deliverable" not in tools

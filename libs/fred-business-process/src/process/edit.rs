@@ -35,6 +35,8 @@ roles:                             # at least one; who owns, contributes to and 
     name: Chef d'offre
     description: ...               # optional, short
     guidance: ...                  # optional Markdown: responsibilities, who does what
+priorities:                        # optional, ordered display levels, never dependencies
+  - { key: high, name: Haute, color: '#b42318' }  # unique name and quoted #RRGGBB
 expected:                          # optional: documents the project brings
   - { key: tender_file, name: Dossier de consultation }
 agents:                            # optional: agents the process creates in a project
@@ -62,6 +64,7 @@ phases:                            # at least one, 30 at most
     activities:                    # optional, 30 at most, at least one required
       - key: analyse_tender
         name: Analyser le DCE
+        priority: high             # optional priority key on any phase or activity
         description: ...
         guidance: ...
         owner: bid_manager

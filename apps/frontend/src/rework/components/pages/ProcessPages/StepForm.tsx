@@ -13,7 +13,9 @@ import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import {
   terminalKeys,
   type ActivityPosition,
+  type StepDetails,
   type ProcessWork,
+  type PriorityLevel,
   type ProcessCheckpoint,
   type ProcessViewEdit,
 } from "./processYaml";
@@ -22,18 +24,20 @@ import dialogStyles from "./ProcessDialogs.module.css";
 
 export function StepForm({
   step,
+  priorities,
   parent,
   count = parent?.activities.length ?? 0,
   onEdit,
 }: {
   step?: ProcessWork | ProcessCheckpoint;
+  priorities?: PriorityLevel[];
   /** The containing phase or activity, for both new and existing activities. */
   parent?: ProcessWork;
   count?: number;
   onEdit: (edit: ProcessViewEdit) => void;
 }) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<{ name: string; description: string } | null>(null);
+  const [draft, setDraft] = useState<StepDetails | null>(null);
   const [parallel, setParallel] = useState(false);
   const [position, setPosition] = useState<ActivityPosition>();
   const moved =
@@ -48,6 +52,7 @@ export function StepForm({
       ? t("rework.processes.editor.addPhase")
       : t("required" in parent ? "rework.processes.editor.addSubactivity" : "rework.processes.editor.addActivity");
   const description = step?.description ?? "";
+  const priority = step && "priority" in step ? step.priority : undefined;
   const moveResources =
     !step &&
     parent &&
@@ -59,7 +64,7 @@ export function StepForm({
       const keys = step?.needs ?? terminalKeys([...parent.activities, ...parent.checkpoints]);
       setPosition(keys.length ? { mode: "after", keys } : { mode: "first" });
     } else setPosition(undefined);
-    setDraft({ name: step?.name ?? "", description });
+    setDraft({ name: step?.name ?? "", description, priority });
   };
   return (
     <>
@@ -97,7 +102,10 @@ export function StepForm({
           confirmDisabled={
             incomplete ||
             !draft.name.trim() ||
-            (!moved && draft.name.trim() === step?.name && draft.description === description)
+            (!moved &&
+              draft.name.trim() === step?.name &&
+              draft.description === description &&
+              (draft.priority ?? "") === (priority ?? ""))
           }
           onCancel={() => setDraft(null)}
           onConfirm={() => {
@@ -122,6 +130,18 @@ export function StepForm({
               value={draft.description}
               onChange={(event) => setDraft({ ...draft, description: event.target.value })}
             />
+            {!!priorities?.length && (
+              <Select
+                size="small"
+                label={t("rework.processes.editor.priority")}
+                value={draft.priority ?? ""}
+                onChange={(value) => setDraft({ ...draft, priority: value })}
+                options={[
+                  { key: "", value: "", label: t("rework.processes.editor.noPriority") },
+                  ...priorities.map(({ key, name }) => ({ key, value: key, label: name })),
+                ]}
+              />
+            )}
             {parent && position && (
               <ActivityPositionField parent={parent} current={step?.key} value={position} onChange={setPosition} />
             )}

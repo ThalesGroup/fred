@@ -601,3 +601,25 @@ checkpoints:
     expect(removed.phases[1].needs).toEqual(["gate"]);
   });
 });
+
+it("keeps a nested priority across renaming and recoloring and protects assigned levels", () => {
+  const high = { key: "high", name: "Haute", color: "#cc3344" };
+  const lower = { key: "normal", name: "Normale", color: "#125ddb" };
+  const levels = [high, lower];
+  const initial = applyProcessEdit(NESTED_EXAMPLE_YAML, { kind: "set_priorities", levels });
+  expect(definitionOf(initial).priorities).toEqual(levels);
+  const edit = { kind: "set_step_details", key: "meet", name: "Meet them", description: "" } as const;
+  const assigned = applyProcessEdit(initial, { ...edit, priority: "high" });
+  const revised = [{ ...high, name: "Urgente", color: "#cba123" }, lower];
+  const after = applyProcessEdit(assigned, { kind: "set_priorities", levels: revised });
+  expect(definitionOf(after).priorities).toEqual(revised);
+  expect(workItems(definitionOf(after)).find(({ work }) => work.key === "meet")?.work).toMatchObject({
+    priority: "high",
+    agent: ["team/notes"],
+    needs: ["map_people"],
+  });
+  expect(applyProcessEdit(after, { kind: "set_priorities", levels: [] })).toBe(after);
+  const unassigned = applyProcessEdit(after, { ...edit, priority: "" });
+  const removed = applyProcessEdit(unassigned, { kind: "set_priorities", levels: [] });
+  expect(definitionOf(removed)).toEqual(definitionOf(NESTED_EXAMPLE_YAML));
+});

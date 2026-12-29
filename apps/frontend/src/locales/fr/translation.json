@@ -1071,7 +1071,7 @@
     },
     "project_process": {
       "name": "Processus du projet",
-      "description": "Suivre le processus d’un projet : lire où en sont les phases et les activités, ranger des documents dans les dossiers des livrables et les relier aux livrables attendus, après votre accord."
+      "description": "Lire l’avancement et proposer des changements du plan, des activités, des décisions ou des liens vers les livrables. Chaque proposition exige votre accord."
     },
     "document_organization": {
       "name": "Dossiers de documents",
@@ -4477,7 +4477,8 @@
             "read_process_state": "Lecture du processus du projet",
             "read_process_element": "Lecture d’un élément du processus",
             "file_deliverable": "Rangement d’un livrable",
-            "propose_deliverable_link": "Proposition de lien vers un livrable"
+            "propose_deliverable_link": "Proposition de lien vers un livrable",
+            "propose_process_change": "Proposition de modification du processus"
           },
           "documentOrganization": {
             "list_folder": "Parcours des dossiers",
@@ -6102,6 +6103,7 @@
             "intro": "Afin de garantir la conformité de votre agent aux normes et règlementations en vigueur, veuillez décrire en détail la raison-d'être de cet agent, ses utilisations envisagées et les risques associés.",
             "placeholder": "Finalité, utilisateurs cibles, acteurs impactés, données exploitées, productions/livrables, impacts en cas d'erreur de l'agent...",
             "review": {
+              "required": "Cochez cette case après relecture pour créer l'agent.",
               "checkbox": "J'ai relu et validé ce contenu",
               "validatedBy": "Validé par {{user}} le {{date}} - {{time}}",
               "legacy": "Validé avant la mise en place de la validation",
@@ -7971,6 +7973,19 @@
         "summary": "Poser une question, ajouter du contexte et retrouver les panneaux de la conversation."
       },
       "gotIt": "Compris",
+      "process-review": {
+        "label": "Confirmer une modification du processus",
+        "summary": "Examiner une proposition dans le chat et choisir de l’appliquer ou de la refuser.",
+        "where": "Dans un projet, demandez à un agent doté de la capacité Processus du projet de proposer une modification. Laissez sa carte ouverte.",
+        "review": {
+          "title": "Vérifier la proposition",
+          "body": "Relisez les activités et les conséquences indiquées. Pour un changement du plan, le détail montre les opérations sur le YAML. Une décision du comité a toujours sa propre carte."
+        },
+        "confirm": {
+          "title": "Accepter ou refuser",
+          "body": "Après ce parcours, Appliquer au projet enregistre toutes les modifications de la carte avec vos droits. Refuser laisse le projet intact. Si le plan a changé, demandez une nouvelle proposition."
+        }
+      },
       "process-plan": {
         "label": "Modifier le plan d’un processus",
         "summary": "Ajouter, modifier ou supprimer des phases et des activités depuis la vue graphique.",
@@ -7981,7 +7996,7 @@
         },
         "phase": {
           "title": "Modifier une phase",
-          "body": "Le crayon ouvre le titre et la description. Enregistrer met à jour le brouillon. La corbeille demande confirmation avant de retirer la phase et ses activités."
+          "body": "Utilisez Priorités pour créer des niveaux colorés. Le crayon permet de choisir un niveau et de modifier le titre ou la description. Enregistrer met à jour le brouillon. La corbeille demande confirmation avant de retirer la phase et ses activités."
         },
         "activity": {
           "title": "Ajuster une activité",
@@ -8216,7 +8231,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour que l'agent soit activé. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "body": "Obligatoire : la finalité de l'agent, ses utilisateurs, les données qu'il exploite et l'impact d'une erreur. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour pouvoir créer l'agent. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -8457,7 +8472,7 @@
         },
         "commitments": {
           "title": "Le cas d'usage, puis Créer",
-          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour que l'agent soit activé. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
+          "body": "Obligatoire avant de créer l'agent. Collez notre exemple dans l'onglet Engagement, relisez-le et cochez « J'ai relu et validé ce contenu » pour pouvoir créer l'agent. Cliquez sur Suivant pour mettre Créer en surbrillance, ou directement sur Créer pour créer l'agent.",
           "suggest": {
             "usage": {
               "label": "Cas d'usage",
@@ -8622,6 +8637,18 @@
         "lastRequired": "Il faut conserver une activité obligatoire. Ajoutez-en une ou retirez les activités facultatives restantes.",
         "orphan": "Le point de décision « {{name}} » dépend uniquement de cette étape. Supprimez-le ou modifiez ses dépendances avant de continuer.",
         "editStep": "Modifier « {{name}} »",
+        "priorities": "Priorités",
+        "priority": "Priorité",
+        "noPriority": "Sans priorité",
+        "raisePriority": "Monter {{name}}",
+        "lowerPriority": "Descendre {{name}}",
+        "addPriority": "Ajouter un niveau",
+        "priorityName": "Nom du niveau",
+        "priorityColor": "Couleur du niveau",
+        "deletePriority": "Supprimer le niveau {{name}}",
+        "priorityHelp": "Placez le niveau le plus urgent en haut. Choisissez la couleur de chaque niveau, puis utilisez le crayon sur une phase ou une activité pour lui attribuer une priorité.",
+        "priorityUsed": "Ce niveau est utilisé. Retirez-le des étapes avant de le supprimer.",
+        "duplicatePriority": "Chaque niveau doit avoir un nom différent.",
         "stepTitle": "Titre",
         "synced": "Vue et YAML synchronisés · les deux sont modifiables",
         "staleView": "Le YAML contient une erreur : la vue montre la dernière version valide, en lecture seule.",
@@ -8787,7 +8814,7 @@
         "linkResults_other": "{{count}} documents trouvés",
         "linkSearching": "Recherche dans les documents du projet…",
         "linkNoMatch": "Aucun document ne correspond à « {{query}} ».",
-        "linkEmptyFolder": "Aucun document dans ce dossier.",
+        "linkEmptyFolder": "Aucun fichier ici. Choisissez un autre dossier ou déposez d’abord le fichier dans les Documents du projet.",
         "linkHint": "Double-clic pour relier directement.",
         "decidedBy": "Réservé au rôle {{role}}",
         "deciderOnly": "Réservé au rôle {{role}} ou au Responsable du projet",
@@ -8802,6 +8829,7 @@
         "stopped": "Processus arrêté",
         "stoppedBy": "Le point de décision « {{checkpoint}} » a conclu à un No-Go : le travail qui le suit reste verrouillé.",
         "guidance": "Consignes",
+        "resizeGuidance": "Ajuster la hauteur des consignes",
         "owner": "Porteur : {{role}}",
         "contributors": "Contributeurs : {{roles}}",
         "after": "Après {{numbers}}",
@@ -9058,6 +9086,14 @@
         }
       },
       "process": {
+        "change": {
+          "title": "Modifier le processus",
+          "question": "Vérifiez les changements proposés avant de les appliquer au projet.",
+          "accept": "Appliquer au projet",
+          "summary": "Processus « {{name}} » · {{space}}",
+          "details": "Détail des modifications du plan",
+          "decision": "En acceptant, vous enregistrez cette décision au nom du comité."
+        },
         "link_deliverable": {
           "title": "Relier un livrable",
           "question": "L'agent demande à relier un document à un livrable du processus du projet.",
@@ -9118,7 +9154,7 @@
       "not_found": "Le document, le dossier ou la version n'existe plus. Rien n'a changé.",
       "other": "L'opération n'a pas pu aboutir. Réessayez.",
       "other_space": "Documents et dossiers ne se déplacent que dans leur espace. Rien n'a changé.",
-      "process_refused": "Le processus n'accepte pas ce lien pour le moment. Rien n'a changé.",
+      "process_refused": "Le processus a changé ou refuse cette action. Demandez une nouvelle proposition.",
       "processing_active": "Le document est en cours d'analyse, reçoit une nouvelle version, ou entre dans la recherche ou en sort. Réessayez une fois terminé.",
       "processing_active_folder": "Un document de ce dossier est en cours d'analyse, reçoit une nouvelle version, ou entre dans la recherche ou en sort. Réessayez une fois terminé.",
       "quota_exceeded": "Le stockage de l'espace est plein. Libérez de la place, puis réessayez.",

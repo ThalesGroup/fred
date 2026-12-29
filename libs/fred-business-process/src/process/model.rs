@@ -17,6 +17,9 @@ pub struct ProcessDefinition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub guidance: Option<String>,
     pub roles: Vec<ProcessRole>,
+    /// Display levels in the order chosen by the author. No effect on dependencies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub priorities: Vec<PriorityLevel>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub expected: Vec<ExpectedDocument>,
     /// Agents specified by the process, created in a project when it is applied.
@@ -28,6 +31,14 @@ pub struct ProcessDefinition {
     pub checkpoints: Vec<Checkpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub completion: Option<Completion>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PriorityLevel {
+    pub key: String,
+    pub name: String,
+    pub color: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -86,6 +97,9 @@ pub struct Work {
     /// Unique across the process: phases, checkpoints and activities at any depth.
     pub key: String,
     pub name: String,
+    /// Optional level from this process, independent of status and ordering.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub priority: Option<String>,
     /// One or two sentences, shown on its card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,

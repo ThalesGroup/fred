@@ -8,6 +8,7 @@ import { Fragment, useState } from "react";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { useTranslation } from "react-i18next";
 import { ConfirmationDialog } from "@shared/molecules/ConfirmationDialog/ConfirmationDialog";
+import { ProcessPriorities, PriorityBadge } from "./ProcessPriorities";
 import { StepForm } from "./StepForm";
 import Button from "@shared/atoms/Button/Button";
 import Chip from "@shared/atoms/Chip/Chip";
@@ -51,6 +52,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
     label: role.name,
   }));
   const items = workItems(definition);
+  const { priorities } = definition;
   const firstActivity = items.find((item) => item.ancestors.length === 1)?.work;
   const itemOf = new Map(items.map((item) => [item.work.key, item]));
   const checkpoints = allCheckpoints(definition);
@@ -188,6 +190,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
               {"required" in work && !work.required && ` · ${t("rework.processes.editor.optional")}`}
             </span>
             <span className={styles.activityName}>{work.name}</span>
+            <PriorityBadge level={priorities.find((level) => level.key === work.priority)} />
             {work.description && <span className={styles.activityDescription}>{work.description}</span>}
             {renderWorkMeta(work, true)}
           </div>
@@ -196,7 +199,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
               className={styles.stepActions}
               data-tour={work === firstActivity ? TOUR_ANCHORS.processActivity : undefined}
             >
-              <StepForm step={work} parent={holder} onEdit={onEdit} />
+              <StepForm priorities={priorities} step={work} parent={holder} onEdit={onEdit} />
               {removeWork(work)}
             </div>
           )}
@@ -204,7 +207,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
         {isLeaf(work) ? renderResources(work) : renderChildren(work)}
         {!readOnly && item.ancestors.length < 2 && (
           <div>
-            <StepForm parent={work} onEdit={onEdit} />
+            <StepForm priorities={priorities} parent={work} onEdit={onEdit} />
           </div>
         )}
         {/* Between activities: only where another activity beside it comes after it. */}
@@ -392,6 +395,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             {phase.optional && ` · ${t("rework.processes.editor.optional")}`}
           </span>
           <span className={styles.phaseName}>{phase.name}</span>
+          <PriorityBadge level={priorities.find((level) => level.key === phase.priority)} />
         </span>
         <span className={styles.after}>
           {phase.needs.length === 0
@@ -405,7 +409,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
             className={styles.stepActions}
             data-tour={phase === definition.phases[0] ? TOUR_ANCHORS.processPhase : undefined}
           >
-            <StepForm step={phase} onEdit={onEdit} />
+            <StepForm priorities={priorities} step={phase} onEdit={onEdit} />
             {removeWork(phase)}
           </div>
         )}
@@ -417,7 +421,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
         {isLeaf(phase) ? renderResources(phase) : renderChildren(phase)}
         {!readOnly && (
           <div data-tour={phase === definition.phases[0] ? TOUR_ANCHORS.processAddActivity : undefined}>
-            <StepForm parent={phase} onEdit={onEdit} />
+            <StepForm priorities={priorities} parent={phase} onEdit={onEdit} />
           </div>
         )}
         {renderAddCheckpoint(phase, definition.checkpoints)}
@@ -431,6 +435,12 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
 
   return (
     <div className={styles.view}>
+      {!readOnly && (
+        <div className={styles.toolbar}>
+          <ProcessPriorities levels={priorities} items={items} onEdit={onEdit} />
+          <StepForm priorities={priorities} count={definition.phases.length} onEdit={onEdit} />
+        </div>
+      )}
       {definition.roles.length > 0 && (
         <div className={styles.roles}>
           <span className={styles.rolesLabel}>{t("rework.processes.editor.roles")}</span>
@@ -439,10 +449,7 @@ export function ProcessEditorView({ definition, agents, readOnly = false, onEdit
           ))}
         </div>
       )}
-      <div className={styles.toolbar}>
-        <span className={styles.hint}>{t("rework.processes.editor.unordered")}</span>
-        {!readOnly && <StepForm count={definition.phases.length} onEdit={onEdit} />}
-      </div>
+      <span className={styles.hint}>{t("rework.processes.editor.unordered")}</span>
       {removing && (
         <ConfirmationDialog
           open

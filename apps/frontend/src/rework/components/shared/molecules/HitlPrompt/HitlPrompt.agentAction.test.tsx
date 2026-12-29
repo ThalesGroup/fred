@@ -128,3 +128,15 @@ it("asks for a deletion in the critical style: keeping comes first and stands ou
   expect(classes()[0]).toMatch(/acceptChoice/);
   expect(classes()[1]).toMatch(/refuseChoice/);
 });
+
+it("requires a deliberate choice on a process card and offers the review tour", async () => {
+  await render({ kind: "process.change", status: "proposed", can_retry: false });
+  expect(buttons()).toEqual(["rework.agentActions.refuse", "rework.agentActions.process.change.accept"]);
+  const choices = container.querySelector('[data-tour="process-choices"]')!;
+  expect(choices.querySelectorAll("button")).toHaveLength(2);
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "2" })));
+  expect(state.decide).not.toHaveBeenCalled();
+  state.decide.mockResolvedValue(true);
+  await act(async () => choices.querySelectorAll("button")[1].click());
+  expect(onAnswer).toHaveBeenCalledWith("proceed");
+});

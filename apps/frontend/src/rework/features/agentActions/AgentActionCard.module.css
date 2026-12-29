@@ -42,3 +42,21 @@
   color: var(--on-surface-retreat);
   font: var(--font-body-small);
 }
+
+.process {
+  display: grid;
+  gap: var(--spacing-xs);
+  width: 100%;
+  font: var(--font-body-small);
+  overflow-wrap: anywhere;
+}
+
+.process summary {
+  cursor: pointer;
+}
+
+.process pre {
+  max-height: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+}

@@ -92,14 +92,23 @@ Le panneau ne montre que le travail de ce que vous avez choisi, précédé de so
 numéro (1.2, 1.2.1) : son état, sa description, ses propres consignes (celles
 de la phase sont sur la phase) et sa page wiki, ouverte par l'icône à côté de
 la croix. Une activité, ou une phase sans activités, y montre directement son
-travail. Une phase ou une activité qui en regroupe d'autres montre son
-avancement ; ses activités se choisissent dans le graphe. Son état vient
-d'elles et elle n'a pas de bouton. Quand le processus ne décrit pas encore une
+travail. Une phase ou une activité qui en regroupe d'autres affiche leur
+liste et leur avancement. Cliquez sur un nom pour ouvrir le détail.
+Avec les droits d'écriture, cochez une activité pour la terminer ou décochez-la
+pour la rouvrir. Une activité verrouillée doit attendre la décision requise.
+Pour rouvrir une activité ignorée, passez par son détail. Cocher une case
+ne valide aucun point de décision.
+
+Quand le processus ne décrit pas encore une
 phase ou une activité sans activités (ni description, ni agent, ni livrable
 attendu), le panneau le dit ; elle se mène et se termine comme les
 autres. Le détail indique aussi « Après 1.1 » pour une activité qui
 en suit une autre : un ordre conseillé, jamais un verrou. Les **Consignes**,
-repliées, s'ouvrent d'un clic. Pour chaque activité sans activités :
+repliées, s'ouvrent d'un clic. Faites défiler le texte dans le bloc. Pour en
+ajuster la hauteur, faites glisser la poignée du bas ou sélectionnez-la avec
+Tab puis utilisez les flèches haut et bas. Le navigateur mémorise la hauteur.
+
+Pour chaque activité sans activités :
 
 - son état, en haut du panneau : **À faire**, **En cours**, **Terminée** ou
   **Ignorée**. Une activité passe **En cours** d'elle-même, dès qu'on lance
@@ -194,8 +203,12 @@ commentaire.
 
 ## Relier les livrables
 
-Chaque activité, et chaque point de décision qui en prévoit, attend des
-**livrables**. L'icône de lien d'un livrable, **Relier un document**, ouvre les
+Le nom du **livrable** indique le résultat attendu. Si le fichier n'existe
+pas encore, créez-le puis déposez-le dans les **Documents** du projet, par
+exemple dans le dossier **Livrables** de l'activité. Pour utiliser le contenu
+d'une page Wiki, enregistrez-le dans un fichier Markdown et déposez ce fichier.
+
+L'icône de lien d'un livrable, **Relier un document**, ouvre les
 documents du projet, rangés par dossier, avec une recherche ; un double-clic
 relie directement le document choisi. Le document relié s'affiche sous le
 livrable, avec **Ouvrir le document**, sur l'activité comme parmi les livrables
@@ -220,6 +233,15 @@ plutôt une nouvelle version depuis **Gérer les versions**.
 [l'assistant processus](/help/fr/features/process-assistant). Vos
 modifications sont enregistrées au fil de l'écriture, sans rien changer au
 suivi tant qu'elles ne sont pas appliquées.
+
+Dans **Vue**, ouvrez **Priorités** pour nommer vos niveaux, choisir leurs
+couleurs et les classer du plus au moins urgent. Le crayon d'une phase, d'une
+activité ou d'une sous-activité permet de choisir un niveau ou **Sans priorité**.
+Le nom et la couleur apparaissent sur la carte et dans le détail après
+application. Les dépendances et l'avancement restent inchangés.
+
+Pour supprimer un niveau, retirez-le d'abord des étapes qui l'utilisent.
+Vous pouvez aussi le renommer ou changer sa couleur pour toutes ces étapes.
 
 **Appliquer au projet** montre d'abord ce qui va changer :
 

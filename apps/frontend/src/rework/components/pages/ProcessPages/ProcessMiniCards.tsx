@@ -15,7 +15,15 @@ import StatusBadge, { type StatusBadgeTone } from "@shared/atoms/StatusBadge/Sta
 import { Tooltip } from "@shared/atoms/Tooltip/Tooltip";
 import type { IconType } from "@shared/utils/Type";
 import { ProcessFlow } from "./ProcessFlow";
-import { activityColumns, isLeaf, type ProcessActivity, type ProcessCheckpoint, type ProcessWork } from "./processYaml";
+import { PriorityBadge } from "./ProcessPriorities";
+import {
+  activityColumns,
+  type PriorityLevel,
+  isLeaf,
+  type ProcessActivity,
+  type ProcessCheckpoint,
+  type ProcessWork,
+} from "./processYaml";
 import type { ProcessWorkStatus } from "./processTypes";
 import styles from "./ProcessMiniCards.module.css";
 
@@ -53,6 +61,7 @@ export function ProcessWorkBadge({ status, label, lock }: { status: ProcessWorkS
 export interface ProcessMiniCardsProps {
   /** The phase or activity whose activities and checkpoints are drawn. */
   work: ProcessWork;
+  priorityOf?: (work: ProcessWork) => PriorityLevel | undefined;
   numberOf: (key: string) => string | undefined;
   statusOf: (key: string) => ProcessWorkStatus;
   /** What a card says while a checkpoint locks it, directly or through the work above it. */
@@ -69,6 +78,7 @@ export function ProcessMiniCards(props: ProcessMiniCardsProps) {
   const { t } = useTranslation();
 
   const renderCard = (activity: ProcessActivity) => {
+    const priority = props.priorityOf?.(activity);
     const status = statusOf(activity.key);
     const statusLabel = t(`rework.processes.activityStatus.${status}`);
     const number = numberOf(activity.key) ?? "";
@@ -88,7 +98,7 @@ export function ProcessMiniCards(props: ProcessMiniCardsProps) {
           className={styles.head}
           data-item={activity.key}
           aria-pressed={selected === activity.key}
-          aria-label={`${number} ${activity.name}, ${lock ?? statusLabel}`}
+          aria-label={`${number} ${activity.name}, ${priority ? priority.name + ", " : ""}${lock ?? statusLabel}`}
           onClick={() => onSelect(activity.key)}
         >
           {parent ? (
@@ -114,6 +124,7 @@ export function ProcessMiniCards(props: ProcessMiniCardsProps) {
               </span>
             </>
           )}
+          <PriorityBadge level={priority} />
         </button>
         {parent && <ProcessMiniCards {...props} work={activity} />}
       </div>

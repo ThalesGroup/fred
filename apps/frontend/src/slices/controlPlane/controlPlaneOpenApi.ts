@@ -5031,7 +5031,8 @@ export type AgentActionKind =
   | "folder.move"
   | "document.delete"
   | "folder.delete"
-  | "process.link_deliverable";
+  | "process.link_deliverable"
+  | "process.change";
 export type FilledDeliverable = {
   activity_name?: string | null;
   /** The number of the phase or activity that produces it, e.g. `1.2`: the second
@@ -5059,6 +5060,116 @@ export type AgentActionLink = {
   deliverable_name: string;
   /** The document linked to the deliverable when proposed, which the link replaces. */
   replaces?: string | null;
+};
+export type ActionKind =
+  | "start_activity"
+  | "finish_activity"
+  | "skip_activity"
+  | "reopen_activity"
+  | "decide_go"
+  | "decide_go_with_conditions"
+  | "decide_no_go"
+  | "reopen_checkpoint"
+  | "link_deliverable";
+export type CheckpointDecisionRequest = {
+  /** Required for `decide_go_with_conditions`. */
+  conditions?: string | null;
+  /** The day the committee decided; never after today. */
+  decided_on: string;
+};
+export type ProposedAction = {
+  /** finish_activity, reopen_activity, decide_go, decide_go_with_conditions or decide_no_go. */
+  action: ActionKind;
+  comment?: string | null;
+  decision?: CheckpointDecisionRequest | null;
+  /** Stable activity or checkpoint key, not its position. */
+  target: string;
+};
+export type ReviewedAction = {
+  name: string;
+  request: ProposedAction;
+};
+export type ProcessCorpusPlan = {
+  folders_created: number;
+  folders_renamed: number;
+  pages_created: number;
+  pages_renamed: number;
+};
+export type AgentSpec = {
+  /** One paragraph saying precisely what the process expects from this agent: its
+    role and phases, its inputs, its deliverables and their form, tone and
+    constraints, who uses it and the main risks. Process apply writes the agent's
+    instructions, description and Engagement from it. */
+  brief?: string | null;
+  /** Explicit instructions; they win over the ones written from `brief`. */
+  instructions?: string | null;
+  key: string;
+  knowledge?: string | null;
+  /** One sentence, shown when a person confirms the creation. */
+  mission: string;
+  name: string;
+  skills?: string[];
+  /** Logical name of an existing agent of the team, used instead of creating one:
+    process apply adds that agent to the project. Never with `brief`. */
+  team_agent?: string | null;
+};
+export type ApplyChange = {
+  message: string;
+  /** Stable change kind, e.g. `activity_added` or `decided_checkpoint_changed`. */
+  rule: string;
+  /** Phase, activity, deliverable or agent key; `.` for the process itself. */
+  target: string;
+};
+export type ApplyPlan = {
+  /** Agents the process specifies; each is created unless the person removes it. */
+  agents_to_create: AgentSpec[];
+  /** Applied without consequence on the work in progress. */
+  direct: ApplyChange[];
+  /** Existing team agents the process names (`team_agent`); each is added to the project. */
+  team_agents?: AgentSpec[];
+  /** Listed in the confirmation dialog with their consequences. Nothing blocks an
+    application: a process guides its project, the work done stays. */
+  to_confirm: ApplyChange[];
+};
+export type ProcessApplyPreview = {
+  /** What the application does to the project's Resources folders and Wiki pages. */
+  corpus: ProcessCorpusPlan;
+  draft_revision: number;
+  plan: ApplyPlan;
+  state_revision: number;
+};
+export type ProcessOperation =
+  | {
+      op: "set";
+      path: string;
+      value: object;
+    }
+  | {
+      before?: string | null;
+      op: "add";
+      path: string;
+      value: object;
+    }
+  | {
+      op: "remove";
+      path: string;
+    }
+  | {
+      before?: string | null;
+      op: "move";
+      path: string;
+      to?: string | null;
+    }
+  | {
+      after: string;
+      before?: string[] | null;
+      op: "add_checkpoint";
+      value: object;
+    };
+export type ProcessReview = {
+  actions: ReviewedAction[];
+  application?: ProcessApplyPreview | null;
+  operations: ProcessOperation[];
 };
 export type AgentActionSourceKind =
   | "document"
@@ -5093,6 +5204,7 @@ export type AgentActionPreview = {
   new_name?: string | null;
   /** The name a copy gets because `name` was taken when proposed. */
   numbered_name?: string | null;
+  process?: ProcessReview | null;
   /** Whether a copy or a version is processed for search. */
   processed?: boolean | null;
   source?: AgentActionSource | null;
@@ -8709,16 +8821,6 @@ export type LinkedDocument = {
   id: string;
   name: string;
 };
-export type ActionKind =
-  | "start_activity"
-  | "finish_activity"
-  | "skip_activity"
-  | "reopen_activity"
-  | "decide_go"
-  | "decide_go_with_conditions"
-  | "decide_no_go"
-  | "reopen_checkpoint"
-  | "link_deliverable";
 export type DenialReason = "role_required" | "decider_required";
 export type ActionDenial = {
   reason: DenialReason;
@@ -8876,12 +8978,6 @@ export type CreateProcessConversationRequest = {
     with the same identifier returns the same conversation. */
   session_id: string;
 };
-export type CheckpointDecisionRequest = {
-  /** Required for `decide_go_with_conditions`. */
-  conditions?: string | null;
-  /** The day the committee decided; never after today. */
-  decided_on: string;
-};
 export type ProcessActionRequest = {
   action: ActionKind;
   /** Required for `decide_no_go` and `reopen_checkpoint`. */
@@ -8895,48 +8991,6 @@ export type ProcessActionRequest = {
   /** Leaf (an activity, or a phase without activities), checkpoint or deliverable key. */
   target?: string | null;
 };
-export type ProcessCorpusPlan = {
-  folders_created: number;
-  folders_renamed: number;
-  pages_created: number;
-  pages_renamed: number;
-};
-export type AgentSpec = {
-  /** One paragraph saying precisely what the process expects from this agent: its
-    role and phases, its inputs, its deliverables and their form, tone and
-    constraints, who uses it and the main risks. Process apply writes the agent's
-    instructions, description and Engagement from it. */
-  brief?: string | null;
-  /** Explicit instructions; they win over the ones written from `brief`. */
-  instructions?: string | null;
-  key: string;
-  knowledge?: string | null;
-  /** One sentence, shown when a person confirms the creation. */
-  mission: string;
-  name: string;
-  skills?: string[];
-  /** Logical name of an existing agent of the team, used instead of creating one:
-    process apply adds that agent to the project. Never with `brief`. */
-  team_agent?: string | null;
-};
-export type ApplyChange = {
-  message: string;
-  /** Stable change kind, e.g. `activity_added` or `decided_checkpoint_changed`. */
-  rule: string;
-  /** Phase, activity, deliverable or agent key; `.` for the process itself. */
-  target: string;
-};
-export type ApplyPlan = {
-  /** Agents the process specifies; each is created unless the person removes it. */
-  agents_to_create: AgentSpec[];
-  /** Applied without consequence on the work in progress. */
-  direct: ApplyChange[];
-  /** Existing team agents the process names (`team_agent`); each is added to the project. */
-  team_agents?: AgentSpec[];
-  /** Listed in the confirmation dialog with their consequences. Nothing blocks an
-    application: a process guides its project, the work done stays. */
-  to_confirm: ApplyChange[];
-};
 export type ApplyProcessRequest = {
   base_revision: number;
   /** Keys of `agents` to create as project agents; the others are dropped. */
@@ -8945,13 +8999,6 @@ export type ApplyProcessRequest = {
   expected_plan: ApplyPlan;
   /** Revision and visible consequences accepted from the preview; stale input returns 409. */
   expected_state_revision: number;
-};
-export type ProcessApplyPreview = {
-  /** What the application does to the project's Resources folders and Wiki pages. */
-  corpus: ProcessCorpusPlan;
-  draft_revision: number;
-  plan: ApplyPlan;
-  state_revision: number;
 };
 export type ProcessRole = {
   description?: string | null;

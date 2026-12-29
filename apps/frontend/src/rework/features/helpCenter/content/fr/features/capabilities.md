@@ -218,9 +218,19 @@ processus à un projet ont déjà les deux. Un agent de l'équipe qui l'a
 fonctionne dans chacun de ses projets qui suit un processus ; ailleurs, il
 indique qu'il n'y a pas de processus.
 
-**Ses limites** — l'agent range une copie : l'original reste où il était. Il
-ne fait pas avancer les activités et ne prend aucune décision : terminer,
-ignorer, rouvrir et décider restent sur la page du processus.
+**Modifier le projet depuis la conversation** — demandez par exemple « Termine
+les activités 1.1 et 1.2 et ajoute une activité de test après 1.2 ». La carte
+récapitule les changements proposés. Ouvrez le détail pour vérifier les
+modifications du YAML, y compris les dépendances. **Appliquer au projet**
+enregistre toute la carte avec vos droits. **Refuser** laisse le projet intact.
+Si le processus a changé, demandez une nouvelle proposition. Un brouillon en
+attente doit être examiné dans l'éditeur avant de modifier le plan par chat.
+
+Vous pouvez aussi rouvrir une activité. Une décision du comité exige une
+carte distincte. Vérifiez la date, le résultat et les éventuelles conditions
+avant de la confirmer. Seules les personnes habilitées peuvent l'enregistrer.
+Pour ignorer une activité ou rouvrir une décision, utilisez **Avancement**.
+Pour créer ou rattacher un agent au plan, utilisez l'éditeur.
 
 **Un exemple** — « Mets la synthèse que tu viens d'écrire dans les livrables
 de l'activité 1.1. » L'agent la range, puis vous demande s'il doit la relier

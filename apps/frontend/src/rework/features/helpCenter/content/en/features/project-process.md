@@ -85,14 +85,21 @@ The panel shows only the work of what you chose, preceded by its number (1.2,
 1.2.1): its state, its description, its own guidance (the phase's is on the
 phase) and its wiki page, opened by the icon next to the cross. An activity,
 or a phase without activities, shows its work right there. A phase or an activity
-that holds others shows its progress; its activities are chosen in the graph.
-Its state comes from them and it has no button. When the process does not
+that holds others lists them and shows their progress. Select a name to open
+its details. With write access, check an activity to finish it or uncheck it
+to reopen it. Locked activities must wait for the required decision. To reopen
+a skipped activity, open its details. Checking a box never approves a decision.
+
+When the process does not
 describe a phase or an activity without activities yet (no description, agent
 or expected deliverable), the panel says so; it
 is run and finished like the others. The detail also shows "After
 1.1" for an activity that follows another: a suggested order, never a lock.
-The folded **Guidance** opens with a click. For each activity without
-activities:
+Click **Guidance** to open it and scroll through the text. Drag the bottom
+handle to adjust the height, or focus it with Tab and use the up and down
+arrows. The browser remembers the height.
+
+For each activity without activities:
 
 - its state, at the top of the panel: **To do**, **In progress**, **Done** or
   **Skipped**. An activity moves to **In progress** by itself, as soon as its
@@ -184,8 +191,12 @@ and comment.
 
 ## Linking deliverables
 
-Each activity, and each decision point that plans some, expects
-**deliverables**. A deliverable's link icon, **Link a document**, opens the
+The **deliverable** name describes the expected result. If the file doesn't
+exist yet, create it and upload it to the project's **Documents**, for example
+in the activity's **Deliverables** folder. To use content from a Wiki page,
+save it as a Markdown file and upload that file.
+
+A deliverable's link icon, **Link a document**, opens the
 project's documents, sorted by folder, with a search; a double-click links the
 chosen document right away. The linked document shows under the deliverable,
 with **Open the document**, on the activity as among the final deliverables,
@@ -211,6 +222,15 @@ versions** instead.
 [the process assistant](/help/en/features/process-assistant). Your changes
 are saved as you write, without changing the follow-up until they are
 applied.
+
+In **View**, open **Priorities** to name your levels, choose their colors and
+order them from most to least urgent. Use the pencil on a phase, activity or
+subactivity to select a level or **No priority**. After you apply the changes,
+the card and detail show the name and color. Dependencies and progress stay
+the same.
+
+To remove a level, unassign it from all steps first. You can rename it or
+change its color for all assigned steps at once.
 
 **Apply to the project** first shows what will change:
 

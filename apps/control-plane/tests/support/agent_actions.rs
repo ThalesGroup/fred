@@ -1076,6 +1076,53 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
     assert_eq!(status, 404);
 }
 
+async fn writer_project(a: &Agent, name: &str) -> Uuid {
+    let pool = &a.d.e.pool;
+    let project = control_plane::spaces::create_space(
+        pool,
+        "alice",
+        SpaceKind::Project,
+        a.team,
+        name.into(),
+        "alice",
+    )
+    .await
+    .unwrap()
+    .id;
+    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    project
+}
+
+async fn attach_process(a: &Agent, project: Uuid, yaml: &str, role: &str) -> Value {
+    let body = json!({"source": {"yaml": yaml}, "role_assignments": {(role): ["writer"]}});
+    let (status, associated) = json_response(
+        a.d.request(
+            "writer",
+            "POST",
+            &format!("/spaces/{project}/process"),
+            Body::from(body.to_string()),
+            "application/json",
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, 201, "{associated}");
+    associated
+}
+
+async fn process_calls(a: &Agent, project: Uuid) -> impl Fn(&'static str) -> ToolCall<'static> {
+    let (session, agent) = conversation(&a.d, "writer", project).await;
+    move |id| ToolCall {
+        service: "project-process",
+        person: "writer",
+        session,
+        agent,
+        space: project,
+        meta: json!({"fred/graph_task":"review","fred/tool_call_id":id}),
+    }
+}
+
 // A deliverable link: proposing changes no process; the person's acceptance is their
 // process decision, journaled under the proposal's id and checked against the process
 // as it is then.
@@ -1084,37 +1131,11 @@ async fn agent_actions_survive_expiry_rights_and_interruptions() {
 async fn agent_actions_link_deliverables_as_the_persons_decision() {
     let a = Box::pin(setup_agent()).await;
     let pool = &a.d.e.pool;
-    let project = control_plane::spaces::create_space(
-        pool,
-        "alice",
-        SpaceKind::Project,
-        a.team,
-        "Offre".into(),
-        "alice",
-    )
-    .await
-    .unwrap()
-    .id;
-    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    let project = writer_project(&a, "Offre").await;
     crate::grant(&a.d.e, project, Role::Member, "reader").await;
-    let (status, associated) = json_response(
-        a.d.request(
-            "writer",
-            "POST",
-            &format!("/spaces/{project}/process"),
-            Body::from(
-                json!({"source": {"yaml": include_str!(
-                    "../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml"
-                )}, "role_assignments": {"chef_offre": ["writer"]}})
-                .to_string(),
-            ),
-            "application/json",
-            None,
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(status, 201, "{associated}");
+    let yaml =
+        include_str!("../../../../libs/fred-business-process/examples/reponse-appel-offres.yaml");
+    let associated = attach_process(&a, project, yaml, "chef_offre").await;
     let livrables: Uuid = associated["folders"]["work"]["analyser_dce"]["deliverables_folder_id"]
         .as_str()
         .unwrap()
@@ -1125,15 +1146,7 @@ async fn agent_actions_link_deliverables_as_the_persons_decision() {
     let second = Uuid::new_v4();
     sqlx::query("insert into document(id,space_id,folder_id,name,created_by,quota_owner,purpose) values($1,$2,$3,'synthese-2.pdf','writer',$4,'source')")
         .bind(second).bind(project).bind(livrables).bind(a.team).execute(pool).await.unwrap();
-    let (session, agent) = conversation(&a.d, "writer", project).await;
-    let call = |id: &'static str| ToolCall {
-        service: "project-process",
-        person: "writer",
-        session,
-        agent,
-        space: project,
-        meta: json!({"fred/graph_task": "x1", "fred/tool_call_id": id}),
-    };
+    let call = process_calls(&a, project).await;
     let link = |document: Uuid| json!({"activity": "1.1", "deliverable": "synthese_dce", "document_id": document});
     let events = "select count(*) from process_event where kind = 'deliverable_linked'";
 
@@ -2671,4 +2684,152 @@ async fn agent_actions_accept_and_refuse_lock_the_conversation_first() {
             .await,
         created
     );
+}
+
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn agent_actions_process_change_is_one_reviewed_transaction() {
+    let a = Box::pin(setup_agent()).await;
+    let project = writer_project(&a, "Plan").await;
+    let yaml = r#"schema: 2
+key: migration
+name: Migration
+roles:
+  - {key: lead, name: Lead}
+phases:
+  - key: review
+    name: Review
+    activities:
+      - {key: gc01, name: First}
+      - {key: gc02, name: Second}
+  - {key: launch, name: Launch, needs: [approval]}
+checkpoints:
+  - {key: approval, name: Approval, needs: [review], by: lead}
+"#;
+    attach_process(&a, project, yaml, "lead").await;
+    let call = process_calls(&a, project).await;
+    let writer = a.person("writer");
+    let read = async || {
+        a.tool(
+            &call("read"),
+            "read_process_state",
+            json!({"include_yaml":true}),
+        )
+        .await
+    };
+    let before = read().await;
+    let propose = "propose_process_change";
+    let args = json!({"state_revision":before["state_revision"],
+        "operations":[{"op":"add","path":"phases.review.activities","value":{"key":"gc03","name":"Third","needs":["gc02"]}}],
+        "actions":[{"action":"finish_activity","target":"gc01"},{"action":"finish_activity","target":"gc02"}]});
+    // The same agent may still read after its caller loses Write. Neither a
+    // fresh request nor a previously issued card may change the project.
+    crate::grant(&a.d.e, project, Role::Member, "writer").await;
+    let pending = awaiting(&a.tool(&call("before-revoke"), propose, args.clone()).await);
+    sqlx::query("delete from space_role_grant where space_id = $1 and subject = 'writer' and role = 'editor'")
+        .bind(project)
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
+    let member = a
+        .tool(&call("member-read"), "read_process_state", json!({}))
+        .await;
+    assert_eq!(member["can_write"], false, "{member}");
+    for (id, command) in [
+        (
+            "member-check",
+            json!({"state_revision":before["state_revision"],"actions":[{"action":"finish_activity","target":"gc01"}]}),
+        ),
+        (
+            "member-rename",
+            json!({"state_revision":before["state_revision"],"operations":[{"op":"set","path":"phases.review.activities.gc01.name","value":"New title"}]}),
+        ),
+    ] {
+        let denied = a.tool(&call(id), propose, command).await;
+        assert!(
+            denied["error"]
+                .as_str()
+                .is_some_and(|s| s.contains("read-only")),
+            "{denied}"
+        );
+    }
+    let (_, failed) = a.card(&writer, &pending, Some("acceptance")).await;
+    assert_eq!(failed["failure"]["code"], "forbidden", "{failed}");
+    crate::grant(&a.d.e, project, Role::Editor, "writer").await;
+    assert_eq!(read().await, before);
+
+    let declined = awaiting(&a.tool(&call("no"), propose, args.clone()).await);
+    a.card(&writer, &declined, Some("refusal")).await;
+    assert_eq!(read().await, before);
+    let stale = awaiting(&a.tool(&call("stale"), propose, args.clone()).await);
+    let id = awaiting(&a.tool(&call("accept"), propose, args.clone()).await);
+    let (_, card) = a.card(&writer, &id, None).await;
+    assert_eq!(card["kind"], "process.change", "{card}");
+    assert_eq!(
+        card["preview"]["process"]["actions"][1]["name"],
+        "1.2 Second"
+    );
+    assert_eq!(read().await, before);
+    for _ in 0..2 {
+        let (_, done) = a.card(&writer, &id, Some("acceptance")).await;
+        assert_eq!(done["status"], "done", "{done}");
+    }
+    let (_, failed) = a.card(&writer, &stale, Some("acceptance")).await;
+    assert_eq!(failed["failure"]["code"], "process_refused", "{failed}");
+    let after = read().await;
+    assert_eq!(after["numbers"]["1.3"], "gc03", "{after}");
+    assert_eq!(
+        after["state_revision"].as_i64().unwrap(),
+        before["state_revision"].as_i64().unwrap() + 3
+    );
+    assert_eq!(
+        a.answered(&call("accept"), &id, propose, args).await["status"],
+        "done"
+    );
+    let decision =
+        json!({"action":"decide_go","target":"approval","decision":{"decided_on":"2025-01-15"}});
+    let mixed = a.tool(
+        &call("mixed"),
+        propose,
+        json!({"state_revision":after["state_revision"],"actions":[decision,{"action":"finish_activity","target":"launch"}]}),
+    ).await;
+    assert!(mixed["error"].is_string(), "{mixed}");
+    let propose_go = async |id, revision: Value| {
+        let args = json!({"state_revision":revision,"actions":[decision]});
+        awaiting(&a.tool(&call(id), propose, args).await)
+    };
+    let decision_id = propose_go("go", after["state_revision"].clone()).await;
+    sqlx::query("update process_instance set role_assignments='{}' where space_id=$1")
+        .bind(project)
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
+    let (_, denied) = a.card(&writer, &decision_id, Some("acceptance")).await;
+    assert_eq!(denied["status"], "failed", "{denied}");
+    assert_eq!(read().await["state_revision"], after["state_revision"]);
+
+    let edit = json!({
+        "state_revision":after["state_revision"],
+        "operations":[{"op":"remove","path":"phases.review.activities.gc03"}],
+        "actions":[{"action":"reopen_activity","target":"gc01"}]
+    });
+    let reopen = awaiting(&a.tool(&call("reopen"), propose, edit).await);
+    let (_, done) = a.card(&writer, &reopen, Some("acceptance")).await;
+    assert_eq!(done["status"], "done", "{done}");
+    let reopened = read().await;
+    assert!(reopened["numbers"]["1.3"].is_null());
+    assert_eq!(
+        reopened["phases"][0]["activities"][0]["status"],
+        "in_progress"
+    );
+    sqlx::query("update process_instance set role_assignments=$2 where space_id=$1")
+        .bind(project)
+        .bind(json!({"lead":["writer"]}))
+        .execute(&a.d.e.pool)
+        .await
+        .unwrap();
+    let approved = propose_go("approve", reopened["state_revision"].clone()).await;
+    let (_, accepted) = a.card(&writer, &approved, Some("acceptance")).await;
+    assert_eq!(accepted["status"], "done", "{accepted}");
+    assert_eq!(read().await["checkpoints"][0]["decision"]["outcome"], "go");
 }

@@ -427,29 +427,26 @@ export default function AgentFormModal({
       },
       DOC_ACCESS_TEAM_DOCUMENTS,
     );
-  const requiredFields = ((selectedTemplate?.default_tuning_fields ?? []) as ManagedAgentFieldSpec[]).filter(
-    (f) => validateTuning && f.required && !f.ui?.hide,
-  );
-  const missingRequired = requiredFields.some(
-    (f) =>
-      form.tuningValues[f.key] === undefined || form.tuningValues[f.key] === null || form.tuningValues[f.key] === "",
-  );
-  // Mirrors the backend's 422 on reserved system-prompt tags (AgentFormBody
-  // shows the message under the field); saving would only bounce.
-  const reservedTagFields = ((selectedTemplate?.default_tuning_fields ?? []) as ManagedAgentFieldSpec[]).filter(
-    (f) => validateTuning && !f.ui?.hide && reservedTagInPromptField(f, form.tuningValues[f.key]) !== null,
-  );
   const nameTaken = isAgentNameTaken(form.displayName, takenNames);
   const showNameTaken = nameTaken && (displayNameChecked || submitAttempted);
+  const engagementValid = !!form.usageStatement.trim() && (mode === "edit" || form.usageValidated);
+  // The tab badges, submit guard and first invalid tab share the same checks.
+  const sectionsWithErrors = new Set<SectionKey>();
+  if (!form.displayName.trim() || nameTaken) sectionsWithErrors.add("general");
+  if (!engagementValid) sectionsWithErrors.add("commitments");
+  if (validateTuning) {
+    for (const field of (selectedTemplate?.default_tuning_fields ?? []) as ManagedAgentFieldSpec[]) {
+      if (field.ui?.hide) continue;
+      const value = form.tuningValues[field.key];
+      const missing = field.required && (value == null || value === "");
+      if (missing || reservedTagInPromptField(field, value) !== null) sectionsWithErrors.add(sectionOfField(field));
+    }
+  }
   const isFormValid =
     !!form.templateId &&
     selectedTemplate?.status !== "dependency_unavailable" &&
-    !!form.displayName.trim() &&
-    !!form.usageStatement.trim() &&
-    !missingRequired &&
     !missingRequiredTeamDocuments &&
-    reservedTagFields.length === 0 &&
-    !nameTaken;
+    sectionsWithErrors.size === 0;
   // Our own save moves the revision while the form waits for the starter prompts.
   const revisionChanged =
     !isSubmitting &&
@@ -459,21 +456,6 @@ export default function AgentFormModal({
     draftRevision !== editInstance.configuration_revision;
   const canSave = isFormValid && !actionsDisabled && !revisionChanged && !submissionInFlight;
 
-  // Every section holding a blocking problem, computed once: the tab badges
-  // (after a submit attempt) and the tab the failed submit jumps to read it.
-  const sectionsWithErrors = new Set<SectionKey>([
-    ...requiredFields
-      .filter(
-        (f) =>
-          form.tuningValues[f.key] === undefined ||
-          form.tuningValues[f.key] === null ||
-          form.tuningValues[f.key] === "",
-      )
-      .map((f) => sectionOfField(f)),
-    ...reservedTagFields.map((f) => sectionOfField(f)),
-    ...(!form.displayName.trim() || nameTaken ? (["general"] as const) : []),
-    ...(!form.usageStatement.trim() ? (["commitments"] as const) : []),
-  ]);
   const errorSections = submitAttempted ? sectionsWithErrors : new Set<SectionKey>();
 
   const handleSubmit = async () => {
@@ -483,6 +465,7 @@ export default function AgentFormModal({
       const firstErrorSection = (["general", "prompts", "tools", "commitments"] as const).find((s) =>
         sectionsWithErrors.has(s),
       );
+      if (activeSection === "commitments" && mode === "create" && !engagementValid) return;
       if (firstErrorSection) setActiveSection(firstErrorSection);
       return;
     }
