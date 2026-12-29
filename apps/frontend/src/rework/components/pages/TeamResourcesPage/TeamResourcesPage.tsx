@@ -59,9 +59,6 @@ function ResourcesWorkspace({ teamId }: { teamId: string }) {
   const active = sources.find((candidate) => candidate.id === selected.sourceId);
   const inherited = active?.id !== teamId;
   const [search, setSearch] = useState("");
-  const spaceKind = space?.kind ?? "team";
-  const isPersonalTeam = spaceKind === "personal";
-  const fsTeamId = teamId;
   const [statsOpen, setStatsOpen] = useState(false);
   const corpusStats = useSummaryQuery({ id: teamId }, { refetchOnMountOrArgChange: true });
   const summary = corpusStats.isError ? undefined : corpusStats.currentData;
@@ -203,11 +200,8 @@ function ResourcesWorkspace({ teamId }: { teamId: string }) {
             <DocumentWorkspace
               key={`${userId}:${active.id}:${selected.generation}`}
               managerSpaceId={active.id}
-              teamId={active.id}
               initialFolderId={selected.folderId}
               readOnly={inherited}
-              importScopeId={fsTeamId}
-              isPersonalTeam={isPersonalTeam}
               onDocumentsChanged={() => {
                 if (!corpusStats.isUninitialized) void corpusStats.refetch();
               }}
@@ -217,7 +211,7 @@ function ResourcesWorkspace({ teamId }: { teamId: string }) {
 
         {/* A rail beside the documents card until it is opened, when it
             widens in place into the panel itself. */}
-        {!inherited && <ImportPanel key={`${userId}:${teamId}`} teamId={fsTeamId} managerSpaceId={teamId} />}
+        {!inherited && <ImportPanel key={`${userId}:${teamId}`} managerSpaceId={teamId} />}
       </div>
     </div>
   );

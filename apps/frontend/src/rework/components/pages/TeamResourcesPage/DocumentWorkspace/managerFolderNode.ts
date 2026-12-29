@@ -12,17 +12,19 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { TagNode as LegacyTagNode } from "../../../../../shared/utils/tagTree.ts";
 import type { Folder } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 
-// Presentation nodes retain the original renderer. Manager metadata is never a KF tag:
-// no tag id is synthesized and document operations cannot consume these nodes.
-export type TagNode = LegacyTagNode & { managerFolder?: Folder };
+/** A directory tree node. `full` is its CP id, never a path or a legacy tag. */
+export type FolderNode = {
+  name: string;
+  full: string;
+  children: Map<string, FolderNode>;
+  managerFolder?: Folder;
+};
 
-export const folderNode = (folder: Folder): TagNode => ({
+export const folderNode = (folder: Folder): FolderNode => ({
   name: folder.name,
   full: folder.id,
   children: new Map(),
-  tagsHere: [],
   managerFolder: folder,
 });

@@ -5187,7 +5187,15 @@
         "excludeFromSearch": "Exclude from search",
         "includeInSearch": "Include in search",
         "relaunchIngestion_one": "Relaunch ingestion for {{count}} document",
-        "relaunchIngestion_other": "Relaunch ingestion for {{count}} documents"
+        "relaunchIngestion_other": "Relaunch ingestion for {{count}} documents",
+        "searchSubmitted": "Search commands submitted",
+        "searchResult": "Accepted: {{accepted}} (still pending: {{pending}}). Unchanged: {{unchanged}}. Failed or not submitted: {{failed}}. Unconfirmed: {{unconfirmed}}. Refresh to check the current state.",
+        "partialFailure": "Some documents could not be updated",
+        "selectionLimit": "Select up to 1,000 files per action. Folders do not count toward the limit. No action was started.",
+        "downloadLimit": "The selected originals exceed the 100 MiB download limit. Select fewer files.",
+        "downloadBusy": "Another download is in progress. Try again when it has finished.",
+        "actionFailed": "The selection could not be read or downloaded completely. No incomplete archive was saved. Refresh the folder and try again.",
+        "busy": "Another selection action is in progress."
       },
       "stats": {
         "toggle": "Statistics",
@@ -5217,6 +5225,8 @@
         "deleteFolderError": "Could not delete the folder",
         "deleteFolderSuccess": "Folder deleted",
         "downloadEmpty": "The selected folders contain no documents to download",
+        "includeEmpty": "The selected folders contain no documents to include in search",
+        "excludeEmpty": "The selected folders contain no documents to exclude from search",
         "downloadError": "Could not download the selected files",
         "relaunchError": "Could not relaunch ingestion",
         "relaunchStarted_one": "Ingestion relaunched",

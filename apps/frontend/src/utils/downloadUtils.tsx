@@ -12,11 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { LinkPart } from "../slices/runtime/runtimeOpenApi";
 import type { RawUiPart } from "@rework/types/parts";
+import type { LinkPart } from "../slices/runtime/runtimeOpenApi";
 
-import { handlePlatformAccessResponse } from "../common/platformAccess";
 import JSZip from "jszip";
+import { handlePlatformAccessResponse } from "../common/platformAccess";
 import { KeyCloakService } from "../security/KeycloakService";
 
 /** Fred APIs are served through the UI's same-origin gateway, including in dev. */
@@ -87,8 +87,8 @@ export interface DownloadableFile {
 function uniqueName(filename: string, used: Set<string>): string {
   if (!used.has(filename)) return filename;
   const dot = filename.lastIndexOf(".");
-  const base = dot > 0 ? filename.slice(0, dot) : filename;
-  const ext = dot > 0 ? filename.slice(dot) : "";
+  const base = dot > filename.lastIndexOf("/") + 1 ? filename.slice(0, dot) : filename;
+  const ext = dot > filename.lastIndexOf("/") + 1 ? filename.slice(dot) : "";
   let n = 2;
   let candidate = `${base} (${n})${ext}`;
   while (used.has(candidate)) {
@@ -103,20 +103,21 @@ function uniqueName(filename: string, used: Set<string>): string {
  *
  * Client-side only (jszip) — every blob fully round-trips through the
  * browser before zipping, no streaming, no backend involvement. Fine for
- * today's typical selection sizes; revisit with a server-side
- * streaming-zip endpoint if usage shows many/large files being
- * bulk-downloaded regularly (RFC `KNOWLEDGE-WORKSPACE-REWORK-RFC.md` §13.13).
+ * bounded selections. The caller owns its size limit and authorization.
+ * Reads are sequential; any failure prevents saving an incomplete archive.
  */
 export async function downloadManyAsZip(
   files: DownloadableFile[],
   zipFilename: string,
   signal?: AbortSignal,
+  checkActive: () => void = () => {},
 ): Promise<void> {
   if (files.length === 0) return;
   signal?.throwIfAborted();
-  if (files.length === 1) {
+  if (files.length === 1 && !files[0].filename.includes("/")) {
     const blob = await files[0].fetchBlob();
     signal?.throwIfAborted();
+    checkActive();
     downloadFile(blob, files[0].filename);
     return;
   }
@@ -125,16 +126,26 @@ export async function downloadManyAsZip(
   // makes JSZip read it LAZILY during generateAsync, and reading several Blobs
   // there drops all but one entry to 0 bytes (seen on Firefox). A buffer is
   // consumed synchronously, so every entry keeps its bytes.
-  const buffers = await Promise.all(files.map(async (f) => (await f.fetchBlob()).arrayBuffer()));
-  const usedNames = new Set<string>();
-  files.forEach((f, i) => {
-    const name = uniqueName(f.filename, usedNames);
+  const usedNames = new Set(
+    files.flatMap(({ filename }) => {
+      const parts = filename.split("/");
+      return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join("/"));
+    }),
+  );
+  for (const file of files) {
+    signal?.throwIfAborted();
+    checkActive();
+    const buffer = await (await file.fetchBlob()).arrayBuffer();
+    signal?.throwIfAborted();
+    checkActive();
+    const name = uniqueName(file.filename, usedNames);
     usedNames.add(name);
-    zip.file(name, buffers[i]);
-  });
+    zip.file(name, buffer);
+  }
   signal?.throwIfAborted();
   const blob = await zip.generateAsync({ type: "blob" });
   signal?.throwIfAborted();
+  checkActive();
   downloadFile(blob, zipFilename);
 }
 

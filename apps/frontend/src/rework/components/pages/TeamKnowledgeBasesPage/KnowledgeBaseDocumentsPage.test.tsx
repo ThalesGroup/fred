@@ -102,12 +102,12 @@ describe("KnowledgeBaseDocumentsPage", () => {
   });
 
   it("roots the explorer at this base's library", async () => {
-    // Rooted by tag id rather than by name: a library can be renamed, and two
+    // Rooted by CP folder id rather than by name: a library can be renamed, and two
     // teams' libraries can share a name.
     await render();
 
     expect(probe.workspaceProps).toHaveLength(1);
-    expect(probe.workspaceProps[0]).toMatchObject({ teamId: "team-1", rootFolderId: "lib-1" });
+    expect(probe.workspaceProps[0]).toMatchObject({ managerSpaceId: "team-1", rootFolderId: "lib-1", readOnly: true });
   });
 
   it("offers no way to write into it", async () => {

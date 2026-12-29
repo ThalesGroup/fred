@@ -13,24 +13,15 @@
 // limitations under the License.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { configureStore } from "@reduxjs/toolkit";
 
 vi.mock("../security/KeycloakService", () => ({
   KeyCloakService: { GetToken: vi.fn(), ensureFreshToken: vi.fn() },
 }));
-vi.mock("../rework/features/imports/unfinishedImports", () => ({
-  noteImportStarted: vi.fn(),
-  noteImportSettled: vi.fn(),
-  noteImportFailed: vi.fn(),
-}));
 
 import { KeyCloakService } from "../security/KeycloakService";
 import { streamUploadOrProcessDocument, type ScheduledTask } from "./streamDocumentUpload";
-import { cancelImport, canCancelImport, clearHeldImports, runImport } from "../rework/features/imports/importRun";
-import { taskSlice } from "../rework/features/tasks/taskSlice";
 
 beforeEach(() => {
-  clearHeldImports();
   vi.restoreAllMocks();
   vi.mocked(KeyCloakService.GetToken).mockReset().mockReturnValue("test-token");
   vi.mocked(KeyCloakService.ensureFreshToken).mockReset().mockResolvedValue(true);
@@ -539,87 +530,5 @@ describe("upload authentication recovery", () => {
 
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(KeyCloakService.ensureFreshToken).toHaveBeenCalledExactlyOnceWith(30);
-  });
-
-  it.each(["upload", "process"] as const)(
-    "keeps a %s batch cancellable while its token is being renewed",
-    async (mode) => {
-      const store = configureStore({ reducer: { tasks: taskSlice.reducer } });
-      const onError = vi.fn();
-      const fetch = vi
-        .fn()
-        .mockResolvedValue(
-          ndjsonResponse([JSON.stringify({ filename: "b.pdf", step: "finished", status: "finished" })]),
-        );
-      vi.stubGlobal("fetch", fetch);
-      let finishRefresh!: (fresh: boolean) => void;
-      vi.mocked(KeyCloakService.ensureFreshToken).mockReturnValueOnce(
-        new Promise<boolean>((resolve) => {
-          finishRefresh = resolve;
-        }),
-      );
-
-      const running = runImport(
-        [
-          {
-            requestMetadata: { tags: ["folder"] },
-            files: [new File(["a"], "a.pdf"), new File(["b"], "b.pdf")],
-          },
-        ],
-        { dispatch: store.dispatch, uploadMode: mode, teamId: "team", onError },
-      );
-      const entries = Object.values(store.getState().tasks.byId);
-      const cancelledId = entries.find((entry) => entry.target?.label === "a.pdf")!.taskId;
-      const remainingId = entries.find((entry) => entry.target?.label === "b.pdf")!.taskId;
-
-      expect(fetch).not.toHaveBeenCalled();
-      expect(canCancelImport(cancelledId)).toBe(true);
-      expect(cancelImport(cancelledId, store.dispatch)).toBe(true);
-      expect(canCancelImport(remainingId)).toBe(true);
-      fetch.mockImplementationOnce(async () => {
-        expect(canCancelImport(remainingId)).toBe(false);
-        return ndjsonResponse([JSON.stringify({ filename: "b.pdf", step: "finished", status: "finished" })]);
-      });
-      finishRefresh(true);
-      await running;
-
-      expect(fetch).toHaveBeenCalledTimes(1);
-      const body = fetch.mock.calls[0][1].body as FormData;
-      expect((body.getAll("files") as File[]).map((file) => file.name)).toEqual(["b.pdf"]);
-      expect(store.getState().tasks.byId[cancelledId]).toBeUndefined();
-      expect(store.getState().tasks.byId[remainingId].state).toBe("succeeded");
-      expect(onError).not.toHaveBeenCalled();
-    },
-  );
-
-  it("sends nothing when every file is cancelled during token renewal", async () => {
-    const store = configureStore({ reducer: { tasks: taskSlice.reducer } });
-    const onError = vi.fn();
-    const fetch = vi.fn();
-    vi.stubGlobal("fetch", fetch);
-    let finishRefresh!: (fresh: boolean) => void;
-    vi.mocked(KeyCloakService.ensureFreshToken).mockReturnValueOnce(
-      new Promise<boolean>((resolve) => {
-        finishRefresh = resolve;
-      }),
-    );
-
-    const running = runImport(
-      [
-        {
-          requestMetadata: {},
-          files: [new File(["a"], "a.pdf")],
-        },
-      ],
-      { dispatch: store.dispatch, uploadMode: "process", teamId: "team", onError },
-    );
-    const entryId = Object.values(store.getState().tasks.byId)[0].taskId;
-    expect(cancelImport(entryId, store.dispatch)).toBe(true);
-    finishRefresh(true);
-    await running;
-
-    expect(fetch).not.toHaveBeenCalled();
-    expect(store.getState().tasks.byId).toEqual({});
-    expect(onError).not.toHaveBeenCalled();
   });
 });

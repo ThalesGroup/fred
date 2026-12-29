@@ -5187,7 +5187,15 @@
         "excludeFromSearch": "Exclure de la recherche",
         "includeInSearch": "Inclure à la recherche",
         "relaunchIngestion_one": "Relancer l'ingestion de {{count}} document",
-        "relaunchIngestion_other": "Relancer l'ingestion de {{count}} documents"
+        "relaunchIngestion_other": "Relancer l'ingestion de {{count}} documents",
+        "searchSubmitted": "Commandes de recherche envoyées",
+        "searchResult": "Acceptées : {{accepted}} (encore en cours : {{pending}}). Inchangées : {{unchanged}}. En échec ou non envoyées : {{failed}}. À vérifier : {{unconfirmed}}. Rafraîchissez pour consulter l’état actuel.",
+        "partialFailure": "Certains documents n’ont pas pu être mis à jour",
+        "selectionLimit": "Sélectionnez au maximum 1 000 fichiers par action. Les dossiers ne comptent pas. Aucune action n’a été lancée.",
+        "downloadLimit": "Les originaux sélectionnés dépassent la limite de téléchargement de 100 Mio. Sélectionnez moins de fichiers.",
+        "downloadBusy": "Un autre téléchargement est en cours. Réessayez lorsqu’il sera terminé.",
+        "actionFailed": "La sélection n’a pas pu être lue ou téléchargée entièrement. Aucune archive incomplète n’a été enregistrée. Rafraîchissez le dossier puis réessayez.",
+        "busy": "Une autre action sur la sélection est en cours."
       },
       "stats": {
         "toggle": "Statistiques",
@@ -5217,6 +5225,8 @@
         "deleteFolderError": "Impossible de supprimer le dossier",
         "deleteFolderSuccess": "Dossier supprimé",
         "downloadEmpty": "Les dossiers sélectionnés ne contiennent aucun document à télécharger",
+        "includeEmpty": "Les dossiers sélectionnés ne contiennent aucun document à inclure dans la recherche",
+        "excludeEmpty": "Les dossiers sélectionnés ne contiennent aucun document à exclure de la recherche",
         "downloadError": "Impossible de télécharger les fichiers sélectionnés",
         "relaunchError": "Impossible de relancer l'ingestion",
         "relaunchStarted_one": "Ingestion relancée",

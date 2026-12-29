@@ -16,7 +16,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { TagNode } from "../../../../../../shared/utils/tagTree.ts";
+import type { FolderNode } from "../managerFolderNode";
 import ResourceTreeDrawer from "./ResourceTreeDrawer.tsx";
 
 declare global {
@@ -62,21 +62,24 @@ vi.mock("../../../../../../slices/controlPlane/controlPlaneApiEnhancements", () 
   },
 }));
 
-function folder(name: string, full: string, tagId?: string, children: TagNode[] = []): TagNode {
+function folder(name: string, full: string, children: FolderNode[] = []): FolderNode {
   return {
     name,
     full,
-    tagsHere: tagId ? ([{ id: tagId }] as TagNode["tagsHere"]) : [],
     children: new Map(children.map((child) => [child.name, child])),
   };
 }
 
-const tree = folder("", "", undefined, [folder("A", "A", "tag-a", [folder("B", "A/B", "tag-b")])]);
+const tree = folder("", "", [folder("A", "A", [folder("B", "A/B")])]);
 
+const initialEntries = structuredClone(entries.byParent);
+const initialSubfolders = structuredClone(entries.withSubfolders);
 let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  entries.byParent = structuredClone(initialEntries);
+  entries.withSubfolders = structuredClone(initialSubfolders);
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -173,28 +176,23 @@ describe("ResourceTreeDrawer", () => {
     // A folder without folders is never listed: opening it would show nothing.
     act(() => button("Empty").dispatchEvent(new MouseEvent("dblclick", { bubbles: true })));
     expect(entries.queries.some((query) => query.parentId === "empty-id")).toBe(false);
-
-    // The tag tree tells it from the folders it holds.
-    act(() =>
-      root.render(
-        <ResourceTreeDrawer
-          root={tree}
-          rootLabel="Resources"
-          rootFull={null}
-          currentFull={null}
-          onNavigate={vi.fn()}
-          folderOptions={() => []}
-          getFolderDropProps={() => ({})}
-          onFolderAction={vi.fn()}
-        />,
-      ),
-    );
-    click(chevron("A")!);
-    expect(chevron("A")).toBeTruthy();
-    expect(chevron("B")).toBeNull();
   });
 
   it("expands nested folders, navigates the table and offers the folder menu", () => {
+    entries.byParent.root = [
+      {
+        kind: "folder",
+        data: { id: "A", name: "A", parent_id: null, space_id: "space-1", path: "/A/", created_at: "today" },
+      },
+    ];
+    entries.byParent.A = [
+      {
+        kind: "folder",
+        data: { id: "A/B", name: "B", parent_id: "A", space_id: "space-1", path: "/A/B/", created_at: "today" },
+      },
+    ];
+    entries.withSubfolders.root = ["A"];
+
     const navigate = vi.fn();
     const folderAction = vi.fn();
     const render = (currentFull: string | null) =>
@@ -202,6 +200,7 @@ describe("ResourceTreeDrawer", () => {
         root.render(
           <ResourceTreeDrawer
             root={tree}
+            manager={{ spaceId: "space-1", currentAncestorIds: [] }}
             rootLabel="Resources"
             rootFull={null}
             currentFull={currentFull}

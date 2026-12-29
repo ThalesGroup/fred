@@ -77,10 +77,8 @@ export default function KnowledgeBaseDocumentsPage() {
       ) : (
         <DocumentWorkspace
           key={`${teamId}:${instance.id}`}
-          teamId={teamId ?? ""}
           // A Knowledge Base is always a team's: an instance is created from a
           // team's screen and its library is owned by that team.
-          isPersonalTeam={false}
           managerSpaceId={teamId}
           rootFolderId={instance.folder_id}
           readOnly

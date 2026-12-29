@@ -101,6 +101,7 @@ describe("DocumentUploadDrawer depth guardrail", () => {
   it("filters too-deep files out of the seed, counting the destination folder's depth", () => {
     render(
       <DocumentUploadDrawer
+        managerDestination={{ spaceId: "space", folderId: "folder", folderDepth: 2, processingEnabled: true }}
         isOpen
         onClose={() => {}}
         destinationPath="CIR/Sub"
@@ -114,7 +115,14 @@ describe("DocumentUploadDrawer depth guardrail", () => {
   });
 
   it("rejects a too-deep in-drawer drop with a toast, keeping files within the cap", () => {
-    render(<DocumentUploadDrawer isOpen onClose={() => {}} ensureFolderPath={async () => null} />);
+    render(
+      <DocumentUploadDrawer
+        managerDestination={{ spaceId: "space", folderId: "folder", processingEnabled: true }}
+        isOpen
+        onClose={() => {}}
+        ensureFolderPath={async () => null}
+      />,
+    );
 
     act(() => {
       probe.dropzoneOptions?.onDrop?.([

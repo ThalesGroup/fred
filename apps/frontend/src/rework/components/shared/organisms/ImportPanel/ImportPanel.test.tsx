@@ -59,6 +59,27 @@ vi.mock("../../../../features/tasks/useTaskAcknowledgement", () => ({
   useTaskAcknowledgement: () => ({ acknowledge: vi.fn(), isAcknowledging: () => false }),
 }));
 
+// Panel interactions use canonical task projections; no transport is involved here.
+vi.mock("../../../../features/imports/useManagerImports", async () => {
+  const { useSelector } = await import("react-redux");
+  const { makeSelectImportTasks } = await import("../../../../features/tasks/taskSlice");
+  const { useMemo } = await import("react");
+  return {
+    useManagerImports: (spaceId: string) => {
+      const selector = useMemo(() => makeSelectImportTasks(spaceId), [spaceId]);
+      const selected = useSelector(selector);
+      const tasks = useMemo(() => selected.map((task) => ({ ...task, kind: "document_upload" })), [selected]);
+      return { tasks, error: false };
+    },
+  };
+});
+vi.mock("../../../../features/imports/managerImportRun", () => ({
+  dismissManagerImport: async () => {},
+  managerAwaitsFile: () => false,
+  managerCanRetryWithoutFile: () => true,
+  managerVersionFailed: () => false,
+  canCancelManagerImport: () => false,
+}));
 import { ImportPanel } from "./ImportPanel";
 
 let container: HTMLDivElement;
@@ -75,7 +96,7 @@ beforeEach(() => {
   act(() => {
     root.render(
       <Provider store={store}>
-        <ImportPanel teamId="team-1" />
+        <ImportPanel managerSpaceId="team-1" />
       </Provider>,
     );
   });
@@ -379,7 +400,7 @@ describe("ImportPanel", () => {
     act(() => {
       root.render(
         <Provider store={store}>
-          <ImportPanel teamId="team-1" />
+          <ImportPanel managerSpaceId="team-1" />
         </Provider>,
       );
     });
@@ -428,7 +449,7 @@ describe("ImportPanel", () => {
     act(() => {
       root.render(
         <Provider store={store}>
-          <ImportPanel teamId="team-1" />
+          <ImportPanel managerSpaceId="team-1" />
         </Provider>,
       );
     });

@@ -36,7 +36,11 @@ interface BulkActionsBarProps {
    *  spinner as `downloadLoading`: a folder-containing selection resolves its
    *  descendant documents on click before toggling them (#2446), which reads
    *  as a dead click otherwise. */
-  searchToggle?: { mode: "exclude" | "include"; onClick: () => void; loading?: boolean };
+  searchToggle?: {
+    mode: "exclude" | "include" | "both";
+    onClick: (mode: "exclude" | "include") => void;
+    loading?: boolean;
+  };
   /** One file downloads directly; 2+ download as a single ZIP (RFC §13.13,
    *  client-side). Omit to hide the action — e.g. a folders-only selection
    *  on `FilesystemWorkspace`, which has nothing downloadable selected. */
@@ -100,25 +104,25 @@ export default function BulkActionsBar({
           );
         })()}
       {searchToggle &&
-        (() => {
+        (searchToggle.mode === "both" ? (["exclude", "include"] as const) : [searchToggle.mode]).map((mode) => {
           const key =
-            searchToggle.mode === "exclude"
+            mode === "exclude"
               ? "rework.resources.bulkActions.excludeFromSearch"
               : "rework.resources.bulkActions.includeInSearch";
           return (
-            <Tooltip text={disabledReason?.search ?? disabledReason?.processing ?? t(key)}>
+            <Tooltip key={mode} text={disabledReason?.search ?? t(key)}>
               <IconButton
                 variant="outlined"
                 size="small"
-                icon={{ category: "outlined", type: searchToggle.mode === "exclude" ? "search_off" : "search" }}
+                icon={{ category: "outlined", type: mode === "exclude" ? "search_off" : "search" }}
                 aria-label={t(key)}
-                disabled={!!(disabledReason?.search ?? disabledReason?.processing)}
+                disabled={!!disabledReason?.search}
                 loading={searchToggle.loading}
-                onClick={searchToggle.onClick}
+                onClick={() => searchToggle.onClick(mode)}
               />
             </Tooltip>
           );
-        })()}
+        })}
       {onDownload && (
         <Tooltip text={disabledReason?.download ?? t("rework.resources.bulkActions.download")}>
           <IconButton
