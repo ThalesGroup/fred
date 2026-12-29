@@ -298,6 +298,7 @@ beforeEach(async () => {
   probe.agents = {};
   probe.showSuccess.mockClear();
   probe.showError.mockClear();
+  probe.showInfo.mockClear();
   probe.refetch.mockClear();
   probe.inclusion.mockClear();
   probe.findEntries.mockReset();
@@ -1247,6 +1248,18 @@ it("offers both directions recursively for folders and preserves their names in 
   expect(probe.inclusion).toHaveBeenCalledWith({ id: "deep", setRetrievable: { retrievable: true } });
   await click(action("bulkActions.download"));
   expect(probe.download.mock.calls[0][0]).toEqual([{ document, filename: "Library/report.txt" }]);
+});
+it.each([
+  ["download", "downloadEmpty"],
+  ["includeInSearch", "includeEmpty"],
+  ["excludeFromSearch", "excludeEmpty"],
+])("explains an empty folder for %s without starting any operation", async (command, message) => {
+  probe.findEntries.mockResolvedValue({ items: [], total: 0 });
+  await selectAll();
+  await click(action(`bulkActions.${command}`));
+  expect(probe.showInfo).toHaveBeenCalledWith({ summary: `rework.resources.toast.${message}` });
+  expect(probe.inclusion).not.toHaveBeenCalled();
+  expect(probe.download).not.toHaveBeenCalled();
 });
 it("prevents repeated commands and stops remaining writes after an account switch", async () => {
   await openDocuments(2);

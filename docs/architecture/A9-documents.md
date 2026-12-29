@@ -431,9 +431,9 @@ changing accounts or leaving the view stops subsequent requests and publication.
 No presigned public URL or content conversion is involved.
 
 Selection actions resolve directories page by page before sending commands, with
-at most 1,000 traversed entries per action. Empty folders count towards the bound;
-overlapping selections are deduplicated. This is a bounded browser operation, not
-a transactional snapshot of a concurrently changing tree. ZIP construction holds
+at most 1,000 distinct files per action. Folders do not count toward this limit.
+Trees with many folders can require many directory reads. These reads provide
+no transactional snapshot of a concurrently changing tree. ZIP construction holds
 buffers in memory in addition to the originals; the byte ceiling is not a browser
 RSS guarantee. Larger selections must be split.
 

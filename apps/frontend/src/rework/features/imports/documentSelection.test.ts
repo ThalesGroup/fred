@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, expect, it, vi } from "vitest";
 import type { Directory, Document, Folder } from "../../../slices/controlPlane/controlPlaneOpenApi";
-import { MAX_SELECTION_ENTRIES, resolveDocumentSelection, setSelectionRetrievable } from "./documentSelection";
+import { MAX_SELECTION_FILES, resolveDocumentSelection, setSelectionRetrievable } from "./documentSelection";
 const doc = (id: string, retrievable = true): Document => ({
   id,
   name: `${id}.txt`,
@@ -69,16 +69,31 @@ describe("canonical document selection", () => {
       resolveDocumentSelection("space", [], [folder("root")], vi.fn().mockRejectedValue({ status: 403 }), () => {}),
     ).rejects.toEqual({ status: 403 });
   });
-  it("bounds even empty-folder traversal and never emits unsafe archive components", async () => {
-    const read = vi
-      .fn()
-      .mockResolvedValue(
-        page(Array.from({ length: MAX_SELECTION_ENTRIES }, (_, i) => ({ kind: "folder", data: folder(String(i)) }))),
-      );
-    await expect(resolveDocumentSelection("space", [], [folder("root")], read, () => {})).rejects.toThrow(
+  it("counts only distinct files across a direct selection and paginated subfolders", async () => {
+    const files = Array.from({ length: MAX_SELECTION_FILES }, (_, i) => documentEntry(String(i)));
+    const read = vi.fn(async ({ parentId, offset, limit }) => {
+      if (parentId === "root")
+        return page([
+          { kind: "folder", data: folder("child") },
+          { kind: "folder", data: folder("empty") },
+        ]);
+      if (parentId === "empty") return page([]);
+      return page(files.slice(offset, offset + limit), files.length);
+    });
+    const select = () => resolveDocumentSelection("space", [doc("0")], [folder("root")], read, () => {});
+    await expect(select()).resolves.toHaveLength(1000);
+    files.push(documentEntry("extra"));
+    await expect(select()).rejects.toThrow("selection_too_large");
+  });
+  it("rejects an oversized direct selection before reading folders", async () => {
+    const documents = Array.from({ length: MAX_SELECTION_FILES + 1 }, (_, i) => doc(String(i)));
+    const read = vi.fn();
+    await expect(resolveDocumentSelection("space", documents, [folder("root")], read, () => {})).rejects.toThrow(
       "selection_too_large",
     );
-    expect(read).toHaveBeenCalledTimes(1);
+    expect(read).not.toHaveBeenCalled();
+  });
+  it("never emits unsafe archive components", async () => {
     const result = await resolveDocumentSelection(
       "space",
       [],

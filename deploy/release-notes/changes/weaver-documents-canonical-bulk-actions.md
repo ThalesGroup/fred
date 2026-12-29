@@ -43,7 +43,7 @@ by the Control Plane and may complete independently of the frontend.
 
 ZIP downloads allow at most 100 MiB of original content, one operation at a time.
 The browser retains ZIP buffers; this is not a total browser-memory bound.
-Recursive selections stop at 1,000 traversed entries, including folders. Separate
+Selections allow up to 1,000 distinct files, excluding folders. Separate
 directory reads do not provide a transactional snapshot of a changing subtree.
 Search inclusion/exclusion consists of individual commands with explicit partial
 results. Navigation stops subsequent requests, but an accepted command may finish.

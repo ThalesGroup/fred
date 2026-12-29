@@ -84,7 +84,8 @@ export function useDocumentSelectionActions({
       );
       checkActive();
       if (!selected.length) {
-        showInfo({ summary: t("rework.resources.toast.downloadEmpty") });
+        const key = kind === "download" ? "downloadEmpty" : retrievable ? "includeEmpty" : "excludeEmpty";
+        showInfo({ summary: t(`rework.resources.toast.${key}`) });
         return;
       }
       if (kind === "download") {

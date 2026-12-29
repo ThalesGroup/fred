@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Directory, Document, EntriesApiArg, Folder } from "../../../slices/controlPlane/controlPlaneOpenApi";
 
-// A browser operation, not an unbounded export job. Count folders too, including empty ones.
 import { normalizeApiError } from "../../core/errors/normalizeApiError";
 
-export const MAX_SELECTION_ENTRIES = 1000;
+export const MAX_SELECTION_FILES = 1000;
 export type SelectedDocument = { document: Document; filename: string };
 
 /** Resolve first, then act: a failed directory read must never yield a partial selection. */
@@ -19,29 +18,24 @@ export async function resolveDocumentSelection(
   const found = new Map<string, SelectedDocument>();
   const pending = folders.map((folder) => ({ folder, path: safeSegment(folder.name) }));
   const visited = new Set<string>();
-  let readCount = documents.length;
-  const checkLimit = () => {
-    checkActive();
-    if (readCount > MAX_SELECTION_ENTRIES) throw new Error("selection_too_large");
+  const addDocument = (document: Document, prefix = "") => {
+    if (found.has(document.id)) return;
+    if (found.size >= MAX_SELECTION_FILES) throw new Error("selection_too_large");
+    found.set(document.id, { document, filename: prefix + safeSegment(document.name) });
   };
-  for (const document of documents) found.set(document.id, { document, filename: safeSegment(document.name) });
-  checkLimit();
+  checkActive();
+  for (const document of documents) addDocument(document);
   while (pending.length) {
     const { folder, path } = pending.pop()!;
     if (visited.has(folder.id)) continue;
     visited.add(folder.id);
-    readCount++;
-    checkLimit();
     for (let offset = 0; ; ) {
       checkActive();
       const page = await read({ id: spaceId, parentId: folder.id, offset, limit: 200 });
       checkActive();
-      readCount += page.items.length;
-      checkLimit();
       for (const item of page.items) {
         if (item.kind === "folder") pending.push({ folder: item.data, path: `${path}/${safeSegment(item.data.name)}` });
-        else if (!found.has(item.data.id))
-          found.set(item.data.id, { document: item.data, filename: `${path}/${safeSegment(item.data.name)}` });
+        else addDocument(item.data, `${path}/`);
       }
       offset += page.items.length;
       if (offset >= page.total) break;
