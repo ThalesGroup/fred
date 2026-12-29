@@ -1,5 +1,6 @@
-"""Pull-request image selection against the real manifest and temporary Git histories."""
+"""Pull-request and Weaver image selection against the real manifest and temporary Git histories."""
 
+import contextlib
 import importlib.util
 import json
 import subprocess
@@ -7,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import tomllib
 
@@ -140,6 +142,220 @@ class SelectionTest(unittest.TestCase):
         self.assertFalse(s.matches("apps/x/README.md", "*.md"))
         self.assertTrue(s.matches("docs/a/b/c.md", "docs/**"))
         self.assertFalse(s.matches("docsx/a.md", "docs/**"))
+
+
+class WeaverSelectionTest(unittest.TestCase):
+    def setUp(self):
+        with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
+            import weaver_images
+        self.module = weaver_images
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.base, self.head = "a" * 40, "b" * 40
+        self.candidates = [image for image in MANIFEST["images"] if image["publish"]]
+        self.names = {image["name"] for image in self.candidates}
+        self.base_digest = "sha256:" + "1" * 64
+        self.image_digest = "sha256:" + "2" * 64
+        self.registry = patch.object(
+            weaver_images,
+            "registry_digest",
+            side_effect=lambda ref: (
+                self.image_digest if "@" in ref else self.base_digest
+            ),
+        )
+        self.lookup = self.registry.start()
+        self.addCleanup(self.registry.stop)
+        self.previous = self.plan([], base="")
+        self.previous["revision"] = self.base
+        self.plan_path = self.directory / "weaver-plan/plan.json"
+        self.plan_path.parent.mkdir()
+        self.plan_path.write_text(json.dumps(self.previous))
+        for name in self.names:
+            path = self.directory / f"weaver-image-{name}/{name}.json"
+            path.parent.mkdir()
+            path.write_text(
+                json.dumps(
+                    {
+                        "revision": self.base,
+                        "name": name,
+                        "digest": self.image_digest,
+                    }
+                )
+            )
+
+    def plan(self, changed, base=None):
+        with contextlib.chdir(ROOT):
+            return self.module.publication_plan(
+                self.candidates,
+                s.select(MANIFEST, changed, weaver=True),
+                self.head,
+                self.directory,
+                self.base if base is None else base,
+            )
+
+    def test_selects_only_consumers_and_falls_back_for_unknown_paths(self):
+        for path, expected in {
+            "apps/frontend/src/App.tsx": {"frontend"},
+            "apps/monitor/src/main.rs": {"monitor", "control-plane-backend"},
+            "apps/control-plane/Cargo.toml": {"monitor", "control-plane-backend"},
+            "apps/control-plane/src/main.rs": {"control-plane-backend"},
+            "apps/fred-agents/fred_agents/main.py": {"fred-agents"},
+            "apps/knowledge-flow-backend/config/settings.yaml": {KF},
+            "apps/knowledge-flow-worker/uv.lock": {
+                "knowledge-flow-worker",
+                "knowledge-flow-worker-pymupdf",
+            },
+            "libs/fred-sdk/api.py": {
+                "fred-agents",
+                KF,
+                "knowledge-flow-worker",
+                "knowledge-flow-worker-pymupdf",
+            },
+            "deploy/charts/fred/values.yaml": set(),
+            "docs/example.md": set(),
+            "new-build-input.txt": self.names,
+            ".github/docker-images.json": self.names,
+        }.items():
+            with self.subTest(path=path):
+                plan = self.plan([path])
+                self.assertEqual(set(plan["build"]), expected)
+                self.assertEqual(set(plan["reused"]), self.names - expected)
+
+    def test_copy_sources_and_bases_of_all_published_images_are_covered(self):
+        for image in self.candidates:
+            name = image["name"]
+            self.assertTrue(self.previous["bases"][name], name)
+            dockerfile = image["dockerfile"]
+            paths = [dockerfile]
+            for line in (ROOT / dockerfile).read_text().splitlines():
+                if line.startswith("COPY ") and "--from=" not in line:
+                    paths.extend(
+                        arg.rstrip("*/")
+                        for arg in line.split()[1:-1]
+                        if not arg.startswith("--")
+                    )
+            for path in paths:
+                self.assertTrue(
+                    s.select(MANIFEST, [path], weaver=True)[name], (name, path)
+                )
+                if (ROOT / path).is_dir():
+                    self.assertTrue(
+                        s.select(MANIFEST, [path + "/child"], weaver=True)[name],
+                        (name, path),
+                    )
+
+    def test_missing_corrupt_or_unrelated_plan_rebuilds_everything(self):
+        for contents in (
+            "{}",
+            "bad json",
+            json.dumps(self.previous | {"revision": self.head}),
+        ):
+            self.plan_path.write_text(contents)
+            self.assertEqual(set(self.plan([])["build"]), self.names)
+        self.plan_path.unlink()
+        self.assertEqual(set(self.plan([])["build"]), self.names)
+
+    def test_workflow_matrix_and_reuse_plan_are_complementary(self):
+        plan = self.directory / "plan.json"
+        output = self.directory / "outputs"
+        cli = [str(SCRIPT), "--publish", "true", "--head", self.head]
+        weaver = ["--weaver-plan", str(plan), "--previous", str(self.directory)]
+        for options, paths, expected in [
+            ([], [], self.names),  # Swift and release tags
+            (weaver + ["--base", ""], [], self.names),
+            (
+                weaver + ["--base", self.base],
+                ["apps/frontend/src/App.tsx"],
+                {"frontend"},
+            ),
+            (weaver + ["--base", self.base], ["deploy/charts/fred/values.yaml"], set()),
+        ]:
+            output.write_text("")
+            with (
+                self.subTest(options=options, paths=paths),
+                contextlib.chdir(ROOT),
+                patch.object(sys, "argv", cli + options),
+                patch.dict("os.environ", {"GITHUB_OUTPUT": str(output)}, clear=True),
+                patch.object(s, "changed_paths", return_value=paths),
+                patch.object(subprocess, "run"),
+                patch("builtins.print"),
+            ):
+                self.assertEqual(s.main(), 0)
+                matrix = json.loads(output.read_text().splitlines()[0].split("=", 1)[1])
+                self.assertEqual({row["name"] for row in matrix}, expected)
+                if options:
+                    value = json.loads(plan.read_text())
+                    self.assertEqual(set(value["build"]), expected)
+                    self.assertEqual(set(value["reused"]), self.names - expected)
+                else:
+                    self.assertFalse(plan.exists())
+
+    def test_unrelated_history_never_reuses_previous_results(self):
+        plan = self.directory / "plan.json"
+        with (
+            contextlib.chdir(ROOT),
+            patch.object(
+                sys,
+                "argv",
+                [
+                    str(SCRIPT),
+                    "--publish",
+                    "true",
+                    "--head",
+                    self.head,
+                    "--base",
+                    self.base,
+                    "--weaver-plan",
+                    str(plan),
+                    "--previous",
+                    str(self.directory),
+                ],
+            ),
+            patch.dict("os.environ", {}, clear=True),
+            patch.object(
+                subprocess, "run", side_effect=subprocess.CalledProcessError(1, "git")
+            ),
+            patch("builtins.print"),
+        ):
+            self.assertEqual(s.main(), 0)
+        self.assertEqual(set(json.loads(plan.read_text())["build"]), self.names)
+
+    def test_changed_or_unavailable_bases_and_missing_published_image(self):
+        def lookup(ref):
+            if "node:" in ref:
+                return "sha256:" + "3" * 64
+            if "rust:" in ref or "/fred-agents@" in ref:
+                return None
+            return self.image_digest if "@" in ref else self.base_digest
+
+        self.lookup.side_effect = lookup
+        self.assertEqual(
+            set(self.plan([])["build"]),
+            {"monitor", "control-plane-backend", "frontend", "fred-agents"},
+        )
+
+    def test_repeated_reuse_keeps_original_commit_without_old_artifacts(self):
+        first = self.plan([])
+        self.plan_path.write_text(json.dumps(first))
+        for path in self.directory.glob("weaver-image-*/*.json"):
+            path.unlink()
+        next_plan = self.plan(["apps/frontend/src/app.ts"], base=self.head)
+        self.assertEqual(next_plan["build"], ["frontend"])
+        self.assertEqual(
+            {row["revision"] for row in next_plan["reused"].values()}, {self.base}
+        )
+
+    def test_build_and_reuse_must_be_disjoint_and_complete(self):
+        plan = self.plan([])
+        for bad in (
+            plan | {"build": ["frontend"]},
+            plan | {"reused": {}},
+            plan | {"revision": self.base},
+        ):
+            self.plan_path.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                self.module.read_build(self.directory, self.head, self.names)
 
 
 class KnowledgeFlowInputsTest(unittest.TestCase):

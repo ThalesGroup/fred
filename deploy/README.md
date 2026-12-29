@@ -7,8 +7,9 @@ An importable operational dashboard for agent runtimes is in
 
 ## Image publication
 
-The existing Docker workflows publish every image marked `publish: true` in
-`.github/docker-images.json` to `ghcr.io/thalesgroup/fred-agent/<image>`:
+The Docker workflows publish images marked `publish: true` in
+`.github/docker-images.json` to `ghcr.io/thalesgroup/fred-agent/<image>`.
+Swift and release tags build the full set. Manual Weaver runs build affected images.
 
 | Git event | Image tag |
 | --- | --- |
@@ -17,7 +18,7 @@ The existing Docker workflows publish every image marked `publish: true` in
 | Push `code/vX.Y.Z` | `vX.Y.Z` and `latest` |
 | Push `code/vX.Y.Z-alpha.N` (or another prerelease) | `vX.Y.Z-alpha.N` only |
 
-For example, running **Build and Push Docker Images** on `weaver` publishes
+For example, rebuilding Control Plane on `weaver` publishes
 `ghcr.io/thalesgroup/fred-agent/control-plane-backend:v5-dev`.
 The v5 set includes `monitor`, alongside the core application images and the optional
 PyMuPDF ingestion worker. Image repositories keep the component name; the development tag identifies the
@@ -56,11 +57,27 @@ source branch. Update the branch first to include the latest changes from Weaver
 
 For a development publication, select **weaver** for both runs.
 
-1. Run **Build and Push Docker Images**. It publishes the images and retains their digests for seven days.
+1. Run **Build and Push Docker Images**. It retains the selection plan and new image digests for seven days.
 2. When you want to publish the charts, run **Package and push Helm Charts**.
    It uses the latest successful manual Docker publication for that same Weaver
    commit. If the branch has advanced or the artifacts have expired, build the
    images again before publishing the charts.
+
+The Docker workflow compares the selected commit with the last successful manual
+Weaver publication. It checks the external Dockerfile base digests and verifies
+that each reused digest is available in GHCR. A frontend-only change normally
+builds just the frontend. A chart-only change can reuse every image. A change to
+the ingestion worker rebuilds both worker variants. The Actions summary lists
+the decisions and the source commits of reused images.
+
+The first publication, expired or invalid evidence, a divergent history and
+unclassified paths trigger a full build. To refresh dependencies fetched inside
+Dockerfile commands, request a full build explicitly. If the default branch
+does not expose the checkbox, dispatch the Weaver workflow from the CLI.
+
+```bash
+gh workflow run Build-and-push-docker.yml --ref weaver -f force_rebuild_all=true
+```
 
 Required checks in branch protection can still block a merge until run.
 Git release tags keep their automatic publication workflows.
@@ -71,8 +88,10 @@ The manual Helm workflow publishes `fred`, `agent-pod` and `knowledge-base` to
 `ghcr.io/thalesgroup/fred-helm` using version
 `5.0.0-dev.<GitHub-run-id>.<attempt>`. The Fred chart pins every built-in workload,
 worker, init container and migration hook to that build's image digest, including
-monitor. It also includes `files/image-digests.json` for all published variants and
-a source-revision annotation. Generic pod charts still deploy the consumer's own image.
+monitor. In `files/image-digests.json`, `revision` identifies the selected commit,
+`images` lists all published digests and `image_revisions` records the actual source
+commit of each image, including reused variants. Generic pod charts still deploy
+the consumer's own image.
 A failed image build publishes no dev chart; a failed chart job can be retried with
 a new attempt number. Dev charts are not tagged GitHub releases and have no attached
 operator release report; the paired `code/v*` / `chart/v*` release workflow is unchanged.

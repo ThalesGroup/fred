@@ -138,6 +138,40 @@
       }
     ]
   },
+  "weaver_selection": [
+    {
+      "paths": ["apps/control-plane/Cargo.toml", "apps/monitor/**", "Cargo.toml", "Cargo.lock", "libs/fred-rust-sdk/**", "libs/fred-rust-agent/**", "libs/fred-wiki/**", "libs/fred-business-process/**"],
+      "images": ["control-plane-backend", "monitor"]
+    },
+    {
+      "paths": ["apps/control-plane/**"],
+      "images": ["control-plane-backend"]
+    },
+    {
+      "paths": ["apps/fred-agents/**", "libs/fred-runtime/**", "libs/capabilities/**"],
+      "images": ["fred-agents"]
+    },
+    {
+      "paths": ["apps/knowledge-flow-backend/**"],
+      "images": ["knowledge-flow-backend"]
+    },
+    {
+      "paths": ["apps/knowledge-flow-worker/**"],
+      "images": ["knowledge-flow-worker", "knowledge-flow-worker-pymupdf"]
+    },
+    {
+      "paths": ["libs/fred-knowledge/**"],
+      "images": ["knowledge-flow-backend", "knowledge-flow-worker", "knowledge-flow-worker-pymupdf"]
+    },
+    {
+      "paths": ["libs/fred-core/**", "libs/fred-pod/**", "libs/fred-sdk/**"],
+      "images": ["fred-agents", "knowledge-flow-backend", "knowledge-flow-worker", "knowledge-flow-worker-pymupdf"]
+    },
+    {
+      "paths": ["deploy/charts/**", "deploy/release-notes/**"],
+      "images": []
+    }
+  ],
   "excluded": [
     {
       "dockerfile": ".devcontainer/Dockerfile-devcontainer",

@@ -3,7 +3,7 @@
 # /// script
 # dependencies = ["pyyaml>=6.0"]
 # ///
-"""Package development charts only from a complete, same-commit image build."""
+"""Package development charts only from a complete Weaver publication for this commit."""
 
 import argparse
 import json
@@ -15,34 +15,19 @@ from pathlib import Path
 
 import yaml
 
+from weaver_images import read_build
+
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def read_digests(directory: Path, revision: str) -> dict[str, str]:
-    images = json.loads((ROOT / ".github/docker-images.json").read_text())["images"]
-    expected = {image["name"] for image in images if image["publish"]}
-    digests = {}
-    for path in directory.glob("*.json"):
-        image = json.loads(path.read_text())
-        name, digest = image["name"], image["digest"]
-        if image["revision"] != revision or not re.fullmatch(
-            r"sha256:[a-f0-9]{64}", digest
-        ):
-            raise ValueError(f"Invalid digest or source revision in {path}")
-        if name in digests:
-            raise ValueError(f"Duplicate image: {name}")
-        digests[name] = digest
-    if digests.keys() != expected:
-        raise ValueError(
-            f"Incomplete image build: expected {sorted(expected)}, got {sorted(digests)}"
-        )
-    return digests
 
 
 def package(directory: Path, revision: str, version: str, output: Path) -> None:
     if not re.fullmatch(r"5\.0\.0-dev\.[1-9][0-9]*\.[1-9][0-9]*", version):
         raise ValueError("Expected development version 5.0.0-dev.<run-id>.<attempt>")
-    digests = read_digests(directory, revision)
+    images = json.loads((ROOT / ".github/docker-images.json").read_text())["images"]
+    expected = {image["name"] for image in images if image["publish"]}
+    records, _ = read_build(directory, revision, expected)
+    digests = {name: records[name]["digest"] for name in sorted(records)}
+    image_revisions = {name: records[name]["revision"] for name in digests}
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temporary:
         for name in ("fred", "agent-pod", "knowledge-base"):
@@ -76,7 +61,14 @@ def package(directory: Path, revision: str, version: str, output: Path) -> None:
                 # Also records the optional PyMuPDF variant, not selected by default.
                 (chart / "files").mkdir(exist_ok=True)
                 (chart / "files/image-digests.json").write_text(
-                    json.dumps({"revision": revision, "images": digests}, indent=2)
+                    json.dumps(
+                        {
+                            "revision": revision,
+                            "images": digests,
+                            "image_revisions": image_revisions,
+                        },
+                        indent=2,
+                    )
                     + "\n"
                 )
             metadata_path.write_text(yaml.safe_dump(metadata, sort_keys=False))
