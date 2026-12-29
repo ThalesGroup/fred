@@ -1,10 +1,11 @@
-"""Pick the Docker images a pull request has to build.
+"""Pick the Docker images for a pull request or a manual Weaver publication.
 
 Each changed path goes to the first `pr_selection` rule of .github/docker-images.json
 it matches. API and worker source trees select their own images; fred-knowledge
 and fred-sdk select both through their explicit pr_inputs. A path no rule claims
 builds every image, except an image whose `pr_inputs` it does not match.
-Releases and non-PR runs build everything.
+Weaver adds publication rules and rebuilds everything for unclassified paths.
+Swift and release tags always build every publishable image.
 """
 
 from __future__ import annotations
@@ -28,7 +29,7 @@ def matches(path: str, pattern: str) -> bool:
 
 def validate(manifest: dict) -> None:
     names = {image["name"] for image in manifest["images"]}
-    for rule in manifest["pr_selection"]["rules"]:
+    for rule in manifest["pr_selection"]["rules"] + manifest["weaver_selection"]:
         unknown = set(rule["images"]) - names
         if unknown:
             raise ValueError(
@@ -36,17 +37,23 @@ def validate(manifest: dict) -> None:
             )
 
 
-def select(manifest: dict, changed: list[str]) -> dict[str, list[str]]:
+def select(
+    manifest: dict, changed: list[str], *, weaver: bool = False
+) -> dict[str, list[str]]:
     """Map every image name to the changed paths that select it; empty means skipped."""
     selected: dict[str, list[str]] = {image["name"]: [] for image in manifest["images"]}
     inputs = {image["name"]: image.get("pr_inputs") for image in manifest["images"]}
     rules = manifest["pr_selection"]["rules"]
+    if weaver:
+        rules = manifest["weaver_selection"] + rules
     for path in changed:
         rule = next(
             (r for r in rules if any(matches(path, p) for p in r["paths"])), None
         )
         if rule is not None:
             targets = rule["images"]
+        elif weaver:
+            targets = list(selected)
         else:
             targets = [
                 name
@@ -104,6 +111,8 @@ def main() -> int:
     parser.add_argument("--publish", choices=["true", "false"], required=True)
     parser.add_argument("--base", default="")
     parser.add_argument("--head", default="")
+    parser.add_argument("--weaver-plan", type=Path)
+    parser.add_argument("--previous", type=Path)
     args = parser.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text())
@@ -114,7 +123,24 @@ def main() -> int:
     ]
 
     full_reason = None
-    if publish:
+    if args.weaver_plan:
+        if not publish or not args.previous or not args.head:
+            parser.error("A Weaver plan requires --publish true, --head and --previous")
+        if not args.base:
+            full_reason = "forced build or no previous successful Weaver run"
+        else:
+            try:
+                subprocess.run(
+                    ["git", "merge-base", "--is-ancestor", args.base, args.head],
+                    check=True,
+                    capture_output=True,
+                )
+                selected = select(
+                    manifest, changed_paths(args.base, args.head), weaver=True
+                )
+            except subprocess.CalledProcessError:
+                full_reason = "no reliable ancestor for this Weaver publication"
+    elif publish:
         full_reason = "release build"
     elif not (args.base and args.head):
         full_reason = "not a pull request (manual or base-branch run)"
@@ -127,6 +153,14 @@ def main() -> int:
             )
     if full_reason:
         selected = {image["name"]: ["*"] for image in candidates}
+
+    if args.weaver_plan:
+        from weaver_images import publication_plan
+
+        plan = publication_plan(
+            candidates, selected, args.head, args.previous, args.base
+        )
+        args.weaver_plan.write_text(json.dumps(plan, indent=2) + "\n")
 
     matrix = [
         {
@@ -144,6 +178,10 @@ def main() -> int:
     summary = report(
         {image["name"]: selected[image["name"]] for image in candidates}, full_reason
     )
+    if args.weaver_plan:
+        summary += f"\nTo build: {len(matrix)}. Reused: {len(plan['reused'])}.\n"
+        for name, image in plan["reused"].items():
+            summary += f"- **{name}**: `{image['digest']}` from `{image['revision']}`\n"
     print(summary)
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as handle:

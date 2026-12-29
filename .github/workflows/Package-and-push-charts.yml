@@ -41,9 +41,9 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ steps.images.outputs.run_id }}
-          pattern: weaver-image-*
+          pattern: weaver-*
           path: image-digests
-          merge-multiple: true
+          merge-multiple: false
       - name: Package charts with this build's image digests
         run: |
           uv run scripts/package_dev_charts.py --digests image-digests --revision "$GITHUB_SHA" \

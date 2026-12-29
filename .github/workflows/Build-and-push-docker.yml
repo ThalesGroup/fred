@@ -2,6 +2,11 @@ name: Build and Push Docker Images
 
 on:
   workflow_dispatch:
+    inputs:
+      force_rebuild_all:
+        description: Rebuild all Weaver images even when their inputs are unchanged
+        type: boolean
+        default: false
   push:
     branches:
       - swift
@@ -36,11 +41,13 @@ jobs:
         (github.event_name == 'push' && (needs.migration-guide.result == 'success' || github.ref_type != 'tag'))
       )
     permissions:
+      actions: read
       contents: read
       packages: write
     uses: ./.github/workflows/Docker-images.yml
     with:
       publish: true
+      force_rebuild_all: ${{ inputs.force_rebuild_all || false }}
 
   create-release:
     needs: build-and-push

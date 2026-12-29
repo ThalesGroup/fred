@@ -189,6 +189,9 @@ jobs:
             deploy-chart:
               - '.github/docker-images.json'
               - 'scripts/package_dev_charts.py'
+              - 'scripts/weaver_images.py'
+              - 'scripts/select_docker_images.py'
+              - '.github/workflows/Package-and-push-charts.yml'
               - 'scripts/check_dev_charts.py'
               - '.github/workflows/Build-and-push-docker.yml'
               - '.github/workflows/Docker-images.yml'

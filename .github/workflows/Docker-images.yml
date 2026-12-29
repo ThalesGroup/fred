@@ -2,7 +2,8 @@ name: Docker images
 
 # Reusable: one definition of how every image in .github/docker-images.json is
 # built. Callers pass publish=false for a pre-merge check (affected images
-# only), publish=true to release (all). Nothing else may hold a second copy of
+# only), publish=true for publication (selective on manual Weaver runs).
+# Nothing else may hold a second copy of
 # the image list.
 
 on:
@@ -10,6 +11,10 @@ on:
     inputs:
       publish:
         description: "Push to the registry. Build-only (no login, no credentials) when false."
+        type: boolean
+        default: false
+      force_rebuild_all:
+        description: Disable image reuse for this Weaver publication.
         type: boolean
         default: false
       trivy:
@@ -36,7 +41,7 @@ jobs:
       - name: Check out the repo
         uses: actions/checkout@v5
         with:
-          fetch-depth: ${{ inputs.publish && 1 || 0 }}
+          fetch-depth: ${{ inputs.publish && github.ref != 'refs/heads/weaver' && 1 || 0 }}
 
       # A Dockerfile nobody listed is a Dockerfile nobody builds — that is how a
       # missing COPY line reached a release tag. Adding one must be a conscious
@@ -80,6 +85,23 @@ jobs:
         if: ${{ !inputs.publish }}
         run: python3 -m unittest discover -s scripts/tests -p 'test_select_docker_images.py' -v
 
+      - name: Find the previous successful manual Weaver publication
+        if: inputs.publish && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/weaver' && !inputs.force_rebuild_all
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/Build-and-push-docker.yml/runs" \
+            -f branch=weaver -f event=workflow_dispatch -f status=success -f per_page=1 \
+            --jq '.workflow_runs[0] | [.id,.head_sha] | @tsv') || previous=""
+          read -r run_id revision <<< "$previous"
+          if [[ "$run_id" =~ ^[0-9]+$ && "$run_id" != "$GITHUB_RUN_ID" && "$revision" =~ ^[0-9a-f]{40}$ ]] &&
+             gh run download "$run_id" --pattern 'weaver-*' --dir "$RUNNER_TEMP/previous"; then
+            echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          else
+            echo "No previous Weaver build available. Rebuilding all images."
+          fi
+
       # A pull request builds only the images its changes reach; the step
       # summary lists each image with the paths that selected or skipped it.
       - name: Select images
@@ -87,11 +109,28 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          WEAVER: ${{ inputs.publish && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/weaver' }}
+          PREVIOUS: ${{ steps.previous.outputs.revision }}
         run: |
+          if [[ "$WEAVER" == true ]]; then
+            python3 scripts/select_docker_images.py --publish true --base "$PREVIOUS" --head "$GITHUB_SHA" \
+              --weaver-plan "$RUNNER_TEMP/plan.json" --previous "$RUNNER_TEMP/previous"
+            exit 0
+          fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != refs/heads/weaver ]]; then
             BASE_SHA=$(git merge-base refs/remotes/origin/weaver "$GITHUB_SHA")
           fi
           python3 scripts/select_docker_images.py --publish ${{ inputs.publish }} --base "$BASE_SHA" --head "$HEAD_SHA"
+
+      - name: Retain Weaver selection and immutable reused digests
+        if: inputs.publish && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/weaver'
+        uses: actions/upload-artifact@v4
+        with:
+          name: weaver-plan
+          path: ${{ runner.temp }}/plan.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   build:
     name: ${{ inputs.publish && 'Push' || 'Build' }} ${{ matrix.name }}

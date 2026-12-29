@@ -69,7 +69,7 @@ workflow sets it to `v<version>`. Seven images are published under
 API, Knowledge Flow worker, its optional PyMuPDF variant, and monitor. Preparation
 uses the Fred Agents image; extraction groups inherit the common ingestion image.
 
-A successful `weaver` image build also publishes development charts numbered
+After a successful `weaver` image run, the manual Helm workflow publishes development charts numbered
 `5.0.0-dev.<run-id>.<attempt>`. These set `appVersion: v5-dev` and pin each built-in
 image through `applications.<name>.image.digest`, including monitor, inherited workers,
 init containers and hooks. Digests take precedence over tags and `appVersion`.
@@ -78,7 +78,8 @@ factory selects the latest dev chart; see [publication](../../README.md#developm
 
 To select another image (for example the PyMuPDF worker), override both `repository`
 and its matching `digest`; `files/image-digests.json` in the chart archive lists the
-build's variants. To deliberately use a tag instead, clear `digest: ""` and set `tag`.
+build's variants and their original commits in `image_revisions`, including images
+reused from earlier Weaver publications. To use a tag, clear `digest: ""` and set `tag`.
 Changing only the tag does not override a pinned digest. Source charts leave digests
 empty, preserving local builds and the tagged-release `appVersion` fallback.
 An exact chart version repeats that build's images; it does not restore database state.

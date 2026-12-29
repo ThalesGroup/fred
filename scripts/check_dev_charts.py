@@ -14,7 +14,8 @@ from pathlib import Path
 
 import yaml
 
-from package_dev_charts import ROOT, package, read_digests
+from package_dev_charts import ROOT, package
+from weaver_images import read_build
 
 
 class DevChartTests(unittest.TestCase):
@@ -33,8 +34,23 @@ class DevChartTests(unittest.TestCase):
                 self.expected[name] = f"sha256:{index:064x}"
                 self.write_image(name, self.expected[name], self.revision)
 
+        self.plan = {
+            "revision": self.revision,
+            "build": list(self.expected),
+            "reused": {},
+            "bases": {},
+        }
+        self.plan_path = self.digests / "weaver-plan/plan.json"
+        self.plan_path.parent.mkdir()
+        self.plan_path.write_text(json.dumps(self.plan))
+
+    def image_path(self, name):
+        return self.digests / f"weaver-image-{name}" / f"{name}.json"
+
     def write_image(self, name, digest, revision):
-        (self.digests / f"{name}.json").write_text(
+        path = self.image_path(name)
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(
             json.dumps({"name": name, "digest": digest, "revision": revision})
         )
 
@@ -44,7 +60,7 @@ class DevChartTests(unittest.TestCase):
             with self.subTest(fault=fault):
                 self.write_image("monitor", self.expected["monitor"], self.revision)
                 if fault == "missing":
-                    (self.digests / "monitor.json").unlink()
+                    self.image_path("monitor").unlink()
                 else:
                     self.write_image(
                         "monitor",
@@ -58,7 +74,29 @@ class DevChartTests(unittest.TestCase):
     def test_failed_job_retry_can_reuse_successful_image_results(self):
         self.write_image("monitor", "sha256:" + "f" * 64, self.revision)
         expected = self.expected | {"monitor": "sha256:" + "f" * 64}
-        self.assertEqual(read_digests(self.digests, self.revision), expected)
+        records, _ = read_build(self.digests, self.revision, set(expected))
+        self.assertEqual(
+            {name: row["digest"] for name, row in records.items()}, expected
+        )
+
+    def test_reuse_keeps_original_revision_in_the_chart(self):
+        previous = "b" * 40
+        self.plan["build"].remove("monitor")
+        self.plan["reused"]["monitor"] = {
+            "name": "monitor",
+            "revision": previous,
+            "digest": self.expected["monitor"],
+        }
+        self.image_path("monitor").unlink()
+        self.plan_path.write_text(json.dumps(self.plan))
+        output = self.directory / "packages"
+        package(self.digests, self.revision, "5.0.0-dev.100.3", output)
+        with tarfile.open(output / "fred-5.0.0-dev.100.3.tgz") as archive:
+            inventory = json.load(archive.extractfile("fred/files/image-digests.json"))
+            self.assertEqual(inventory["images"], self.expected)
+            self.assertEqual(inventory["revision"], self.revision)
+            self.assertEqual(inventory["image_revisions"]["monitor"], previous)
+            self.assertEqual(inventory["image_revisions"]["frontend"], self.revision)
 
     def test_packaged_chart_pins_deployments_init_containers_and_hooks(self):
         output = self.directory / "packages"
