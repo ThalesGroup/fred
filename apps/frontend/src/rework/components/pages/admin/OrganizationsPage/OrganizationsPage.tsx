@@ -4,6 +4,7 @@
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import Button from "@shared/atoms/Button/Button";
 import IconButton from "@shared/atoms/IconButton/IconButton";
 import PageHeader from "@shared/molecules/PageHeader/PageHeader";
@@ -80,6 +81,7 @@ export default function OrganizationsPage() {
           access.isAdmin && (
             <Button
               ref={createButton}
+              data-tour={TOUR_ANCHORS.organizationCreate}
               color="primary"
               variant="filled"
               size="medium"
@@ -103,7 +105,7 @@ export default function OrganizationsPage() {
       ) : !access.isAdmin ? (
         <p role="alert">{t("rework.provisioning.forbidden")}</p>
       ) : (
-        <section className={styles.existingTeamsSection}>
+        <section className={styles.existingTeamsSection} data-tour={TOUR_ANCHORS.organizationRegistry}>
           <h2 className={styles.sectionTitle}>{t("rework.organizations.existing")}</h2>
           {registry.isError ? (
             <div role="alert">

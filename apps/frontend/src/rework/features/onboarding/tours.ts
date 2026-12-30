@@ -737,7 +737,26 @@ export const NEW_DISCOVER_TOURS: readonly TourDefinition[] = [
   PROCESS_REVIEW_TOUR,
 ];
 
-export const DISCOVER_TOURS: readonly TourDefinition[] = [...INITIAL_DISCOVER_TOURS, ...NEW_DISCOVER_TOURS];
+export const ORGANIZATION_ADMINS_TOUR: TourDefinition = {
+  id: "organization-admins",
+  version: 1,
+  group: "discover",
+  icon: "group",
+  page: TOUR_ANCHORS.organizationCreate,
+  whereKey: "rework.onboarding.organization-admins.where",
+  steps: [
+    { key: "registry", anchor: TOUR_ANCHORS.organizationRegistry, side: "top", lookOnly: true },
+    { key: "create", anchor: TOUR_ANCHORS.organizationCreate, side: "bottom", clickToContinue: true },
+    { key: "admins", anchor: TOUR_ANCHORS.organizationAdmins, side: "right", waitFor: true, lookOnly: true },
+    { key: "owner", anchor: TOUR_ANCHORS.organizationOwner, side: "right", waitFor: true, lookOnly: true },
+  ],
+};
+
+export const DISCOVER_TOURS: readonly TourDefinition[] = [
+  ...INITIAL_DISCOVER_TOURS,
+  ...NEW_DISCOVER_TOURS,
+  ORGANIZATION_ADMINS_TOUR,
+];
 
 export function isOffered(tour: TourDefinition, features: ReadonlySet<string>, loaded: boolean): boolean {
   if (!tour.requiresFeature) return true;

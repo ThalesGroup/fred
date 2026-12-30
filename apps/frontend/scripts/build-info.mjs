@@ -24,6 +24,7 @@ export function readBuildInfo(env = process.env, cwd = fileURLToPath(new URL("..
   const commit = env.FRED_BUILD_COMMIT?.trim() || git("rev-parse", "--verify", "HEAD");
   const date = env.FRED_BUILD_DATE?.trim() || (commit ? new Date().toISOString() : null);
   return {
+    version: env.FRED_BUILD_VERSION?.trim() || null,
     branch,
     commit: /^[a-f0-9]{40}$/i.test(commit ?? "") ? commit : null,
     date:

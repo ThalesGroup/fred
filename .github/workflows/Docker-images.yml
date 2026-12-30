@@ -194,6 +194,10 @@ jobs:
           build-args: |
             ${{ matrix.build_args }}
             ${{ matrix.name == 'frontend' && format('NODE_VERSION={0}', steps.node.outputs.version) || '' }}
+            ${{ matrix.name == 'frontend' && inputs.publish && format('FRED_BUILD_VERSION={0}', steps.meta.outputs.version) || '' }}
+            ${{ matrix.name == 'frontend' && inputs.publish && github.ref_type == 'branch' && format('FRED_BUILD_BRANCH={0}', github.ref_name) || '' }}
+            ${{ matrix.name == 'frontend' && inputs.publish && format('FRED_BUILD_COMMIT={0}', github.sha) || '' }}
+            ${{ matrix.name == 'frontend' && inputs.publish && format('FRED_BUILD_DATE={0}', fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created']) || '' }}
           secret-files: ${{ contains(matrix.build_args, 'UBUNTU_APT_AZURE_HTTPS=1') && 'ubuntu-apt-ca=/etc/ssl/certs/ca-certificates.crt' || '' }}
           push: ${{ inputs.publish }}
           outputs: ${{ inputs.publish && startsWith(github.ref, 'refs/tags/code/v') && 'type=oci,tar=false,dest=/tmp/tag-image' || (!inputs.publish && ((inputs.trivy && matrix.scan) || startsWith(matrix.name, 'knowledge-flow-worker')) && 'type=docker,dest=/tmp/pr-image.tar' || '') }}

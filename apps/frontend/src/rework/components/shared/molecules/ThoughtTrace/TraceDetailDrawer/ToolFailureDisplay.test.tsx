@@ -112,6 +112,25 @@ describe("tool failure message", () => {
     expect(host.textContent).not.toContain("model-facing text");
   });
 
+  it.each(["query_tabular_documents", "search_tabular_values"])(
+    "explains %s errors without leaking the result",
+    async (name) => {
+      const value = entry(name, "private engine dump", {
+        code: "service_error",
+        status: 500,
+        message: RUNTIME_SENTENCE,
+      });
+      await openDrawer(value);
+      expect(host.textContent).toContain(en.rework.chatTrace.failure.tableRead);
+      expect(host.textContent).toContain("exchange-7f3a");
+      expect(host.textContent).not.toContain("private engine dump");
+      await act(async () => root.render(<TraceEntryRow entry={value} />));
+      expect(host.textContent).toContain("HTTP 500");
+      expect(host.textContent).toContain(en.rework.chatTrace.failure.tableRead);
+      expect(host.textContent).not.toContain("private engine dump");
+    },
+  );
+
   it("shows one generic sentence for a row stored before the runtime wrote one", async () => {
     const value = failed({ code: "authentication_required" });
     await openDrawer(value);

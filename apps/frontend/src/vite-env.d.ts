@@ -16,6 +16,7 @@
 
 /** Immutable metadata of this frontend build; missing inputs remain unknown. */
 declare const __FRED_BUILD_INFO__: Readonly<{
+  version: string | null;
   branch: string | null;
   commit: string | null;
   date: string | null;

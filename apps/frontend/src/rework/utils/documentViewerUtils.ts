@@ -111,24 +111,13 @@ export function isOfficeDocumentFile(fileName: string | null | undefined): boole
   return OFFICE_DOCUMENT_SUFFIXES.some((suffix) => lower.endsWith(suffix));
 }
 
-/**
- * Whether a file name has a native (non-markdown) renderer in the document viewer.
- *
- * Why this function exists:
- * - the preview offers a file/markdown toggle, but that toggle is only meaningful when
- *   the two modes actually differ. A `.csv`/`.xlsx` has no native renderer — it is
- *   ALREADY shown as its markdown extraction — so a toggle there would be inert
- * - keeping the predicate here (rather than re-testing extensions at each host) means a
- *   future native renderer lights the toggle up everywhere at once
- *
- * How to use it:
- * - pass the document's real file name (with extension); gate the toggle affordance on it
- *
- * Example:
- * - `hasNativePreview("facture.pdf") // true — offer the file/markdown toggle`
- */
+/** These previews read the original via the authenticated download endpoint. */
+export function hasLocalPreview(fileName: string | null | undefined): boolean {
+  return isTabularFile(fileName) || /\.txt$/i.test(fileName ?? "");
+}
+
 export function hasNativePreview(fileName: string | null | undefined): boolean {
-  return isPdfFile(fileName) || isOfficeDocumentFile(fileName);
+  return isPdfFile(fileName) || isOfficeDocumentFile(fileName) || hasLocalPreview(fileName);
 }
 
 /**
@@ -140,7 +129,7 @@ export function hasNativePreview(fileName: string | null | undefined): boolean {
  *   one place instead of leaking it into the PDF viewer component
  *
  * How to use it:
- * - call only for a file `hasNativePreview` accepts; the result is the viewer's `sourceUrl`
+ * - use for PDF and Office documents rendered as PDF
  *
  * Example:
  * - `documentPdfSourceUrl("abc") // "/control-plane/v1/documents/abc/preview?artifact=native"`
@@ -149,25 +138,8 @@ export function documentPdfSourceUrl(documentUid: string): string {
   return `/control-plane/v1/documents/${encodeURIComponent(documentUid)}/preview?artifact=native`;
 }
 
-/**
- * Whether a file name denotes tabular data, for widening its markdown-table preview.
- *
- * Why this function exists:
- * - CSV/TSV previews render as a markdown table with no dedicated tabular component
- *   (see MarkdownRenderer.module.css); the default 65ch prose column is too narrow
- *   for a wide dataset, unlike genuine prose documents which want that reading width
- *
- * How to use it:
- * - pass the document's real file name (with extension) to decide whether
- *   `MarkdownRenderer`'s `fullWidth` variant should be used instead of the prose cap
- *
- * Example:
- * - `isTabularFile("ship_tracks_enriched.csv") // true`
- */
 export function isTabularFile(fileName: string | null | undefined): boolean {
-  if (!fileName) return false;
-  const lower = fileName.toLowerCase();
-  return lower.endsWith(".csv") || lower.endsWith(".tsv");
+  return /\.(csv|tsv|xlsx)$/i.test(fileName ?? "");
 }
 
 /**

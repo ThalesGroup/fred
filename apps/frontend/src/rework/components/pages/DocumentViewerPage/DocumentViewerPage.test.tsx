@@ -74,22 +74,25 @@ afterEach(() => {
 });
 
 describe("DocumentViewerPage", () => {
-  it("offers a way back to the markdown extraction for a Word citation", () => {
-    renderFor("rapport.docx");
+  it.each(["rapport.docx", "ventes.csv", "Stock.xlsx", "notes.txt"])(
+    "opens the original and offers ingestion output for %s",
+    (fileName) => {
+      renderFor(fileName);
 
-    const toggle = container.querySelector('[data-testid="mode-toggle"]');
-    expect(toggle).not.toBeNull();
-    expect(container.querySelector('[data-testid="viewer"]')?.getAttribute("data-view")).toBe("file");
+      const toggle = container.querySelector('[data-testid="mode-toggle"]');
+      expect(toggle).not.toBeNull();
+      expect(container.querySelector('[data-testid="viewer"]')?.getAttribute("data-view")).toBe("file");
 
-    act(() => {
-      toggle?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-    });
+      act(() => {
+        toggle?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
 
-    expect(container.querySelector('[data-testid="viewer"]')?.getAttribute("data-view")).toBe("raw");
-  });
+      expect(container.querySelector('[data-testid="viewer"]')?.getAttribute("data-view")).toBe("raw");
+    },
+  );
 
   it("offers no toggle for a format that only ever renders as markdown", () => {
-    renderFor("ventes.csv");
+    renderFor("notes.md");
 
     expect(container.querySelector('[data-testid="mode-toggle"]')).toBeNull();
     // `view` stays undefined so DocumentViewer keeps its single-strategy behaviour.
@@ -114,6 +117,13 @@ it("loads a direct document's extracted title without displaying its routing UUI
   act(() => root.render(<DocumentViewerPage />));
   expect(container.querySelector("header")?.textContent).toContain("Guide Atlas");
 });
+it("uses the original filename from metadata on direct links", () => {
+  metadataState.value = JSON.stringify({ identity: { document_name: "Stock.xlsx" } });
+  renderFor("");
+  expect(container.querySelector("header")?.textContent).toContain("Stock.xlsx");
+  expect(container.querySelector('[data-testid="viewer"]')?.getAttribute("data-view")).toBe("file");
+});
+
 it("keeps citation metadata and suppresses managed repository identities from the information drawer", () => {
   renderFor("atlas.md");
   searchParams.current = new URLSearchParams({ title: "Guide Atlas", repo: "manager:space:folder" });

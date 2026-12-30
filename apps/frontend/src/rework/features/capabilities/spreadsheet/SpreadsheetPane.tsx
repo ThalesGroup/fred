@@ -792,7 +792,7 @@ function SheetTabs({ names, selected, onSelect, tabId, panelId }: SheetTabsProps
   );
 }
 
-function SpreadsheetView({ preview, locale }: { preview: SpreadsheetPreview; locale: string }) {
+export function SpreadsheetView({ preview, locale }: { preview: SpreadsheetPreview; locale: string }) {
   const { t } = useTranslation();
   const [selected, setSelected] = useState(0);
   const [sizesBySheet, setSizesBySheet] = useState<Partial<Record<number, SheetSizes>>>({});

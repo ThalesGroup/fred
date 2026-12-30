@@ -174,12 +174,42 @@ it("names a holder the directory no longer describes by id, and still saves a re
   expect(await requests[1].json()).toEqual({ name: "Renamed" });
 });
 
-it("warns that a new holder replaces every current one", async () => {
-  replies.push(async () => json(detail("Demo", [person("olivia"), person("oscar")])));
+it("keeps all admins visible and sends only the selected removal, even for an unnamed account", async () => {
+  replies.push(async () => json(detail("Demo", [person("olivia"), person("oscar", null)])));
   open(ORG);
   await waitForForm();
-  const notes = [...dialog().querySelectorAll('[role="note"]')].map((n) => n.textContent);
-  expect(notes).toEqual(["rework.organizations.editOrganization.severalAdmins olivia, oscar"]);
+  const remove = (name: string) => dialog().querySelector<HTMLButtonElement>(`button[aria-label$=" ${name}"]`)!;
+  expect(remove("olivia")).toBeTruthy();
+  expect(save().disabled).toBe(true);
+  act(() => remove("oscar").click());
+  expect(save().disabled).toBe(false);
+  replies.push(async () => json(detail("Demo")));
+  await act(async () => save().click());
+  expect(await requests[1].json()).toEqual({ remove_admin_ids: ["oscar"] });
+});
+
+it("requires an admin, excludes duplicates and preserves all previous admins on addition", async () => {
+  replies.push(async () => json(detail("Demo")));
+  open(ORG);
+  await waitForForm();
+  const input = dialog().querySelector<HTMLInputElement>('input[aria-label="rework.organizations.admin"]')!;
+  replies.push(async () => json([person("olivia"), person("oliver")]));
+  act(() => type(input, "oli"));
+  const button = (id: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === "Select " + id);
+  await act(() => vi.waitFor(() => expect(button("oliver")).toBeTruthy()));
+  expect(button("olivia")).toBeUndefined();
+  act(() => button("oliver")!.click());
+  replies.push(async () => json(detail("Demo", [person("olivia"), person("oliver")])));
+  await act(async () => save().click());
+  expect(await requests[2].json()).toEqual({ add_admin_usernames: ["oliver"] });
+});
+
+it("disables saving after removing the last administrator", async () => {
+  replies.push(async () => json(detail("Demo")));
+  open(ORG);
+  await waitForForm();
+  act(() => dialog().querySelector<HTMLButtonElement>('button[aria-label$=" olivia"]')!.click());
+  expect(save().disabled).toBe(true);
 });
 
 it.each([

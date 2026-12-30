@@ -153,6 +153,19 @@ describe("TutorialDialog", () => {
     expect(row("rework.onboarding.new-tour.label").dataset.done).toBeUndefined();
   });
 
+  it("only offers organization administration where the platform admin can create an organization", () => {
+    act(() => openTutorialDialog("discover"));
+    render();
+    const label = "rework.onboarding.organization-admins.label";
+    expect(row(label)).toBeUndefined();
+    const create = document.createElement("button");
+    create.dataset.tour = TOUR_ANCHORS.organizationCreate;
+    document.body.appendChild(create);
+    render();
+    act(() => row(label).click());
+    expect(state.requestedTourId).toBe("organization-admins");
+  });
+
   it("hands a picked tour to the runner and closes", () => {
     const composer = document.createElement("div");
     composer.dataset.tour = TOUR_ANCHORS.chatComposer;

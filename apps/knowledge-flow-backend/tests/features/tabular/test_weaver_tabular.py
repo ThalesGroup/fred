@@ -6,6 +6,7 @@ import hashlib
 import json
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
+from unittest.mock import Mock, call
 from uuid import UUID, uuid4
 
 import duckdb
@@ -300,6 +301,31 @@ async def test_unreadable_published_metadata_is_a_server_fault_quoting_no_stored
     assert str(raised.value) == "published_dataset_unreadable"
     assert "secret-stored-value" not in str(raised.value)
     assert any(record.message == "tabular.published_dataset_unreadable" for record in caplog.records)
+
+
+@pytest.mark.parametrize(
+    "scheme, configured, system, expected",
+    [
+        ("https", "/mounted/ca.pem", "/system.pem", ["/mounted/ca.pem"]),
+        ("https", None, "/system.pem", ["/system.pem"]),
+        ("https", None, None, ["/etc/ssl/certs/ca-certificates.crt"]),
+        ("http", "/mounted/ca.pem", "/system.pem", []),
+    ],
+)
+def test_mount_allows_only_the_dataset_and_its_https_bundle(published, monkeypatch, scheme, configured, system, expected):
+    service = published.service()
+    service.tabular_config.query.duckdb_ca_cert_file = configured
+    monkeypatch.setattr(module.ssl, "get_default_verify_paths", lambda: SimpleNamespace(cafile=system))
+    url = f"{scheme}://storage.invalid/test.parquet"
+    monkeypatch.setattr(service, "_resolve_dataset_location", lambda key: url)
+    dataset = SimpleNamespace(artifact=SimpleNamespace(object_key="test.parquet"), query_alias="stock")
+    connection = Mock()
+    service._mount_datasets(connection=connection, datasets=[dataset], handle=module.DuckDBAbortHandle())
+    connection.execute.assert_has_calls([call("SET allowed_paths = ?", [[url, *expected]]), call("SET enable_external_access = false")])
+    if scheme == "https":
+        connection.execute.assert_any_call("SET enable_server_cert_verification = true")
+    if scheme == "https" and configured is None:
+        connection.execute.assert_any_call("SET ca_cert_file = ?", expected)
 
 
 @pytest.mark.asyncio

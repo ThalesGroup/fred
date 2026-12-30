@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { hasLocalPreview, isPdfFile } from "@rework/utils/documentViewerUtils";
 import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import type { DocumentMetadata } from "../../../slices/legacyKnowledgeFlow/knowledgeFlowOpenApi";
 import type { DocumentPreviewTarget } from "@shared/molecules/DocumentPreviewDrawer/DocumentPreviewDrawer";
@@ -14,9 +15,9 @@ export function useDocumentPreview() {
   const preview = useCallback(
     (doc: DocumentMetadata) => {
       const manager = "managerDocument" in doc;
+      const fileName = doc.identity.document_name;
       const previewReady =
-        doc.processing?.stages?.preview === "done" ||
-        (manager && doc.identity.document_name.toLowerCase().endsWith(".pdf"));
+        doc.processing?.stages?.preview === "done" || (manager && (isPdfFile(fileName) || hasLocalPreview(fileName)));
 
       if (!previewReady) {
         showInfo?.({
@@ -26,13 +27,7 @@ export function useDocumentPreview() {
         return;
       }
 
-      // fileName carries the real extension (identity.document_name), not the
-      // display title — DocumentViewer needs it to pick the PDF vs. markdown
-      // render strategy (FRONT-13).
-      setPreviewTarget({
-        documentUid: doc.identity.document_uid,
-        fileName: doc.identity.document_name,
-      });
+      setPreviewTarget({ documentUid: doc.identity.document_uid, fileName });
     },
     [showInfo, t],
   );

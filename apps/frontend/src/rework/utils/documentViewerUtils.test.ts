@@ -90,11 +90,12 @@ describe("hasNativePreview", () => {
     expect(hasNativePreview("deck.pptx")).toBe(true);
   });
 
-  it("is false for formats already displayed as markdown, so no inert toggle is offered", () => {
-    // An xlsx/csv preview IS the markdown extraction — there is no second
-    // rendering to switch to.
-    expect(hasNativePreview("agence.xlsx")).toBe(false);
-    expect(hasNativePreview("ticket-jira.csv")).toBe(false);
+  it.each(["agence.XLSX", "ticket-jira.csv", "notes.txt", "data.tsv"])("offers an original preview for %s", (file) => {
+    expect(hasNativePreview(file)).toBe(true);
+  });
+
+  it.each(["notes.md", "old.xls"])("keeps the extraction only for %s", (file) => {
+    expect(hasNativePreview(file)).toBe(false);
   });
 
   it("is false when the file name is unknown", () => {

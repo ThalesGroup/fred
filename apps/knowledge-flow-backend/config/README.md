@@ -22,11 +22,15 @@ reports actual omitted rows; reaching the row limit alone does not imply truncat
 
 ## Tabular HTTPS reads
 
-For Parquet artifacts served by an internal HTTPS object store, mount a readable
-CA bundle in the API container and set `storage.tabular_store.query.duckdb_ca_cert_file`
-to its path, with `duckdb_enable_server_cert_verification: true` in the same block.
-These options configure DuckDB `httpfs` only; they do not change URL signing or
-the Python S3 client. Omitted or `null` values retain the installed DuckDB defaults.
+For HTTPS queries and value searches, Knowledge Flow adds the CA bundle to
+DuckDB's exact list of allowed paths alongside the authorized Parquet URLs.
+By default, it enables server certificate verification and uses the system
+CA file detected by Python, falling back to
+`/etc/ssl/certs/ca-certificates.crt` in the Linux image.
+For a private CA, mount a read-only bundle and set
+`storage.tabular_store.query.duckdb_ca_cert_file` to its path, with
+`duckdb_enable_server_cert_verification: true` in the same block.
+These options affect DuckDB `httpfs` only. URL signing and the Python S3 client remain unchanged.
 See the [Helm example](../../../deploy/charts/fred/README.md) for the volume mount.
 
 ## Document models and reranking

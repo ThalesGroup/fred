@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { useConversationTraceAccess } from "@core/hooks/useConversationTraceAccess";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useToast } from "@shared/molecules/Toast/ToastProvider";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import Switch from "@shared/atoms/Switch/Switch";
 import TextInput from "@shared/atoms/TextInput/TextInput";
@@ -12,10 +13,12 @@ import { formatBytes } from "@shared/utils/formatBytes";
 import {
   type ConversationTraceSettingsUpdate,
   useGetConversationTraceSettingsQuery,
+  useListConversationTracesQuery,
   useSetConversationTraceSettingsMutation,
 } from "../../../../../slices/controlPlane/controlPlaneOpenApi";
 import styles from "./ConversationTraces.module.css";
-import { TRACE_TRANSLATION_PREFIX } from "./traceControls";
+import { TRACE_LIST_PATH, TRACE_TRANSLATION_PREFIX, TraceOutcomeBadge } from "./traceControls";
+import { errorOutcomes } from "./traceCatalogFilters";
 import { TraceDeleteButton } from "./TraceDeleteButton";
 
 const BYTES_PER_GB = 1_000_000_000;
@@ -34,23 +37,70 @@ function parseLimit(input: string, field: (typeof LIMITS)[number]) {
   return field.key === "storage_cap_bytes" ? Math.round(value * BYTES_PER_GB) : value;
 }
 
+/** Mounted only for observers. No conversation payloads are requested here. */
+function RecentFailures({ organizationId, disabled }: { organizationId: string; disabled: boolean }) {
+  const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
+  const { currentData, isError } = useListConversationTracesQuery(
+    { organizationId, technicalFailuresOnly: true, limit: 3, sort: "last_error", direction: "desc" },
+    { refetchOnMountOrArgChange: true },
+  );
+  return (
+    <section className={styles.dialogFields} inert={disabled}>
+      <strong>{t("recentFailures")}</strong>
+      {isError ? (
+        <p role="alert">{t("listError")}</p>
+      ) : !currentData ? (
+        <p>{t("loading")}</p>
+      ) : currentData.conversations.length === 0 ? (
+        <p>{t("noFailures")}</p>
+      ) : (
+        currentData.conversations.map((row) => (
+          <Link
+            className={styles.conversationLink}
+            key={row.session_id}
+            to={`${TRACE_LIST_PATH}/${encodeURIComponent(row.session_id)}`}
+          >
+            {new Date(row.last_error_at ?? row.latest_started_at).toLocaleString(i18n.language)} ·{" "}
+            {row.agent_display_name}
+            <TraceOutcomeBadge
+              outcome={errorOutcomes.find((code) => row.outcomes?.includes(code)) ?? row.failure_category ?? "failed"}
+            />
+          </Link>
+        ))
+      )}
+      <Link to={TRACE_LIST_PATH} className={styles.conversationLink}>
+        {t("openTraces")}
+      </Link>
+    </section>
+  );
+}
+
 export default function ConversationTraceSettings({
   settings,
   onClose,
   onFlushed,
+  standalone = false,
 }: {
   settings: ReturnType<typeof useGetConversationTraceSettingsQuery>;
   onClose: () => void;
-  onFlushed: () => void;
+  onFlushed?: () => void;
+  standalone?: boolean;
 }) {
   const { t, i18n } = useTranslation(undefined, { keyPrefix: TRACE_TRANSLATION_PREFIX });
-  const { organizationId } = useConversationTraceAccess();
+  const { organizationId, canRead } = useConversationTraceAccess();
+  const { showSuccess } = useToast();
   const help = useId();
-  const [draft, setDraft] = useState<Partial<Record<LimitKey, string>>>({});
-  const [saveError, setSaveError] = useState(false);
-  const [saveSettings, saveState] = useSetConversationTraceSettingsMutation();
+  const [draft, setDraft] = useState<Partial<Record<LimitKey, string>> & { enabled?: boolean }>({});
+  const [status, setStatus] = useState<"idle" | "saving" | "error">("idle");
+  const [saveSettings] = useSetConversationTraceSettingsMutation();
+  const saving = status === "saving";
+  function edit(change: typeof draft) {
+    setStatus("idle");
+    setDraft((previous) => ({ ...previous, ...change }));
+  }
   const data = settings.isError ? undefined : settings.currentData;
   const changed: ConversationTraceSettingsUpdate = {};
+  if (draft.enabled !== undefined && draft.enabled !== data?.enabled) changed.enabled = draft.enabled;
   let invalid = false;
   const fields = LIMITS.map((field) => {
     const saved = data?.[field.key];
@@ -68,29 +118,39 @@ export default function ConversationTraceSettings({
     return { ...field, value, invalid: invalidField };
   });
 
-  async function save(update: ConversationTraceSettingsUpdate, reset: boolean) {
-    setSaveError(false);
+  const dirty = Object.keys(changed).length > 0;
+  const editing = dirty || invalid || saving;
+  async function save() {
+    if (!data || invalid || !dirty || saving) return;
+    setStatus("saving");
     try {
-      await saveSettings({ organizationId, conversationTraceSettingsUpdate: update }).unwrap();
-      await settings.refetch().unwrap();
-      if (reset) setDraft({});
+      await saveSettings({ organizationId, conversationTraceSettingsUpdate: changed }).unwrap();
+      const saved = await settings.refetch().unwrap();
+      if (
+        Object.entries(changed).some(([key, value]) => saved[key as keyof ConversationTraceSettingsUpdate] !== value)
+      ) {
+        setStatus("error");
+        return;
+      }
+      showSuccess({ summary: t("settingsSaved"), detail: t(saved.enabled ? "captureOn" : "captureOff") });
     } catch {
-      setSaveError(true);
+      setStatus("error");
+      return;
     }
+    onClose();
   }
 
   return (
     <Dialog
       open
       title={t("captureSettings")}
-      confirmLabel={t("saveLimits")}
-      onConfirm={() => void save(changed, true)}
-      confirmDisabled={!data || invalid || !Object.keys(changed).length || saveState.isLoading}
-      cancelLabel={t("closeSettings")}
-      onCancel={() => {
-        if (!saveState.isLoading) onClose();
-      }}
-      dismissible={!saveState.isLoading}
+      confirmLabel={t(saving ? "settingsSaving" : "saveSettings")}
+      onConfirm={() => void save()}
+      hideConfirm={!editing}
+      confirmDisabled={!data || invalid || !dirty}
+      cancelLabel={editing ? undefined : t("closeSettings")}
+      onCancel={onClose}
+      busy={saving}
     >
       <div className={styles.dialogFields}>
         <div className={styles.settingLine}>
@@ -99,9 +159,9 @@ export default function ConversationTraceSettings({
             role="switch"
             aria-label={t("captureSettings")}
             aria-describedby={help}
-            checked={data?.enabled ?? false}
-            disabled={!data || saveState.isLoading}
-            onChange={(event) => void save({ enabled: event.currentTarget.checked }, false)}
+            checked={draft.enabled ?? data?.enabled ?? false}
+            disabled={!data || saving}
+            onChange={(event) => edit({ enabled: event.currentTarget.checked })}
           />
         </div>
         <p id={help}>{t("captureHelp")}</p>
@@ -110,7 +170,7 @@ export default function ConversationTraceSettings({
             {t("settingsLoadError")}
           </p>
         )}
-        {saveError && (
+        {status === "error" && (
           <p role="alert" className={styles.error}>
             {t("settingsSaveError")}
           </p>
@@ -132,7 +192,9 @@ export default function ConversationTraceSettings({
               />
               <span>{t("reservedCapacity", { size: formatBytes(data.reserved_bytes, i18n.language, "decimal") })}</span>
               <span className={data.degraded ? styles.error : undefined} role="status">
-                {data.degradation_reason ? t(`degradation.${data.degradation_reason}`) : t("captureHealthy")}
+                {data.degradation_reason
+                  ? t(`degradation.${data.degradation_reason}`)
+                  : t(dirty || invalid ? "settingsPending" : data.enabled ? "captureOn" : "captureOff")}
               </span>
             </div>
             <div className={styles.settingsInputs}>
@@ -148,22 +210,21 @@ export default function ConversationTraceSettings({
                   size="medium"
                   compact={!field.invalid}
                   showCharacterCount={false}
-                  disabled={saveState.isLoading}
+                  disabled={saving}
                   error={field.invalid ? t(`${field.label}Invalid`) : undefined}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value;
-                    setDraft((previous) => ({ ...previous, [field.key]: value }));
-                  }}
+                  onChange={(event) => edit({ [field.key]: event.currentTarget.value })}
                 />
               ))}
             </div>
+            {standalone && !canRead && <p>{t("observerRequired")}</p>}
+            {standalone && canRead && <RecentFailures organizationId={organizationId} disabled={editing} />}
             <div className={styles.captureActions}>
               <TraceDeleteButton
                 mode="flush"
-                disabled={saveState.isLoading}
+                disabled={saving}
                 onDeleted={() => {
                   void settings.refetch();
-                  onFlushed();
+                  onFlushed?.();
                 }}
               />
             </div>
@@ -182,9 +243,9 @@ export function ConversationTraceSettingsPage() {
   return (
     <ConversationTraceSettings
       key={organizationId}
+      standalone
       settings={settings}
-      onClose={() => navigate("/admin")}
-      onFlushed={() => void settings.refetch()}
+      onClose={() => navigate("/admin", { replace: true })}
     />
   );
 }

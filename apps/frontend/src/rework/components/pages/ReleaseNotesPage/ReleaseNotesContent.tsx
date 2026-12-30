@@ -25,7 +25,8 @@ export default function ReleaseNotesContent() {
   const [codenameOpen, setCodenameOpen] = useState(false);
   const [copyStatus, setCopyStatus] = useState<"copied" | "copyFailed" | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { branch, commit, date } = __FRED_BUILD_INFO__;
+  const { version, branch, commit, date } = __FRED_BUILD_INFO__;
+  const release = version ? { ...CODENAME, version } : CODENAME;
   const unknown = t("rework.releaseNotes.unknown");
   const rows = [
     { label: t("rework.releaseNotes.branch"), value: branch, display: branch },
@@ -54,7 +55,9 @@ export default function ReleaseNotesContent() {
   useEffect(() => () => clearTimeout(copiedTimer.current ?? undefined), []);
 
   const handleCopy = async () => {
-    const ok = await writeRichClipboard("", rows.map(({ label, value }) => `${label}: ${value ?? unknown}`).join("\n"));
+    const lines = rows.map(({ label, value }) => `${label}: ${value ?? unknown}`);
+    if (version) lines.unshift(`${release.codename} · ${version}`);
+    const ok = await writeRichClipboard("", lines.join("\n"));
     clearTimeout(copiedTimer.current ?? undefined);
     setCopyStatus(ok ? "copied" : "copyFailed");
     if (ok) copiedTimer.current = setTimeout(() => setCopyStatus(null), 2000);
@@ -67,7 +70,7 @@ export default function ReleaseNotesContent() {
           {t("rework.releaseNotes.build")}
         </h2>
         <Button color="secondary" variant="outlined" size="small" onClick={() => setCodenameOpen(true)}>
-          {CODENAME.codename} · {CODENAME.version}
+          {release.codename} · {release.version}
         </Button>
       </div>
       <dl className={styles.details}>
@@ -92,7 +95,7 @@ export default function ReleaseNotesContent() {
           {copyStatus && t(`rework.releaseNotes.${copyStatus}`)}
         </span>
       </div>
-      <CodenameModal open={codenameOpen} onClose={() => setCodenameOpen(false)} data={CODENAME} />
+      <CodenameModal open={codenameOpen} onClose={() => setCodenameOpen(false)} data={release} />
     </section>
   );
 }

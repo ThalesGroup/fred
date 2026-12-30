@@ -52,10 +52,14 @@ export const downloadFile = (blob: Blob, filename: string) => {
  *
  * Structured artifact URLs still need a destination check before attaching a token.
  */
-export const fetchAuthedBlob = async (url: string): Promise<Blob> => {
+export const fetchAuthedBlob = async (
+  url: string,
+  options?: { signal?: AbortSignal; maxBytes?: number },
+): Promise<Blob> => {
   const destination = sameOriginDownloadUrl(url);
   if (!destination) throw new Error("Untrusted download destination");
   const response = await fetch(destination.href, {
+    signal: options?.signal,
     headers: { Authorization: `Bearer ${KeyCloakService.GetToken() ?? ""}` },
     // Do not forward credentials to a redirect target, even on the same origin.
     redirect: "error",
@@ -64,7 +68,14 @@ export const fetchAuthedBlob = async (url: string): Promise<Blob> => {
   if (!response.ok) {
     throw new Error(`Download failed (${response.status})`);
   }
-  return response.blob();
+  const limit = options?.maxBytes;
+  if (limit && Number(response.headers.get("content-length")) > limit) {
+    await response.body?.cancel();
+    throw new RangeError("preview_size_limit");
+  }
+  const blob = await response.blob();
+  if (limit && blob.size > limit) throw new RangeError("preview_size_limit");
+  return blob;
 };
 
 /**

@@ -731,7 +731,7 @@ async fn removing_a_person_needs_authority_over_each_role() {
         spaces::OrganizationChange {
             name: None,
             admin_username: Some("alice"),
-            owner_username: None,
+            ..Default::default()
         },
     )
     .await

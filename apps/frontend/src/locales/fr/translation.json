@@ -2505,7 +2505,7 @@
         "title": "Traces de conversation",
         "catalogDescription": "Consultez les tours capturés et leurs identifiants de diagnostic.",
         "captureSettings": "Capturer les traces de conversation",
-        "captureHelp": "S'applique aux nouveaux tours sur tout le déploiement. Les captures en cours peuvent se terminer après la désactivation.",
+        "captureHelp": "La capture concerne uniquement les nouveaux échanges de cette organisation. Le bouton « Enregistrer » apparaît dès que vous modifiez un réglage.",
         "settingsLoadError": "Impossible de charger le réglage de capture.",
         "settingsSaveError": "Impossible de confirmer le réglage de capture. Actualisez la page et réessayez.",
         "sampling": "Échantillonnage des conversations (%)",
@@ -2514,10 +2514,16 @@
         "retentionInvalid": "Saisissez un nombre entier compris entre 1 et 3650.",
         "storageCap": "Limite de stockage (Go)",
         "storageCapInvalid": "Saisissez une limite positive jusqu'à 10 000 Go avec au plus neuf décimales.",
-        "saveLimits": "Enregistrer les limites",
+        "saveSettings": "Enregistrer",
+        "settingsSaving": "Enregistrement…",
+        "settingsSaved": "Paramètres de capture enregistrés.",
+        "openTraces": "Voir toutes les traces",
+        "recentFailures": "Dernières erreurs techniques",
+        "noFailures": "Aucune erreur technique enregistrée.",
+        "observerRequired": "Le rôle Observateur est nécessaire pour consulter les traces et les erreurs. Vous pouvez gérer ce rôle dans « Observateurs de l’organisation ».",
         "storedCapacity": "Stocké {{size}}",
         "reservedCapacity": "Réservé {{size}}",
-        "captureHealthy": "Aucune dégradation de la capture signalée",
+        "settingsPending": "Modifications non enregistrées",
         "degradation": {
           "capacity": "La limite de stockage réduit la capture.",
           "queue": "La file de capture est pleine. Certaines données ont été ignorées.",
@@ -4540,6 +4546,7 @@
         "setting": "Réglage à vérifier :",
         "settingOwner": "(Knowledge Flow)",
         "httpStatus": "Statut HTTP {{status}}",
+        "tableRead": "Le service de lecture des tableaux n’a pas pu lire les données. Transmettez la référence de cet échange au support.",
         "reference": "Référence :",
         "copyReference": "Copier la référence",
         "referenceCopied": "Référence copiée",
@@ -5138,10 +5145,11 @@
         "tabsAria": "Mode d'affichage",
         "tabs": {
           "metadata": "Détails du mail",
-          "file": "Fichier",
-          "raw": "Raw"
+          "file": "Aperçu",
+          "raw": "Contenu ingéré"
         },
         "loading": "Chargement…",
+        "tableLimit": "Ce fichier dépasse les limites de l’aperçu. Téléchargez l’original pour consulter toutes les données.",
         "markdownUnavailable": "Aucune version Markdown n'a été générée pour ce document.",
         "pdf": {
           "loadFailed": "Impossible de charger le document PDF.",
@@ -7154,9 +7162,9 @@
       "loadFailed": "Impossible de charger les organisations.",
       "name": "Nom de l'organisation",
       "owner": "Responsable de l'organisation",
-      "admin": "Admin de l'organisation",
+      "admin": "Administrateurs de l’organisation",
       "searchFailed": "La recherche d'utilisateurs a échoué.",
-      "accountsHint": "Choisissez des personnes qui ont déjà un compte. Une même personne peut tenir les deux rôles. Ces rôles ne donnent accès à aucun contenu.",
+      "accountsHint": "Choisissez au moins un administrateur et un responsable parmi les comptes existants. Une personne peut avoir les deux rôles.",
       "deleteOrganization": {
         "openAria": "Supprimer {{name}}",
         "title": "Supprimer l’organisation « {{name}} » ?",
@@ -7178,14 +7186,13 @@
         "successSummary": "Organisation {{name}} modifiée",
         "loadFailed": "Impossible de charger cette organisation. Fermez et réessayez.",
         "severalOwners": "Cette organisation a plusieurs responsables : {{names}}. Choisir un nouveau responsable les remplace tous.",
-        "severalAdmins": "Cette organisation a plusieurs admins : {{names}}. Choisir un nouvel admin les remplace tous.",
         "errors": {
           "summary": "Échec de la modification de l'organisation",
           "fallbackDetail": "Impossible de modifier l'organisation. Veuillez réessayer.",
           "notFoundDetail": "Cette organisation n'existe plus.",
-          "conflictDetail": "Ce nom est déjà pris, ou l'une des personnes appartient déjà à une autre organisation.",
+          "conflictDetail": "Vérifiez que le nom est disponible et que l’organisation conserve au moins un administrateur.",
           "retiredDetail": "Cette organisation est en cours de suppression et ne peut plus être modifiée.",
-          "validationDetail": "Vérifiez le nom et que les deux personnes ont toujours un compte.",
+          "validationDetail": "Vérifiez le nom et les comptes sélectionnés.",
           "forbiddenDetail": "Vous n'êtes pas autorisé à modifier des organisations."
         }
       },
@@ -7198,8 +7205,8 @@
         "errors": {
           "summary": "Échec de la création de l'organisation",
           "fallbackDetail": "Impossible de créer l'organisation. Veuillez réessayer.",
-          "conflictDetail": "Ce nom est déjà pris, ou l'une des personnes appartient déjà à une autre organisation.",
-          "validationDetail": "Vérifiez le nom et que les deux personnes ont toujours un compte.",
+          "conflictDetail": "Vérifiez que le nom est disponible et que l’organisation conserve au moins un administrateur.",
+          "validationDetail": "Vérifiez le nom et les comptes sélectionnés.",
           "forbiddenDetail": "Vous n'êtes pas autorisé à créer des organisations."
         }
       }
@@ -7994,6 +8001,27 @@
         "confirm": {
           "title": "Accepter ou refuser",
           "body": "Après ce parcours, Appliquer au projet enregistre toutes les modifications de la carte avec vos droits. Refuser laisse le projet intact. Si le plan a changé, demandez une nouvelle proposition."
+        }
+      },
+      "organization-admins": {
+        "label": "Gérer plusieurs administrateurs",
+        "summary": "Nommer des administrateurs et choisir le responsable de l’organisation.",
+        "where": "Ouvrez Administration puis Organisations avec un compte administrateur de plateforme.",
+        "registry": {
+          "title": "Modifier une organisation",
+          "body": "Le crayon ouvre la liste des administrateurs en place. Vous pouvez ajouter ou retirer une personne sans modifier les autres comptes."
+        },
+        "create": {
+          "title": "Ouvrir le formulaire",
+          "body": "Cliquez sur Créer une organisation. Le parcours ne valide aucune création."
+        },
+        "admins": {
+          "title": "Choisir les administrateurs",
+          "body": "Recherchez puis sélectionnez chaque personne. La croix retire uniquement son rôle d’administration. Gardez au moins un administrateur."
+        },
+        "owner": {
+          "title": "Désigner le responsable",
+          "body": "Le responsable peut créer des équipes. Un administrateur peut aussi tenir ce rôle. Vérifiez vos choix avant de valider, ou cliquez sur Annuler pour quitter sans enregistrer."
         }
       },
       "process-plan": {

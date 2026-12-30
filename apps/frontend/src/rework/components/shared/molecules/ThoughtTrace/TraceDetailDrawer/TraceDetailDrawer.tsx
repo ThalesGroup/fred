@@ -376,6 +376,7 @@ function FailedToolDetail({ detail }: { detail: ToolFailureDetail }) {
           {detail.declined
             ? t("rework.chatTrace.failure.declined")
             : (detail.error ?? detail.message ?? t("rework.chatTrace.failure.unexpected"))}
+          {detail.tableReadFailed && <p>{t("rework.chatTrace.failure.tableRead")}</p>}
         </div>
         {detail.setting && (
           <p className={styles.failureMeta}>

@@ -21,7 +21,7 @@ import {
   textOf,
   type TraceEntry,
 } from "./traceUtils";
-import { isTabularQueryTool } from "./tabularTrace";
+import { isTabularQueryTool, tabularToolKind } from "./tabularTrace";
 import { toolPreview, toolRequestFacts } from "./toolDetailProjection";
 import { isLocalExchangeId } from "../core/hooks/chatSseUtils";
 
@@ -46,6 +46,7 @@ export function toolFailureDetail(entry: Extract<TraceEntry, { kind: "combo" }>)
     message: failure.message ?? null,
     setting: failure.setting ?? null,
     status: failure.status ?? null,
+    tableReadFailed: failure.code === "service_error" && (query || tabularToolKind(name) === "search"),
     declined,
     // Only the runtime's exchange_id is in the logs; a browser-made one is not.
     reference: declined || isLocalExchangeId(entry.result.exchange_id) ? null : entry.result.exchange_id,

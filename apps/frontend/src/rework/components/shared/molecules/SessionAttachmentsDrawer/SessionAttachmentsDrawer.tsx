@@ -506,7 +506,9 @@ export function SessionAttachmentsDrawer({
                         color="on-surface-retreat"
                         icon={{ category: "outlined", type: "visibility" }}
                         title={t("chatbot.sessionAttachments.preview")}
-                        onClick={() => setPreview({ ...file.preview!, key })}
+                        onClick={() =>
+                          setPreview({ ...file.preview!, originalUrl: file.downloadUrl ?? undefined, key })
+                        }
                       />
                     )}
                     {options.length > 0 && (

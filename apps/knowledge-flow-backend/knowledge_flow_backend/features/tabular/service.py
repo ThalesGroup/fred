@@ -18,6 +18,7 @@ import asyncio
 import hashlib
 import logging
 import re
+import ssl
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
@@ -1028,11 +1029,23 @@ class TabularService:
             location = self._resolve_dataset_location(dataset.artifact.object_key)
             dataset_locations.append((dataset, location))
 
-        if any(self._requires_httpfs(location) for _, location in dataset_locations):
+        allowed_paths = [location for _, location in dataset_locations]
+        if any(self._requires_httpfs(location) for location in allowed_paths):
             self._ensure_httpfs_ready(connection)
 
+        if any(location.startswith("https://") for location in allowed_paths):
+            # httpfs reads the CA bundle after external access has been restricted.
+            config = self.tabular_config.query
+            ca_file = config.duckdb_ca_cert_file
+            if ca_file is None:
+                ca_file = ssl.get_default_verify_paths().cafile or "/etc/ssl/certs/ca-certificates.crt"
+                connection.execute("SET ca_cert_file = ?", [ca_file])
+            if config.duckdb_enable_server_cert_verification is None:
+                connection.execute("SET enable_server_cert_verification = true")
+            allowed_paths.append(ca_file)
+
         connection.execute("SET allow_persistent_secrets = false")
-        connection.execute("SET allowed_paths = ?", [[location for _, location in dataset_locations]])
+        connection.execute("SET allowed_paths = ?", [allowed_paths])
         connection.execute("SET enable_external_access = false")
 
         with _redacting_dataset_read_errors():

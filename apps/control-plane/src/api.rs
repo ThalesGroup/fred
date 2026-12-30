@@ -1141,6 +1141,8 @@ async fn search_organization_candidates(
 struct CreateOrganization {
     name: String,
     admin_username: String,
+    #[serde(default)]
+    additional_admin_usernames: Vec<String>,
     owner_username: String,
 }
 
@@ -1169,6 +1171,7 @@ async fn create_organization(
         &user.uid,
         &req.name,
         &req.admin_username,
+        &req.additional_admin_usernames,
         &req.owner_username,
     )
     .await?;
@@ -1241,12 +1244,16 @@ async fn get_organization(
     Ok(Json(organization_detail(&s, organization).await?))
 }
 
-/// Absent fields stay unchanged. A named account becomes the role's sole direct holder.
+/// Admin additions and removals are applied together. Singular usernames replace a holder.
 #[derive(Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 struct UpdateOrganization {
     name: Option<String>,
     admin_username: Option<String>,
+    #[serde(default)]
+    add_admin_usernames: Vec<String>,
+    #[serde(default)]
+    remove_admin_ids: Vec<String>,
     owner_username: Option<String>,
 }
 
@@ -1280,6 +1287,8 @@ async fn update_organization(
         spaces::OrganizationChange {
             name: req.name.as_deref(),
             admin_username: req.admin_username.as_deref(),
+            add_admin_usernames: &req.add_admin_usernames,
+            remove_admin_ids: &req.remove_admin_ids,
             owner_username: req.owner_username.as_deref(),
         },
     )

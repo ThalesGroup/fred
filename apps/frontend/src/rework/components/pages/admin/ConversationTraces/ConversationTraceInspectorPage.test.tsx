@@ -13,6 +13,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { enhancedControlPlaneApi } from "../../../../../slices/controlPlane/controlPlaneApiEnhancements";
 import ConversationTraceInspectorPage from "./ConversationTraceInspectorPage";
 import ConversationTraceListPage from "./ConversationTraceListPage";
+import { ConversationTraceSettingsPage } from "./ConversationTraceSettings";
 import { TRACE_LIST_PATH } from "./traceControls";
 
 const traceId = "1".repeat(32);
@@ -26,12 +27,29 @@ const rightAttempt = ref(14);
 const earlierAttempt = ref(16);
 const catalogPath = "/control-plane/v1/organizations/organization/conversation-traces";
 const catalogRequest = vi.fn();
+const saveCapture = vi.fn();
+const showSuccess = vi.fn();
+vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showSuccess }) }));
+let observer = true;
+let capture = {
+  enabled: false,
+  retention_days: 30,
+  storage_cap_bytes: 1000000000,
+  sampling_percent: 100,
+  used_bytes: 0,
+  reserved_bytes: 0,
+};
 let crossPageCount = 2;
 let crossPageSelectionCount = 2;
 let crossPageFirstId = "session";
 let holdCrossPageSelection: Promise<void> | undefined;
 beforeEach(() => {
   localStorage.clear();
+  observer = true;
+  saveCapture.mockClear();
+  showSuccess.mockClear();
+  catalogRequest.mockClear();
+  capture = { ...capture, enabled: false, retention_days: 30 };
   crossPageCount = 2;
   crossPageSelectionCount = 2;
   crossPageFirstId = "session";
@@ -76,7 +94,7 @@ const tools = [
 vi.mock("@core/hooks/useConversationTraceAccess", () => ({
   useConversationTraceAccess: () => ({
     organizationId: "organization",
-    canRead: true,
+    canRead: observer,
     canManage: true,
     isLoading: false,
   }),
@@ -94,7 +112,17 @@ vi.mock("../../../../../hooks/useFrontendProperties", () => ({
 vi.mock("../../../../../common/dynamicBaseQuery", () => ({
   createDynamicBaseQuery:
     () =>
-    async ({ url, params }: { url: string; params?: Record<string, unknown> }) => {
+    async ({
+      url,
+      params,
+      method,
+      body,
+    }: {
+      url: string;
+      params?: Record<string, unknown>;
+      method?: string;
+      body?: Partial<typeof capture>;
+    }) => {
       const interrupted = url.includes("/interrupted");
       if (url === catalogPath) {
         catalogRequest(params);
@@ -168,7 +196,13 @@ vi.mock("../../../../../common/dynamicBaseQuery", () => ({
           },
         };
       }
-      if (url === catalogPath + "/settings") return { data: { enabled: false } };
+      if (url === catalogPath + "/settings") {
+        if (method === "PUT") {
+          if (saveCapture(body) === false) return { error: { status: 500 } };
+          capture = { ...capture, ...body };
+        }
+        return { data: capture };
+      }
       if (url === catalogPath + "/teams") return { data: [] };
       if (url === catalogPath + "/recovered/failures") {
         return { data: [{ exchange_id: "first", turn_number: 1, outcome: "http_429", http_status: 429 }] };
@@ -314,6 +348,111 @@ function createStore() {
     middleware: (getDefault) => getDefault().concat(enhancedControlPlaneApi.middleware),
   });
 }
+
+it.each([true, false])("saves capture and limits together, with observer access %s", async (canRead) => {
+  observer = canRead;
+  const store = createStore();
+  const router = createMemoryRouter([
+    { path: "/", element: <ConversationTraceSettingsPage /> },
+    { path: "/admin", element: <div /> },
+  ]);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    if (canRead) {
+      expect(catalogRequest).toHaveBeenCalledWith(expect.objectContaining({ technical_failures_only: true, limit: 3 }));
+      expect(document.querySelector(`a[href="${TRACE_LIST_PATH}/session"]`)).toBeTruthy();
+    } else {
+      expect(catalogRequest).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain("observerRequired");
+    }
+    const saveButton = () =>
+      [...document.querySelectorAll("button")].find((item) => item.textContent?.includes("saveSettings"));
+    expect(saveButton()).toBeUndefined();
+    const toggle = document.querySelector<HTMLInputElement>('[role="switch"]')!;
+    await act(async () => toggle.click());
+    expect(saveButton()?.disabled).toBe(false);
+    await act(async () => toggle.click());
+    expect(saveButton()).toBeUndefined();
+    await act(async () => toggle.click());
+    const save = saveButton()!;
+    const retention = document.querySelectorAll<HTMLInputElement>('input[type="number"]')[1];
+    const change = (value: string) =>
+      act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(retention, value);
+        retention.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    await change("0");
+    expect(save.disabled).toBe(true);
+    await change("14");
+    expect(saveCapture).not.toHaveBeenCalled();
+    saveCapture.mockReturnValueOnce(false);
+    await act(async () => save.click());
+    expect(saveCapture).toHaveBeenCalledExactlyOnceWith({ enabled: true, retention_days: 14 });
+    expect(document.body.textContent).toContain("settingsSaveError");
+    expect(showSuccess).not.toHaveBeenCalled();
+    expect(retention.value).toBe("14");
+    expect(save.disabled).toBe(false);
+    await act(async () => save.click());
+    expect(saveCapture).toHaveBeenLastCalledWith({ enabled: true, retention_days: 14 });
+    expect(showSuccess).toHaveBeenCalledExactlyOnceWith({ summary: "settingsSaved", detail: "captureOn" });
+    expect(router.state.location.pathname).toBe("/admin");
+    expect(document.querySelector('[role="switch"]')).toBeNull();
+    if (!canRead) expect(catalogRequest).not.toHaveBeenCalled();
+    if (canRead) expect(catalogRequest).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    router.dispose();
+  }
+});
+
+it("closes standalone capture settings without reopening on Back and closes inline settings in place", async () => {
+  const store = createStore();
+  const router = createMemoryRouter(
+    [
+      { path: "/admin", element: <div /> },
+      { path: TRACE_LIST_PATH, element: <ConversationTraceListPage /> },
+      { path: TRACE_LIST_PATH + "/settings", element: <ConversationTraceSettingsPage /> },
+    ],
+    { initialEntries: [TRACE_LIST_PATH + "?q=stream", TRACE_LIST_PATH + "/settings"] },
+  );
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const button = (label: string) =>
+    [...document.querySelectorAll("button")].find((item) => item.textContent?.includes(label));
+  try {
+    await act(async () =>
+      root.render(
+        <Provider store={store}>
+          <RouterProvider router={router} />
+        </Provider>,
+      ),
+    );
+    await act(async () => button("closeSettings")!.click());
+    expect(router.state.location.pathname).toBe("/admin");
+    await act(async () => router.navigate(-1));
+    expect(router.state.location.pathname).toBe(TRACE_LIST_PATH);
+
+    await act(async () => button("settings")!.click());
+    expect(button("closeSettings")).toBeDefined();
+    await act(async () => button("closeSettings")!.click());
+    expect(button("closeSettings")).toBeUndefined();
+    expect(router.state.location).toMatchObject({ pathname: TRACE_LIST_PATH, search: "?q=stream" });
+  } finally {
+    act(() => root.unmount());
+    router.dispose();
+    store.dispatch(enhancedControlPlaneApi.util.resetApiState());
+    host.remove();
+  }
+});
 
 it("shows deliberate Stop and unexpected disconnection as distinct trace results", async () => {
   const store = createStore();
