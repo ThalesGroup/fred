@@ -116,6 +116,11 @@ describe("downloadManyAsZip", () => {
   });
 });
 
+it.each([{}, { "content-length": "12" }])("limits previews even without a content length", async (headers) => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("large sample", { headers: new Headers(headers) }));
+  await expect(fetchAuthedBlob("/preview", { maxBytes: 4 })).rejects.toThrow(RangeError);
+});
+
 it("clears protected state and redirects on admission denial from a download", async () => {
   const { platformAccessDenied } = await import("../common/platformAccess");
   const clear = vi.fn();

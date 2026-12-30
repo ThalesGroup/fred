@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 export interface DocumentPreviewTarget {
   documentUid: string;
   sessionId?: string;
+  originalUrl?: string;
   previewPath?: string | null;
   fileName?: string;
   /** Authenticated source for a conversation-created file (PDF by default). */
@@ -42,7 +43,7 @@ export interface DocumentPreviewDrawerProps {
 
 /** Reading a document, wherever one is listed.
  *
- * The Fichier/Raw toggle lives in the drawer's own header rather than inside
+ * The preview mode toggle lives in the drawer's own header rather than inside
  * the viewer, so the drawer owns which mode is showing — and resets it on every
  * new target, so one document's "Raw" choice never leaks into the next.
  */
@@ -66,7 +67,14 @@ export default function DocumentPreviewDrawer({ target, onClose, onError, onLoad
       width="80vw"
       headerActions={
         !target?.sourceUrl && (hasNativePreview(target?.fileName) || isEmailFile(target?.fileName)) ? (
-          <DocumentViewerModeToggle view={view} onChange={setView} fileName={target?.fileName} />
+          <DocumentViewerModeToggle
+            view={view}
+            onChange={(mode) => {
+              setFailed(false);
+              setView(mode);
+            }}
+            fileName={target?.fileName}
+          />
         ) : undefined
       }
     >
@@ -80,7 +88,8 @@ export default function DocumentPreviewDrawer({ target, onClose, onError, onLoad
       )}
       {target && (
         <DocumentViewer
-          key={`${target.documentUid}:${attempt}`}
+          key={`${target.sessionId}:${target.documentUid}:${attempt}`}
+          originalUrl={target.originalUrl}
           sourceUrl={target.sourceUrl}
           sourceFormat={target.sourceFormat}
           onError={(error) => {

@@ -60,7 +60,9 @@ so `frontend/public/config.json` does not need to be edited manually.
 ## Build information
 
 `/release-notes` shows the codename card and the frontend build's branch, commit
-and UTC date. Copying includes the full commit. Vite embeds these values once;
+and UTC date. Published images use the image tag on the card and the image
+creation time for the build date. Deployment can happen later. Copying includes
+the published tag when available and the full commit. Vite embeds these values once;
 container startup, browser reloads and theme overlays cannot replace them.
 `make build` and `make run` read local Git metadata and record the current UTC
 build/start time. A detached checkout has no known branch. Without Git or supplied
@@ -71,6 +73,7 @@ Docker builds have no Git checkout. Pass the metadata explicitly from the reposi
 ```bash
 docker build -f apps/frontend/dockerfiles/Dockerfile-prod \
   --build-arg NODE_VERSION="$(cat .nvmrc)" \
+  --build-arg FRED_BUILD_VERSION=local \
   --build-arg FRED_BUILD_BRANCH="$(git branch --show-current)" \
   --build-arg FRED_BUILD_COMMIT="$(git rev-parse HEAD)" \
   --build-arg FRED_BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \

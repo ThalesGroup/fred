@@ -85,6 +85,10 @@
   flex: none;
 }
 
+.dialogFields[inert] {
+  opacity: 0.6;
+}
+
 .dialogFields > p {
   margin: 0;
 }

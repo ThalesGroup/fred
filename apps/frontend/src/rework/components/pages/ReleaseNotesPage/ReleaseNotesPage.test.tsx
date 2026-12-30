@@ -16,7 +16,7 @@ import ReleaseNotesPage from "./ReleaseNotesPage";
 vi.mock("@rework/utils/clipboardUtils", () => ({ writeRichClipboard: vi.fn() }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const sha = "1234567890abcdef1234567890abcdef12345678";
-const metadata = { branch: "weaver", commit: sha, date: "2026-12-24T10:30:00.000Z" };
+const metadata = { version: "v5-dev", branch: "weaver", commit: sha, date: "2026-12-24T10:30:00.000Z" };
 const i18n = createInstance();
 let container: HTMLDivElement;
 let root: Root;
@@ -63,7 +63,7 @@ describe("ReleaseNotesPage", () => {
   it("shows the injected build, links the full commit and copies all three full values without fetching markdown", async () => {
     vi.useFakeTimers();
     render();
-    expect(container.textContent).toContain("weaver");
+    expect(container.textContent).toContain("weaver · v5-dev");
     const link = container.querySelector<HTMLAnchorElement>(`a[href$="${sha}"]`)!;
     expect(link.href).toBe(`https://github.com/ThalesGroup/fred/commit/${sha}`);
     expect(link.textContent).toBe(sha.slice(0, 9));
@@ -72,7 +72,7 @@ describe("ReleaseNotesPage", () => {
     await act(async () => copyButton().click());
     expect(writeRichClipboard).toHaveBeenCalledWith(
       "",
-      `Branch: weaver\nCommit: ${sha}\nBuild date (UTC): ${metadata.date}`,
+      `weaver · v5-dev\nBranch: weaver\nCommit: ${sha}\nBuild date (UTC): ${metadata.date}`,
     );
     expect(container.querySelector('[role="status"]')?.textContent).toBe(en.rework.releaseNotes.copied);
     act(() => vi.advanceTimersByTime(2000));
@@ -81,10 +81,11 @@ describe("ReleaseNotesPage", () => {
   });
 
   it.each(["en", "fr"])("shows and copies explicit unknown values in %s", async (language) => {
-    vi.stubGlobal("__FRED_BUILD_INFO__", { branch: null, commit: null, date: null });
+    vi.stubGlobal("__FRED_BUILD_INFO__", { version: null, branch: null, commit: null, date: null });
     await i18n.changeLanguage(language);
     render();
     const labels = language === "fr" ? fr.rework.releaseNotes : en.rework.releaseNotes;
+    expect(container.textContent).toContain("weaver · 5.x.x");
     expect([...container.querySelectorAll("dd")].map((node) => node.textContent)).toEqual(
       Array(3).fill(labels.unknown),
     );
@@ -109,7 +110,7 @@ describe("ReleaseNotesPage", () => {
     const button = [...container.querySelectorAll("button")].find((button) => button.textContent.includes("weaver ·"))!;
     act(() => button.click());
     const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.textContent).toContain("weaver · 5.x.x");
+    expect(dialog.textContent).toContain("weaver · v5-dev");
     expect(dialog.querySelector("img")?.getAttribute("alt")).toBe("weaver");
   });
 });

@@ -8,11 +8,12 @@ export interface OrganizationAdminPage {
   to: string;
   labelKey: string;
   icon: IconProps;
+  dialog?: boolean;
   /** The route guard's requirement; "supervision" is the `administer_organization` check. */
   requires: Exclude<ProtectedRequirement, "admin"> | "supervision" | "announcements";
 }
 
-/** The organization owner menu, in order. Admin lands on its first visible page. */
+/** The organization owner menu, in order. */
 const PAGES: OrganizationAdminPage[] = [
   {
     to: "/admin/supervision",
@@ -28,6 +29,7 @@ const PAGES: OrganizationAdminPage[] = [
   },
   {
     to: "/admin/conversation-traces/settings",
+    dialog: true,
     labelKey: "rework.admin.conversationTraces.captureSettings",
     icon: { category: "outlined", type: "tune", filled: false },
     requires: "conversationTraceSettings",
@@ -79,7 +81,8 @@ export function organizationOwnerPages(access: OrganizationAdminAccess): Organiz
   });
 }
 
-/** Land on the first available administration page. */
+/** Skip dialogs because closing them navigates back to /admin. */
 export function adminIndexPath(access: OrganizationAdminAccess & { platformOwner: boolean }): string {
-  return organizationOwnerPages(access)[0]?.to ?? (access.platformOwner ? "/admin/organizations" : "/unauthorized");
+  const landing = organizationOwnerPages(access).find((page) => !page.dialog);
+  return landing?.to ?? (access.platformOwner ? "/admin/organizations" : "/unauthorized");
 }

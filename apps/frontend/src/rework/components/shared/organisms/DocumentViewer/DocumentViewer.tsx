@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MarkdownRenderer } from "@shared/molecules/MarkdownRenderer/MarkdownRenderer";
 import ButtonGroup from "@shared/atoms/ButtonGroup/ButtonGroup.tsx";
@@ -20,6 +20,7 @@ import type { ButtonGroupItemProps } from "@shared/atoms/ButtonGroup/ButtonGroup
 import { PdfStreamingDocumentViewer } from "../../../../../common/PdfStreamingDocumentViewer";
 import {
   documentPdfSourceUrl,
+  hasLocalPreview,
   hasNativePreview,
   isEmailFile,
   isTabularFile,
@@ -36,6 +37,7 @@ interface DocumentViewerProps {
   documentUid: string;
   sessionId?: string;
   previewPath?: string | null;
+  originalUrl?: string;
   sourceUrl?: string;
   sourceFormat?: "text";
   onError?: (error: unknown) => void;
@@ -55,19 +57,9 @@ interface DocumentViewerProps {
   view?: ViewMode;
 }
 
-/**
- * Shared document content renderer used by both the chat-citation viewer
- * (`DocumentViewerPage`) and the corpus workspace preview drawer
- * (`DocumentWorkspace`). Picks a native renderer or the markdown extraction
- * based on the file's extension — see FRONT-13.
- *
- * The native renderer is always the PDF one: a PDF streams from storage
- * untouched, a Word or PowerPoint document goes through the backend's render endpoint,
- * and `documentPdfSourceUrl` decides which.
- *
- * Deliberately chrome-less: both hosting contexts already provide their own
- * header/close affordance (the page's top bar, `InlineDrawer`'s header).
- */
+const TableDocumentBody = lazy(() => import("./TableDocumentBody"));
+
+/** Shared by the workspace drawer and citation page. Keep extraction accessible even when the original fails. */
 export function DocumentViewer({
   documentUid,
   sessionId,
@@ -75,6 +67,7 @@ export function DocumentViewer({
   fileName,
   onMarkdownLoaded,
   view,
+  originalUrl,
   sourceUrl,
   sourceFormat,
   onError,
@@ -83,10 +76,10 @@ export function DocumentViewer({
   if (sourceUrl && sourceFormat === "text") {
     return <TextDocumentBody key={sourceUrl} sourceUrl={sourceUrl} onError={onError} onLoaded={onLoaded} />;
   }
-  if (!sourceUrl && !hasNativePreview(fileName)) {
+  if (!sourceUrl && (view === "raw" || !hasNativePreview(fileName))) {
     return (
       <>
-        {previewPath && (
+        {previewPath && !hasNativePreview(fileName) && (
           <ManagerPreviewImage documentUid={documentUid} sessionId={sessionId} src={previewPath} alt={fileName ?? ""} />
         )}
         <MarkdownDocumentBody
@@ -102,36 +95,50 @@ export function DocumentViewer({
     );
   }
 
-  const nativeBody = (
-    <PdfStreamingDocumentViewer
-      documentUid={documentUid}
-      sourceUrl={
-        sourceUrl ??
-        `${documentPdfSourceUrl(documentUid)}${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ""}`
-      }
-      onError={onError}
-      onLoaded={onLoaded}
-    />
-  );
-
-  if (!view) {
-    return nativeBody;
+  if (!sourceUrl && fileName && hasLocalPreview(fileName)) {
+    // Attachments use the owning conversation's URL, never the corpus endpoint.
+    const url = sessionId ? originalUrl : `/control-plane/v1/documents/${encodeURIComponent(documentUid)}/content`;
+    if (!url) return <PreviewError />;
+    if (!isTabularFile(fileName)) {
+      return <TextDocumentBody key={url} sourceUrl={url} onError={onError} onLoaded={onLoaded} />;
+    }
+    return (
+      <Suspense fallback={<PreviewLoading />}>
+        <TableDocumentBody key={url} sourceUrl={url} fileName={fileName} onError={onError} onLoaded={onLoaded} />
+      </Suspense>
+    );
   }
 
   return (
     <div className={styles.viewerBody}>
-      {view === "file" ? (
-        nativeBody
-      ) : (
-        <MarkdownDocumentBody
-          documentUid={documentUid}
-          sessionId={sessionId}
-          onLoaded={onMarkdownLoaded}
-          onError={onError}
-          onReady={onLoaded}
-        />
-      )}
+      <PdfStreamingDocumentViewer
+        documentUid={documentUid}
+        sourceUrl={
+          sourceUrl ??
+          `${documentPdfSourceUrl(documentUid)}${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ""}`
+        }
+        onError={onError}
+        onLoaded={onLoaded}
+      />
     </div>
+  );
+}
+
+function PreviewLoading() {
+  const { t } = useTranslation();
+  return (
+    <p role="status" className={styles.loading}>
+      {t("rework.resources.preview.loading")}
+    </p>
+  );
+}
+
+function PreviewError() {
+  const { t } = useTranslation();
+  return (
+    <p role="alert" className={styles.unavailable}>
+      {t("chatbot.sessionAttachments.previewError")}
+    </p>
   );
 }
 
@@ -170,7 +177,8 @@ function TextDocumentBody({
   }, [sourceUrl]);
   return (
     <div className={styles.markdownBody}>
-      {content === null && !failed && <p role="status">{t("chatbot.sessionAttachments.loading")}</p>}
+      {content === null && !failed && <PreviewLoading />}
+      {failed && !onError && <PreviewError />}
       {truncated && <p role="status">{t("chatbot.sessionAttachments.previewTruncated")}</p>}
       {content !== null && <pre className={styles.textBody}>{content}</pre>}
     </div>

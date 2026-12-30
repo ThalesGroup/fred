@@ -82,6 +82,7 @@ async fn organization_console_rechecks_waiting_creator_and_allows_several_organi
             "delegate",
             "Revoked",
             "target",
+            &[],
             "target",
         )
         .await
@@ -99,12 +100,85 @@ async fn organization_console_rechecks_waiting_creator_and_allows_several_organi
     let directory = identity.directory();
     let resolver = control_plane::users::Directory::Keycloak(Some(&directory));
     let (a, b) = tokio::join!(
-        spaces::create_managed_organization(&e.pool, &resolver, "root", "One", "target", "target"),
-        spaces::create_managed_organization(&e.pool, &resolver, "root", "Two", "target", "target")
+        spaces::create_managed_organization(
+            &e.pool,
+            &resolver,
+            "root",
+            "One",
+            "target",
+            &[],
+            "target"
+        ),
+        spaces::create_managed_organization(
+            &e.pool,
+            &resolver,
+            "root",
+            "Two",
+            "target",
+            &[],
+            "target"
+        )
     );
     // The same person may govern several organizations.
     a.unwrap();
     b.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn organization_admin_changes_are_atomic_and_protect_the_last_admin() {
+    let e = env().await;
+    let identity = support::IdentityServer::start().await;
+    for name in ["ann", "ben", "cam"] {
+        identity.users.lock().await.insert(name.into(), name.into());
+    }
+    bootstrap::grant_root(&e.pool, "root").await.unwrap();
+    let directory = identity.directory();
+    let resolver = control_plane::users::Directory::Keycloak(Some(&directory));
+    let org = spaces::create_managed_organization(
+        &e.pool,
+        &resolver,
+        "root",
+        "Demo",
+        "ann",
+        &["ben".into(), "ann".into()],
+        "ann",
+    )
+    .await
+    .unwrap();
+    let holders = || authorization::space_holders(&e.pool, org.id, Role::OrganizationAdmin);
+    assert_eq!(holders().await.unwrap(), ["ann", "ben"]);
+    let update =
+        |change| spaces::update_managed_organization(&e.pool, &resolver, "root", org.id, change);
+    let add = ["cam".to_owned()];
+    let remove = ["ann".to_owned()];
+    let current = update(spaces::OrganizationChange {
+        add_admin_usernames: &add,
+        remove_admin_ids: &remove,
+        ..Default::default()
+    })
+    .await
+    .unwrap();
+    assert_eq!(current.admins, ["ben", "cam"]);
+    assert_eq!(current.owners, ["ann"]);
+    let all = ["ben".to_owned(), "cam".to_owned()];
+    assert!(matches!(
+        update(spaces::OrganizationChange {
+            name: Some("Must not commit"),
+            remove_admin_ids: &all,
+            ..Default::default()
+        })
+        .await,
+        Err(AppError::Conflict(_))
+    ));
+    assert_eq!(holders().await.unwrap(), ["ben", "cam"]);
+    assert_eq!(
+        spaces::load_organization(&e.pool, org.id)
+            .await
+            .unwrap()
+            .name,
+        "Demo"
+    );
 }
 
 #[tokio::test]

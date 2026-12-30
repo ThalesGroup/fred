@@ -481,23 +481,24 @@ an optional `next_cursor`, without directory enumeration.
 `POST /admin/organizations` requires the same authority and personal admission. It
 resolves exact existing owner/admin usernames in the configured matching Keycloak
 realm before locking SQL. Under the platform lock it checks name availability,
-rechecks caller authority and validates each nominee's attachment. The space and
-its initial owner/admin direct roles commit atomically.
+rechecks caller authority and commits the space with its initial owner and
+administrators. The required `admin_username` may be accompanied by
+`additional_admin_usernames`. Duplicate subjects receive the role once.
 `GET /admin/organizations/{id}` and `PATCH /admin/organizations/{id}` require the same
 authority and answer the organization with its direct owners and admins as user
-summaries, read with two holder Reads on that organization only; the registry stays
-free of roster reads. `PATCH` takes any of `name`, `admin_username` and
-`owner_username`, validated and resolved as for creation. Under the platform and
-organization locks it rechecks caller ownership, re-reads the row, rechecks
-retirement, keeps names unique, reads both rosters and makes each named account the
-sole direct holder of its role, checking the new holder's attachment. The rename,
-grants and revocations commit together in the same SQL transaction. The response is built from the row and rosters read under the locks;
-a directory failure after commit returns id-only summaries rather than an error.
-A missing or non-organization id answers 404.
+summaries. The registry does not read rosters. The form sends only explicit
+administrator additions (`add_admin_usernames`) and removals (`remove_admin_ids`).
+Stored IDs allow removal even if a directory entry has disappeared. Under the
+organization lock, the server rechecks authority, reads the current roster and
+applies these changes while retaining at least one administrator. Unrelated grants
+and membership survive. A legacy `admin_username` replacement cannot be combined
+with these changes and is rejected if the organization already has multiple admins.
+An explicit `owner_username` still replaces the owner roster.
 
-This `PATCH` replaces the designated governance-role holders, whereas ordinary
-role routes add or remove individual grants. Its platform authority grants no
-space-content access. The distinction between the agreed technical remit and
+A rename, grants and revocations commit in one transaction. If the directory is
+unavailable after commit, the response uses ID-only summaries. A missing or
+non-organization ID returns 404. Platform authority grants no space-content
+access. The distinction between the agreed technical remit and
 current governance powers is recorded in
 [the role comparison](A11-roles.md#responsibility-boundaries-and-current-enforcement).
 

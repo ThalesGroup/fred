@@ -2505,7 +2505,7 @@
         "title": "Conversation traces",
         "catalogDescription": "Inspect captured managed turns and their diagnostic identifiers.",
         "captureSettings": "Capture conversation traces",
-        "captureHelp": "Applies to new turns across the deployment. Turns already capturing can finish after you switch it off.",
+        "captureHelp": "Capture applies to new exchanges in this organization only. The Save button appears when you change a setting.",
         "settingsLoadError": "Capture settings could not be loaded.",
         "settingsSaveError": "Could not confirm the capture setting. Refresh and try again.",
         "sampling": "Conversation sampling (%)",
@@ -2514,10 +2514,16 @@
         "retentionInvalid": "Enter a whole number from 1 to 3650.",
         "storageCap": "Storage limit (GB)",
         "storageCapInvalid": "Enter a positive limit up to 10,000 GB with at most nine decimal places.",
-        "saveLimits": "Save limits",
+        "saveSettings": "Save",
+        "settingsSaving": "Saving…",
+        "settingsSaved": "Capture settings saved.",
+        "openTraces": "View all traces",
+        "recentFailures": "Recent technical errors",
+        "noFailures": "No technical errors recorded.",
+        "observerRequired": "The Observer role is required to view traces and errors. Manage it under Organization observers.",
         "storedCapacity": "Stored {{size}}",
         "reservedCapacity": "Reserved {{size}}",
-        "captureHealthy": "No capture degradation reported",
+        "settingsPending": "Unsaved changes",
         "degradation": {
           "capacity": "Storage limit is reducing capture.",
           "queue": "Capture queue is full. Some evidence was skipped.",
@@ -4540,6 +4546,7 @@
         "setting": "Setting to check:",
         "settingOwner": "(Knowledge Flow)",
         "httpStatus": "HTTP status {{status}}",
+        "tableRead": "The table service could not read the data. Share this exchange reference with support.",
         "reference": "Reference:",
         "copyReference": "Copy the reference",
         "referenceCopied": "Reference copied",
@@ -5138,10 +5145,11 @@
         "tabsAria": "Display mode",
         "tabs": {
           "metadata": "Email details",
-          "file": "File",
-          "raw": "Raw"
+          "file": "Preview",
+          "raw": "Ingested content"
         },
         "loading": "Loading…",
+        "tableLimit": "This file exceeds the preview limits. Download the original to view all the data.",
         "markdownUnavailable": "No Markdown version was generated for this document.",
         "pdf": {
           "loadFailed": "Failed to load PDF document.",
@@ -7154,9 +7162,9 @@
       "loadFailed": "Unable to load organizations.",
       "name": "Organization name",
       "owner": "Organization owner",
-      "admin": "Organization admin",
+      "admin": "Organization admins",
       "searchFailed": "User search failed.",
-      "accountsHint": "Choose people who already have an account. One person can hold both roles. These roles give no access to content.",
+      "accountsHint": "Select at least one administrator and one owner from existing accounts. A person can hold both roles.",
       "deleteOrganization": {
         "openAria": "Delete {{name}}",
         "title": "Delete organization “{{name}}”?",
@@ -7178,14 +7186,13 @@
         "successSummary": "Organization {{name}} updated",
         "loadFailed": "Unable to load this organization. Close and try again.",
         "severalOwners": "This organization currently has several owners: {{names}}. Choosing a new owner replaces all of them.",
-        "severalAdmins": "This organization currently has several admins: {{names}}. Choosing a new admin replaces all of them.",
         "errors": {
           "summary": "Failed to update the organization",
           "fallbackDetail": "Could not update the organization. Please try again.",
           "notFoundDetail": "This organization no longer exists.",
-          "conflictDetail": "This name is already taken, or one of the people already belongs to another organization.",
+          "conflictDetail": "Check that the name is available and the organization retains at least one admin.",
           "retiredDetail": "This organization is being deleted and can no longer be changed.",
-          "validationDetail": "Check the name and make sure both people still have an account.",
+          "validationDetail": "Check the name and the selected accounts.",
           "forbiddenDetail": "You are not allowed to edit organizations."
         }
       },
@@ -7198,8 +7205,8 @@
         "errors": {
           "summary": "Failed to create organization",
           "fallbackDetail": "Could not create the organization. Please try again.",
-          "conflictDetail": "This name is already taken, or one of the people already belongs to another organization.",
-          "validationDetail": "Check the name and make sure both people still have an account.",
+          "conflictDetail": "Check that the name is available and the organization retains at least one admin.",
+          "validationDetail": "Check the name and the selected accounts.",
           "forbiddenDetail": "You are not allowed to create organizations."
         }
       }
@@ -7994,6 +8001,27 @@
         "confirm": {
           "title": "Accept or refuse",
           "body": "After this tour, Apply to project saves all changes on the card with your permissions. Refuse leaves the project unchanged. If the plan changed, ask for a new proposal."
+        }
+      },
+      "organization-admins": {
+        "label": "Manage multiple administrators",
+        "summary": "Appoint administrators and select the organization owner.",
+        "where": "Open Administration, then Organizations, as a platform administrator.",
+        "registry": {
+          "title": "Edit an organization",
+          "body": "Select the pencil to see the current administrators. Add or remove one person while keeping the other accounts unchanged."
+        },
+        "create": {
+          "title": "Open the form",
+          "body": "Select Create organization. This tour does not submit the form."
+        },
+        "admins": {
+          "title": "Choose administrators",
+          "body": "Search for and select each person. The cross removes only their administrator role. Keep at least one administrator."
+        },
+        "owner": {
+          "title": "Choose the owner",
+          "body": "The owner can create teams. An administrator can also hold this role. Review your choices before saving, or select Cancel to leave without saving."
         }
       },
       "process-plan": {

@@ -424,20 +424,41 @@ pub struct OrganizationGovernance {
     pub owners: Vec<String>,
 }
 
+/// Resolve admin additions before taking the lock. A removed account may
+/// no longer exist in the directory, so removals use stored subjects.
+async fn resolve_admins(
+    directory: &crate::users::Directory<'_>,
+    usernames: &[String],
+) -> AppResult<Vec<String>> {
+    let mut ids = Vec::new();
+    for username in usernames {
+        crate::users::validate_username(username)?;
+        let id = resolve_account(directory, username, ADMIN_NOT_FOUND).await?;
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
+}
+
 /// Requested changes to a managed organization; absent fields stay unchanged.
+#[derive(Default)]
 pub struct OrganizationChange<'a> {
     pub name: Option<&'a str>,
     pub admin_username: Option<&'a str>,
+    pub add_admin_usernames: &'a [String],
+    pub remove_admin_ids: &'a [String],
     pub owner_username: Option<&'a str>,
 }
 
-/// HTTP governance names the two selected people; each becomes a member through the role.
+/// Each selected person becomes a member through the role.
 pub async fn create_managed_organization(
     pool: &PgPool,
     directory: &crate::users::Directory<'_>,
     caller: &str,
     name: &str,
     admin_username: &str,
+    additional_admin_usernames: &[String],
     owner_username: &str,
 ) -> AppResult<Space> {
     authorization::require_platform(pool, caller, PlatformPermission::ManagePlatform).await?;
@@ -452,10 +473,10 @@ pub async fn create_managed_organization(
     } else {
         resolve_account(directory, owner_username, OWNER_NOT_FOUND).await?
     };
-    let initial_roles = [
-        (admin.as_str(), Role::OrganizationAdmin),
-        (owner.as_str(), Role::Owner),
-    ];
+    let mut admins = resolve_admins(directory, additional_admin_usernames).await?;
+    if !admins.contains(&admin) {
+        admins.push(admin);
+    }
     let id = Uuid::new_v4();
     let org = Space::from(SpaceRow {
         id,
@@ -466,14 +487,19 @@ pub async fn create_managed_organization(
         parent_id: None,
         organization_id: id,
     });
-    let grants: Vec<_> = initial_roles
+    let mut grants: Vec<_> = admins
         .iter()
-        .map(|(user, role)| RoleGrant {
+        .map(|user| RoleGrant {
             user,
-            role: *role,
+            role: Role::OrganizationAdmin,
             space: id,
         })
         .collect();
+    grants.push(RoleGrant {
+        user: &owner,
+        role: Role::Owner,
+        space: id,
+    });
     let mut tx = bootstrap::locked(pool).await?;
     // Retired names remain reserved until their normal deletion completes.
     if db::organization_named(&mut *tx, name).await?.is_some() {
@@ -484,9 +510,8 @@ pub async fn create_managed_organization(
     Ok(org)
 }
 
-/// Renames an organization and/or makes each named account the sole direct holder of
-/// its role, with the same authority, validation and locking as creation. Roles and
-/// the renamed row commit together in the same SQL transaction.
+/// Apply explicit admin changes to the locked roster, preserving concurrent
+/// additions. Rename and governance changes commit together.
 pub async fn update_managed_organization(
     pool: &PgPool,
     directory: &crate::users::Directory<'_>,
@@ -496,7 +521,17 @@ pub async fn update_managed_organization(
 ) -> AppResult<OrganizationGovernance> {
     authorization::require_platform(pool, caller, PlatformPermission::ManagePlatform).await?;
     let name = change.name.map(validate_space_name).transpose()?;
-    if name.is_none() && change.admin_username.is_none() && change.owner_username.is_none() {
+    let edit_admins = !change.add_admin_usernames.is_empty() || !change.remove_admin_ids.is_empty();
+    if edit_admins && change.admin_username.is_some() {
+        return Err(AppError::Unprocessable(
+            "choose a replacement or explicit admin changes".into(),
+        ));
+    }
+    if !edit_admins
+        && name.is_none()
+        && change.admin_username.is_none()
+        && change.owner_username.is_none()
+    {
         return Err(AppError::Unprocessable(
             "no organization change requested".into(),
         ));
@@ -507,6 +542,7 @@ pub async fn update_managed_organization(
     {
         crate::users::validate_username(username)?;
     }
+    let additions = resolve_admins(directory, change.add_admin_usernames).await?;
     let admin = match change.admin_username {
         Some(username) => Some(resolve_account(directory, username, ADMIN_NOT_FOUND).await?),
         None => None,
@@ -531,31 +567,48 @@ pub async fn update_managed_organization(
     // Both rosters are read under the lock, so the response describes what is committed.
     let admins = authorization::space_holders(&mut *tx, id, Role::OrganizationAdmin).await?;
     let owners = authorization::space_holders(&mut *tx, id, Role::Owner).await?;
-    let mut holders = Vec::new();
-    for (target, role, current) in [
-        (&admin, Role::OrganizationAdmin, &admins),
-        (&owner, Role::Owner, &owners),
-    ] {
-        if let Some(target) = target {
-            holders.push((target.as_str(), role, current));
+    if admin.is_some() && admins.len() > 1 {
+        return Err(AppError::Conflict(
+            "select individual administrators to remove".into(),
+        ));
+    }
+    let mut next_admins = admin.map_or_else(|| admins.clone(), |id| vec![id]);
+    next_admins.retain(|id| !change.remove_admin_ids.contains(id));
+    for id in additions {
+        if change.remove_admin_ids.contains(&id) {
+            return Err(AppError::Unprocessable("conflicting admin changes".into()));
+        }
+        if !next_admins.contains(&id) {
+            next_admins.push(id);
         }
     }
+    if edit_admins && next_admins.is_empty() {
+        return Err(AppError::Conflict(
+            "organization requires an administrator".into(),
+        ));
+    }
+    let next_owners = owner.map_or_else(|| owners.clone(), |id| vec![id]);
     let (mut writes, mut deletes) = (Vec::new(), Vec::new());
-    for (target, role, current) in &holders {
-        if !current.iter().any(|holder| holder == target) {
-            writes.push(RoleGrant {
-                user: target,
-                role: *role,
-                space: id,
-            });
-        }
+    for (role, current, next) in [
+        (Role::OrganizationAdmin, &admins, &next_admins),
+        (Role::Owner, &owners, &next_owners),
+    ] {
+        writes.extend(
+            next.iter()
+                .filter(|id| !current.contains(id))
+                .map(|user| RoleGrant {
+                    user,
+                    role,
+                    space: id,
+                }),
+        );
         deletes.extend(
             current
                 .iter()
-                .filter(|holder| holder != target)
-                .map(|holder| RoleGrant {
-                    user: holder,
-                    role: *role,
+                .filter(|id| !next.contains(id))
+                .map(|user| RoleGrant {
+                    user,
+                    role,
                     space: id,
                 }),
         );
@@ -573,8 +626,8 @@ pub async fn update_managed_organization(
     tx.commit().await?;
     Ok(OrganizationGovernance {
         organization,
-        admins: admin.map_or(admins, |admin| vec![admin]),
-        owners: owner.map_or(owners, |owner| vec![owner]),
+        admins: next_admins,
+        owners: next_owners,
     })
 }
 

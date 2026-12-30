@@ -39,6 +39,12 @@ describe("organizationOwnerPages", () => {
 });
 
 describe("adminIndexPath", () => {
+  it("keeps capture settings in the menu without reopening the dialog on return to /admin", () => {
+    const held = { canConfigureConversationTraces: true, canManageFeatures: true };
+    expect(paths(held)[0]).toBe("/admin/conversation-traces/settings");
+    expect(adminIndexPath({ ...access(held), platformOwner: false })).toBe("/admin/observers");
+  });
+
   it("offers diagnostics and management only for their separate organization grants", () => {
     const held = { canConfigureConversationTraces: true, canManageConversationTraces: true };
     expect(paths(held)).toEqual([

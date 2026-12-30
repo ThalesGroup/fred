@@ -3,6 +3,7 @@
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import Autocomplete from "@shared/molecules/Autocomplete/Autocomplete";
 import Chip from "@shared/atoms/Chip/Chip";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
@@ -33,38 +34,46 @@ const userLabel = (user: UserSummary) => {
   return name ? `${name} (${handle})` : handle;
 };
 
-// One account per role: the search field gives way to the chosen person's chip.
 function AccountPicker({
   label,
-  value,
+  users,
+  multiple = false,
   onChange,
 }: {
   label: string;
-  value: UserSummary | null;
-  onChange: (user: UserSummary | null) => void;
+  users: UserSummary[];
+  multiple?: boolean;
+  onChange: (users: UserSummary[]) => void;
 }) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
   const trimmedQuery = query.trim();
+  const searchable = multiple || users.length === 0;
   // `currentData`, not `data`: results of a previous search must not stay selectable while a new one loads.
   const { currentData, isFetching, isError } = useSearchOrganizationCandidatesQuery(
     { query: trimmedQuery },
-    { skip: !!value || trimmedQuery.length < 2 },
+    { skip: !searchable || trimmedQuery.length < 2 },
   );
   return (
-    <div className={styles.adminsField}>
+    <div
+      className={styles.adminsField}
+      data-tour={multiple ? TOUR_ANCHORS.organizationAdmins : TOUR_ANCHORS.organizationOwner}
+    >
       <span className={styles.adminsLabel}>{label} *</span>
-      {value ? (
+      {users.length > 0 && (
         <ul className={styles.adminChipList}>
-          <li>
-            <Chip
-              label={userLabel(value)}
-              removeAriaLabel={t("rework.adminTeams.createTeam.adminRemove", { name: value.username ?? value.id })}
-              onRemove={() => onChange(null)}
-            />
-          </li>
+          {users.map((user) => (
+            <li key={user.id}>
+              <Chip
+                label={userLabel(user)}
+                removeAriaLabel={t("rework.adminTeams.createTeam.adminRemove", { name: user.username ?? user.id })}
+                onRemove={() => onChange(users.filter((item) => item.id !== user.id))}
+              />
+            </li>
+          ))}
         </ul>
-      ) : (
+      )}
+      {searchable && (
         <Autocomplete<UserSummary>
           textInput={{
             placeholder: t("rework.adminTeams.createTeam.adminsPlaceholder"),
@@ -82,10 +91,10 @@ function AccountPicker({
                 : "rework.adminTeams.createTeam.adminsNoMatch",
           )}
           options={(trimmedQuery.length >= 2 && !isError ? (currentData ?? []) : [])
-            .filter((user) => !!user.username)
+            .filter((user) => !!user.username && !users.some((item) => item.id === user.id))
             .map((user) => ({ label: userLabel(user), value: user, key: user.id }))}
           onSelect={(user) => {
-            onChange(user);
+            onChange([...users, user]);
             setQuery("");
           }}
         />
@@ -124,7 +133,7 @@ interface OrganizationFormDialogProps {
   onClose: () => void;
 }
 
-/** Create or edit an organization's name, technical admin and business owner. An edit sends only what changed. */
+/** Create or edit an organization's name, technical admins and business owner. An edit sends only what changed. */
 export default function OrganizationFormDialog({ organization, onSaved, onClose }: OrganizationFormDialogProps) {
   const { t } = useTranslation();
   const { showSuccess, showError } = useToast();
@@ -141,7 +150,7 @@ export default function OrganizationFormDialog({ organization, onSaved, onClose 
   const [cachedRequestId] = useState(detailQuery.requestId);
   const [detail, setDetail] = useState<OrganizationDetail>();
   const [name, setName] = useState("");
-  const [admin, setAdmin] = useState<UserSummary | null>(null);
+  const [admins, setAdmins] = useState<UserSummary[]>([]);
   const [owner, setOwner] = useState<UserSummary | null>(null);
   // Pre-fill once, from this open's own fetch rather than a cached copy; a later refetch
   // must not overwrite what the platform admin typed.
@@ -149,17 +158,20 @@ export default function OrganizationFormDialog({ organization, onSaved, onClose 
   if (detailQuery.currentData && fresh && !detail) {
     setDetail(detailQuery.currentData);
     setName(detailQuery.currentData.organization.name);
-    setAdmin(detailQuery.currentData.admins[0] ?? null);
+    setAdmins(detailQuery.currentData.admins);
     setOwner(detailQuery.currentData.owners[0] ?? null);
   }
   const ready = !organization || !!detail;
 
   const trimmedName = name.trim();
-  // A role can have several direct holders: saving makes the chosen account the only one.
+  // Only request explicit changes. An administrator added since the dialog opened must survive.
   const changes: UpdateOrganization = {};
   if (detail) {
     if (trimmedName !== detail.organization.name) changes.name = trimmedName;
-    if (admin?.username && admin.id !== detail.admins[0]?.id) changes.admin_username = admin.username;
+    const added = admins.filter((user) => !detail.admins.some((previous) => previous.id === user.id));
+    const removed = detail.admins.filter((previous) => !admins.some((user) => user.id === previous.id));
+    if (added.length) changes.add_admin_usernames = added.map((user) => user.username!);
+    if (removed.length) changes.remove_admin_ids = removed.map((user) => user.id);
     if (owner?.username && owner.id !== detail.owners[0]?.id) changes.owner_username = owner.username;
   }
   // An untouched holder is kept as is, even one the directory no longer names.
@@ -168,14 +180,14 @@ export default function OrganizationFormDialog({ organization, onSaved, onClose 
   const canSubmit =
     ready &&
     trimmedName !== "" &&
-    kept(admin, detail?.admins[0]) &&
+    admins.length > 0 &&
     kept(owner, detail?.owners[0]) &&
     !isCreating &&
     !isUpdating &&
     (!organization || Object.keys(changes).length > 0);
 
   const handleConfirm = async () => {
-    if (!canSubmit || !admin || !owner) return;
+    if (!canSubmit || !owner) return;
     await runMutationAction({
       action: async () =>
         organization
@@ -183,7 +195,8 @@ export default function OrganizationFormDialog({ organization, onSaved, onClose 
           : createOrganization({
               createOrganization: {
                 name: trimmedName,
-                admin_username: admin.username!,
+                admin_username: admins[0].username!,
+                ...(admins.length > 1 && { additional_admin_usernames: admins.slice(1).map((user) => user.username!) }),
                 owner_username: owner.username!,
               },
             }).unwrap(),
@@ -234,9 +247,12 @@ export default function OrganizationFormDialog({ organization, onSaved, onClose 
             autoFocus={!!organization}
             required
           />
-          <AccountPicker label={t("rework.organizations.admin")} value={admin} onChange={setAdmin} />
-          <SeveralHolders holders={detail?.admins} messageKey="rework.organizations.editOrganization.severalAdmins" />
-          <AccountPicker label={t("rework.organizations.owner")} value={owner} onChange={setOwner} />
+          <AccountPicker label={t("rework.organizations.admin")} users={admins} onChange={setAdmins} multiple />
+          <AccountPicker
+            label={t("rework.organizations.owner")}
+            users={owner ? [owner] : []}
+            onChange={([user]) => setOwner(user ?? null)}
+          />
           <SeveralHolders holders={detail?.owners} messageKey="rework.organizations.editOrganization.severalOwners" />
         </div>
       )}

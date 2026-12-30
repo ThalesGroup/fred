@@ -116,6 +116,28 @@ afterEach(() => {
   fetchBlob.mockReset();
 });
 
+it.each([undefined, "session"])("reads the literal TXT original in its own scope (%s)", async (sessionId) => {
+  container = document.createElement("div");
+  root = createRoot(container);
+  const text = "# Résultat\n<img src=x>";
+  fetchBlob.mockResolvedValue(new Blob([text]));
+  await act(async () =>
+    root.render(
+      <DocumentViewer
+        documentUid="doc"
+        fileName="source.txt"
+        sessionId={sessionId}
+        originalUrl={sessionId && "/scoped/attachment"}
+        view="file"
+      />,
+    ),
+  );
+  expect(fetchBlob).toHaveBeenCalledWith(sessionId ? "/scoped/attachment" : "/control-plane/v1/documents/doc/content");
+  expect(container.querySelector("pre")?.textContent).toBe(text);
+  expect(container.querySelector("img")).toBeNull();
+  expect(fetchPreview).not.toHaveBeenCalled();
+});
+
 describe("workspace text previews", () => {
   it.each(["notes.txt", "response.md", "matrix.csv"])(
     "renders %s as literal text without requesting a CP preview",

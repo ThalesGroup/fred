@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({ info: vi.fn() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@shared/molecules/Toast/ToastProvider", () => ({ useToast: () => ({ showInfo: h.info }) }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-it("opens raw PDFs, withholds unprocessed text, then previews processed documents and closes", async () => {
+it("opens originals before ingestion and waits for formats that require extraction", async () => {
   let hook: ReturnType<typeof useDocumentPreview>;
   function Harness() {
     hook = useDocumentPreview();
@@ -37,13 +37,19 @@ it("opens raw PDFs, withholds unprocessed text, then previews processed document
     expect(hook!.previewTarget).toEqual({ documentUid: "doc", fileName: "report.PDF" });
     await act(async () => hook!.closePreview());
     expect(hook!.previewTarget).toBeNull();
-    file.identity.document_name = "notes.txt";
+    for (const name of ["notes.txt", "Stock.XLSX", "items.csv", "list.tsv"]) {
+      file.identity.document_name = name;
+      await act(async () => hook!.preview(file));
+      expect(host.textContent).toBe(name);
+      await act(async () => hook!.closePreview());
+    }
+    file.identity.document_name = "notes.md";
     await act(async () => hook!.preview(file));
     expect(hook!.previewTarget).toBeNull();
     expect(h.info).toHaveBeenCalled();
     file.processing = { stages: { preview: "done" } };
     await act(async () => hook!.preview(file));
-    expect(host.textContent).toBe("notes.txt");
+    expect(host.textContent).toBe("notes.md");
   } finally {
     await act(async () => root.unmount());
   }

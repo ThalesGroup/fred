@@ -172,6 +172,23 @@ it("creates from the dialog, closes it and resets to the first page", async () =
   });
   expect(dialog()).toBeNull();
 });
+it("creates with several admins in one request", async () => {
+  render();
+  openAndFill();
+  act(() =>
+    type(dialog()!.querySelector<HTMLInputElement>('input[aria-label="rework.organizations.admin"]')!, "other"),
+  );
+  act(() => button("Select other")!.click());
+  await act(async () => button(SUBMIT)!.click());
+  expect(h.submit).toHaveBeenCalledExactlyOnceWith({
+    createOrganization: {
+      name: "New Org",
+      admin_username: "admin",
+      additional_admin_usernames: ["other"],
+      owner_username: "owner",
+    },
+  });
+});
 it("keeps submit disabled until every field is set and while a creation runs", () => {
   render();
   act(() => button(OPEN)!.click());

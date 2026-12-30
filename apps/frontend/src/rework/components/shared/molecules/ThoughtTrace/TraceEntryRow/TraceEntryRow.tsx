@@ -134,11 +134,14 @@ export function TraceEntryRow({
       : null;
   const open = openExchange ?? (openTrace ? () => openTrace(entry) : null);
   const failure = entry.kind === "combo" && !isCancelled && !delegation ? toolFailureDetail(entry) : null;
-  const failureText = isCrashLine
+  const reason = isCrashLine
     ? (executionFailureText(entry) ?? t("rework.chatTrace.failure.unexpected"))
-    : failure
-      ? (failure.error ?? failure.message ?? t("rework.chatTrace.failure.unexpected"))
-      : "";
+    : failure?.tableReadFailed
+      ? t("rework.chatTrace.failure.tableRead")
+      : failure
+        ? (failure.error ?? failure.message ?? t("rework.chatTrace.failure.unexpected"))
+        : "";
+  const failureText = failure?.status ? `HTTP ${failure.status} · ${reason}` : reason;
 
   // Safe result metadata distinguishes repeated calls with the same label.
   const discriminator = toolDiscriminator(entry);

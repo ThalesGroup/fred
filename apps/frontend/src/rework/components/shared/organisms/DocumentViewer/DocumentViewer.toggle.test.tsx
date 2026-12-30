@@ -110,7 +110,7 @@ describe("DocumentViewer Fichier/Raw content", () => {
     expect(container.querySelector('[data-testid="markdown-view"]')).not.toBeNull();
   });
 
-  it("ignores `view` for a format with no native renderer — there is nothing to switch to", async () => {
+  it("keeps the ingested CSV extraction available alongside the grid", async () => {
     render(<DocumentViewer documentUid="doc-1" fileName="ventes.csv" view="raw" />);
     await flush();
     expect(container.querySelector('[role="tablist"]')).toBeNull();

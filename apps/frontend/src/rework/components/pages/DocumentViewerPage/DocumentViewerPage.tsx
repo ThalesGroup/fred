@@ -53,23 +53,28 @@ export default function DocumentViewerPage() {
     { id: uid ?? "", artifact: "metadata" },
     { skip: !uid || !!paramTitle || !!paramFile },
   );
-  const metadataTitle = useMemo(() => {
+  const identity = useMemo(() => {
     try {
       const facts = typeof metadata === "string" ? JSON.parse(metadata) : metadata;
-      return typeof facts?.identity?.title === "string" ? facts.identity.title.trim() || null : null;
+      return {
+        title: typeof facts?.identity?.title === "string" ? facts.identity.title.trim() || null : null,
+        file: typeof facts?.identity?.document_name === "string" ? facts.identity.document_name.trim() || null : null,
+      };
     } catch {
       return null;
     }
   }, [metadata]);
+  const fileName = paramFile ?? identity?.file;
+  const hasModes = hasNativePreview(fileName) || isEmailFile(fileName);
 
   if (!uid) return null;
 
   const title =
-    (isEmailFile(paramFile) ? paramFile : null) ??
+    (isEmailFile(fileName) ? fileName : null) ??
     paramTitle ??
-    metadataTitle ??
+    identity?.title ??
     derivedTitle ??
-    paramFile ??
+    fileName ??
     t("chatbot.sourceDetails.title");
 
   const handleBack = () => {
@@ -80,7 +85,7 @@ export default function DocumentViewerPage() {
     }
   };
 
-  const hasInfo = !!(paramTitle || paramFile || paramAuthor || paramRepo);
+  const hasInfo = !!(paramTitle || fileName || paramAuthor || paramRepo);
 
   return (
     <div className={styles.page}>
@@ -96,9 +101,7 @@ export default function DocumentViewerPage() {
         {/* A citation opens the document itself, but the cited text lives in the
             markdown extraction — so the reader always needs a way back to it,
             including when the render endpoint is unavailable. */}
-        {(hasNativePreview(paramFile) || isEmailFile(paramFile)) && (
-          <DocumentViewerModeToggle view={view} onChange={setView} fileName={paramFile} />
-        )}
+        {hasModes && <DocumentViewerModeToggle view={view} onChange={setView} fileName={fileName} />}
         {hasInfo && (
           <IconButton
             variant="icon"
@@ -114,8 +117,8 @@ export default function DocumentViewerPage() {
         <main className={styles.content}>
           <DocumentViewer
             documentUid={uid}
-            fileName={paramFile}
-            view={hasNativePreview(paramFile) || isEmailFile(paramFile) ? view : undefined}
+            fileName={fileName}
+            view={hasModes ? view : undefined}
             onMarkdownLoaded={(c) => setDerivedTitle(extractH1(c))}
           />
         </main>
@@ -124,7 +127,7 @@ export default function DocumentViewerPage() {
       <InlineDrawer open={infoOpen} onClose={() => setInfoOpen(false)} title={t("chatbot.sourceDetails.information")}>
         <dl className={styles.metaList}>
           {paramTitle && <MetaItem label={t("chatbot.sourceDetails.documentTitle")} value={paramTitle} />}
-          {paramFile && <MetaItem label={t("chatbot.sourceDetails.file")} value={paramFile} />}
+          {fileName && <MetaItem label={t("chatbot.sourceDetails.file")} value={fileName} />}
           {paramAuthor && <MetaItem label={t("chatbot.sourceDetails.author")} value={paramAuthor} />}
           {paramRepo && <MetaItem label={t("chatbot.sourceDetails.repository")} value={paramRepo} />}
         </dl>

@@ -4976,6 +4976,7 @@ export type OrganizationPage = {
   next_cursor?: string | null;
 };
 export type CreateOrganization = {
+  additional_admin_usernames?: string[];
   admin_username: string;
   name: string;
   owner_username: string;
@@ -4994,9 +4995,11 @@ export type OrganizationDetail = {
   owners: UserSummary[];
 };
 export type UpdateOrganization = {
+  add_admin_usernames?: string[];
   admin_username?: string | null;
   name?: string | null;
   owner_username?: string | null;
+  remove_admin_ids?: string[];
 };
 export type PlatformUiSettings = {
   default_theme?: string | null;

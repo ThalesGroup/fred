@@ -20,7 +20,8 @@ import Icon from "@shared/atoms/Icon/Icon";
 import { useCurrentUserPreference } from "../../../app/userPreferences";
 import { isTourDone, restartTutorial, type CompletedTours } from "./tourProgress";
 import { usePersonalSpaceFeatures } from "./usePersonalSpaceFeatures";
-import { DISCOVER_TOURS, STARTER_TOURS, isOffered, type TourGroup } from "./tours";
+import { tourAnchorSelector, TOUR_ANCHORS } from "./tourAnchors";
+import { DISCOVER_TOURS, ORGANIZATION_ADMINS_TOUR, STARTER_TOURS, isOffered, type TourGroup } from "./tours";
 import { closeTutorialDialog, openTutorialDialog, requestTour, useTutorialState } from "./tutorialStore";
 import styles from "./TutorialDialog.module.css";
 
@@ -36,7 +37,12 @@ export function TutorialDialog({ site }: { site: string }) {
   const completed = useCurrentUserPreference("completed_tours", NO_TOURS);
   if (dialogTab === null) return null;
 
-  const tours = TOURS_BY_TAB[dialogTab].filter((tour) => isOffered(tour, features, loaded));
+  const tours = TOURS_BY_TAB[dialogTab].filter(
+    (tour) =>
+      isOffered(tour, features, loaded) &&
+      (tour !== ORGANIZATION_ADMINS_TOUR ||
+        document.querySelector(tourAnchorSelector(TOUR_ANCHORS.organizationCreate))),
+  );
   const doneCount = tours.filter((tour) => isTourDone(completed, tour)).length;
 
   return (
