@@ -219,6 +219,18 @@ Authenticated manager state comes from `/me/onboarding`, then `/me` and
 `/me/spaces` after consent. The former control-plane product bootstrap is not
 called by this entry. Branding remains in frontend assets.
 
+### Guided tutorials
+
+**Guided tutorials** in the sidebar opens the Discover tab. The profile menu
+remains available. Organization and platform administrators can launch their
+respective guides from any page. The guides open the corresponding admin screen
+and wait for its controls. SSO membership requires user authentication.
+The SSO guide also explains manual membership. Administrators with permission
+to manage members can open the same member picker as in organization settings.
+The guide disables confirmation while it is running.
+When the current organization has no selectable team, the team tour explains
+how to join one. Replaying it after joining opens the full walkthrough.
+
 ### Security Configuration
 
 The frontend decides whether to use real Keycloak or local dev tokens from the

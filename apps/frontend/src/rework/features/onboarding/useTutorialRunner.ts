@@ -13,6 +13,8 @@
 // limitations under the License.
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
+import { isSelectableWorkspace } from "@core/utils/resourceScope";
 import { useHref, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
@@ -44,6 +46,8 @@ import {
   NEW_DISCOVER_TOURS,
   REPLAY_HINT,
   STARTER_TOURS,
+  TEAM_INTRO_TOUR,
+  TEAM_TOUR,
   TUTORIAL_MENU_HINT,
   findTour,
   isOffered,
@@ -101,7 +105,15 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
   const menuHint = newToursHint || offer === "tutorial-menu";
   const offeredTour = menuHint ? TUTORIAL_MENU_HINT : offer === "starter" ? pendingStarter : undefined;
   const autoTour = dialogTab === null ? offeredTour : undefined;
-  const tour = (requestedTourId ? findTour(requestedTourId) : undefined) ?? autoTour;
+  const { organizationId, memberships } = useWorkingOrganization();
+  const selected = (requestedTourId ? findTour(requestedTourId) : undefined) ?? autoTour;
+  const tour =
+    selected === TEAM_TOUR &&
+    !memberships.currentData?.some(
+      (space) => space.kind === "team" && space.organization_id === organizationId && isSelectableWorkspace(space),
+    )
+      ? TEAM_INTRO_TOUR
+      : selected;
   const requested = tour !== undefined && tour.id === requestedTourId;
   const noticeFor = useRef<string | number | null>(null);
 
@@ -185,6 +197,8 @@ export function useTutorialRunner(onSuggestionsChange: (content: TourSuggestions
     const timer = window.setInterval(() => {
       polls += 1;
       const ready = isTourAvailable(tour);
+      // Allow the selected admin page to load before showing fallback directions.
+      if (!ready && tour.adminPath && polls < MAX_POLLS) return;
       // The first conversation may still need the user to open a chat.
       if (!ready && tour.whereKey && noticeFor.current !== noticeKey) {
         noticeFor.current = noticeKey;

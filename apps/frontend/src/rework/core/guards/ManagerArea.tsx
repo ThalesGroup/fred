@@ -18,6 +18,8 @@ const platformRoutes = new Set(["/settings", "/gcu", "/gdpr", "/release-notes"])
 const ORGANIZATION_ROUTES = new Set([
   "/admin",
   "/admin/features",
+  "/admin/data-retention",
+  "/admin/sso",
   "/admin/supervision",
   "/admin/platform-prompt",
   "/admin/home-settings",

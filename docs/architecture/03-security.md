@@ -40,6 +40,20 @@ creates no organization or business membership. Personal terms of use then gover
 access to protected operations. The [implementation boundary and validation scope](A6-security.md#independent-platform-initialization)
 distinguish this initial setup from later user provisioning and migration.
 
+### Optional organization membership through SSO
+
+An organization administrator can match trusted fields from a verified user
+access token using all or any of the configured conditions. At sign-in and on
+admission with a refreshed token, the Control Plane reconciles membership in
+each matching organization. This grants only the organization member role.
+Multiple organizations can match. A unique match can suggest a working
+organization. No match grants no new access.
+
+The Control Plane tracks which grants it manages automatically. A lost match
+suspends dependent roles in that organization, subject to administrator and
+owner protections. Manual grants take precedence and manual revocation blocks
+automatic re-entry. Disabling a rule preserves existing memberships.
+
 ## 3.2. Governance and content access
 
 Fred separates technical administration from business work. The

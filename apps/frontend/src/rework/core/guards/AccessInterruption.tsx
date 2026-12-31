@@ -13,16 +13,18 @@ export function AccessNotice({
   message,
   retry,
   role = "alert",
+  busy = false,
 }: {
   message: string;
   retry: Retry;
   role?: "alert" | "status";
+  busy?: boolean;
 }) {
   const { t } = useTranslation();
   return (
     <div role={role}>
       <p>{message}</p>
-      <Button color="primary" variant="outlined" size="medium" onClick={() => void retry()}>
+      <Button color="primary" variant="outlined" size="medium" disabled={busy} onClick={() => void retry()}>
         {t("rework.provisioning.retryAuthority")}
       </Button>
     </div>

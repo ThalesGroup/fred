@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
 import { Dialog } from "@shared/molecules/Dialog/Dialog";
 import { normalizeApiError } from "@core/errors/normalizeApiError";
 import { useGrantMutation } from "../../../../slices/controlPlane/controlPlaneApiEnhancements";
@@ -68,6 +69,7 @@ export default function AddSpaceMembersDialog({
     <Dialog
       open
       maxWidth={640}
+      tourAnchor={kind === "organization" ? TOUR_ANCHORS.organizationMemberDialog : undefined}
       title={t("rework.teamSettings.members.addMembersDialog.title")}
       confirmLabel={t("rework.teamSettings.members.addMembersDialog.confirm")}
       confirmDisabled={disabled || submitting || pending.length === 0}

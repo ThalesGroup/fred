@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
 import en from "../../../locales/en/translation.json";
 import fr from "../../../locales/fr/translation.json";
 import { TOUR_ANCHORS } from "./tourAnchors";
-import { LISTED_TOURS, REPLAY_HINT, TUTORIAL_MENU_HINT } from "./tours";
+import { LISTED_TOURS, REPLAY_HINT, TEAM_INTRO_TOUR, TUTORIAL_MENU_HINT } from "./tours";
 
 const ALL_TOURS = [...LISTED_TOURS, REPLAY_HINT, TUTORIAL_MENU_HINT];
 
@@ -87,7 +87,7 @@ describe("tutorial tours", () => {
       "rework.onboarding.tutorial-menu.profile.body_newTours",
       "rework.onboarding.tutorial-menu.tutorial.title_newTours",
     );
-    for (const tour of ALL_TOURS) {
+    for (const tour of [...ALL_TOURS, TEAM_INTRO_TOUR]) {
       for (const step of tour.steps) {
         const texts = `rework.onboarding.${step.textFrom ?? tour.id}.${step.key}`;
         keys.push(`${texts}.title`, `${texts}.body`);

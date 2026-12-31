@@ -6,6 +6,10 @@ import { createRoot } from "react-dom/client";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { expect, it, vi } from "vitest";
 import Sidebar from "./Sidebar";
+const openTutorialDialog = vi.fn();
+vi.mock("@rework/features/onboarding/tutorialStore", () => ({
+  openTutorialDialog: (tab: string) => openTutorialDialog(tab),
+}));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 vi.mock("@core/hooks/useWorkingOrganization", () => ({ useWorkingOrganization: () => ({ organizationId: "org" }) }));
 vi.mock("@core/guards/WorkingOrganizationRoute", () => ({
@@ -34,6 +38,12 @@ it.each(["/home", "/home/activity", "/team/alpha/agents", "/marketplace/teams", 
       expect(
         links[1].compareDocumentPosition(host.querySelector("[data-profile]")!) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();
+      const tutorials = host.querySelector("button")!;
+      expect(tutorials.textContent).toContain("rework.mainNav.tutorials");
+      openTutorialDialog.mockClear();
+      act(() => tutorials.click());
+      expect(openTutorialDialog).toHaveBeenCalledExactlyOnceWith("discover");
+      expect(router.state.location.pathname).toBe(path);
       await act(async () => links[0].click());
       expect(router.state.location.pathname).toBe("/home");
     } finally {

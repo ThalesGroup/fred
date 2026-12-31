@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { getConfig } from "../../../../../../common/config";
 import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu.tsx";
 import SpaceHeader, { type SpaceHeaderProps } from "@shared/molecules/SpaceHeader/SpaceHeader.tsx";
 import SpaceSwitcher from "@shared/molecules/SpaceSwitcher/SpaceSwitcher";
@@ -42,6 +43,7 @@ function BusinessAdminNavbar() {
       canConfigureConversationTraces: trace.canManage,
     },
     supervision: supervision.offered,
+    ssoEnabled: getConfig().user_auth?.enabled,
   });
   const navigationItems: NavigationMenuItemProps[] = pages.map((page) => ({
     type: "link",

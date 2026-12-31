@@ -17,9 +17,19 @@ const access = (held: Partial<ProtectedCapabilities>, supervision = false) => ({
 const paths = (...args: Parameters<typeof access>) => organizationOwnerPages(access(...args)).map((page) => page.to);
 
 describe("organizationOwnerPages", () => {
+  it("limits the SSO menu to administrators with user authentication", () => {
+    const visible = (admin: boolean) =>
+      organizationOwnerPages({ ...access({ canManageFeatures: true }, admin), ssoEnabled: true }).some(
+        (page) => page.to === "/admin/sso",
+      );
+    expect(visible(false)).toBe(false);
+    expect(visible(true)).toBe(true);
+  });
+
   it("puts Supervision first when the person may open it", () => {
     expect(paths({ canManageFeatures: true }, true)).toEqual([
       "/admin/supervision",
+      "/admin/data-retention",
       "/admin/platform-prompt",
       "/admin/features",
       "/admin/home-settings",
@@ -34,7 +44,7 @@ describe("organizationOwnerPages", () => {
       "/admin/home-settings",
       "/admin/announcements",
     ]);
-    expect(paths({}, true)).toEqual(["/admin/supervision", "/admin/announcements"]);
+    expect(paths({}, true)).toEqual(["/admin/supervision", "/admin/data-retention", "/admin/announcements"]);
   });
 });
 

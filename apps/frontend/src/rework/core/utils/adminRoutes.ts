@@ -5,8 +5,13 @@
 export function isOrganizationAdminRoute(pathname: string): boolean {
   return (
     /^\/admin\/(conversation-traces|observers)(\/|$)/.test(pathname) ||
-    ["/admin/features", "/admin/supervision", "/admin/platform-prompt", "/admin/home-settings"].includes(
-      pathname.replace(/\/$/, ""),
-    )
+    [
+      "/admin/features",
+      "/admin/supervision",
+      "/admin/data-retention",
+      "/admin/sso",
+      "/admin/platform-prompt",
+      "/admin/home-settings",
+    ].includes(pathname.replace(/\/$/, ""))
   );
 }

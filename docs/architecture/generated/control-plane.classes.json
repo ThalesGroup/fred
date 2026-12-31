@@ -437,6 +437,14 @@
     },
     {
       "columns": [
+        "organization_id"
+      ],
+      "comment": null,
+      "references": "space",
+      "table": "organization_sso_rule"
+    },
+    {
+      "columns": [
         "space_id"
       ],
       "comment": null,
@@ -868,6 +876,26 @@
     {
       "comment": "configuration",
       "table": "organization_resource_activation_team"
+    },
+    {
+      "comment": "state",
+      "table": "organization_sso_discovery"
+    },
+    {
+      "comment": "state",
+      "table": "organization_sso_match"
+    },
+    {
+      "comment": "state",
+      "table": "organization_sso_review"
+    },
+    {
+      "comment": "configuration",
+      "table": "organization_sso_rule"
+    },
+    {
+      "comment": "state",
+      "table": "organization_sso_suspended_role"
     },
     {
       "comment": "state",

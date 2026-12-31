@@ -173,9 +173,14 @@ pub struct SecuritySettings {
     pub max_token_lifetime_seconds: f64,
 }
 
+/// Opt in on individual routes to selected attributes from the verified user issuer.
+#[derive(Clone, Copy)]
+pub struct AdditionalClaims(pub fn(&str) -> bool);
+
 /// The authenticated person (`KeycloakUser`). `uid` is the canonical subject identifier.
 #[derive(Clone)]
 pub struct CurrentUser {
+    pub additional_claims: Map<String, Value>,
     pub uid: String,
     pub username: String,
     pub roles: Vec<String>,
@@ -488,6 +493,7 @@ impl Authenticator {
                 delegation
                     .accept_delegated_calls
                     .then_some(delegation.audience.as_str()),
+                None,
             )
             .await?;
         let user_audience = v
@@ -546,13 +552,14 @@ fn same_realm(left: &str, right: &str) -> bool {
 
 impl Verifier {
     async fn decode(&self, token: &str) -> Result<CurrentUser, AuthError> {
-        self.decode_with_audience(token, None).await
+        self.decode_with_audience(token, None, None).await
     }
 
     async fn decode_with_audience(
         &self,
         token: &str,
         delegation_audience: Option<&str>,
+        additional: Option<AdditionalClaims>,
     ) -> Result<CurrentUser, AuthError> {
         let s = &self.settings;
         let kid = jsonwebtoken::decode_header(token).ok().and_then(|h| h.kid);
@@ -658,6 +665,17 @@ impl Verifier {
                 _ => Vec::new(),
             },
             token_type: string(&payload, "typ"),
+            additional_claims: match additional {
+                Some(AdditionalClaims(include))
+                    if payload.get("iss").and_then(Value::as_str) == Some(&self.issuer) =>
+                {
+                    payload
+                        .into_iter()
+                        .filter(|(key, _)| include(key))
+                        .collect()
+                }
+                _ => Map::new(),
+            },
         })
     }
 }
@@ -710,6 +728,7 @@ async fn discover(
 /// Same identity fred-core returns when `security.user.enabled` is false.
 fn mock_admin() -> CurrentUser {
     CurrentUser {
+        additional_claims: Map::new(),
         uid: "admin".into(),
         username: "admin".into(),
         roles: vec!["admin".into()],
@@ -808,7 +827,18 @@ where
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let auth: Arc<Authenticator> = axum::extract::FromRef::from_ref(state);
-        let user = auth.authenticate(bearer(parts)).await?;
+        let user = match (
+            &auth.verifier,
+            parts.extensions.get::<AdditionalClaims>(),
+            bearer(parts),
+        ) {
+            (Some(verifier), Some(fields), Some(token)) => {
+                verifier
+                    .decode_with_audience(token, None, Some(*fields))
+                    .await?
+            }
+            _ => auth.authenticate(bearer(parts)).await?,
+        };
         // As fred-core's bind_operation_context: every later line of the request names the user.
         tracing::Span::current().record("user_id", user.uid.as_str());
         Ok(user)
@@ -910,6 +940,38 @@ mod tests {
 
     async fn decode(s: SecuritySettings, claims: Value) -> Result<CurrentUser, AuthError> {
         verifier(s).decode(&token(claims)).await
+    }
+
+    #[tokio::test]
+    async fn additional_claims_require_the_user_issuer_and_route_opt_in() {
+        let mut verifier = verifier(settings());
+        let fields = Some(AdditionalClaims(|k| k == "department"));
+        let signed = token(bob(json!({"department":"division-a","private":"omitted"})));
+        assert!(
+            verifier
+                .decode(&signed)
+                .await
+                .unwrap()
+                .additional_claims
+                .is_empty()
+        );
+        let user = verifier
+            .decode_with_audience(&signed, None, fields)
+            .await
+            .unwrap();
+        assert_eq!(user.additional_claims.len(), 1);
+        assert_eq!(user.additional_claims["department"], "division-a");
+        assert!(!format!("{user:?}").contains("division-a"));
+        verifier.realm_issuers.push("other".into());
+        let other = token(bob(json!({"iss":"other","department":"division-a"})));
+        assert!(
+            verifier
+                .decode_with_audience(&other, None, fields)
+                .await
+                .unwrap()
+                .additional_claims
+                .is_empty()
+        );
     }
 
     #[test]

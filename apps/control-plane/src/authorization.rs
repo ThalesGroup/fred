@@ -283,6 +283,39 @@ pub async fn write_role(
     space: Uuid,
     grant: bool,
 ) -> sqlx::Result<()> {
+    // Explicit membership (including an idempotent provisioning grant) takes
+    // precedence over SSO. A manual removal must also survive the next login.
+    if role == Role::Member {
+        sqlx::query(
+            "update organization_sso_match set state='manual'
+            where organization_id=$1 and subject=$2 and state <> 'manual'",
+        )
+        .bind(space)
+        .bind(subject)
+        .execute(&mut *conn)
+        .await?;
+    }
+    write_role_change(conn, actor, subject, role, space, grant).await
+}
+
+pub(crate) async fn write_sso_role(
+    conn: &mut PgConnection,
+    subject: &str,
+    role: Role,
+    space: Uuid,
+    grant: bool,
+) -> sqlx::Result<()> {
+    write_role_change(conn, Some("sso"), subject, role, space, grant).await
+}
+
+async fn write_role_change(
+    conn: &mut PgConnection,
+    actor: Option<&str>,
+    subject: &str,
+    role: Role,
+    space: Uuid,
+    grant: bool,
+) -> sqlx::Result<()> {
     let query = if grant {
         "insert into space_role_grant(space_id,subject,role) values($1,$2,$3) on conflict do nothing"
     } else {
@@ -300,6 +333,12 @@ pub async fn write_role(
             .rows_affected()
             > 0;
         if changed {
+            if role == Role::Member {
+                crate::lifecycle::personal_retention::membership_changed(
+                    conn, subject, space, grant,
+                )
+                .await?;
+            }
             dirty = true;
             crate::logging::audit_relation(
                 actor,

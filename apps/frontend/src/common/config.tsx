@@ -40,6 +40,8 @@ export interface UserAuthConfig {
 /** Final merged app config used by the UI before runtime bootstrap completes. */
 export interface AppConfig {
   platform_access_enabled: boolean;
+  organization_assignment_enabled?: boolean;
+  sso_discovery_enabled?: boolean;
   onboarding_tour_enabled: boolean;
   frontend_basename: string;
   feature_flags: Record<string, boolean>;
@@ -199,6 +201,8 @@ const loadPublicConfig = async (): Promise<
     | "root_bootstrap_required"
     | "ui_themes"
     | "platform_access_enabled"
+    | "organization_assignment_enabled"
+    | "sso_discovery_enabled"
     | "onboarding_tour_enabled"
   >
 > => {
@@ -218,6 +222,8 @@ const loadPublicConfig = async (): Promise<
       roles_claim: payload.user_auth.roles_claim ?? null,
     },
     platform_access_enabled: false,
+    organization_assignment_enabled: payload.organization_assignment_enabled ?? false,
+    sso_discovery_enabled: payload.sso_discovery_enabled ?? false,
     onboarding_tour_enabled: payload.onboarding_tour_enabled ?? false,
     gcu_version: payload.gcu_version ?? null,
     root_bootstrap_required: payload.root_bootstrap_required,

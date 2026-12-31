@@ -138,7 +138,14 @@ pub async fn require_admitted(pool: &PgPool, auth: &Authenticator, uid: &str) ->
     if auth.enabled() && !bootstrap_completed(pool).await? {
         return Err(AppError::Denied("platform_bootstrap_required".into()));
     }
-    if auth.enabled() && !crate::authorization::is_admitted(pool, uid).await? {
+    if auth.enabled() {
+        require_membership(pool, uid).await?;
+    }
+    Ok(())
+}
+
+async fn require_membership(pool: &PgPool, uid: &str) -> AppResult<()> {
+    if !crate::authorization::is_admitted(pool, uid).await? {
         return Err(AppError::Denied("user_not_admitted".into()));
     }
     Ok(())
@@ -162,14 +169,30 @@ where
 {
     type Rejection = Response;
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Response> {
-        let user = CurrentUser::from_request_parts(parts, state)
+        let settings = parts
+            .extensions
+            .get::<crate::auth::AdditionalClaims>()
+            .is_some();
+        parts.extensions.insert(crate::auth::AdditionalClaims(
+            crate::organization_assignment::assignment_claim,
+        ));
+        let mut user = CurrentUser::from_request_parts(parts, state)
             .await
             .map_err(IntoResponse::into_response)?;
         let admission = AdmissionState::from_ref(state);
-        require_admitted(&admission.pool, &admission.auth, &user.uid)
-            .await
-            .map_err(IntoResponse::into_response)?;
         if admission.auth.enabled() {
+            if !crate::organization_assignment::check_session(&admission.pool, &user)
+                .await
+                .map_err(IntoResponse::into_response)?
+            {
+                return Err(AppError::Denied("platform_bootstrap_required".into()).into_response());
+            }
+            if !settings {
+                user.additional_claims.clear();
+            }
+            require_membership(&admission.pool, &user.uid)
+                .await
+                .map_err(IntoResponse::into_response)?;
             require_accepted(&admission.pool, admission.version.as_deref(), &user.uid)
                 .await
                 .map_err(IntoResponse::into_response)?;

@@ -490,6 +490,20 @@
     "when": "BEFORE INSERT OR UPDATE / ROW"
   },
   {
+    "comment": "assertion: consistency - only organizations can collect SSO suggestions",
+    "function": "require_organization_space",
+    "table": "organization_sso_discovery",
+    "trigger": "organization_sso_discovery_target",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
+    "comment": "assertion: consistency - only organizations can accept SSO membership",
+    "function": "require_organization_space",
+    "table": "organization_sso_rule",
+    "trigger": "organization_sso_target",
+    "when": "BEFORE INSERT OR UPDATE / ROW"
+  },
+  {
     "comment": "effect: mark file capability preparations obsolete",
     "function": "invalidate_capability_preparation",
     "table": "powerpoint_file",

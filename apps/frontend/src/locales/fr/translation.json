@@ -2363,6 +2363,64 @@
       },
       "templateUploadsUnavailable": "L'envoi d'un modèle propre à l'agent n'est pas encore raccordé. Utilisez le modèle partagé de la plateforme ou le modèle intégré."
     },
+    "retention": {
+      "title": "Conservation des données",
+      "period": "Délai de suppression après le retrait d’un membre",
+      "scope": "Le délai commence dès le retrait de l’organisation, manuel ou par SSO. À l’échéance, Weaver supprime définitivement l’espace personnel du membre dans cette organisation, y compris ses conversations, pièces jointes et documents. Les équipes et les projets sont conservés.",
+      "preset": "{{days}} jours",
+      "custom": "Personnalisé",
+      "unlimited": "Sans expiration",
+      "days": "Nombre de jours (7 à 365)",
+      "invalidDays": "Saisissez un nombre entier de 7 à 365.",
+      "notice": "Un retour avant la suppression l’annule. Si vous réduisez la durée, les anciens membres disposent encore d’au moins 7 jours. Weaver affiche un avertissement aux administrateurs durant les 7 derniers jours.",
+      "keep": "Les données seront conservées sans limite de temps. Les suppressions programmées qui n’ont pas commencé seront annulées.",
+      "save": "Enregistrer la durée",
+      "saved": "Durée de conservation enregistrée.",
+      "error": "Impossible de charger ou d’enregistrer la durée. Vérifiez vos droits et réessayez.",
+      "personalWarning": "Votre espace personnel dans « {{organization}} » et son contenu seront supprimés définitivement à partir du {{date}}. Contactez l’administrateur de cette organisation pour rétablir votre accès.",
+      "adminWarning": "{{organization}} — {{total}} espace(s) personnel(s) à supprimer dans les 7 jours ou en attente de traitement. Première échéance le {{date}}. Consultez « Conservation des données »."
+    },
+    "sso": {
+      "title": "Adhésion par SSO",
+      "enable": "Activer l’attribution automatique",
+      "disableHint": "Désactiver la règle conserve les adhésions existantes.",
+      "manual": "Ajout manuel de membres",
+      "manualHint": "Ajoutez une personne à cette organisation même si elle ne remplit pas les conditions SSO. Son adhésion manuelle est conservée si ses attributs changent.",
+      "manualOwner": "Pour ajouter une personne sans correspondance SSO, contactez un responsable de cette organisation.",
+      "field": "Champ du jeton d’accès",
+      "add": "Ajouter un champ",
+      "remove": "Retirer ce champ",
+      "mode": "Conditions d’adhésion",
+      "all": "ET — Tous les champs doivent correspondre",
+      "any": "OU — Un seul champ suffit",
+      "moreFields": "Pour ajouter un autre champ, demandez à votre équipe SSO de le fournir dans le jeton d’accès.",
+      "unsaved": "Modifications non enregistrées",
+      "choose": "Sélectionner un champ",
+      "source": "Choisissez jusqu’à quatre champs de votre jeton que seul le fournisseur d’identité peut modifier.",
+      "missing": "Ce champ est absent ou incompatible. Demandez à l’équipe SSO de le fournir dans le jeton d’accès de cette application.",
+      "preview": "Valeur reçue pour votre compte — {{value}}",
+      "useMine": "Utiliser ma valeur",
+      "known": "Choisir une valeur connue",
+      "search": "Rechercher une valeur",
+      "noMatch": "Aucune valeur trouvée.",
+      "ambiguous": "Votre compte renvoie plusieurs valeurs. Choisissez une seule valeur pour la règle.",
+      "list": "Valeurs connues pour « {{field}} »",
+      "scope": "Le recensement est indépendant de la règle et ne donne aucun droit. Il conserve jusqu’à 200 valeurs par champ lors des prochaines connexions des membres de cette organisation. Quatre listes peuvent être actives à la fois.",
+      "count": "Valeurs recensées — {{total}} sur 200. Rouvrez la page pour actualiser la liste.",
+      "start": "Recenser ce champ",
+      "stop": "Arrêter et effacer la liste",
+      "started": "Recensement activé. La règle reste inchangée.",
+      "stopped": "Recensement arrêté et liste effacée.",
+      "discoveryError": "Impossible de modifier le recensement. Vérifiez vos droits.",
+      "subject": "Le champ sub identifie une seule personne. Pour un groupe de personnes, choisissez un attribut commun.",
+      "value": "Valeur attendue (saisie manuelle possible)",
+      "example": "Par exemple, ingénierie",
+      "spaces": "Supprimez les espaces au début et à la fin.",
+      "policy": "Une valeur exacte suffit pour chaque champ. Le compte rejoint chaque organisation correspondante. Si la règle ne correspond plus, le compte perd son adhésion automatique et les accès qui en dépendent. Les adhésions manuelles, les administrateurs et les propriétaires restent protégés.",
+      "saved": "Règle enregistrée.",
+      "error": "Impossible de charger ou d’enregistrer la règle. Vérifiez vos droits et réessayez.",
+      "conflict": "Cette règle est déjà utilisée par une autre organisation."
+    },
     "supervision": {
       "collectionDetails": "Dates et périmètre de collecte",
       "distribution": "Répartition des données",
@@ -4924,6 +4982,7 @@
       }
     },
     "mainNav": {
+      "tutorials": "Tutoriels guidés",
       "marketplace": "Marketplace",
       "helpCenter": "Centre d'aide",
       "adminConsole": "Administration",
@@ -7244,6 +7303,7 @@
     "manager": {
       "checkingAccess": "Vérification des droits en cours. Les envois sont en pause.",
       "interruptedAccess": "Impossible de vérifier vos droits. Gardez cette page ouverte et réessayez pour reprendre votre travail.",
+      "ssoRetryFailed": "Impossible de mettre à jour vos droits SSO. Réessayez ou reconnectez-vous.",
       "notAdmitted": "Votre compte n'a pas encore accès à Weaver. Contactez le responsable de votre organisation.",
       "spaces": "Vos espaces",
       "empty": "Vous n'appartenez à aucune organisation ni à aucun espace.",
@@ -7410,7 +7470,8 @@
       "removeImpossible": "Impossible de retirer {{name}}",
       "leaveImpossible": "Impossible de quitter {{name}}",
       "dependentProjects": "Cette personne a encore des rôles dans des projets de cette équipe. Retirez-la d’abord de ces projets, puis de l’équipe.",
-      "dependentTeams": "Cette personne a encore des rôles dans des équipes de cette organisation, ou dans son espace personnel. Retirez-la d’abord de ces espaces, puis de l’organisation.",
+      "dependentTeams": "Cette personne a encore des rôles dans les équipes ou projets de cette organisation. Retirez-la d’abord de ces espaces.",
+      "removeOrganizationMember": "Retirer {{name}} de cette organisation ? L’accès sera retiré immédiatement. La suppression de son espace personnel dépendra de la durée définie dans « Conservation des données ». Les équipes et projets seront conservés.",
       "membershipRemovalRequired": "Une personne de l’espace en reste membre tant qu’elle y a un rôle. Pour la retirer de l’espace, utilisez Retirer.",
       "lastOwner": "L’espace doit garder au moins un responsable. Nommez d’abord un autre responsable.",
       "title": "Gestion des membres",
@@ -8003,6 +8064,52 @@
           "body": "Après ce parcours, Appliquer au projet enregistre toutes les modifications de la carte avec vos droits. Refuser laisse le projet intact. Si le plan a changé, demandez une nouvelle proposition."
         }
       },
+      "data-retention": {
+        "label": "Conserver les données après un départ",
+        "summary": "Choisir le délai de suppression des espaces personnels.",
+        "where": "Ouvrez Administration puis Conservation des données.",
+        "period": {
+          "title": "Choisir une durée",
+          "body": "Le même délai s’applique aux retraits manuels et par SSO. Choisissez une durée prédéfinie, un nombre de jours personnalisé ou une conservation sans expiration."
+        },
+        "notice": {
+          "title": "Vérifier avant d’enregistrer",
+          "body": "Le délai s’applique aussi aux départs déjà enregistrés. Le rétablissement de l’adhésion avant la suppression conserve l’espace personnel. Ce parcours n’enregistre aucune modification."
+        }
+      },
+      "sso-assignment": {
+        "label": "Configurer l’adhésion par SSO",
+        "summary": "Configurer la règle automatique et voir comment ajouter un membre manuellement.",
+        "where": "Ouvrez Administration puis Adhésion par SSO.",
+        "toggle": {
+          "title": "Conserver les deux modes",
+          "body": "L’attribution automatique et l’ajout manuel peuvent coexister. Activez la règle pour définir les conditions d’adhésion. Elle ne change qu’après enregistrement."
+        },
+        "field": {
+          "title": "Choisir une valeur fiable",
+          "body": "Utilisez votre valeur, choisissez une valeur connue ou saisissez-la. « Recenser ce champ » alimente la liste aux prochaines connexions. Avec « Ajouter un champ », ET exige toutes les conditions. OU en exige une seule."
+        },
+        "save": {
+          "title": "Vérifier avant d’enregistrer",
+          "body": "La règle est réévaluée à la connexion et quand Weaver reçoit un nouveau jeton. Si elle ne correspond plus, les accès automatiques sont retirés. Ce parcours n’enregistre aucune modification."
+        },
+        "value": {
+          "title": "Saisir une valeur à la main",
+          "body": "Si la valeur attendue ne figure pas dans la liste, saisissez-la exactement comme dans le jeton. Cette condition s’applique à tous les comptes qui correspondent."
+        },
+        "manual": {
+          "title": "Ajouter une personne sans modifier la règle",
+          "body": "Le responsable de l’organisation peut ajouter un membre même si ses attributs ne correspondent pas. Cette adhésion reste valable si ses attributs changent. Si vous ne voyez pas le bouton, contactez un responsable."
+        },
+        "addMember": {
+          "title": "Ouvrir l’ajout manuel",
+          "body": "Cliquez sur « Ajouter des membres ». Le formulaire s’ouvre sans enregistrer la règle SSO ni accorder de droits."
+        },
+        "picker": {
+          "title": "Rechercher et vérifier le compte",
+          "body": "Après le tutoriel, saisissez au moins deux caractères du nom ou de l’identifiant et sélectionnez le bon compte. Sans rôle supplémentaire, la personne sera simple membre. Seul le bouton « Ajouter » confirme l’accès."
+        }
+      },
       "organization-admins": {
         "label": "Gérer plusieurs administrateurs",
         "summary": "Nommer des administrateurs et choisir le responsable de l’organisation.",
@@ -8065,7 +8172,7 @@
       "replay-hint": {
         "profile": {
           "title": "Explorez à votre rythme",
-          "body": "Vous pouvez revenir à tout moment dans Découvrir, depuis votre profil."
+          "body": "Retrouvez les tutoriels guidés sous Marketplace dans la barre latérale ou dans votre profil via Découvrir."
         }
       },
       "close": "Fermer",
@@ -8131,6 +8238,18 @@
       "team": {
         "label": "La notion d'équipe",
         "summary": "Rôles, équipes par défaut, agents, documents et prompts partagés.",
+        "shared": {
+          "title": "À quoi sert une équipe ?",
+          "body": "Une équipe partage des agents, des documents et des prompts. Les membres les utilisent, les éditeurs les modifient et les responsables gèrent les accès. Vous pouvez terminer ce parcours sans rejoindre d’équipe."
+        },
+        "join": {
+          "title": "Comment rejoindre une équipe ?",
+          "body": "Après ce parcours, ouvrez Marketplace puis Équipes. Vous pouvez rejoindre une équipe ouverte. Pour une équipe privée, demandez à son responsable de vous ajouter ou de vous envoyer un lien d’invitation."
+        },
+        "findTeam": {
+          "title": "Où retrouver vos équipes ?",
+          "body": "Une fois membre, ouvrez « Mes équipes » depuis l’accueil ou le sélecteur d’espace. Relancez ensuite ce tutoriel pour visiter les outils de votre équipe."
+        },
         "header": {
           "title": "Une équipe",
           "body": "Une équipe réunit des personnes, des agents et des documents partagés. Vous voyez ici son nom et votre rôle : Membre, Éditeur, Analyste ou Admin. Certaines équipes vous sont attribuées par défaut à votre arrivée : elles proposent les agents communs à toute l'organisation."

@@ -8,7 +8,7 @@ import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useMySpacesQuery, useMarketplacesQuery } from "../../../slices/controlPlane/controlPlaneApiEnhancements";
 import type { MySpace } from "../../../slices/controlPlane/controlPlaneOpenApi";
-import { WorkingOrganizationProvider, useWorkingOrganization } from "./useWorkingOrganization";
+import { preferSsoOrganization, WorkingOrganizationProvider, useWorkingOrganization } from "./useWorkingOrganization";
 import WorkingOrganizationRoute from "../guards/WorkingOrganizationRoute";
 
 const h = vi.hoisted(() => ({
@@ -331,4 +331,15 @@ it("mounts the organization prompt route without waiting for the working organiz
   render("/admin/platform-prompt");
   expect(context.organizationId).toBe("Acme");
   expect(host.querySelector("[data-resource]")).not.toBeNull();
+});
+
+it("prefers the SSO match without overriding a later manual switch until the BU changes", () => {
+  const key = "working.organization:" + h.identity;
+  preferSsoOrganization("b");
+  expect(sessionStorage.getItem(key)).toBe("b");
+  sessionStorage.setItem(key, "a");
+  preferSsoOrganization("b");
+  expect(sessionStorage.getItem(key)).toBe("a");
+  preferSsoOrganization("c");
+  expect(sessionStorage.getItem(key)).toBe("c");
 });

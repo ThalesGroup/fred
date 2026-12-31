@@ -256,6 +256,7 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | GET | `/me/marketplace-proposal-spaces` | `marketplace_proposal_spaces` | Required |
 | GET | `/me/marketplaces` | `marketplaces` | Required |
 | GET | `/me/onboarding` | `onboarding_status` | Required |
+| POST | `/me/organization-assignment` | `apply_sso_assignment` | Required |
 | POST | `/me/personal-space` | `create_personal_space` | Required |
 | GET | `/me/spaces` | `my_spaces` | Required |
 
@@ -387,11 +388,16 @@ Operations: [`/admin`](#admin-routes) · [`/agent-actions`](#agent-actions-route
 | PUT | `/spaces/{organization_id}/home-settings` | `set_organization_home` | Required |
 | GET | `/spaces/{organization_id}/home/projects` | `organization_home_projects` | Required |
 | GET | `/spaces/{organization_id}/inactive-sessions` | `inactive_sessions` | Required |
+| GET | `/spaces/{organization_id}/personal-retention` | `personal_retention` | Required |
+| PUT | `/spaces/{organization_id}/personal-retention` | `set_personal_retention` | Required |
 | GET | `/spaces/{organization_id}/prompt-settings/common` | `get_common_prompt_settings` | Required |
 | PUT | `/spaces/{organization_id}/prompt-settings/common` | `put_common_prompt_settings` | Required |
 | GET | `/spaces/{organization_id}/prompt-settings/{assistant}` | `get_assistant_settings` | Required |
 | PATCH | `/spaces/{organization_id}/prompt-settings/{assistant}` | `patch_assistant_settings` | Required |
 | DELETE | `/spaces/{organization_id}/prompt-settings/{assistant}` | `reset_assistant_prompt` | Required |
+| GET | `/spaces/{organization_id}/sso` | `sso_settings` | Required |
+| PUT | `/spaces/{organization_id}/sso` | `set_sso_rule` | Required |
+| PUT | `/spaces/{organization_id}/sso/discovery` | `set_sso_discovery` | Required |
 | GET | `/spaces/{space_id}/agent-instances` | `list_agent_instances` | Required |
 | POST | `/spaces/{space_id}/agent-instances` | `create_agent_instance` | Required |
 | GET | `/spaces/{space_id}/agent-instances/callable` | `list_callable_agents` | Required |

@@ -20,7 +20,7 @@
 /// equal a space ID, so every space lookup by target ID applies this filter.
 macro_rules! space_target {
     () => {
-        "target_kind in ('organization', 'team', 'project')"
+        "target_kind in ('organization', 'team', 'project', 'personal')"
     };
 }
 
@@ -84,6 +84,7 @@ pub mod knowledge_bases;
 
 mod field_values;
 
+pub mod organization_assignment;
 pub mod organization_home;
 
 pub mod conversation_traces;

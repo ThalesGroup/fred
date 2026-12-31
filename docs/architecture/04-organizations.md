@@ -111,6 +111,15 @@ It has no projects, accepts no additional members and inherits no content rights
 from the organization or teams. The organization can revoke the user's access.
 Creating an account or organization does not automatically create a personal space.
 
+When manual removal or SSO reconciliation ends organization membership, the
+Control Plane records the departure for that person and organization. The
+organization administrator sets the retention period (90 days by default)
+or disables expiry. A return before retirement cancels the deadline.
+The lifecycle worker rechecks membership and the deadline under the organization
+lock before retiring that personal space. Cleanup covers its conversations,
+attachments and documents. The account, other personal spaces and shared spaces
+remain intact.
+
 ## Organization supervision
 
 The organization admin opens **Organization supervision** from Administration.

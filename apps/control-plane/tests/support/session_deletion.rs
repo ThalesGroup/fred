@@ -7,13 +7,14 @@ use serde_json::json;
 
 async fn session(e: &Env, team: &Space, runtime: &str) -> Uuid {
     let id = Uuid::new_v4();
+    let actor = team.personal_owner.as_deref().unwrap_or("alice");
     let template =
         control_plane::agents::template_id(team.organization, runtime, fred_rust_agent::AGENT_ID);
     let agent = Uuid::new_v4();
-    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,$4,$5,$6,'{}','alice',$6)")
-        .bind(agent).bind(team.id).bind(template).bind(runtime).bind(fred_rust_agent::AGENT_ID).bind(format!("agent-{agent}")).execute(&e.pool).await.unwrap();
-    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values($1,'alice',$2,$3,$4,$5,'Agent',1)")
-        .bind(id).bind(team.id).bind(agent).bind(template).bind(runtime).execute(&e.pool).await.unwrap();
+    sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,display_name,tuning,created_by,logical_name) values($1,$2,$3,$4,$5,$6,'{}',$7,$6)")
+        .bind(agent).bind(team.id).bind(template).bind(runtime).bind(fred_rust_agent::AGENT_ID).bind(format!("agent-{agent}")).bind(actor).execute(&e.pool).await.unwrap();
+    sqlx::query("insert into session_metadata(session_id,user_id,space_id,agent_instance_id,template_id,runtime_id,agent_display_name,agent_configuration_revision) values($1,$6,$2,$3,$4,$5,'Agent',1)")
+        .bind(id).bind(team.id).bind(agent).bind(template).bind(runtime).bind(actor).execute(&e.pool).await.unwrap();
     id
 }
 fn lifecycle(retention: &str) -> Lifecycle {
@@ -978,4 +979,142 @@ async fn team_conversation_retention_is_owner_only_bounded_and_frozen_at_admissi
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+#[ignore = "needs disposable Postgres and SeaweedFS: make test-integration"]
+async fn manual_departure_expires_only_the_removed_members_personal_space() {
+    use sha2::{Digest, Sha256};
+    let e = env().await;
+    let bucket = crate::content_bucket::Bucket::start().await;
+    let spool = tempfile::tempdir().unwrap();
+    let mut config = bucket.config.clone();
+    config.temp_dir = spool.path().to_str().unwrap().into();
+    let storage = control_plane::documents::Storage::start(
+        &e.pool,
+        None,
+        config,
+        "fixture-access".into(),
+        "fixture-secret".into(),
+    )
+    .await
+    .unwrap();
+    bootstrap::grant_root(&e.pool, "root").await.unwrap();
+    let (org, team, project) = tree(&e).await;
+    grant(&e, org.id, Role::Member, "bob").await;
+    let (personal, _) = spaces::create_personal_space(&e.pool, "bob", org.id)
+        .await
+        .unwrap();
+    let other = support::member_organization(&e.pool, "Other", "alice")
+        .await
+        .unwrap();
+    grant(&e, other.id, Role::Member, "bob").await;
+    let (kept, _) = spaces::create_personal_space(&e.pool, "bob", other.id)
+        .await
+        .unwrap();
+    grant(&e, org.id, Role::Member, "carol").await;
+    let (later, _) = spaces::create_personal_space(&e.pool, "carol", org.id)
+        .await
+        .unwrap();
+    let (active, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
+        .await
+        .unwrap();
+    // Same names in six spaces, each with distinct bytes, a session and an attachment.
+    let mut originals = Vec::new();
+    for space in [&personal, &later, &active, &team, &project, &kept] {
+        let thread = session(&e, space, fred_rust_agent::DEFINITION.provider).await;
+        for (name, session_id) in [("private.txt", None), ("attachment.txt", Some(thread))] {
+            let id = Uuid::new_v4();
+            let key = format!("fixture/{id}");
+            let digest: [u8; 32] = Sha256::digest(id.as_bytes()).into();
+            let path = spool.path().join(name);
+            std::fs::write(&path, id.as_bytes()).unwrap();
+            bucket
+                .store
+                .put_verified(&key, &path, 16, &digest)
+                .await
+                .unwrap();
+            sqlx::query("select fixture_document(p_id=>$1,p_space_id=>$2,p_name=>$3,p_mime=>'text/plain',p_size=>16,p_sha256=>$4,p_created_by=>$5,p_object_key=>$6,p_quota_owner=>$7,p_session_id=>$8)")
+                .bind(id).bind(space.id).bind(name).bind(format!("{:x}",Sha256::digest(id.as_bytes())))
+                .bind(space.personal_owner.as_deref().unwrap_or("alice")).bind(&key)
+                .bind(if space.id==project.id {team.id} else {space.id}).bind(session_id)
+                .execute(&e.pool).await.unwrap();
+            originals.push((space.id, id, key, digest));
+        }
+    }
+    let backdate = async || {
+        sqlx::query("update space set access_lost_at=now()-interval '100 days', personal_expires_at=now()-interval '10 days' where id=$1")
+            .bind(personal.id).execute(&e.pool).await.unwrap();
+    };
+    // A live grant always wins over a stale deadline.
+    backdate().await;
+    assert!(cleanup::candidates(&e.pool, 100).await.unwrap().is_empty());
+    spaces::remove_member(&e.pool, "alice", org.id, "bob")
+        .await
+        .unwrap();
+    assert!(cleanup::candidates(&e.pool, 100).await.unwrap().is_empty());
+    spaces::remove_member(&e.pool, "alice", org.id, "carol")
+        .await
+        .unwrap();
+    let later_deadline = async || {
+        sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
+            "select personal_expires_at from space where id=$1",
+        )
+        .bind(later.id)
+        .fetch_one(&e.pool)
+        .await
+        .unwrap()
+    };
+    let deadline = later_deadline().await;
+    assert!(deadline > chrono::Utc::now() + chrono::Duration::days(89));
+    backdate().await;
+    let jobs = cleanup::candidates(&e.pool, 100).await.unwrap();
+    assert_eq!(jobs.len(), 1);
+    let id = jobs[0];
+    assert_eq!(
+        sqlx::query_scalar::<_, Uuid>(
+            "select target_id from deletion where id=$1 and target_kind='personal'"
+        )
+        .bind(id)
+        .fetch_one(&e.pool)
+        .await
+        .unwrap(),
+        personal.id
+    );
+    for _ in 0..10 {
+        for job in cleanup::candidates(&e.pool, 100).await.unwrap() {
+            cleanup::batch(&e.pool, job, &Default::default(), Some(&storage))
+                .await
+                .unwrap();
+        }
+    }
+    let done: control_plane::lifecycle::Receipt =
+        sqlx::query_as("select * from deletion where id=$1")
+            .bind(id)
+            .fetch_one(&e.pool)
+            .await
+            .unwrap();
+    assert_eq!(done.status, Status::Completed);
+    assert_eq!((done.spaces_deleted, done.documents_deleted), (1, 2));
+    assert_eq!(deadline, later_deadline().await);
+    for (space, doc, key, digest) in originals {
+        let expired = space == personal.id;
+        assert_eq!(bucket.store.absent(&key).await.unwrap(), expired);
+        assert_eq!(sqlx::query_scalar::<_,bool>("select exists(select from document where id=$1 and space_id=$2 and deletion_id is null)").bind(doc).bind(space).fetch_one(&e.pool).await.unwrap(),!expired);
+        if !expired {
+            bucket.store.verify(&key, 16, &digest).await.unwrap();
+        }
+    }
+    assert!(
+        !sqlx::query_scalar::<_, bool>(
+            "select exists(select from session_metadata where space_id=$1)"
+        )
+        .bind(personal.id)
+        .fetch_one(&e.pool)
+        .await
+        .unwrap()
+    );
+    for space in [team.id, project.id, kept.id, later.id, active.id] {
+        assert!(sqlx::query_scalar::<_,bool>("select exists(select from session_metadata where space_id=$1 and deletion_id is null)").bind(space).fetch_one(&e.pool).await.unwrap());
+    }
 }

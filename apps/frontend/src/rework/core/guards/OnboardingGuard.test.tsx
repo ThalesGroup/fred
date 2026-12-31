@@ -24,15 +24,20 @@ const state = vi.hoisted(() => ({
   accepted: "v1" as string | null,
   bootstrap: false,
   admitted: true,
+  expiring: false,
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
 vi.mock("@components/pages/BootstrapPage/BootstrapPage", () => ({
   default: ({ username }) => <div>Initialize {username}</div>,
 }));
 vi.mock("@components/pages/GcuPage/GcuPage", () => ({ default: () => <div>Accept terms</div> }));
 vi.mock("@shared/layouts/MainLayout/MainLayout", () => ({ default: ({ children }) => children }));
 vi.mock("../../../slices/controlPlane/controlPlaneApiEnhancements", () => ({
+  useApplySsoAssignmentMutation: () => [vi.fn()],
   useOnboardingStatusQuery: () => ({
+    currentData: {
+      personal_expiries: state.expiring ? [{ organization: "Org", expires_at: "2030-10-10T09:00:00Z" }] : [],
+    },
     data: {
       username: "simon",
       admitted: state.admitted,
@@ -48,6 +53,7 @@ import OnboardingGuard from "./OnboardingGuard.tsx";
 
 beforeEach(() => {
   state.bootstrap = false;
+  state.expiring = false;
   state.admitted = true;
   state.version = "v1";
   state.accepted = "v1";
@@ -113,6 +119,11 @@ describe("OnboardingGuard", () => {
     const render = () => act(() => root.render(<OnboardingGuard>Shell</OnboardingGuard>));
     render();
     expect(container.textContent).toContain("rework.manager.notAdmitted");
+    expect(container.textContent).not.toContain("rework.retention.personalWarning");
+    state.expiring = true;
+    render();
+    expect(container.textContent).toContain("rework.retention.personalWarning");
+    expect(container.textContent).not.toContain("rework.retention.adminWarning");
     state.accepted = null;
     render();
     expect(container.textContent).not.toContain("Accept terms");

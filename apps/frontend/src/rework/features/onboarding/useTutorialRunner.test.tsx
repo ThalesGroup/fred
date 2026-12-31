@@ -8,6 +8,7 @@ import type { TourDefinition } from "./tours";
 
 const state = vi.hoisted(() => ({
   automatic: true,
+  spaces: [] as { kind: string; organization_id: string; selectable: boolean }[],
   hasTerms: true,
   page: "/",
   available: true,
@@ -24,6 +25,9 @@ const state = vi.hoisted(() => ({
   t: (key: string) => key,
 }));
 
+vi.mock("@core/hooks/useWorkingOrganization", () => ({
+  useWorkingOrganization: () => ({ organizationId: "current", memberships: { currentData: state.spaces } }),
+}));
 vi.mock("react-router-dom", () => ({
   useHref: () => "/help",
   useLocation: () => ({ pathname: state.page }),
@@ -119,6 +123,7 @@ beforeEach(() => {
   state.available = true;
   state.completed = {};
   state.newTours.length = 0;
+  state.spaces = [];
   state.features = new Set();
   state.featuresLoaded = true;
   state.begin.mockReturnValue(returnedOffer("none"));
@@ -249,6 +254,46 @@ it("consumes the new tours offer if Discover is already open", async () => {
   advanceTour();
   expect(dialog).toBeNull();
   expect(state.start).not.toHaveBeenCalled();
+});
+
+it("can finish the team introduction without a selectable team in this organization", async () => {
+  state.spaces = [
+    { kind: "personal", organization_id: "current", selectable: true },
+    { kind: "team", organization_id: "current", selectable: false },
+    { kind: "team", organization_id: "other", selectable: true },
+  ];
+  requestTour("team");
+  await render();
+  advanceTour();
+  const [tour, options] = state.start.mock.calls[0];
+  expect(tour.steps.map((step: { key: string }) => step.key)).toEqual(["shared", "join", "findTeam"]);
+  await act(async () => options.onFinish(true));
+  expect(state.completed.team).toBe(tour.version);
+});
+
+it("uses the full tour when an accessible team exists in this organization", async () => {
+  state.spaces = [{ kind: "team", organization_id: "current", selectable: true }];
+  requestTour("team");
+  await render();
+  advanceTour();
+  expect(state.start.mock.calls[0][0].steps[0].key).toBe("openTeam");
+});
+
+it("waits for the selected admin page without asking the user to navigate there", async () => {
+  state.available = false;
+  requestTour("data-retention");
+  await render();
+  advanceTour();
+  expect(state.notice).not.toHaveBeenCalled();
+  expect(state.start).not.toHaveBeenCalled();
+  state.page = "/admin/data-retention";
+  state.available = true;
+  await render();
+  advanceTour();
+  expect(state.start).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: "data-retention" }),
+    expect.anything(),
+  );
 });
 
 it("resumes the pending starter and offers Discover on completion", async () => {
