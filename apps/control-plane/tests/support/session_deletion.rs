@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::*;
-use control_plane::lifecycle::{Lifecycle, Status, cleanup};
+use control_plane::lifecycle::{Lifecycle, Status, TargetKind, cleanup};
 use serde_json::json;
 
 async fn session(e: &Env, team: &Space, runtime: &str) -> Uuid {
@@ -403,20 +403,8 @@ async fn organization_purge_drains_conversations_and_attachments_in_teams_projec
  {
     let e = env().await;
     bootstrap::grant_root(&e.pool, "root").await.unwrap();
-    let (org, team) = org_and_team(&e).await;
-    let project = spaces::create_space(
-        &e.pool,
-        "alice",
-        SpaceKind::Project,
-        team.id,
-        "Project".into(),
-        "alice",
-    )
-    .await
-    .unwrap();
-    let (personal, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
-        .await
-        .unwrap();
+    let (org, team, project) = tree(&e).await;
+    let personal = personal_space(&e, org.id, "alice").await;
     for space in [&team, &project, &personal] {
         let conversation = session(&e, space, fred_rust_agent::DEFINITION.provider).await;
         sqlx::query("select fixture_document(p_id=>$1,p_space_id=>$2,p_session_id=>$3,p_name=>'attachment.txt',p_mime=>'text/plain',p_size=>1,p_sha256=>$4,p_created_by=>'alice',p_object_key=>$5,p_quota_owner=>$6)")
@@ -442,20 +430,7 @@ async fn organization_purge_drains_conversations_and_attachments_in_teams_projec
         .execute(&e.pool)
         .await
         .unwrap();
-    for _ in 0..10 {
-        for candidate in cleanup::candidates(&e.pool, 100).await.unwrap() {
-            cleanup::batch(&e.pool, candidate, &Default::default(), None)
-                .await
-                .unwrap();
-        }
-    }
-    let done: control_plane::lifecycle::Receipt =
-        sqlx::query_as("select * from deletion where id=$1")
-            .bind(parent.id)
-            .fetch_one(&e.pool)
-            .await
-            .unwrap();
-    assert_eq!(done.status, Status::Completed);
+    let done = drain_deletion(&e, parent.id, None).await;
     assert_eq!(done.spaces_deleted, 4);
     assert_eq!(done.documents_deleted, 3);
     let remains: bool = sqlx::query_scalar(
@@ -465,6 +440,28 @@ async fn organization_purge_drains_conversations_and_attachments_in_teams_projec
     .await
     .unwrap();
     assert!(!remains);
+}
+
+async fn drain_deletion(
+    e: &Env,
+    id: Uuid,
+    storage: Option<&control_plane::documents::Storage>,
+) -> control_plane::lifecycle::Receipt {
+    for _ in 0..10 {
+        for candidate in cleanup::candidates(&e.pool, 100).await.unwrap() {
+            cleanup::batch(&e.pool, candidate, &Default::default(), storage)
+                .await
+                .unwrap();
+        }
+    }
+    let done: control_plane::lifecycle::Receipt =
+        sqlx::query_as("select * from deletion where id=$1")
+            .bind(id)
+            .fetch_one(&e.pool)
+            .await
+            .unwrap();
+    assert_eq!(done.status, Status::Completed);
+    done
 }
 
 struct PythonPurge {
@@ -1001,27 +998,21 @@ async fn manual_departure_expires_only_the_removed_members_personal_space() {
     .unwrap();
     bootstrap::grant_root(&e.pool, "root").await.unwrap();
     let (org, team, project) = tree(&e).await;
-    grant(&e, org.id, Role::Member, "bob").await;
-    let (personal, _) = spaces::create_personal_space(&e.pool, "bob", org.id)
-        .await
-        .unwrap();
     let other = support::member_organization(&e.pool, "Other", "alice")
         .await
         .unwrap();
-    grant(&e, other.id, Role::Member, "bob").await;
-    let (kept, _) = spaces::create_personal_space(&e.pool, "bob", other.id)
-        .await
-        .unwrap();
-    grant(&e, org.id, Role::Member, "carol").await;
-    let (later, _) = spaces::create_personal_space(&e.pool, "carol", org.id)
-        .await
-        .unwrap();
-    let (active, _) = spaces::create_personal_space(&e.pool, "alice", org.id)
-        .await
-        .unwrap();
+    let member_space = async |org, user: &str| {
+        grant(&e, org, Role::Member, user).await;
+        personal_space(&e, org, user).await
+    };
+    let personal = member_space(org.id, "bob").await;
+    let kept = member_space(other.id, "bob").await;
+    let later = member_space(org.id, "carol").await;
+    let active = personal_space(&e, org.id, "alice").await;
     // Same names in six spaces, each with distinct bytes, a session and an attachment.
     let mut originals = Vec::new();
-    for space in [&personal, &later, &active, &team, &project, &kept] {
+    let spaces = [&personal, &later, &active, &team, &project, &kept];
+    for space in spaces {
         let thread = session(&e, space, fred_rust_agent::DEFINITION.provider).await;
         for (name, session_id) in [("private.txt", None), ("attachment.txt", Some(thread))] {
             let id = Uuid::new_v4();
@@ -1049,13 +1040,9 @@ async fn manual_departure_expires_only_the_removed_members_personal_space() {
     // A live grant always wins over a stale deadline.
     backdate().await;
     assert!(cleanup::candidates(&e.pool, 100).await.unwrap().is_empty());
-    spaces::remove_member(&e.pool, "alice", org.id, "bob")
-        .await
-        .unwrap();
+    remove_member(&e, org.id, "bob").await;
     assert!(cleanup::candidates(&e.pool, 100).await.unwrap().is_empty());
-    spaces::remove_member(&e.pool, "alice", org.id, "carol")
-        .await
-        .unwrap();
+    remove_member(&e, org.id, "carol").await;
     let later_deadline = async || {
         sqlx::query_scalar::<_, chrono::DateTime<chrono::Utc>>(
             "select personal_expires_at from space where id=$1",
@@ -1070,51 +1057,34 @@ async fn manual_departure_expires_only_the_removed_members_personal_space() {
     backdate().await;
     let jobs = cleanup::candidates(&e.pool, 100).await.unwrap();
     assert_eq!(jobs.len(), 1);
-    let id = jobs[0];
-    assert_eq!(
-        sqlx::query_scalar::<_, Uuid>(
-            "select target_id from deletion where id=$1 and target_kind='personal'"
-        )
-        .bind(id)
-        .fetch_one(&e.pool)
-        .await
-        .unwrap(),
-        personal.id
-    );
-    for _ in 0..10 {
-        for job in cleanup::candidates(&e.pool, 100).await.unwrap() {
-            cleanup::batch(&e.pool, job, &Default::default(), Some(&storage))
-                .await
-                .unwrap();
-        }
-    }
-    let done: control_plane::lifecycle::Receipt =
-        sqlx::query_as("select * from deletion where id=$1")
-            .bind(id)
-            .fetch_one(&e.pool)
-            .await
-            .unwrap();
-    assert_eq!(done.status, Status::Completed);
+    let done = drain_deletion(&e, jobs[0], Some(&storage)).await;
+    assert_eq!(done.target_kind, TargetKind::Personal);
+    assert_eq!(done.target_id, personal.id);
     assert_eq!((done.spaces_deleted, done.documents_deleted), (1, 2));
     assert_eq!(deadline, later_deadline().await);
     for (space, doc, key, digest) in originals {
         let expired = space == personal.id;
         assert_eq!(bucket.store.absent(&key).await.unwrap(), expired);
-        assert_eq!(sqlx::query_scalar::<_,bool>("select exists(select from document where id=$1 and space_id=$2 and deletion_id is null)").bind(doc).bind(space).fetch_one(&e.pool).await.unwrap(),!expired);
+        let visible: bool = sqlx::query_scalar(
+            "select exists(select from document where id=$1 and space_id=$2 and deletion_id is null)",
+        ).bind(doc).bind(space).fetch_one(&e.pool).await.unwrap();
+        assert_eq!(visible, !expired, "{key}");
         if !expired {
             bucket.store.verify(&key, 16, &digest).await.unwrap();
         }
     }
-    assert!(
-        !sqlx::query_scalar::<_, bool>(
-            "select exists(select from session_metadata where space_id=$1)"
+    for space in spaces {
+        let sessions: Vec<bool> = sqlx::query_scalar(
+            "select deletion_id is null from session_metadata where space_id=$1",
         )
-        .bind(personal.id)
-        .fetch_one(&e.pool)
+        .bind(space.id)
+        .fetch_all(&e.pool)
         .await
-        .unwrap()
-    );
-    for space in [team.id, project.id, kept.id, later.id, active.id] {
-        assert!(sqlx::query_scalar::<_,bool>("select exists(select from session_metadata where space_id=$1 and deletion_id is null)").bind(space).fetch_one(&e.pool).await.unwrap());
+        .unwrap();
+        if space.id == personal.id {
+            assert!(sessions.is_empty());
+        } else {
+            assert_eq!(sessions, [true], "{}", space.id);
+        }
     }
 }

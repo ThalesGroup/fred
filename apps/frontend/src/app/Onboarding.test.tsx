@@ -302,36 +302,22 @@ it("gates an admitted view again after a changed version or failed status refres
   });
 });
 
-it("forces a fresh token before reapplying SSO rules and checking admission", async () => {
-  state.bootstrap = false;
-  state.admitted = false;
-  state.auth = true;
-  state.renewed = false;
+it.each(["token refresh", "SSO assignment"])("rechecks admission after failed %s", async (failure) => {
+  const manual = failure === "SSO assignment";
+  Object.assign(state, { bootstrap: false, admitted: false, auth: true, renewed: manual, failAssignment: manual });
+  const onboarding = "/control-plane/v1/me/onboarding";
+  const retry = ["refresh:0", "/control-plane/v1/me/organization-assignment", onboarding];
   await mounted(async (host) => {
     await click(host, "rework.provisioning.retryAuthority");
-    expect(state.calls).toEqual(["/control-plane/v1/me/onboarding", "refresh:0"]);
+    expect(state.calls).toEqual(manual ? [onboarding, ...retry] : [onboarding, "refresh:0"]);
     expect(host.textContent).toContain("rework.manager.ssoRetryFailed");
-    state.renewed = true;
-    await click(host, "rework.provisioning.retryAuthority");
-    expect(state.calls.slice(2)).toEqual([
-      "refresh:0",
-      "/control-plane/v1/me/organization-assignment",
-      "/control-plane/v1/me/onboarding",
-    ]);
-    expect(host.textContent).toContain("Terms v1");
-  });
-});
 
-it("still checks a manual grant if SSO assignment is unavailable", async () => {
-  state.bootstrap = false;
-  state.admitted = false;
-  state.auth = true;
-  state.failAssignment = true;
-  await mounted(async (host) => {
+    // If assignment remains unavailable, only a manual grant can admit this user.
+    state.renewed = true;
+    state.admitted = manual;
+    state.calls.length = 0;
     await click(host, "rework.provisioning.retryAuthority");
-    expect(host.textContent).toContain("rework.manager.ssoRetryFailed");
-    state.admitted = true;
-    await click(host, "rework.provisioning.retryAuthority");
+    expect(state.calls).toEqual(retry);
     expect(host.textContent).toContain("Terms v1");
   });
 });

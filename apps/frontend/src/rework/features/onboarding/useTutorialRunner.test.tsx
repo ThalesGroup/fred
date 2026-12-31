@@ -256,27 +256,21 @@ it("consumes the new tours offer if Discover is already open", async () => {
   expect(state.start).not.toHaveBeenCalled();
 });
 
-it("can finish the team introduction without a selectable team in this organization", async () => {
+it.each([false, true])("can finish the team introduction with a selectable local team: %s", async (selectable) => {
   state.spaces = [
     { kind: "personal", organization_id: "current", selectable: true },
-    { kind: "team", organization_id: "current", selectable: false },
+    { kind: "team", organization_id: "current", selectable },
     { kind: "team", organization_id: "other", selectable: true },
   ];
   requestTour("team");
   await render();
   advanceTour();
   const [tour, options] = state.start.mock.calls[0];
-  expect(tour.steps.map((step: { key: string }) => step.key)).toEqual(["shared", "join", "findTeam"]);
+  const steps = tour.steps.map((step: { key: string }) => step.key);
+  if (selectable) expect(steps[0]).toBe("openTeam");
+  else expect(steps).toEqual(["shared", "join", "findTeam"]);
   await act(async () => options.onFinish(true));
   expect(state.completed.team).toBe(tour.version);
-});
-
-it("uses the full tour when an accessible team exists in this organization", async () => {
-  state.spaces = [{ kind: "team", organization_id: "current", selectable: true }];
-  requestTour("team");
-  await render();
-  advanceTour();
-  expect(state.start.mock.calls[0][0].steps[0].key).toBe("openTeam");
 });
 
 it("waits for the selected admin page without asking the user to navigate there", async () => {
