@@ -600,7 +600,7 @@ impl Storage {
                 "The encoded document path exceeds the object-store key limit",
             ));
         }
-        Ok(sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name,keep_replaced,kind) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,make_interval(secs=>$27),$28) returning *, null::uuid as document_id")
+        let row: UploadRow = sqlx::query_as("insert into document_upload (id,request_key,actor,organization_id,space_id,folder_id,session_id,quota_owner,name,mime,size,sha256,object_key,status,expires_at,retry_of,processing_profile,put_pending,reserved_bytes,target_document_id,expected_content_id,kb_run_id,source_key,source_version,request_fingerprint,origin_session_id,agent_instance_id,agent_name,keep_replaced,kind) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending',clock_timestamp()+make_interval(secs=>$14),$15,$16,true,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,make_interval(secs=>$27),$28) returning *, null::uuid as document_id")
             .bind(id).bind(key).bind(actor).bind(space.organization).bind(space.id).bind(folder_id).bind(session_id).bind(owner)
             .bind(&file.name).bind(&file.mime).bind(file.size).bind(&file.sha256).bind(object_key)
             .bind(self.config.limits.lease_seconds() as f64).bind(retry_of).bind(profile)
@@ -609,7 +609,14 @@ impl Storage {
             .bind(fingerprint).bind(provenance.map(|p| p.session))
             .bind(provenance.map(|p| p.agent_instance_id)).bind(provenance.map(|p| &p.agent_name))
             .bind(keep_replaced.map(|keep| keep.as_secs_f64())).bind(kind)
-            .fetch_one(&mut **tx).await?)
+            .fetch_one(&mut **tx).await?;
+        // The pending-name index now excludes other reservations. Recheck with a
+        // fresh snapshot: a competing reservation may have become a document
+        // since the name was chosen. Roll back before transferring any bytes.
+        if target.is_none() {
+            names::require_free(tx, space.id, destination, &file.name, Some(row.id)).await?;
+        }
+        Ok(row)
     }
 
     pub(super) async fn publish(

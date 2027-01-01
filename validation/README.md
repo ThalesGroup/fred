@@ -33,6 +33,9 @@ the next suite after a failure, prints the failed suites, and exits nonzero if
 any failed. Interrupting the command stops the run. Individual runners report
 skipped tests; a successful command does not mean skipped tests passed.
 
+Wiki SQL latency sampling is opt-in through the [Control Plane command](../apps/control-plane/README.md#develop).
+Its functional cardinality checks remain in standalone reception on smaller corpora.
+
 | Standalone suite | Preparation and ownership |
 | --- | --- |
 | Control Plane | Temporary PostgreSQL/pgvector, Keycloak and object storage. Includes ignored library/SQL-contract tests and enables the Python processing-worker scenarios. |

@@ -330,6 +330,40 @@ mod tests {
         (pool, spaces, text.chars().count())
     }
 
+    #[tokio::test]
+    #[ignore = "needs disposable Postgres"]
+    async fn wiki_search_bounds_candidates_and_excerpts_for_short_and_long_pages() {
+        // Keep the sampler's functional assertions without its volume or repetitions.
+        for repetitions in [30, 630] {
+            let (pool, spaces, _) = corpus(35, repetitions).await;
+            let query = SearchQuery {
+                q: "restart".into(),
+                page_type: None,
+                tag: None,
+                limit: 10,
+                offset: 0,
+            };
+            let mut conn = pool.acquire().await.unwrap();
+            for space in spaces {
+                let result = PostgresIndex
+                    .search(&mut conn, space, &query)
+                    .await
+                    .unwrap();
+                assert_eq!(result.len(), 30);
+                let selected: Vec<_> = result
+                    .iter()
+                    .take(query.limit)
+                    .map(|row| (row.page_id, row.revision_id))
+                    .collect();
+                let excerpts = PostgresIndex
+                    .excerpts(&mut conn, space, &query, &selected)
+                    .await
+                    .unwrap();
+                assert_eq!(excerpts.len(), 10);
+            }
+        }
+    }
+
     /// SQL only: no HTTP/auth, model calls or production capacity claim.
     #[tokio::test]
     #[ignore = "needs disposable Postgres; latency indicator, not a CI gate"]

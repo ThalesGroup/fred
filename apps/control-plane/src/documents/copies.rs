@@ -401,7 +401,14 @@ impl Storage {
                 Prior::Stored(receipt) => return Ok((false, *receipt)),
                 _ if attempts == NAME_ATTEMPTS => return Err(error),
                 Prior::Failed(attempt) if retry_of != Some(attempt) => retry_of = Some(attempt),
-                _ if matches!(error, AppError::Conflict(_)) => {}
+                _ if matches!(
+                    error,
+                    AppError::Conflict(_)
+                        | AppError::Problem {
+                            code: "name_conflict",
+                            ..
+                        }
+                ) => {}
                 _ => return Err(error),
             }
         };

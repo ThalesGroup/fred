@@ -38,6 +38,9 @@ integrations prepare their own data and local services; Docker and development
 tools are required. Tests against operator-supplied infrastructure remain
 separate. See [validation boundaries and prerequisites](validation/README.md).
 
+Standalone suite logs are kept in `target/test-integration-standalone/`; each
+executed suite replaces its own log. The final failure summary lists the affected paths.
+
 Unit tests report coverage for every component. Rust suites need
 `cargo-llvm-cov`, installed once:
 

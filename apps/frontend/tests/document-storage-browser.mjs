@@ -81,15 +81,20 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
   }, `/control-plane/v1/folders/${folder.id}/documents`);
   const drawer = await select([file]);
   await drawer.getByRole("button", { name: /^Import/ }).click();
+  let uploadTimeout;
   try {
     await Promise.race([
       entering,
-      new Promise((_, reject) => setTimeout(() => reject(new Error("Original upload did not complete")), 45_000)),
+      new Promise((_, reject) => {
+        uploadTimeout = setTimeout(() => reject(new Error("Original upload did not complete")), 45_000);
+      }),
     ]);
   } catch (error) {
     await page.screenshot({ path: "target/document-storage-failure.png", fullPage: true });
     console.error({ calls, visible: await page.locator("body").innerText() });
     throw error;
+  } finally {
+    clearTimeout(uploadTimeout);
   }
   await openSpace(page, "Home");
   const recovered = page.waitForResponse(
@@ -115,13 +120,13 @@ export async function documentStorageJourney({ page, context, bearer, origin, sp
   const row = documentRow("original.txt");
   await expect(row).toBeVisible();
   await expect(row).toContainText("Stored");
-  // The preview action explains why this stored, unprocessed text has no preview yet.
+  // Native text preview reads the stored original without dispatching ingestion.
   await row.getByRole("button", { name: "Preview", exact: true }).click();
-  await expect(page.getByText("Preview not ready", { exact: true })).toBeVisible();
-  await expect(
-    page.getByText("This document has not generated a preview yet. Run processing to create it.", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("complementary", { name: file.name, exact: true })).toHaveCount(0);
+  const preview = page.getByRole("complementary", { name: file.name, exact: true });
+  await expect(preview).toBeVisible();
+  await expect(preview.locator("pre")).toHaveText(bytes.toString("utf8"));
+  await preview.getByRole("button", { name: "Close panel", exact: true }).click();
+  await expect(preview).toHaveCount(0);
   await row.getByRole("button", { name: "More actions", exact: true }).click();
   const downloading = page.waitForEvent("download");
   await page.getByRole("option", { name: "Download", exact: true }).click();

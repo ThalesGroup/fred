@@ -53,9 +53,11 @@ conversation of its owner. The copy reuses the upload journal: it verifies the
 source bytes outside SQL, reserves quota and a name under the shared content
 guard, transfers, then publishes and admits the requested processing like an
 upload. A name taken by a live document or a pending upload gets the first free
-number, `name (2).ext`; when a concurrent writer takes that name first, the pending-name
-unique index refuses the reservation and the copy tries the next free one, a bounded
-number of times. The request key and a fingerprint of the request identify the receipt,
+number, `name (2).ext`. The pending-name unique index arbitrates reservations;
+before commit, a fresh name check also catches a competing reservation already
+published as a document. A collision rolls back before transfer and the copy tries
+the next free name, a bounded number of times. The request key and a fingerprint
+of the request identify the receipt,
 so a replay answers the same copy even though the stored name may differ. Replaying the
 key of a failed copy retries it: the new attempt gets its own journal key, linked to the
 failed one by `retry_of`, and later replays answer the last attempt. With a conversation, the journal row keeps the conversation, its agent and

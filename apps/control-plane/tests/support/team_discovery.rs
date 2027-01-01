@@ -25,7 +25,11 @@ async fn unchanged_agent_discovery_setting_keeps_the_explicit_failed_preparation
     let agent = reviewed_agent(
         &e.pool,
         team.id,
-        None,
+        Some(control_plane::agents::template_id(
+            org.id,
+            "native",
+            "assistant",
+        )),
         "native",
         "alice",
         json!({
