@@ -22,6 +22,18 @@ const PAGES: OrganizationAdminPage[] = [
     requires: "supervision",
   },
   {
+    to: "/admin/data-retention",
+    labelKey: "rework.retention.title",
+    icon: { category: "outlined", type: "schedule", filled: false },
+    requires: "supervision",
+  },
+  {
+    to: "/admin/sso",
+    labelKey: "rework.sso.title",
+    icon: { category: "outlined", type: "groups", filled: false },
+    requires: "supervision",
+  },
+  {
     to: "/admin/conversation-traces",
     labelKey: "rework.admin.conversationTraces.title",
     icon: { category: "outlined", type: "search", filled: false },
@@ -70,11 +82,13 @@ export interface OrganizationAdminAccess {
   /** `canManageFeatures` carries the organization owner role. */
   capabilities: ProtectedCapabilities;
   supervision: boolean;
+  ssoEnabled?: boolean;
 }
 
 /** The organization owner pages this person can open, in menu order. */
 export function organizationOwnerPages(access: OrganizationAdminAccess): OrganizationAdminPage[] {
   return PAGES.filter((page) => {
+    if (page.to === "/admin/sso" && !access.ssoEnabled) return false;
     if (page.requires === "announcements") return access.supervision || access.capabilities.canManageFeatures;
     if (page.requires === "supervision") return access.supervision;
     return isProtectedAllowed(page.requires, access.capabilities);

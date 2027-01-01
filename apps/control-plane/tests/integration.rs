@@ -237,6 +237,38 @@ async fn grant(e: &Env, space: Uuid, role: Role, user: &str) {
         .unwrap();
 }
 
+async fn remove_member(e: &Env, space: Uuid, user: &str) {
+    spaces::remove_member(&e.pool, "alice", space, user)
+        .await
+        .unwrap();
+}
+
+async fn roles(e: &Env, user: &str, space: Uuid) -> Vec<Role> {
+    authorization::direct_roles_on(&e.pool, user, space)
+        .await
+        .unwrap()
+}
+
+async fn personal_space(e: &Env, org: Uuid, user: &str) -> Space {
+    spaces::create_personal_space(&e.pool, user, org)
+        .await
+        .unwrap()
+        .0
+}
+
+/// Whether access ended, and the time until expiry in seconds from that departure.
+async fn expiry(e: &Env, space: Uuid) -> (bool, Option<i64>) {
+    sqlx::query_as(
+        "select access_lost_at is not null,
+                extract(epoch from (personal_expires_at - access_lost_at))::bigint
+         from space where id=$1",
+    )
+    .bind(space)
+    .fetch_one(&e.pool)
+    .await
+    .unwrap()
+}
+
 /// An agent as a person leaves it after reviewing its Engagement: enabled and stamped, so
 /// later edits keep it enabled. Named after its id; `template` defaults to the id.
 async fn reviewed_agent(
@@ -382,16 +414,11 @@ async fn a_member_with_a_personal_space_can_leave_the_organization() {
     let (org, _) = org_and_team(&e).await;
     grant(&e, org.id, Role::Member, "bob").await;
     grant(&e, org.id, Role::Owner, "bob").await;
-    let personal = spaces::create_personal_space(&e.pool, "bob", org.id)
-        .await
-        .unwrap()
-        .0;
+    let personal = personal_space(&e, org.id, "bob").await;
 
     spaces::revoke(&e.pool, "alice", org.id, Role::Owner, "bob")
         .await
         .unwrap();
-    let blocked = spaces::revoke(&e.pool, "alice", org.id, Role::Member, "bob").await;
-    assert!(matches!(blocked, Err(AppError::Conflict(_))));
     let widened = spaces::grant(
         &e.pool,
         &e.subjects(),
@@ -404,6 +431,13 @@ async fn a_member_with_a_personal_space_can_leave_the_organization() {
     assert!(matches!(widened, Err(AppError::Conflict(_))));
     let by_owner = spaces::revoke(&e.pool, "bob", personal.id, Role::Editor, "bob").await;
     assert!(matches!(by_owner, Err(AppError::Forbidden)));
+
+    remove_member(&e, org.id, "bob").await;
+    assert!(!reads(&e, "bob", personal.id).await);
+    assert_eq!(expiry(&e, personal.id).await, (true, Some(90 * 86400)));
+    grant(&e, org.id, Role::Member, "bob").await;
+    assert!(reads(&e, "bob", personal.id).await);
+    assert_eq!(expiry(&e, personal.id).await, (false, None));
 
     for role in [Role::Editor, Role::Member] {
         spaces::revoke(&e.pool, "alice", personal.id, role, "bob")
@@ -664,7 +698,7 @@ async fn removing_a_person_needs_authority_over_each_role() {
     }
     let open = server.directory();
     let directory = control_plane::users::Directory::Keycloak(Some(&open));
-    let (org, _) = org_and_team(&e).await;
+    let (org, team) = org_and_team(&e).await;
     spaces::grant(
         &e.pool,
         &directory,
@@ -676,10 +710,8 @@ async fn removing_a_person_needs_authority_over_each_role() {
     .await
     .unwrap();
     grant(&e, org.id, Role::Editor, "erin").await;
-    let personal = spaces::create_personal_space(&e.pool, "erin", org.id)
-        .await
-        .unwrap()
-        .0;
+    let personal = personal_space(&e, org.id, "erin").await;
+    grant(&e, team.id, Role::Owner, "erin").await;
     // The roster announces each refusal that removal then enforces.
     assert_eq!(
         removal_blocked(&e, "alice", org.id, "erin").await,
@@ -689,7 +721,7 @@ async fn removing_a_person_needs_authority_over_each_role() {
         removal_blocked(&e, "alice", org.id, "olga").await,
         Some(spaces::RemovalBlocked::Forbidden)
     );
-    // A personal space is the organization's to clear, then the person can leave it.
+    // Neither the personal owner nor an organization admin can bypass role checks.
     for caller in ["erin", "olga"] {
         assert!(matches!(
             spaces::remove_member(&e.pool, caller, personal.id, "erin").await,
@@ -700,19 +732,15 @@ async fn removing_a_person_needs_authority_over_each_role() {
         spaces::remove_member(&e.pool, "alice", org.id, "erin").await,
         Err(AppError::Conflict(_))
     ));
-    spaces::remove_member(&e.pool, "alice", personal.id, "erin")
-        .await
-        .unwrap();
+    // Another team owner exists. An explicit team removal is still required.
+    assert_eq!(expiry(&e, personal.id).await, (false, None));
+    assert!(roles(&e, "erin", team.id).await.contains(&Role::Owner));
+    remove_member(&e, team.id, "erin").await;
+    assert_eq!(expiry(&e, personal.id).await, (false, None));
     assert_eq!(removal_blocked(&e, "alice", org.id, "erin").await, None);
-    spaces::remove_member(&e.pool, "alice", org.id, "erin")
-        .await
-        .unwrap();
-    assert!(
-        authorization::direct_roles_on(&e.pool, "erin", org.id)
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    remove_member(&e, org.id, "erin").await;
+    assert!(roles(&e, "erin", org.id).await.is_empty());
+    assert_eq!(expiry(&e, personal.id).await, (true, Some(90 * 86400)));
     // The owner cannot drop an admin, nor the platform admin, outside it, a member.
     assert!(matches!(
         spaces::remove_member(&e.pool, "alice", org.id, "olga").await,
@@ -722,29 +750,21 @@ async fn removing_a_person_needs_authority_over_each_role() {
         spaces::remove_member(&e.pool, "root", org.id, "olga").await,
         Err(AppError::NotFound)
     ));
-    // Replacing the admin keeps the outgoing person's membership.
+    // Removing one of several administrators keeps the outgoing person's membership.
     spaces::update_managed_organization(
         &e.pool,
         &directory,
         "root",
         org.id,
         spaces::OrganizationChange {
-            name: None,
-            admin_username: Some("alice"),
+            remove_admin_ids: &["olga".into()],
             ..Default::default()
         },
     )
     .await
     .unwrap();
-    assert_eq!(
-        authorization::direct_roles_on(&e.pool, "olga", org.id)
-            .await
-            .unwrap(),
-        vec![Role::Member]
-    );
-    spaces::remove_member(&e.pool, "alice", org.id, "olga")
-        .await
-        .unwrap();
+    assert_eq!(roles(&e, "olga", org.id).await, vec![Role::Member]);
+    remove_member(&e, org.id, "olga").await;
     assert!(!reads(&e, "olga", org.id).await);
 }
 
@@ -6672,3 +6692,281 @@ mod conversation_forks;
 
 #[path = "support/notices.rs"]
 mod notices;
+
+#[tokio::test]
+#[ignore = "needs Postgres: make test-integration"]
+async fn sso_assignment_respects_multiple_organizations_and_manual_revocation() {
+    use serde_json::{Value, json};
+
+    let e = env().await;
+    let (a, team) = org_and_team(&e).await;
+    let b = support::member_organization(&e.pool, "Second", "bob")
+        .await
+        .unwrap();
+    let identity = support::IdentityServer::start().await;
+    let mut state = organization_console::state(&e, &identity).await;
+    state.onboarding.user_auth.realm_url = identity.realm.clone();
+    state.onboarding.user_auth.enabled = true;
+    let app = control_plane::api::routes(state);
+    let request = async |actor: &str, mut fields: Value, method: &str, path: &str, body: Value| {
+        let now = chrono::Utc::now().timestamp();
+        let mut claims = json!({"iss":identity.realm,"aud":"app","sub":actor,
+            "preferred_username":actor,"iat":now,"exp":now+300});
+        claims
+            .as_object_mut()
+            .unwrap()
+            .append(fields.as_object_mut().unwrap());
+        let bearer = format!("Bearer {}", identity.sign(claims));
+        let headers = [("authorization", bearer)];
+        support::request_with_headers(&app, &identity, None, method, path, body, &headers).await
+    };
+    let get = async |actor: &str, path: &str| {
+        let (status, data) = request(actor, json!({}), "GET", path, Value::Null).await;
+        assert_eq!(status, 200, "{actor} GET {path}: {data}");
+        data
+    };
+    let assign = async |actor: &str, fields: Value| {
+        let path = "/me/organization-assignment";
+        let (status, data) = request(actor, fields, "POST", path, Value::Null).await;
+        assert_eq!(status, 200, "{actor}: {data}");
+        data["organization_id"].clone()
+    };
+    let login = async |fields| assign("visitor", fields).await;
+    let admitted = async |actor: &str| authorization::is_admitted(&e.pool, actor).await.unwrap();
+    let admin = "alice-owner";
+    let other = "bob-owner";
+    let path = format!("/spaces/{}/sso", a.id);
+    let path_b = format!("/spaces/{}/sso", b.id);
+    let policy = format!("/spaces/{}/personal-retention", a.id);
+    let retention = async |actor: &str, days: i32| {
+        request(actor, json!({}), "PUT", &policy, json!({"days":days}))
+            .await
+            .0
+    };
+
+    // Alice owns the organization, alice-owner is its administrator.
+    assert_eq!(get(admin, &policy).await, json!({"days":90}));
+    for (actor, status) in [("alice", 403), ("fixture-root", 404), (other, 404)] {
+        assert_eq!(retention(actor, 30).await, status, "{actor}");
+    }
+    for days in [-1, 1, 6, 366] {
+        assert_eq!(retention(admin, days).await, 400, "{days}");
+    }
+    for days in [365, 180, 90, 30] {
+        assert_eq!(retention(admin, days).await, 204, "{days}");
+    }
+
+    let fields = json!({"department":"X"});
+    let settings = request(admin, fields, "GET", &path, Value::Null).await;
+    let initial = json!({"rule":null,"claims":["department","sub"],"discovery":[]});
+    assert_eq!(settings, (200, initial));
+    let put = async |actor: &str, url: &str, body| {
+        let fields = json!({"department":"X","division":"Y"});
+        request(actor, fields, "PUT", url, body).await.0
+    };
+    let save =
+        async |actor: &str, url: &str, rule: &Value| put(actor, url, json!({"rule":rule})).await;
+    let condition = |claim: &str, value: &str| json!({"claim":claim,"expected_value":value});
+    let department = condition("department", "A");
+    let division = condition("division", "B");
+    let rule = |any: bool, fields: Value| json!({"match_any":any,"conditions":fields});
+    let first = rule(false, json!([department]));
+    let second = rule(false, json!([division]));
+    let unit_a = json!({"department":"A"});
+    let unit_b = json!({"division":"B"});
+    let both_units = json!({"department":"A","division":"B"});
+    assert_eq!(login(unit_a.clone()).await, Value::Null);
+    assert_eq!(save("alice", &path, &first).await, 403);
+    for claim in ["iss", "unknown", "preferred_username"] {
+        let invalid = rule(false, json!([condition(claim, "A")]));
+        assert_eq!(save(admin, &path, &invalid).await, 400, "{claim}");
+    }
+
+    // Only collect unambiguous values from members, scoped to one organization.
+    let discovery = format!("{path}/discovery");
+    let discover = async |actor: &str, claim: &str, enabled: bool| {
+        put(actor, &discovery, json!({"claim":claim,"enabled":enabled})).await
+    };
+    assert_eq!(discover("alice", "department", true).await, 403);
+    for claim in ["sub", "unknown", "email"] {
+        assert_eq!(discover(admin, claim, true).await, 400, "{claim}");
+    }
+    assert_eq!(discover(admin, "department", true).await, 204);
+    assert_eq!(login(json!({"department":"outsider"})).await, Value::Null);
+    for value in [json!(["A", "B"]), json!("Sales"), json!(["Sales", "Sales"])] {
+        let fields = json!({"department":value,"division":"private"});
+        assert_eq!(assign("alice", fields).await, Value::Null);
+    }
+    let sales = json!({"claim":"department","known_values":["Sales"]});
+    let empty = json!({"claim":"division","known_values":[]});
+    assert_eq!(discover(admin, "department", true).await, 204);
+    assert_eq!(get(admin, &path).await["discovery"], json!([sales]));
+    assert_eq!(get(other, &path_b).await["discovery"], json!([]));
+    let denied = request("alice", json!({}), "GET", &path, Value::Null).await;
+    assert_eq!(denied.0, 403);
+    assert_eq!(discover(admin, "division", true).await, 204);
+    assert_eq!(get(admin, &path).await["discovery"], json!([sales, empty]));
+    assert_eq!(discover(admin, "division", false).await, 204);
+    assert_eq!(get(admin, &path).await["discovery"], json!([sales]));
+    assert_eq!(discover(admin, "department", false).await, 204);
+    assert_eq!(get(admin, &path).await["discovery"], json!([]));
+
+    // Match all, match any, and reject equivalent rules in another organization.
+    for fields in [
+        json!([]),
+        json!([department, department]),
+        json!([department, condition("division", "")]),
+    ] {
+        let invalid = rule(false, fields);
+        assert_eq!(save(admin, &path, &invalid).await, 400, "{invalid}");
+    }
+    let both = rule(false, json!([department, division]));
+    let reversed = rule(false, json!([division, department]));
+    let either = rule(true, json!([department, division]));
+    assert_eq!(save(admin, &path, &both).await, 204);
+    assert_eq!(save(other, &path_b, &reversed).await, 409);
+    assert_eq!(get(admin, &path).await["rule"], both);
+    for fields in [unit_a.clone(), json!({"department":"A","division":"C"})] {
+        assert_eq!(login(fields).await, Value::Null);
+    }
+    assert_eq!(assign("all-match", both_units.clone()).await, json!(a.id));
+    assert_eq!(save(admin, &path, &either).await, 204);
+    for (actor, fields) in [
+        ("any-list", json!({"department":["A","Z"],"division":"B"})),
+        ("any-match", unit_b.clone()),
+        ("both-match", both_units),
+    ] {
+        assert_eq!(assign(actor, fields).await, json!(a.id), "{actor}");
+    }
+    assert_eq!(save(other, &path_b, &second).await, 204);
+    assert_eq!(assign("overlap", unit_b.clone()).await, Value::Null);
+    for id in [a.id, b.id] {
+        assert_eq!(roles(&e, "overlap", id).await, [Role::Member]);
+    }
+    assert_eq!(save(other, &path_b, &Value::Null).await, 204);
+    assert_eq!(save(admin, &path, &first).await, 204);
+    assert_eq!(save(other, &path_b, &first).await, 409);
+    assert_eq!(save(other, &path_b, &second).await, 204);
+    for fields in [
+        json!({"department":"a"}),
+        json!({"department":["A",null]}),
+        json!({}),
+    ] {
+        assert_eq!(login(fields).await, Value::Null);
+    }
+    assert!(!admitted("visitor").await);
+
+    // A refreshed token can move the same visitor from A to B.
+    assert_eq!(login(unit_a.clone()).await, json!(a.id));
+    assert_eq!(login(json!({"department":["A","A"]})).await, json!(a.id));
+    assert_eq!(login(unit_b).await, json!(b.id));
+    let units_b = rule(false, json!([condition("department", "B")]));
+    assert_eq!(save(other, &path_b, &units_b).await, 204);
+    let multiple = json!({"department":["B","A","A"]});
+    for _ in 0..2 {
+        assert_eq!(assign("multi", multiple.clone()).await, Value::Null);
+    }
+    for id in [a.id, b.id] {
+        assert_eq!(roles(&e, "multi", id).await, [Role::Member]);
+    }
+    delete_tuple(&e, "multi", "member", &format!("space:{}", a.id)).await;
+    assert_eq!(assign("multi", multiple).await, json!(b.id));
+    for actor in ["multi", "visitor"] {
+        assert!(roles(&e, actor, a.id).await.is_empty(), "{actor}");
+        assert_eq!(roles(&e, actor, b.id).await, [Role::Member], "{actor}");
+    }
+    assert_eq!(login(json!({})).await, Value::Null);
+    assert!(!admitted("visitor").await);
+    assert_eq!(login(json!({"department":"B"})).await, json!(b.id));
+    assert_eq!(save(other, &path_b, &Value::Null).await, 204);
+    assert_eq!(login(json!({})).await, Value::Null);
+    assert_eq!(roles(&e, "visitor", b.id).await, [Role::Member]);
+
+    // An open tab receives a newer token. Restore access only on a fresh match.
+    let now = chrono::Utc::now().timestamp();
+    let old = json!({"department":"A","iat":now-60});
+    let returning = async |fields| assign("returning", fields).await;
+    assert_eq!(returning(old.clone()).await, json!(a.id));
+    let personal = async |actor: &str| personal_space(&e, a.id, actor).await.id;
+    let original = personal("returning").await;
+    grant(&e, team.id, Role::Editor, "returning").await;
+    let onboarding = "/me/onboarding";
+    let stale = json!({"iat":now-30});
+    let (status, data) = request("returning", stale, "GET", onboarding, Value::Null).await;
+    assert_eq!(status, 200, "{data}");
+    assert_eq!(data["admitted"], false);
+    let notice = &data["personal_expiries"][0];
+    assert_eq!(notice["organization"], a.name);
+    assert!(notice["admin_count"].is_null());
+    assert_eq!(expiry(&e, original).await, (true, Some(30 * 86400)));
+    assert_eq!(retention(admin, 0).await, 204);
+    assert_eq!(expiry(&e, original).await, (true, None));
+    sqlx::query("update space set access_lost_at=now()-interval '31 days' where id=$1")
+        .bind(original)
+        .execute(&e.pool)
+        .await
+        .unwrap();
+    assert_eq!(retention(admin, 7).await, 204);
+    assert!(expiry(&e, original).await.1.unwrap() >= 38 * 86400);
+    let notices = get(admin, onboarding).await;
+    assert_eq!(notices["personal_expiries"][0]["admin_count"], 1);
+    for actor in ["alice", "fixture-root"] {
+        assert!(get(actor, onboarding).await["personal_expiries"].is_null());
+    }
+    let memberships = authorization::memberships(&e.pool, "returning")
+        .await
+        .unwrap();
+    assert!(memberships.is_empty());
+    assert_eq!(returning(old).await, Value::Null);
+    assert!(!admitted("returning").await);
+    let fresh = json!({"department":"A","iat":now-10});
+    assert_eq!(returning(fresh).await, json!(a.id));
+    assert!(
+        roles(&e, "returning", team.id)
+            .await
+            .contains(&Role::Editor)
+    );
+    assert_eq!(personal("returning").await, original);
+    assert_eq!(expiry(&e, original).await, (false, None));
+    // A direct business request cannot bypass revocation by skipping the UI.
+    let denied = request("returning", json!({}), "GET", "/me", Value::Null).await;
+    assert_eq!(denied.0, 403);
+    assert!(!admitted("returning").await);
+
+    // Explicit membership before or after assignment and protected responsibilities survive.
+    for (actor, space, role) in [
+        ("existing", a.id, Role::Member),
+        ("confirmed", a.id, Role::Member),
+        ("org-admin", a.id, Role::OrganizationAdmin),
+        ("org-owner", a.id, Role::Owner),
+        ("team-owner", team.id, Role::Owner),
+    ] {
+        let manual = async || {
+            let mut conn = e.pool.acquire().await.unwrap();
+            authorization::write_role(&mut conn, Some("admin"), actor, role, space, true)
+                .await
+                .unwrap();
+        };
+        if actor == "existing" {
+            manual().await;
+        }
+        assert_eq!(assign(actor, unit_a.clone()).await, json!(a.id), "{actor}");
+        if actor != "existing" {
+            manual().await;
+        }
+        let protected = personal(actor).await;
+        assert_eq!(assign(actor, json!({})).await, Value::Null, "{actor}");
+        assert_eq!(expiry(&e, protected).await, (false, None), "{actor}");
+        assert!(roles(&e, actor, space).await.contains(&role), "{actor}");
+        assert!(
+            roles(&e, actor, a.id).await.contains(&Role::Member),
+            "{actor}"
+        );
+    }
+
+    let both_units = json!({"department":["A","B"]});
+    assert_eq!(assign("removed", both_units.clone()).await, json!(a.id));
+    remove_member(&e, a.id, "removed").await;
+    assert_eq!(assign("removed", both_units).await, Value::Null);
+    assert!(!admitted("removed").await);
+}

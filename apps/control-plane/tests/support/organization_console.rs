@@ -34,7 +34,7 @@ async fn request(
     let body = to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
-async fn state(e: &Env, identity: &support::IdentityServer) -> AppState {
+pub(super) async fn state(e: &Env, identity: &support::IdentityServer) -> AppState {
     AppState {
         agent_catalog: Default::default(),
         pool: e.pool.clone(),

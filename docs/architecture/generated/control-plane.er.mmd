@@ -180,6 +180,11 @@ erDiagram
 "control_plane.organization_capability_setting" |o--|| "control_plane.organization_resource_activation" : "organization_id, source_id, capability_id"
 "control_plane.notice" }o--o| "control_plane.space" : "organization_id"
 "control_plane.notice_acknowledgement" }o--|| "control_plane.notice" : "notice_id"
+"control_plane.organization_sso_rule" |o--|| "control_plane.space" : "organization_id"
+"control_plane.organization_sso_match" }o--|| "control_plane.space" : "organization_id"
+"control_plane.organization_sso_discovery" }o--|| "control_plane.space" : "organization_id"
+"control_plane.organization_sso_suspended_role" }o--|| "control_plane.space" : "space_id"
+"control_plane.organization_sso_suspended_role" }o--|| "control_plane.organization_sso_match" : "organization_id, subject"
 
 "control_plane.deletion" {
   uuid id
@@ -215,6 +220,9 @@ erDiagram
   text visibility
   text joining_mode
   bigint conversation_retention_seconds
+  integer personal_retention_days
+  timestamp_with_time_zone access_lost_at
+  timestamp_with_time_zone personal_expires_at
 }
 "control_plane.folder" {
   uuid id
@@ -1438,4 +1446,43 @@ erDiagram
   uuid notice_id FK
   text user_id
   timestamp_with_time_zone acknowledged_at
+}
+"control_plane.organization_sso_rule" {
+  uuid organization_id FK
+  text issuer
+  text updated_by
+  timestamp_with_time_zone updated_at
+  boolean match_any
+  jsonb conditions
+}
+"control_plane.organization_sso_match" {
+  uuid organization_id FK
+  text subject
+  text state
+  bigint last_iat
+}
+"control_plane.organization_sso_discovery" {
+  uuid organization_id FK
+  text issuer
+  text claim
+  text__ known_values
+}
+"control_plane.organization_sso_review" {
+  text issuer
+  text subject
+  uuid id
+  text username
+  text status
+  jsonb attributes
+  bytea rule_version
+  uuid_array candidate_ids
+  uuid_array assigned_ids
+  text decided_by
+  timestamp_with_time_zone updated_at
+}
+"control_plane.organization_sso_suspended_role" {
+  uuid organization_id FK
+  text subject FK
+  uuid space_id FK
+  text role
 }

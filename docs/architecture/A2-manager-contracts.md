@@ -188,6 +188,8 @@ malformed comment and a stale table.
 | 2. Cross-row consistency | `organization_resource_activation` | `resource_activation_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | resource activation belongs to an organization |
 | 2. Cross-row consistency | `organization_resource_activation` | `resource_activation_owned_offer_scope` / `require_owned_offer_permission_scope` | BEFORE INSERT OR UPDATE / ROW | owned offer activation stays in its organization |
 | 2. Cross-row consistency | `organization_resource_activation_team` | `resource_activation_team_kind` / `require_resource_activation_team` | BEFORE INSERT OR UPDATE / ROW | activation selection names an active team, never a project or personal space |
+| 2. Cross-row consistency | `organization_sso_discovery` | `organization_sso_discovery_target` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | only organizations can collect SSO suggestions |
+| 2. Cross-row consistency | `organization_sso_rule` | `organization_sso_target` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | only organizations can accept SSO membership |
 | 2. Cross-row consistency | `prompt` | `prompt_discovery` / `protect_resource_discovery` | BEFORE INSERT OR UPDATE / ROW | personal resource metadata stays private |
 | 2. Cross-row consistency | `prompt_usage` | `prompt_usage_organization` / `require_organization_space` | BEFORE INSERT OR UPDATE / ROW | prompt totals belong to an organization |
 | 2. Cross-row consistency | `prompt_use_receipt` | `prompt_use_receipt_scope` / `protect_prompt_use_receipt` | BEFORE INSERT OR UPDATE / ROW | immutable insertion receipt in the conversation organization |
@@ -248,8 +250,8 @@ write authorization, departure and deletion to existing common mechanisms.
 <!-- generated: source-map apps/control-plane/src/spaces.rs::authorized_mutation apps/control-plane/src/spaces.rs::revoke apps/control-plane/src/prompts.rs::delete -->
 | Implementation anchor | Responsibility declared in source |
 | --- | --- |
-| [`spaces.rs::authorized_mutation`](../../apps/control-plane/src/spaces.rs#L952) | Acquire the bounded shared content guard, then decide against current facts. |
-| [`spaces.rs::revoke`](../../apps/control-plane/src/spaces.rs#L846) | Revoke access without deleting space-owned resources or their publications. A personal space is managed from its organization: its owner's roles can be removed there, never added, so an organization can always let a member go. |
+| [`spaces.rs::authorized_mutation`](../../apps/control-plane/src/spaces.rs#L1003) | Acquire the bounded shared content guard, then decide against current facts. |
+| [`spaces.rs::revoke`](../../apps/control-plane/src/spaces.rs#L897) | Revoke access without deleting space-owned resources or their publications. A personal space is managed from its organization: its owner's roles can be removed there, never added, so an organization can always let a member go. |
 | [`prompts.rs::delete`](../../apps/control-plane/src/prompts.rs#L257) | Delete the definition and its favorites. Catalogue snapshots are independent. The HTTP caller checks Write permission in the space mutation transaction. |
 <!-- end generated -->
 

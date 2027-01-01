@@ -86,6 +86,8 @@ export interface TourDefinition {
   icon?: IconType;
   /** Anchor that marks the tour's page; without it the tour plays anywhere (centred start). */
   page?: TourAnchor;
+  /** A fixed admin page that can be opened without selecting a team, project or conversation. */
+  adminPath?: "/admin/organizations" | "/admin/sso" | "/admin/data-retention";
   /** Listed only when the personal space offers this capability id, or all of these (see usePersonalSpaceFeatures). */
   requiresFeature?: string | string[];
   /** Guides the user across pages: navigating keeps it running instead of ending it. */
@@ -249,6 +251,16 @@ export const TEAM_TOUR: TourDefinition = {
     { key: "conversations", anchor: TOUR_ANCHORS.conversations, side: "right", lazy: true },
     { key: "conversationSearch", anchor: TOUR_ANCHORS.conversationSearch, side: "right", lazy: true, lookOnly: true },
     { key: "settings", anchor: TOUR_ANCHORS.teamSettings, side: "right", lazy: true },
+  ],
+};
+
+// Keep the same entry and progress. Nobody needs to join a team to finish this introduction.
+export const TEAM_INTRO_TOUR: TourDefinition = {
+  ...TEAM_TOUR,
+  steps: [
+    { key: "shared", helpPage: "features/teams-and-permissions" },
+    { key: "join", anchor: TOUR_ANCHORS.navMarketplace, side: "right", lookOnly: true },
+    { key: "findTeam", anchor: TOUR_ANCHORS.navHome, side: "right", lookOnly: true },
   ],
 };
 
@@ -743,6 +755,7 @@ export const ORGANIZATION_ADMINS_TOUR: TourDefinition = {
   group: "discover",
   icon: "group",
   page: TOUR_ANCHORS.organizationCreate,
+  adminPath: "/admin/organizations",
   whereKey: "rework.onboarding.organization-admins.where",
   steps: [
     { key: "registry", anchor: TOUR_ANCHORS.organizationRegistry, side: "top", lookOnly: true },
@@ -752,10 +765,45 @@ export const ORGANIZATION_ADMINS_TOUR: TourDefinition = {
   ],
 };
 
+export const SSO_TOUR: TourDefinition = {
+  id: "sso-assignment",
+  version: 2,
+  group: "discover",
+  icon: "group",
+  page: TOUR_ANCHORS.ssoToggle,
+  adminPath: "/admin/sso",
+  whereKey: "rework.onboarding.sso-assignment.where",
+  steps: [
+    { key: "toggle", anchor: TOUR_ANCHORS.ssoToggle, side: "bottom", lookOnly: true },
+    { key: "field", anchor: TOUR_ANCHORS.ssoField, side: "top", lookOnly: true },
+    { key: "value", anchor: TOUR_ANCHORS.ssoValue, side: "top", lookOnly: true },
+    { key: "save", anchor: TOUR_ANCHORS.ssoSave, side: "top", lookOnly: true },
+    { key: "manual", anchor: TOUR_ANCHORS.ssoManual, side: "top", lookOnly: true },
+    { key: "addMember", anchor: TOUR_ANCHORS.ssoAddMember, side: "top", clickToContinue: true },
+    { key: "picker", anchor: TOUR_ANCHORS.organizationMemberDialog, side: "right", waitFor: true, lookOnly: true },
+  ],
+};
+
+export const RETENTION_TOUR: TourDefinition = {
+  id: "data-retention",
+  version: 1,
+  group: "discover",
+  icon: "schedule",
+  page: TOUR_ANCHORS.personalRetention,
+  adminPath: "/admin/data-retention",
+  whereKey: "rework.onboarding.data-retention.where",
+  steps: [
+    { key: "period", anchor: TOUR_ANCHORS.personalRetention, side: "bottom", lookOnly: true },
+    { key: "notice", anchor: TOUR_ANCHORS.retentionNotice, side: "bottom", lookOnly: true },
+  ],
+};
+
 export const DISCOVER_TOURS: readonly TourDefinition[] = [
+  ORGANIZATION_ADMINS_TOUR,
+  SSO_TOUR,
+  RETENTION_TOUR,
   ...INITIAL_DISCOVER_TOURS,
   ...NEW_DISCOVER_TOURS,
-  ORGANIZATION_ADMINS_TOUR,
 ];
 
 export function isOffered(tour: TourDefinition, features: ReadonlySet<string>, loaded: boolean): boolean {

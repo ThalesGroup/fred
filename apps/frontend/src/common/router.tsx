@@ -31,7 +31,7 @@ import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
 import { useOrganizationOwner } from "@core/hooks/useOrganizationOwner";
 import ManagerArea from "@core/guards/ManagerArea";
 import WorkspaceGuard from "@core/guards/WorkspaceGuard";
-import OnboardingGuard from "@core/guards/OnboardingGuard";
+import OnboardingGuard, { ExpiryNotices } from "@core/guards/OnboardingGuard";
 import appStyles from "../app/App.module.css";
 import {
   OrganizationSupervisionAccessProvider,
@@ -60,6 +60,8 @@ const ConversationTraceSettingsPage = lazy(async () => ({
     .ConversationTraceSettingsPage,
 }));
 const WeaverSelfTests = lazy(() => import("@components/pages/admin/SelfTestPage/WeaverSelfTestPage"));
+const PersonalRetentionPage = lazy(() => import("@components/pages/admin/PersonalRetentionPage"));
+const SsoSettingsPage = lazy(() => import("@components/pages/admin/SsoSettingsPage"));
 const OrganizationSupervisionPage = lazy(
   () => import("@components/pages/OrganizationSupervisionPage/OrganizationSupervisionPage"),
 );
@@ -126,6 +128,7 @@ function AdmittedContent() {
           <ManagerArea>
             {() => (
               <div className={appStyles.appContent}>
+                <ExpiryNotices />
                 <NoticeHost />
                 <div className={appStyles.routedContent}>
                   <WorkspaceGuard>
@@ -315,6 +318,14 @@ const applicationRoutes: RouteObject[] = [
           {
             path: "admin",
             element: <AdminIndexRoute />,
+          },
+          {
+            path: "admin/data-retention",
+            element: <PersonalRetentionPage />,
+          },
+          {
+            path: "admin/sso",
+            element: getConfig().user_auth?.enabled ? <SsoSettingsPage /> : <Navigate to="/unauthorized" replace />,
           },
           {
             path: "admin/supervision",

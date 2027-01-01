@@ -3,6 +3,7 @@
 
 //! Retirement acceptance, durable receipts and bounded Temporal cleanup.
 pub mod conversation_retention;
+pub mod personal_retention;
 pub mod policy;
 pub mod store;
 pub use store::{Lifecycle, Receipt, Status, TargetKind};

@@ -145,9 +145,8 @@ async fn children(tx: &mut Transaction<'_, Postgres>, parent: Uuid) -> AppResult
     Ok(db::spaces(&mut **tx, &ids).await?)
 }
 
-/// Subjects holding a role in a space resting on membership here: children, pending
-/// child deletions, and for an organization the personal spaces it manages, so a
-/// member leaves only after their personal space.
+/// Shared child roles (including pending deletions) must be resolved first.
+/// Private spaces become inaccessible on departure and follow the retention policy.
 async fn dependent_holders(
     conn: &mut PgConnection,
     space: Uuid,
@@ -155,8 +154,7 @@ async fn dependent_holders(
 ) -> AppResult<Vec<String>> {
     Ok(sqlx::query_scalar(concat!(
         "select distinct g.subject from space_role_grant g join space s on s.id = g.space_id ",
-        "where g.subject = any($2) and (s.parent_id = $1 ",
-        "or (s.kind = 'personal' and s.organization_id = $1) ",
+        "where g.subject = any($2) and s.kind <> 'personal' and (s.parent_id = $1 ",
         "or exists (select 1 from deletion d where d.target_id = s.id and ",
         space_target!(),
         " and d.status <> 'completed' and d.target_parent_id = $1))"

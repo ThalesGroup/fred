@@ -326,9 +326,16 @@ function TeamMembers({ spaceId, observers = false }: { spaceId: string; observer
           open={!!removingMember}
           criticalAction
           title={t(leaving ? "rework.teamSettings.leaveTeam.title" : "rework.spaceMembers.remove")}
-          message={t(leaving ? "rework.spaceMembers.leaveConfirm" : "rework.spaceMembers.removeConfirm", {
-            name: removingMember?.name,
-          })}
+          message={t(
+            leaving
+              ? "rework.spaceMembers.leaveConfirm"
+              : organization
+                ? "rework.spaceMembers.removeOrganizationMember"
+                : "rework.spaceMembers.removeConfirm",
+            {
+              name: removingMember?.name,
+            },
+          )}
           confirmLabel={t("rework.spaceMembers.remove")}
           cancelLabel={t("common.cancel")}
           confirmDisabled={busy || !canRead || (!leaving && !access.allowed)}

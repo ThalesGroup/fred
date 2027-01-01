@@ -173,7 +173,7 @@ export function createKeycloakInstance(
  * - In dev/insecure mode, we *still* surface a token + roles so the rest
  *   of the app (RTK Query baseQuery, guards, UX) behaves identically.
  */
-const Login = (onAuthenticatedCallback: Function) => {
+const Login = (onAuthenticatedCallback: Function, refreshOnRestore = false) => {
   if (!isSecurityEnabled) {
     // In insecure mode we "log in" by minting a local dev admin token.
     const devToken = getOrCreateDevToken();
@@ -186,7 +186,7 @@ const Login = (onAuthenticatedCallback: Function) => {
     .login(() => {
       sessionInvalidated = false;
       onAuthenticatedCallback();
-    })
+    }, refreshOnRestore)
     .catch((error) => console.error("[OIDC] login error:", error));
 };
 

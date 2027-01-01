@@ -106,7 +106,7 @@ export class OidcBrowserSession {
   }
 
   /** Restore OIDC login state, or request fresh local login with ?keycloak-login=true. */
-  async login(onAuthenticated: () => void): Promise<void> {
+  async login(onAuthenticated: () => void, refreshOnRestore = false): Promise<void> {
     const generation = this.generation;
     const query = new URLSearchParams(window.location.search);
     if (query.has("state") && (query.has("code") || query.has("error"))) {
@@ -147,13 +147,15 @@ export class OidcBrowserSession {
       });
       return;
     }
+    // A cached access token can still contain a previous membership attribute.
+    // The redirect callback above already supplied a fresh token.
+    const recheck = refreshOnRestore && !this.user;
     const restored = this.user ?? (await this.manager.getUser());
     if (generation !== this.generation || this.invalidated) return;
     this.user = restored;
-    if (this.user?.expired && this.user.refresh_token) {
-      await this.ensureFreshToken(0);
-    }
-    if (this.user?.access_token && !this.user.expired) {
+    const renew = this.user && (recheck || (this.user.expired && this.user.refresh_token));
+    const current = !renew || (await this.ensureFreshToken(0));
+    if (current && this.user?.access_token && !this.user.expired) {
       this.invalidated = false;
       onAuthenticated();
       return;

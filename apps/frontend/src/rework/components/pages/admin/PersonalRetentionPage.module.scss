@@ -1,0 +1,26 @@
+// Copyright Thales 2026
+// SPDX-License-Identifier: Apache-2.0
+
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-s);
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-s);
+    cursor: pointer;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-m);
+    padding: var(--spacing-m);
+    accent-color: var(--primary);
+    font: var(--font-label-large);
+
+    &:has(:checked) {
+      border-color: var(--primary);
+      background: var(--primary-container);
+      color: var(--on-primary-container);
+    }
+  }
+}

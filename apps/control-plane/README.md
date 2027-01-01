@@ -147,6 +147,104 @@ uses the existing organization governance or role-grant API/UI. Only after this
 grant can the person accept CGU and enter Weaver. Merely signing in with a Swift
 SSO identity never performs this registration.
 
+### Optional automatic organization membership
+
+With user authentication enabled, an organization administrator opens
+**Administration → SSO membership**. Each organization starts with automatic
+assignment off. Manual grants work independently. There is no deployment
+switch or provider-specific catalogue to maintain.
+
+1. Enable automatic assignment to reveal the fields. Nothing is saved yet.
+2. Select a field from your own verified access token. The browser previews
+   the value for your account locally. Do not copy tokens to third-party tools.
+3. Confirm with the identity team that users cannot edit the attribute.
+   Select **Use my value** for a single value, search **Choose a known
+   value**, or type the exact case-sensitive value (e.g. `engineering` for
+   `department`). Use **Add field** for up to four distinct fields. **AND**
+   (default) requires every value. **OR** requires at least one match.
+   Review the result and save to activate the rule. A background access
+   check keeps the draft visible and pauses writes until access is confirmed.
+4. Sign in with a separate test account and verify the working organization
+   and direct member role. Check another account that should not match.
+
+Only top-level strings and nonempty lists of strings are supported. Standard
+profile and protocol fields are excluded. The subject field `sub` identifies
+one account. For a missing or nested field, ask the provider to map a trusted
+attribute to a top-level access-token claim for this application, then sign in
+again. An ID token alone is insufficient. A person's token cannot list all
+possible values. Use the organization's directory for that inventory.
+
+**Start collecting values** is optional and takes effect immediately, even
+before saving a rule. It grants no access. Choose a shared, non-sensitive
+field. Reopen this page after members sign in. Only organization admins
+can read suggestions. The list stores up to 200 distinct unambiguous values
+per field and issuer, without subjects or tokens. You can collect up to
+four fields independently. The field `sub` cannot be collected.
+**Stop and clear list** deletes only the selected field’s suggestions. Saving,
+canceling or disabling a rule does not change collection.
+
+When a rule or collection exists, the web app calls `POST /me/organization-assignment` on
+startup before the usual admission and terms checks. Only a verified person's
+attributes are used. A field matches if any of its values equals the configured
+value. Each organization applies its own AND or OR rule. All matching
+organizations grant membership without platform review. No match grants
+nothing. This grants no team or project role. Two organizations cannot reserve
+the same rule with the same issuer, even with fields in a different order.
+Only a unique match suggests a working organization.
+
+Weaver reconciles automatic memberships at sign-in and on the next admission
+check with a newer verified access token. A change at the identity provider
+does not invalidate an already issued token immediately. A browser restoring a
+cached session requests a fresh token when assignment is enabled. No additional
+polling timer is used. A person with no remaining platform or non-personal
+grant returns to the existing access notice. Personal documents follow the
+retention policy below.
+
+* An absent field fails its condition. A user who moves from A to B loses
+  automatic membership in A and gains B in a single transaction. Losing one
+  of two matches leaves the other intact.
+* An explicit membership grant, including a provisioning grant, takes precedence.
+  A manual removal prevents automatic re-entry. Older receipts with unknown
+  provenance are treated as manual. An administrator or an owner in the
+  affected organization, team or project retains access.
+* Disabling a rule preserves memberships. When an enabled rule stops matching,
+  dependent roles are suspended and only restored within the original organization
+  if the rule matches again. Deleting a space removes its suspended roles.
+
+#### Personal data retention after membership ends
+
+In **Administration → Data retention**, an organization administrator chooses
+30, 90 (default) or 180 days, a custom period of 7–365 whole days or no expiry
+(zero). Ownership or platform administration alone grants no such permission.
+The setting is available without SSO via
+`GET` and `PUT /spaces/{organization_id}/personal-retention`.
+
+The clock starts when Weaver removes organization membership, manually or on
+SSO reconciliation. Removing a team or project role does not start it. An
+identity deleted upstream without a membership change in Weaver does not
+trigger cleanup. Resolve dependent team and project roles before manual removal.
+Departures predating this policy have no recorded start date and remain exempt.
+Disabling expiry cancels pending deadlines. Changes use the original departure
+date and leave at least seven days of notice. Changing or disabling an SSO rule
+does not change the organization's retention policy.
+
+Weaver displays the deadline on the user's access notice or in the application
+if they still have access elsewhere. In the last seven days, administrators see
+a count and earliest deadline in Weaver. These in-app warnings do not send mail.
+The lifecycle sweep rechecks the grants and deadline under the organization lock.
+Returning before retirement cancels the deletion. Once accepted, retirement
+is final and storage cleanup can finish later. This affects the personal space
+in that organization only, including its conversations, attachments and documents.
+It does not delete the identity, other personal spaces, team or project data,
+audit receipts or copies already shared elsewhere.
+
+For a local test, configure two organizations with different values of a shared,
+administrator-managed field. Test an account with no value, add both values
+in the identity provider and click **Check permissions again** on the access
+denied screen. The browser requests a new access token before applying the
+rules and rechecking admission. Providers that only update claims at sign-in
+require signing out and back in.
+
 ## Discover agent definitions
 
 `control-plane discover-agents` loads the usual `ENV_FILE` and `CONFIG_FILE`,

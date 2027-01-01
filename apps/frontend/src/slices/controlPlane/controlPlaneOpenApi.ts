@@ -764,6 +764,9 @@ const injectedRtkApi = api.injectEndpoints({
     onboardingStatus: build.query<OnboardingStatusApiResponse, OnboardingStatusApiArg>({
       query: () => ({ url: `/control-plane/v1/me/onboarding` }),
     }),
+    applySsoAssignment: build.mutation<ApplySsoAssignmentApiResponse, ApplySsoAssignmentApiArg>({
+      query: () => ({ url: `/control-plane/v1/me/organization-assignment`, method: "POST" }),
+    }),
     createPersonalSpace: build.mutation<CreatePersonalSpaceApiResponse, CreatePersonalSpaceApiArg>({
       query: (queryArg) => ({
         url: `/control-plane/v1/me/personal-space`,
@@ -1528,6 +1531,16 @@ const injectedRtkApi = api.injectEndpoints({
         },
       }),
     }),
+    personalRetention: build.query<PersonalRetentionApiResponse, PersonalRetentionApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.organizationId}/personal-retention` }),
+    }),
+    setPersonalRetention: build.mutation<SetPersonalRetentionApiResponse, SetPersonalRetentionApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/personal-retention`,
+        method: "PUT",
+        body: queryArg.personalRetention,
+      }),
+    }),
     getCommonPromptSettings: build.query<GetCommonPromptSettingsApiResponse, GetCommonPromptSettingsApiArg>({
       query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/common` }),
     }),
@@ -1554,6 +1567,23 @@ const injectedRtkApi = api.injectEndpoints({
         url: `/control-plane/v1/spaces/${queryArg.organizationId}/prompt-settings/${queryArg.assistant}`,
         method: "PATCH",
         body: queryArg.patchAssistantSettings,
+      }),
+    }),
+    ssoSettings: build.query<SsoSettingsApiResponse, SsoSettingsApiArg>({
+      query: (queryArg) => ({ url: `/control-plane/v1/spaces/${queryArg.organizationId}/sso` }),
+    }),
+    setSsoRule: build.mutation<SetSsoRuleApiResponse, SetSsoRuleApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/sso`,
+        method: "PUT",
+        body: queryArg.setSsoRule,
+      }),
+    }),
+    setSsoDiscovery: build.mutation<SetSsoDiscoveryApiResponse, SetSsoDiscoveryApiArg>({
+      query: (queryArg) => ({
+        url: `/control-plane/v1/spaces/${queryArg.organizationId}/sso/discovery`,
+        method: "PUT",
+        body: queryArg.setSsoDiscovery,
       }),
     }),
     listAgentInstances: build.query<ListAgentInstancesApiResponse, ListAgentInstancesApiArg>({
@@ -3264,6 +3294,8 @@ export type MarketplacesApiArg = {
 };
 export type OnboardingStatusApiResponse = /** status 200 undefined */ OnboardingStatus;
 export type OnboardingStatusApiArg = void;
+export type ApplySsoAssignmentApiResponse = /** status 200 undefined */ SsoAssignment;
+export type ApplySsoAssignmentApiArg = void;
 export type CreatePersonalSpaceApiResponse = /** status 200 Existing personal space */
   | Space
   | /** status 201 Created personal space */ Space;
@@ -3882,6 +3914,15 @@ export type InactiveSessionsApiArg = {
   beforeSessionId?: string;
   limit?: number;
 };
+export type PersonalRetentionApiResponse = /** status 200 undefined */ PersonalRetention;
+export type PersonalRetentionApiArg = {
+  organizationId: string;
+};
+export type SetPersonalRetentionApiResponse = unknown;
+export type SetPersonalRetentionApiArg = {
+  organizationId: string;
+  personalRetention: PersonalRetention;
+};
 export type GetCommonPromptSettingsApiResponse = /** status 200 undefined */ CommonPromptSettings;
 export type GetCommonPromptSettingsApiArg = {
   organizationId: string;
@@ -3906,6 +3947,20 @@ export type PatchAssistantSettingsApiArg = {
   organizationId: string;
   assistant: "creation-assistant" | "process-assistant";
   patchAssistantSettings: PatchAssistantSettings;
+};
+export type SsoSettingsApiResponse = /** status 200 undefined */ SsoSettings;
+export type SsoSettingsApiArg = {
+  organizationId: string;
+};
+export type SetSsoRuleApiResponse = unknown;
+export type SetSsoRuleApiArg = {
+  organizationId: string;
+  setSsoRule: SetSsoRule;
+};
+export type SetSsoDiscoveryApiResponse = unknown;
+export type SetSsoDiscoveryApiArg = {
+  organizationId: string;
+  setSsoDiscovery: SetSsoDiscovery;
 };
 export type ListAgentInstancesApiResponse = /** status 200 undefined */ AgentInstancePage;
 export type ListAgentInstancesApiArg = {
@@ -5711,7 +5766,7 @@ export type InferenceAdmission = {
   selection: InferenceSelection;
 };
 export type Status = "queued" | "running" | "retrying" | "blocked" | "completed";
-export type TargetKind = "organization" | "team" | "project" | "document" | "folder" | "session";
+export type TargetKind = "organization" | "team" | "project" | "personal" | "document" | "folder" | "session";
 export type Receipt = {
   actor_subject: string;
   completed_at?: string | null;
@@ -6158,8 +6213,10 @@ export type PublicAuth = {
 export type FrontendConfig = {
   gcu_version?: string | null;
   onboarding_tour_enabled: boolean;
+  organization_assignment_enabled: boolean;
   root_bootstrap_completed: boolean;
   root_bootstrap_required: boolean;
+  sso_discovery_enabled: boolean;
   ui_themes: PublicUiSettings;
   user_auth: PublicAuth;
 };
@@ -6537,13 +6594,23 @@ export type Acceptance = {
   accepted_at: string;
   version: string;
 };
+export type PersonalExpiry = {
+  /** Null for one's own space. Organization admins see only aggregate counts. */
+  admin_count?: number | null;
+  expires_at: string;
+  organization: string;
+};
 export type OnboardingStatus = {
   acceptance?: Acceptance | null;
   admitted: boolean;
   gcu_version?: string | null;
+  personal_expiries?: PersonalExpiry[];
   root_bootstrap_required: boolean;
   user_id: string;
   username: string;
+};
+export type SsoAssignment = {
+  organization_id?: string | null;
 };
 export type CreatePersonalSpace = {
   organization_id: string;
@@ -7952,6 +8019,10 @@ export type InactiveSessionPage = {
   /** Every inactive conversation of the person here, all pages together. */
   total: number;
 };
+export type PersonalRetention = {
+  /** Zero disables expiry. Otherwise allow at least one full week of notice. */
+  days: number;
+};
 export type RuntimePromptDefaults = {
   creation_assistant_prompt?: string | null;
   creation_assistant_prompt_revised_at?: string | null;
@@ -8020,6 +8091,30 @@ export type PatchAssistantSettings = {
   reasoning?: boolean | null;
   /** Omitted: preserve; null: runtime default; string: save verbatim and date the text. */
   text?: string | null;
+};
+export type SsoDiscovery = {
+  claim: string;
+  known_values: string[];
+};
+export type SsoCondition = {
+  claim: string;
+  expected_value: string;
+};
+export type SsoRule = {
+  conditions: SsoCondition[];
+  match_any: boolean;
+};
+export type SsoSettings = {
+  claims: string[];
+  discovery: SsoDiscovery[];
+  rule?: SsoRule | null;
+};
+export type SetSsoRule = {
+  rule?: SsoRule | null;
+};
+export type SetSsoDiscovery = {
+  claim: string;
+  enabled: boolean;
 };
 export type AgentInstanceStatus = "enabled" | "disabled";
 export type ManagedAgentInstanceSummary = {
@@ -9792,6 +9887,7 @@ export const {
   useLazyMarketplacesQuery,
   useOnboardingStatusQuery,
   useLazyOnboardingStatusQuery,
+  useApplySsoAssignmentMutation,
   useCreatePersonalSpaceMutation,
   useMySpacesQuery,
   useLazyMySpacesQuery,
@@ -9958,6 +10054,9 @@ export const {
   useLazyOrganizationHomeProjectsQuery,
   useInactiveSessionsQuery,
   useLazyInactiveSessionsQuery,
+  usePersonalRetentionQuery,
+  useLazyPersonalRetentionQuery,
+  useSetPersonalRetentionMutation,
   useGetCommonPromptSettingsQuery,
   useLazyGetCommonPromptSettingsQuery,
   usePutCommonPromptSettingsMutation,
@@ -9965,6 +10064,10 @@ export const {
   useLazyGetAssistantSettingsQuery,
   useResetAssistantPromptMutation,
   usePatchAssistantSettingsMutation,
+  useSsoSettingsQuery,
+  useLazySsoSettingsQuery,
+  useSetSsoRuleMutation,
+  useSetSsoDiscoveryMutation,
   useListAgentInstancesQuery,
   useLazyListAgentInstancesQuery,
   useCreateAgentInstanceMutation,

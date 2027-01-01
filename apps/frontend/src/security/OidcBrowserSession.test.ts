@@ -79,6 +79,22 @@ afterEach(async () => {
 });
 
 describe("OIDC renewal with real user storage", () => {
+  it.each([true, false])(
+    "refreshes a cached login for assignment and rejects stale claims on failure (%s)",
+    async (success) => {
+      const session = newSession("keycloak");
+      await session.manager.storeUser(person());
+      const next = person(600);
+      const refresh = vi.spyOn(session.manager, "signinSilent").mockResolvedValue(success ? next : null);
+      const redirect = vi.spyOn(session.manager, "signinRedirect").mockResolvedValue();
+      const authenticated = vi.fn();
+      await session.login(authenticated, true);
+      expect(refresh).toHaveBeenCalledOnce();
+      expect(authenticated).toHaveBeenCalledTimes(success ? 1 : 0);
+      expect(redirect).toHaveBeenCalledTimes(success ? 0 : 1);
+      if (success) expect(session.token).toBe(next.access_token);
+    },
+  );
   it("keeps queue identity through access-token expiry and renewal, then clears it on logout", async () => {
     const session = await restoredSession();
     const identity = session.sessionIdentity("sub");

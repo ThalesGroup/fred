@@ -21,6 +21,16 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const navigate = vi.fn();
+const access = { platform: false, organization: false, sso: false };
+vi.mock("react-router-dom", () => ({ useNavigate: () => navigate, useLocation: () => ({ pathname: "/home" }) }));
+vi.mock("@core/hooks/useManagerPlatformAdmin", () => ({
+  useManagerPlatformAdmin: () => ({ isAdmin: access.platform }),
+}));
+vi.mock("@core/hooks/useOrganizationSupervisionAccess", () => ({
+  useOrganizationSupervisionAccess: () => ({ offered: access.organization }),
+}));
+vi.mock("../../../common/config", () => ({ getConfig: () => ({ user_auth: { enabled: access.sso } }) }));
 const restartMock = vi.fn();
 let completed: Record<string, number> = {};
 let personal = { features: new Set<string>(), loaded: true };
@@ -96,6 +106,8 @@ beforeEach(() => {
   completed = {};
   personal = { features: new Set<string>(), loaded: true };
   restartMock.mockReset();
+  navigate.mockReset();
+  access.organization = access.platform = access.sso = false;
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -133,9 +145,12 @@ describe("TutorialDialog", () => {
 
     const advanced = row("rework.onboarding.advanced-chat.label");
     expect(advanced.disabled).toBe(false);
+    expect(row("rework.onboarding.organization-admins.label")).toBeUndefined();
+    expect(row("rework.onboarding.data-retention.label")).toBeUndefined();
     expect(advanced.textContent).not.toContain("rework.onboarding.where.chat");
     act(() => advanced.click());
     expect(state.requestedTourId).toBe("advanced-chat");
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("shows all available Discover tours with their existing progress", () => {
@@ -153,17 +168,20 @@ describe("TutorialDialog", () => {
     expect(row("rework.onboarding.new-tour.label").dataset.done).toBeUndefined();
   });
 
-  it("only offers organization administration where the platform admin can create an organization", () => {
+  it.each([
+    [true, false, true, "organization-admins", "/admin/organizations"],
+    [false, true, true, "sso-assignment", "/admin/sso"],
+    [false, true, false, "data-retention", "/admin/data-retention"],
+  ] as const)("opens the authorized %s/%s/%s guide %s from Home", (platform, organization, sso, id, path) => {
+    Object.assign(access, { platform, organization, sso });
     act(() => openTutorialDialog("discover"));
     render();
-    const label = "rework.onboarding.organization-admins.label";
-    expect(row(label)).toBeUndefined();
-    const create = document.createElement("button");
-    create.dataset.tour = TOUR_ANCHORS.organizationCreate;
-    document.body.appendChild(create);
-    render();
-    act(() => row(label).click());
-    expect(state.requestedTourId).toBe("organization-admins");
+    expect(!!row("rework.onboarding.organization-admins.label")).toBe(platform);
+    expect(!!row("rework.onboarding.sso-assignment.label")).toBe(organization && sso);
+    expect(!!row("rework.onboarding.data-retention.label")).toBe(organization);
+    act(() => row(`rework.onboarding.${id}.label`).click());
+    expect(navigate).toHaveBeenCalledExactlyOnceWith(path);
+    expect(state).toMatchObject({ dialogTab: null, requestedTourId: id });
   });
 
   it("hands a picked tour to the runner and closes", () => {

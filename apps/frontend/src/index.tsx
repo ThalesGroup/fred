@@ -26,6 +26,8 @@ import { store } from "./common/store.tsx";
 import { KeyCloakService } from "./security/KeycloakService.ts";
 import { getConfig, getPlatformUiThemes, loadConfig } from "./common/config.tsx";
 import { applyResolvedTheme } from "./app/uiThemes.ts";
+import { enhancedControlPlaneApi } from "./slices/controlPlane/controlPlaneApiEnhancements";
+import { preferSsoOrganization } from "@core/hooks/useWorkingOrganization";
 import { initializeUserPreferences } from "./app/userPreferences.ts";
 import i18n, { loadThemeTranslations } from "./i18n";
 import { MCP_OAUTH_COMPLETION_CHANNEL, MCP_OAUTH_COMPLETION_HASH } from "./common/mcpOAuthCompletion";
@@ -75,8 +77,16 @@ const startApp = async () => {
     // Use fresh public settings until the signed-in user's database choices load.
     applyResolvedTheme(getPlatformUiThemes());
     console.info("Configuration loaded successfully");
+    const config = getConfig();
     KeyCloakService.CallLogin(async () => {
-      const userId = getConfig().user_auth.enabled ? KeyCloakService.GetUserId() : "admin";
+      const userId = config.user_auth.enabled ? KeyCloakService.GetUserId() : "admin";
+      if ((config.organization_assignment_enabled || config.sso_discovery_enabled) && !config.root_bootstrap_required) {
+        const { data, error } = await store.dispatch(
+          enhancedControlPlaneApi.endpoints.applySsoAssignment.initiate(undefined, { track: false }),
+        );
+        if (error) console.warn("SSO organization assignment unavailable");
+        if (data?.organization_id) preferSsoOrganization(data.organization_id);
+      }
       const preferences = await initializeUserPreferences(userId);
       applyResolvedTheme(getPlatformUiThemes(), preferences.ui_theme_id ?? null, preferences.theme_mode ?? "system");
       const root = createRoot(document.getElementById("root"), { onCaughtError: reportCaughtReactError });
@@ -87,7 +97,7 @@ const startApp = async () => {
           </Provider>
         </StrictMode>,
       );
-    });
+    }, config.organization_assignment_enabled);
   } catch (error) {
     console.error("Failed to load config:", error);
     createRoot(document.getElementById("root")).render(<StartupFailure />);

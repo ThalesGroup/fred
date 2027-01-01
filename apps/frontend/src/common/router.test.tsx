@@ -86,6 +86,8 @@ describe("Fred product routes", () => {
       "marketplace/agents",
       "marketplace/skills",
       "admin",
+      "admin/data-retention",
+      "admin/sso",
       "admin/supervision",
       "admin/organizations",
       "admin/monitor",

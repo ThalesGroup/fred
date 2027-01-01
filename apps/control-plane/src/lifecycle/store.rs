@@ -36,6 +36,7 @@ pub enum TargetKind {
     Organization,
     Team,
     Project,
+    Personal,
     Document,
     Folder,
     Session,
@@ -721,6 +722,14 @@ async fn mark(tx: &mut Transaction<'_, Postgres>, id: Uuid, operation: Uuid) -> 
             "document-bearing scopes cannot be deleted".into(),
         ));
     }
+    mark_contents(tx, id, operation).await
+}
+
+async fn mark_contents(
+    tx: &mut Transaction<'_, Postgres>,
+    id: Uuid,
+    operation: Uuid,
+) -> AppResult<()> {
     // Retiring an organization withdraws its catalogue, independently of installations.
     sqlx::query("delete from marketplace_entry where marketplace_space_id=$1")
         .bind(id)
@@ -781,6 +790,51 @@ async fn discover(
                 cursor = team;
             }
         }
+    }
+    Ok(())
+}
+
+// Use the same organization lock as SSO reconciliation and manual grants. The
+// candidate scan is only a hint: check the exact space and deadline again under lock.
+pub(super) async fn expire_personal_spaces(pool: &PgPool, limit: u32) -> AppResult<()> {
+    let due = sqlx::query_as::<_, (Uuid, Uuid)>(
+        "select organization_id,id from space where kind='personal'
+         and personal_expires_at<=now() and deletion_id is null
+         order by personal_expires_at,id limit $1",
+    )
+    .bind(i64::from(limit))
+    .fetch_all(pool)
+    .await?;
+    for (org, id) in due {
+        let mut tx = bootstrap::locked(pool).await?;
+        spaces::lock_organization_id(&mut tx, org).await?;
+        // Never retire a collective space, a restored membership or an in-flight write.
+        let eligible: bool = sqlx::query_scalar(
+            "select exists(select 1 from space p
+             join space o on o.id=p.organization_id and o.deletion_id is null
+             where p.id=$1 and p.kind='personal' and o.id=$2 and p.deletion_id is null
+             and o.personal_retention_days>0 and p.personal_expires_at<=now()
+             and not exists(select from space_role_grant g join space s on s.id=g.space_id
+                 where g.subject=p.personal_owner and s.organization_id=o.id and s.kind<>'personal')
+             and not exists(select from document_upload where space_id=p.id and status='pending')
+             and not exists(select from document d where d.space_id=p.id and d.deletion_id is null
+                 and (document_busy(d.id) or (d.retrievable_pending and d.retrieval_phase<>'ready'))))")
+            .bind(id).bind(org).fetch_one(&mut *tx).await?;
+        if !eligible {
+            continue;
+        }
+        let operation = Uuid::new_v4();
+        sqlx::query("insert into deletion(id,target_id,target_kind,target_parent_id,organization_id,actor_subject,requested_at,due_at,rule_id)
+            values($1,$2,'personal',$3,$3,'lifecycle',now(),now(),'personal_expiry')")
+            .bind(operation).bind(id).bind(org).execute(&mut *tx).await?;
+        // Source documents need the same retrieval reset as individual retirement.
+        sqlx::query("update document set deletion_id=$1,purge_after=clock_timestamp(),
+            retrieval_id=null,retrieval_actor=null,retrieval_target=null,retrieval_phase=null,retrieval_confirmed=null
+            where space_id=$2 and deletion_id is null and session_id is null and purpose='source'")
+            .bind(operation).bind(id).execute(&mut *tx).await?;
+        mark_contents(&mut tx, id, operation).await?;
+        tx.commit().await?;
+        tracing::info!(target:"fred.security.audit", audit_event="deletion.accepted", target_kind="personal", actor_uid="lifecycle", operation_id=%operation, space_id=%id, organization_id=%org,"Personal space expired");
     }
     Ok(())
 }

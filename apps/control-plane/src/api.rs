@@ -103,6 +103,8 @@ pub fn router(state: AppState, base_url: &str, authorized_origins: &[String]) ->
 
 #[derive(Serialize, utoipa::ToSchema)]
 struct FrontendConfig {
+    organization_assignment_enabled: bool,
+    sso_discovery_enabled: bool,
     user_auth: onboarding::PublicAuth,
     gcu_version: Option<String>,
     root_bootstrap_required: bool,
@@ -119,9 +121,18 @@ async fn frontend_config(State(s): State<AppState>) -> AppResult<axum::response:
     use axum::response::IntoResponse;
     let ui_themes = crate::user_preferences::ui_settings::public_settings(&s.pool).await?;
     let completed = onboarding::bootstrap_completed(&s.pool).await?;
+    let (organization_assignment_enabled, sso_discovery_enabled) = if s.auth.enabled() && completed
+    {
+        sqlx::query_as("select exists(select 1 from organization_sso_rule), exists(select 1 from organization_sso_discovery)")
+            .fetch_one(&s.pool).await?
+    } else {
+        (false, false)
+    };
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(FrontendConfig {
+            organization_assignment_enabled,
+            sso_discovery_enabled,
             user_auth: s.onboarding.user_auth.clone(),
             gcu_version: s
                 .onboarding
@@ -139,6 +150,8 @@ async fn frontend_config(State(s): State<AppState>) -> AppResult<axum::response:
 
 #[derive(Serialize, utoipa::ToSchema)]
 struct OnboardingStatus {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    personal_expiries: Vec<crate::lifecycle::personal_retention::PersonalExpiry>,
     user_id: String,
     username: String,
     gcu_version: Option<String>,
@@ -158,12 +171,17 @@ async fn onboarding_status(
     OwnUser(user): OwnUser,
 ) -> AppResult<axum::response::Response> {
     use axum::response::IntoResponse;
+    let completed = crate::organization_assignment::check_session(&s.pool, &user).await?;
     let admitted = !s.auth.enabled() || authorization::is_admitted(&s.pool, &user.uid).await?;
     let acceptance = onboarding::acceptance(&s.pool, &user.uid).await?;
-    let completed = onboarding::bootstrap_completed(&s.pool).await?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(OnboardingStatus {
+            personal_expiries: if completed && s.auth.enabled() {
+                crate::lifecycle::personal_retention::expiry_notices(&s.pool, &user.uid).await?
+            } else {
+                Vec::new()
+            },
             user_id: user.uid,
             username: user.username,
             gcu_version: s
@@ -1330,6 +1348,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::embedded_agent::routes())
         .merge(crate::agents::routes())
         .merge(crate::resource_activation::routes())
+        .merge(crate::organization_assignment::routes())
         .merge(crate::organization_home::routes())
         .merge(crate::notices::routes())
         .merge(crate::model_catalog::http::routes())
@@ -1358,6 +1377,7 @@ fn registrations() -> OpenApiRouter<AppState> {
         .routes(routes!(create_space))
         .routes(routes!(update_team_parameters))
         .merge(crate::lifecycle::conversation_retention::routes())
+        .merge(crate::lifecycle::personal_retention::routes())
         .routes(routes!(grant, revoke))
         .routes(routes!(rename_folder, delete_folder))
         .routes(routes!(move_folder))
@@ -1369,7 +1389,11 @@ fn registrations() -> OpenApiRouter<AppState> {
         .merge(crate::processing::http::routes())
         .merge(crate::documents::activity::routes())
         .routes(routes!(frontend_config))
-        .routes(routes!(onboarding_status))
+        .routes(
+            routes!(onboarding_status).layer(axum::Extension(crate::auth::AdditionalClaims(
+                crate::organization_assignment::assignment_claim,
+            ))),
+        )
         .routes(routes!(accept_terms))
         .routes(routes!(bootstrap_platform_admin))
         .routes(routes!(me))

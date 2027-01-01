@@ -20,8 +20,11 @@ import Icon from "@shared/atoms/Icon/Icon";
 import { useCurrentUserPreference } from "../../../app/userPreferences";
 import { isTourDone, restartTutorial, type CompletedTours } from "./tourProgress";
 import { usePersonalSpaceFeatures } from "./usePersonalSpaceFeatures";
-import { tourAnchorSelector, TOUR_ANCHORS } from "./tourAnchors";
-import { DISCOVER_TOURS, ORGANIZATION_ADMINS_TOUR, STARTER_TOURS, isOffered, type TourGroup } from "./tours";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useManagerPlatformAdmin } from "@core/hooks/useManagerPlatformAdmin";
+import { useOrganizationSupervisionAccess } from "@core/hooks/useOrganizationSupervisionAccess";
+import { getConfig } from "../../../common/config";
+import { DISCOVER_TOURS, STARTER_TOURS, isOffered, type TourGroup } from "./tours";
 import { closeTutorialDialog, openTutorialDialog, requestTour, useTutorialState } from "./tutorialStore";
 import styles from "./TutorialDialog.module.css";
 
@@ -33,16 +36,20 @@ const NO_TOURS: CompletedTours = {};
 export function TutorialDialog({ site }: { site: string }) {
   const { t } = useTranslation();
   const { dialogTab } = useTutorialState();
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const platform = useManagerPlatformAdmin(dialogTab !== "discover");
+  const organization = useOrganizationSupervisionAccess();
   const { features, loaded } = usePersonalSpaceFeatures(dialogTab === null);
   const completed = useCurrentUserPreference("completed_tours", NO_TOURS);
   if (dialogTab === null) return null;
 
-  const tours = TOURS_BY_TAB[dialogTab].filter(
-    (tour) =>
-      isOffered(tour, features, loaded) &&
-      (tour !== ORGANIZATION_ADMINS_TOUR ||
-        document.querySelector(tourAnchorSelector(TOUR_ANCHORS.organizationCreate))),
-  );
+  const tours = TOURS_BY_TAB[dialogTab].filter((tour) => {
+    if (!isOffered(tour, features, loaded)) return false;
+    if (!tour.adminPath) return true;
+    if (tour.adminPath === "/admin/organizations") return platform.isAdmin;
+    return organization.offered && (tour.adminPath !== "/admin/sso" || getConfig().user_auth?.enabled);
+  });
   const doneCount = tours.filter((tour) => isTourDone(completed, tour)).length;
 
   return (
@@ -93,7 +100,10 @@ export function TutorialDialog({ site }: { site: string }) {
                 <button
                   type="button"
                   className={styles.row}
-                  onClick={() => requestTour(tour.id)}
+                  onClick={() => {
+                    if (tour.adminPath && pathname !== tour.adminPath) navigate(tour.adminPath);
+                    requestTour(tour.id);
+                  }}
                   data-done={done || undefined}
                 >
                   <span className={styles.icon} aria-hidden="true">

@@ -14,12 +14,26 @@ const state = vi.hoisted(() => ({
   legalFailed: false,
   accepted: false,
   failStatus: false,
+  auth: false,
+  renewed: true,
+  failAssignment: false,
   failConsent: false,
   calls: [] as string[],
 }));
-vi.mock("../common/config", () => ({ getConfig: () => ({ frontend_basename: "/" }) }));
+vi.mock("../common/config", () => ({
+  getConfig: () => ({ frontend_basename: "/", user_auth: { enabled: state.auth } }),
+}));
 vi.mock("../security/KeycloakService", () => ({
-  KeyCloakService: { CallLogout: vi.fn(), GetUserFullName: () => "Alice", GetUserMail: () => "alice@example.test" },
+  KeyCloakService: {
+    GetSessionIdentity: () => "alice",
+    ensureFreshToken: async (validity: number) => {
+      state.calls.push("refresh:" + validity);
+      return state.renewed;
+    },
+    CallLogout: vi.fn(),
+    GetUserFullName: () => "Alice",
+    GetUserMail: () => "alice@example.test",
+  },
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }) }));
 vi.mock("./ApplicationContextProvider", async () => {
@@ -46,6 +60,11 @@ vi.mock("@components/pages/BootstrapPage/BootstrapPage", () => ({ default: () =>
 vi.mock("../common/dynamicBaseQuery", () => ({
   createDynamicBaseQuery: () => async (request) => {
     state.calls.push(request.url);
+    if (request.url.endsWith("/me/organization-assignment")) {
+      if (state.failAssignment) return { error: { status: 503, data: {} } };
+      state.admitted = true;
+      return { data: { organization_id: null } };
+    }
     if (request.url.endsWith("/me/onboarding")) {
       return state.failStatus
         ? { error: { status: 503, data: { detail: "unavailable" } } }
@@ -84,6 +103,9 @@ afterEach(() => {
   state.legalFailed = false;
   state.accepted = false;
   state.failStatus = false;
+  state.auth = false;
+  state.renewed = true;
+  state.failAssignment = false;
   state.failConsent = false;
   state.calls = [];
   vi.unstubAllGlobals();
@@ -277,6 +299,26 @@ it("gates an admitted view again after a changed version or failed status refres
     });
     expect(host.querySelector('[role="alert"]')).not.toBeNull();
     expect(host.textContent).not.toContain("rework.gcu.validate");
+  });
+});
+
+it.each(["token refresh", "SSO assignment"])("rechecks admission after failed %s", async (failure) => {
+  const manual = failure === "SSO assignment";
+  Object.assign(state, { bootstrap: false, admitted: false, auth: true, renewed: manual, failAssignment: manual });
+  const onboarding = "/control-plane/v1/me/onboarding";
+  const retry = ["refresh:0", "/control-plane/v1/me/organization-assignment", onboarding];
+  await mounted(async (host) => {
+    await click(host, "rework.provisioning.retryAuthority");
+    expect(state.calls).toEqual(manual ? [onboarding, ...retry] : [onboarding, "refresh:0"]);
+    expect(host.textContent).toContain("rework.manager.ssoRetryFailed");
+
+    // If assignment remains unavailable, only a manual grant can admit this user.
+    state.renewed = true;
+    state.admitted = manual;
+    state.calls.length = 0;
+    await click(host, "rework.provisioning.retryAuthority");
+    expect(state.calls).toEqual(retry);
+    expect(host.textContent).toContain("Terms v1");
   });
 });
 

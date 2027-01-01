@@ -14,7 +14,7 @@
 
 import { useTranslation } from "react-i18next";
 import { useWorkingOrganization } from "@core/hooks/useWorkingOrganization";
-import NavigationMenu from "@shared/molecules/NavigationMenu/NavigationMenu";
+import NavigationMenu, { type NavigationMenuItemProps } from "@shared/molecules/NavigationMenu/NavigationMenu";
 import WorkingOrganizationRoute from "@core/guards/WorkingOrganizationRoute";
 import OrganizationNavPanel from "./OrganizationNavPanel/OrganizationNavPanel.tsx";
 import TeamContentNavbar from "./TeamContentNavbar/TeamContentNavbar.tsx";
@@ -25,6 +25,8 @@ import { useLocation, useMatches } from "react-router-dom";
 import MarketplaceNavbar from "./MarketplaceNavbar/MarketplaceNavbar.tsx";
 import AdminNavbar from "./AdminNavbar/AdminNavbar.tsx";
 import { TOUR_ANCHORS } from "@rework/features/onboarding/tourAnchors";
+import { openTutorialDialog } from "@rework/features/onboarding/tutorialStore";
+
 export default function Sidebar({
   navigation = true,
   platformArea = false,
@@ -81,6 +83,13 @@ function NavPanel({ platformArea }: { platformArea: boolean }) {
     return "TEAM";
   };
   const sidebarMode = getSidebarMode();
+  const tutorials: NavigationMenuItemProps = {
+    type: "button",
+    label: t("rework.mainNav.tutorials"),
+    icon: { category: "outlined", type: "school" },
+    selected: false,
+    onClick: () => openTutorialDialog("discover"),
+  };
   return (
     <>
       <div className={styles["section-navigation"]}>
@@ -89,27 +98,30 @@ function NavPanel({ platformArea }: { platformArea: boolean }) {
         {sidebarMode === "MARKETPLACE" && <MarketplaceNavbar />}
         {sidebarMode === "ADMIN" && <AdminNavbar platformArea={platformArea} />}
       </div>
-      {organizationId && (
-        <div className={styles["global-navigation"]}>
-          <NavigationMenu
-            items={[
-              {
-                type: "link",
-                label: t("rework.mainNav.home"),
-                icon: { category: "outlined", type: "home" },
-                linkProps: { to: "/home" },
-              },
-              {
-                type: "link",
-                label: t("rework.mainNav.marketplace"),
-                icon: { category: "outlined", type: "storefront" },
-                linkProps: { to: "/marketplace" },
-                tourAnchor: TOUR_ANCHORS.navMarketplace,
-              },
-            ]}
-          />
-        </div>
-      )}
+      <div className={styles["global-navigation"]}>
+        <NavigationMenu
+          items={
+            organizationId
+              ? [
+                  {
+                    type: "link",
+                    label: t("rework.mainNav.home"),
+                    icon: { category: "outlined", type: "home" },
+                    linkProps: { to: "/home" },
+                  },
+                  {
+                    type: "link",
+                    label: t("rework.mainNav.marketplace"),
+                    icon: { category: "outlined", type: "storefront" },
+                    linkProps: { to: "/marketplace" },
+                    tourAnchor: TOUR_ANCHORS.navMarketplace,
+                  },
+                  tutorials,
+                ]
+              : [tutorials]
+          }
+        />
+      </div>
     </>
   );
 }

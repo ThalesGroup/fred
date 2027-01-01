@@ -2363,6 +2363,64 @@
       },
       "templateUploadsUnavailable": "Agent template uploads are not connected yet. Use the shared platform template or the built-in template."
     },
+    "retention": {
+      "title": "Data retention",
+      "period": "Deletion period after a member leaves",
+      "scope": "The period starts when membership ends, manually or through SSO. At expiry Weaver permanently deletes the personal space in this organization, including conversations, attachments and documents. Teams and projects are preserved.",
+      "preset": "{{days}} days",
+      "custom": "Custom",
+      "unlimited": "No expiry",
+      "days": "Number of days (7 to 365)",
+      "invalidDays": "Enter a whole number between 7 and 365.",
+      "notice": "Restoring membership before deletion cancels it. Shortening the period leaves former members at least 7 days. Weaver alerts administrators during the final 7 days.",
+      "keep": "Data will be kept indefinitely. Scheduled deletions that have not started will be canceled.",
+      "save": "Save retention period",
+      "saved": "Retention policy saved.",
+      "error": "Unable to load or save the retention period. Check your permissions and try again.",
+      "personalWarning": "Your personal space in {{organization}} and its contents will be permanently deleted from {{date}}. Contact your organization administrator to restore access.",
+      "adminWarning": "{{organization}} — Personal spaces due for deletion within 7 days or awaiting cleanup: {{total}}. Earliest deadline {{date}}. Review Data retention."
+    },
+    "sso": {
+      "title": "SSO membership",
+      "enable": "Enable automatic assignment",
+      "disableHint": "Disabling the rule keeps existing memberships.",
+      "manual": "Add members manually",
+      "manualHint": "Add someone to this organization even if they do not meet the SSO conditions. Changes to their attributes will not remove manual membership.",
+      "manualOwner": "Contact an organization owner to add someone who does not match the SSO rule.",
+      "field": "Access token field",
+      "add": "Add field",
+      "remove": "Remove field",
+      "mode": "Membership conditions",
+      "all": "AND — All fields must match",
+      "any": "OR — Any field can match",
+      "moreFields": "To add another field, ask your SSO team to include it in the access token.",
+      "unsaved": "Unsaved changes",
+      "choose": "Select a field",
+      "source": "Choose up to four fields from your token that only the identity provider can edit.",
+      "missing": "This field is missing or incompatible. Ask your SSO team to include it in the access token for this application.",
+      "preview": "Value received for your account — {{value}}",
+      "useMine": "Use my value",
+      "known": "Choose a known value",
+      "search": "Search values",
+      "noMatch": "No values found.",
+      "ambiguous": "Your account returned multiple values. Choose one value for the rule.",
+      "list": "Known values for “{{field}}”",
+      "scope": "Collection is independent of the rule and grants no access. Each field stores up to 200 values from future member sign-ins in this organization. Up to four lists can be active.",
+      "count": "Collected values — {{total}} of 200. Reopen this page to refresh the list.",
+      "start": "Start collecting values",
+      "stop": "Stop and clear list",
+      "started": "Collection started. The rule is unchanged.",
+      "stopped": "Collection stopped and list cleared.",
+      "discoveryError": "Could not update collection settings. Check your permissions.",
+      "subject": "The sub field identifies a single person. Choose a shared attribute for a group of people.",
+      "value": "Expected value (or enter manually)",
+      "example": "For example, engineering",
+      "spaces": "Remove leading and trailing spaces.",
+      "policy": "One exact value satisfies each field. Accounts join every matching organization. If a rule stops matching, automatic membership and dependent access end. Manual memberships, administrators and owners are protected.",
+      "saved": "Rule saved.",
+      "error": "Could not load or save the rule. Check your permissions and try again.",
+      "conflict": "Another organization already uses this rule."
+    },
     "supervision": {
       "collectionDetails": "Collection dates and scope",
       "distribution": "Data distribution",
@@ -4924,6 +4982,7 @@
       }
     },
     "mainNav": {
+      "tutorials": "Guided tutorials",
       "marketplace": "Marketplace",
       "helpCenter": "Help Center",
       "adminConsole": "Administration",
@@ -7244,6 +7303,7 @@
     "manager": {
       "checkingAccess": "Checking permissions. Submissions are paused.",
       "interruptedAccess": "Unable to verify your permissions. Keep this page open and try again to resume your work.",
+      "ssoRetryFailed": "Could not refresh your SSO permissions. Try again or sign in again.",
       "notAdmitted": "Your account does not yet have access to Weaver. Contact your organization owner.",
       "spaces": "Your spaces",
       "empty": "You do not belong to any organization or space.",
@@ -7410,7 +7470,8 @@
       "removeImpossible": "Cannot remove {{name}}",
       "leaveImpossible": "Cannot leave {{name}}",
       "dependentProjects": "This person still has roles in projects of this team. Remove them from those projects first, then from the team.",
-      "dependentTeams": "This person still has roles in teams of this organization, or in their personal space there. Remove them from those spaces first, then from the organization.",
+      "dependentTeams": "This person still has roles in teams or projects in this organization. Remove them from those spaces first.",
+      "removeOrganizationMember": "Remove {{name}} from this organization? Access ends immediately. The data retention policy determines when their personal space is deleted. Teams and projects are preserved.",
       "membershipRemovalRequired": "A person stays a member of the space while they hold a role in it. To take them out of the space, use Remove.",
       "lastOwner": "The space must keep at least one owner. Make someone else an owner first.",
       "title": "Member management",
@@ -8003,6 +8064,52 @@
           "body": "After this tour, Apply to project saves all changes on the card with your permissions. Refuse leaves the project unchanged. If the plan changed, ask for a new proposal."
         }
       },
+      "data-retention": {
+        "label": "Retain data after departure",
+        "summary": "Choose when to delete personal spaces.",
+        "where": "Open Administration, then Data retention.",
+        "period": {
+          "title": "Choose a period",
+          "body": "The same period applies to manual and SSO removals. Choose a preset, a custom number of days or no expiry."
+        },
+        "notice": {
+          "title": "Review before saving",
+          "body": "The period also applies to recorded departures. Restoring membership before deletion preserves the personal space. This tour does not save changes."
+        }
+      },
+      "sso-assignment": {
+        "label": "Configure SSO membership",
+        "summary": "Configure the automatic rule and learn how to add a member manually.",
+        "where": "Open Administration and select SSO membership.",
+        "toggle": {
+          "title": "Keep both options",
+          "body": "Automatic and manual membership can coexist. Enable the rule to set conditions. Changes apply only after saving."
+        },
+        "field": {
+          "title": "Choose a trusted value",
+          "body": "Use your own value, choose a known value or type one manually. Start collecting values to build the list from future sign-ins. Select Add field to require every condition (AND) or any one (OR)."
+        },
+        "save": {
+          "title": "Review before saving",
+          "body": "Weaver checks the rule at sign-in and when it receives a new token. Automatic access ends when the rule stops matching. This tour does not save changes."
+        },
+        "value": {
+          "title": "Type a value manually",
+          "body": "If the expected value is missing from the list, type it exactly as it appears in the token. This condition applies to all matching accounts."
+        },
+        "manual": {
+          "title": "Add one person without changing the rule",
+          "body": "An organization owner can add a member even if their attributes do not match. This membership survives attribute changes. If you cannot see the button, contact an owner."
+        },
+        "addMember": {
+          "title": "Open the member picker",
+          "body": "Click Add members. Opening the form does not save the SSO rule or grant access."
+        },
+        "picker": {
+          "title": "Find and check the account",
+          "body": "After the tour, type at least two characters of a name or ID and select the correct account. Leave extra roles unselected for a regular member. Only Add confirms access."
+        }
+      },
       "organization-admins": {
         "label": "Manage multiple administrators",
         "summary": "Appoint administrators and select the organization owner.",
@@ -8065,7 +8172,7 @@
       "replay-hint": {
         "profile": {
           "title": "Explore at your own pace",
-          "body": "You can return to Discover anytime from your profile."
+          "body": "Find guided tutorials below Marketplace in the sidebar or under Discover in your profile."
         }
       },
       "close": "Close",
@@ -8131,6 +8238,18 @@
       "team": {
         "label": "Teams",
         "summary": "Roles, default teams, shared agents, documents and prompts.",
+        "shared": {
+          "title": "What is a team for?",
+          "body": "Teams share agents, documents and prompts. Members use them, editors maintain them and owners manage access. You can finish this tour without joining a team."
+        },
+        "join": {
+          "title": "How do I join a team?",
+          "body": "After the tour, open Marketplace and select Teams. You can join an open team. For a private team, ask an owner to add you or send you an invitation link."
+        },
+        "findTeam": {
+          "title": "Where are my teams?",
+          "body": "Once you join, open My teams from Home or the space switcher. Replay this tutorial to explore the tools in your team."
+        },
         "header": {
           "title": "A team",
           "body": "A team brings together people, agents and shared documents. Here you see its name and your role: Member, Editor, Analyst or Admin. Some teams are assigned to you by default when you join: they offer the agents shared across the organization."

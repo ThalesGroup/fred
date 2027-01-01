@@ -14,6 +14,21 @@ import { KeyCloakService } from "../../../security/KeycloakService";
 import { accessRefreshOptions, crossSessionRefreshOptions, useRefetchOnWindowFocus } from "./crossSessionRefresh";
 import { getTeamRecency } from "@shared/utils/teamRecency";
 
+const workingKey = () => `working.organization:${KeyCloakService.GetSessionIdentity()}`;
+
+// Keep a manual switch on reload, but follow a new match on the next sign-in.
+export function preferSsoOrganization(id: string) {
+  const key = workingKey();
+  try {
+    if (sessionStorage.getItem(key + ":sso") !== id) {
+      sessionStorage.setItem(key, id);
+      sessionStorage.setItem(key + ":sso", id);
+    }
+  } catch {
+    // The usual membership fallback remains available without browser storage.
+  }
+}
+
 /** One navigation preference per identity and tab. Memberships remain server-owned. */
 function useSelection() {
   const { t } = useTranslation();
@@ -24,7 +39,7 @@ function useSelection() {
   const marketplaces = useMarketplacesQuery(sessionQueryArgs({}), crossSessionRefreshOptions(false));
   useRefetchOnWindowFocus(memberships.refetch, false, true, 120);
   useRefetchOnWindowFocus(marketplaces.refetch, false);
-  const storageKey = `working.organization:${KeyCloakService.GetSessionIdentity()}`;
+  const storageKey = workingKey();
   const [selectedId, setSelectedId] = useState<string | undefined>(() => {
     try {
       return sessionStorage.getItem(storageKey) ?? undefined;

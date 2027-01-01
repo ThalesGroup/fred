@@ -256,6 +256,8 @@ function memberChangeTags(
 // JSON. Adapt only the transport; URL, method, arguments and result stay generated.
 export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
   addTagTypes: [
+    "SsoSettings",
+    "PersonalRetention",
     "AccessIdentity",
     "MemberDependency",
     "Notices",
@@ -526,6 +528,27 @@ export const enhancedControlPlaneApi = controlPlaneApi.enhanceEndpoints({
         "MySpaces",
       ],
       keepUnusedDataFor: 0,
+    },
+    ssoSettings: {
+      providesTags: (_r, _e, { organizationId }) => [{ type: "SsoSettings", id: organizationId }],
+      keepUnusedDataFor: 0,
+    },
+    personalRetention: {
+      providesTags: (_r, _e, { organizationId }) => [{ type: "PersonalRetention", id: organizationId }],
+      keepUnusedDataFor: 0,
+    },
+    setPersonalRetention: {
+      invalidatesTags: (_r, error, { organizationId }) =>
+        error ? [] : [{ type: "PersonalRetention", id: organizationId }, "AccessIdentity"],
+      extraOptions: { retryUnauthorized: false },
+    },
+    setSsoDiscovery: {
+      invalidatesTags: (_r, error, { organizationId }) => (error ? [] : [{ type: "SsoSettings", id: organizationId }]),
+      extraOptions: { retryUnauthorized: false },
+    },
+    setSsoRule: {
+      invalidatesTags: (_r, error, { organizationId }) => (error ? [] : [{ type: "SsoSettings", id: organizationId }]),
+      extraOptions: { retryUnauthorized: false },
     },
     organizationHomeSettings: {
       providesTags: (_r, _e, { organizationId }) => [
@@ -1619,6 +1642,7 @@ export const {
   useRedeemTeamJoinLinkMutation,
   useCreatePersonalSpaceMutation,
   useOnboardingStatusQuery,
+  useApplySsoAssignmentMutation,
   useAcceptTermsMutation,
   useBootstrapPlatformAdminMutation,
   useProcessListQuery,
