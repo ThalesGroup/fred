@@ -1628,10 +1628,6 @@ async fn preparation_combines_pod_controls_and_reasoning_after_capability_govern
     let catalog = Catalog::start().await;
     let app = app(&e, &identity, &catalog).await;
     let template = enable(&e, org.id, "custom", true).await;
-    sqlx::query("insert into runtime_catalog (runtime_id, reachable) values ('fixture', true)")
-        .execute(&e.pool)
-        .await
-        .unwrap();
     sqlx::query(
         "insert into capability_offer (source_id, capability_id, version, descriptor, advertised)
         values ('fixture', 'tool', '1', '{}', true)",
@@ -1729,7 +1725,8 @@ async fn preparation_combines_pod_controls_and_reasoning_after_capability_govern
             ]})
         );
     }
-    sqlx::query("delete from organization_resource_activation where organization_id = $1")
+    // Revoke only the tool: the agent and model remain authorized for preparation.
+    sqlx::query("delete from organization_resource_activation where organization_id = $1 and capability_source_id = 'fixture' and capability_id = 'tool'")
         .bind(org.id)
         .execute(&e.pool)
         .await
@@ -2383,11 +2380,13 @@ async fn instances_logical_identity_and_authorized_catalog_pagination() {
         select gen_random_uuid(),space_id,template_id,source_runtime_id,source_agent_id,'a-'||lpad(n::text,3,'0'),display_name||' '||n,tuning,'alice'
         from agent_instance cross join generate_series(1,101) n where agent_instance_id=$1")
         .bind(Uuid::parse_str(source["agent_instance_id"].as_str().unwrap()).unwrap()).execute(&e.pool).await.unwrap();
+    // Activation is keyed by runtime and source agent, not an arbitrary template UUID.
     // A disabled template must not leak its rows or its names into page cursors.
+    let disabled_template = enable(&e, org.id, "disabled-custom", false).await;
     sqlx::query("insert into agent_instance(agent_instance_id,space_id,template_id,source_runtime_id,source_agent_id,logical_name,display_name,tuning,created_by)
-        select gen_random_uuid(),space_id,$2,source_runtime_id,source_agent_id,'a-hidden','Hidden label',tuning,'alice'
+        select gen_random_uuid(),space_id,$2,source_runtime_id,'disabled-custom','a-hidden','Hidden label',tuning,'alice'
         from agent_instance where agent_instance_id=$1")
-        .bind(Uuid::parse_str(source["agent_instance_id"].as_str().unwrap()).unwrap()).bind(Uuid::new_v4()).execute(&e.pool).await.unwrap();
+        .bind(Uuid::parse_str(source["agent_instance_id"].as_str().unwrap()).unwrap()).bind(disabled_template).execute(&e.pool).await.unwrap();
     let (status, first) = request(
         &app,
         &identity,

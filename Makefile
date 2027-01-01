@@ -100,8 +100,10 @@ test-integration-standalone: ## Run all self-contained integration suites; no fa
 	trap 'exit 130' INT; trap 'exit 143' TERM; \
 	run_suite() { \
 		suite_name="$$1"; shift; \
+		suite_log="target/test-integration-standalone/$$suite_name.log"; \
+		mkdir -p "$$(dirname "$$suite_log")" || exit 1; \
 		printf '\n>>> %s\n' "$$suite_name"; \
-		if "$$@"; then printf '\nPASS: %s\n' "$$suite_name"; \
+		if bash -o pipefail -c 'log=$$1; shift; "$$@" 2>&1 | tee "$$log"' _ "$$suite_log" "$$@"; then printf '\nPASS: %s\n' "$$suite_name"; \
 		else suite_status=$$?; \
 			case $$suite_status in 130|143) exit $$suite_status ;; esac; \
 			printf '\nFAIL: %s (exit %s)\n' "$$suite_name" "$$suite_status"; \
@@ -117,7 +119,9 @@ test-integration-standalone: ## Run all self-contained integration suites; no fa
 	run_suite frontend-journeys $(MAKE) -C apps/frontend test-integration-standalone; \
 	run_suite frontend-packages $(MAKE) -C libs/frontend test-integration-standalone; \
 	if [ -n "$$failed_suites" ]; then \
-		printf '\nFailed suites:%s\n' "$$failed_suites"; exit 1; \
+		printf '\nFailed suites:%s\n' "$$failed_suites"; \
+		for suite_name in $$failed_suites; do printf 'Log: target/test-integration-standalone/%s.log\n' "$$suite_name"; done; \
+		exit 1; \
 	fi; \
 	printf '\nAll standalone suites completed successfully. Check individual reports for skipped tests.\n'
 

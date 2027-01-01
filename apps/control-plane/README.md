@@ -24,6 +24,14 @@ make code-quality                     # model parity + clippy + rustfmt
 make -C ../../docs/architecture check # the dossier still matches the code
 ```
 
+Integration reception retains the wiki SQL cardinality checks on short and long
+pages, but excludes the latency sampler. To run that sampler with its measurements
+visible, reuse the disposable runner:
+
+```sh
+make test-integration CARGO_TEST_OPTS="--lib wiki_search_latency_500_pages_in_five_spaces" CARGO_TEST_ARGS="--nocapture"
+```
+
 ## Organization supervision
 
 Control Plane serves organization totals and team detail, gated by organization

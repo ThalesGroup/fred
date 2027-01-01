@@ -3,14 +3,22 @@
 
 import { expect } from "@playwright/test";
 
-// The space switcher opens Home, the personal space and every accessible space.
+// Inside a space the header opens shortcuts; Home displays them directly.
 export function spaceSwitcher(page) {
-  return page.locator('[data-tour="nav-home"] button[aria-haspopup="listbox"]');
+  return page.locator('[data-tour="nav-home"] button[aria-expanded][aria-label]');
+}
+
+export async function spaceShortcuts(page) {
+  const shortcuts = page.locator('fieldset[aria-label="My spaces"]');
+  await expect(shortcuts.or(spaceSwitcher(page)).first()).toBeVisible();
+  if (!(await shortcuts.isVisible())) await spaceSwitcher(page).click();
+  await expect(shortcuts).toBeVisible();
+  return shortcuts;
 }
 
 export async function openSpace(page, label) {
-  await spaceSwitcher(page).click();
-  await page.getByRole("option", { name: label, exact: true }).click();
+  const shortcuts = await spaceShortcuts(page);
+  await shortcuts.getByRole(label === "My personal space" ? "button" : "link", { name: label, exact: true }).click();
 }
 
 // Check browser geometry, not just presence: a collapsed shell leaves every

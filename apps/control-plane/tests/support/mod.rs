@@ -20,7 +20,7 @@ pub struct Gate {
 }
 #[derive(Default)]
 pub struct Control {
-    pub worker_token: Option<String>,
+    pub worker_claims: Option<Value>,
     pub worker_token_requests: usize,
     pub subject_delay: bool,
     pub subject_gate: Option<Arc<Gate>>,
@@ -61,6 +61,7 @@ impl IdentityServer {
         let create_control = control.clone();
         let subject_control = control.clone();
         let token_control = control.clone();
+        let token_key = key.clone();
         let app = Router::new()
             .route(
                 "/realms/app/protocol/openid-connect/certs",
@@ -71,20 +72,41 @@ impl IdentityServer {
             )
             .route(
                 "/realms/app/protocol/openid-connect/token",
-                post(move |axum::Form(form): axum::Form<BTreeMap<String, String>>| {
-                    let control = token_control.clone();
-                    async move {
-                        let mut c = control.lock().await;
-                        if c.worker_token.is_some() {
-                            assert_eq!(form.get("grant_type").map(String::as_str), Some("client_credentials"));
-                            assert_eq!(form.get("client_id").map(String::as_str), Some("manager-worker"));
-                            assert_eq!(form.get("client_secret").map(String::as_str), Some("fixture"));
-                            assert_eq!(form.get("audience").map(String::as_str), Some("app"));
-                            c.worker_token_requests += 1;
+                post(
+                    move |axum::Form(form): axum::Form<BTreeMap<String, String>>| {
+                        let control = token_control.clone();
+                        let key = token_key.clone();
+                        async move {
+                            let mut c = control.lock().await;
+                            let token = if let Some(mut claims) = c.worker_claims.clone() {
+                                assert_eq!(
+                                    form.get("grant_type").map(String::as_str),
+                                    Some("client_credentials")
+                                );
+                                assert_eq!(
+                                    form.get("client_id").map(String::as_str),
+                                    Some("manager-worker")
+                                );
+                                assert_eq!(
+                                    form.get("client_secret").map(String::as_str),
+                                    Some("fixture")
+                                );
+                                assert_eq!(form.get("audience").map(String::as_str), Some("app"));
+                                c.worker_token_requests += 1;
+                                // Issue a fresh token on every renewal, including after host suspend.
+                                let now = chrono::Utc::now().timestamp();
+                                claims["iat"] = json!(now);
+                                claims["exp"] = json!(now + 300);
+                                let mut header = Header::new(Algorithm::RS256);
+                                header.kid = Some("fixture".into());
+                                jsonwebtoken::encode(&header, &claims, &key).unwrap()
+                            } else {
+                                "service-token".into()
+                            };
+                            Json(json!({"access_token":token, "expires_in":300}))
                         }
-                        Json(json!({"access_token":c.worker_token.as_deref().unwrap_or("service-token"), "expires_in":300}))
-                    }
-                }),
+                    },
+                ),
             )
             .route(
                 "/admin/realms/app/users",
@@ -257,6 +279,49 @@ impl IdentityServer {
 }
 
 pub mod real_keycloak;
+
+#[tokio::test]
+#[ignore = "starts a local identity server"]
+async fn worker_token_renewal_replaces_expired_timestamps() {
+    let identity = IdentityServer::start().await;
+    let auth = identity.auth().await;
+    let now = chrono::Utc::now().timestamp();
+    let claims = json!({
+        "sub":"worker", "preferred_username":"service-account-manager-worker",
+        "iss":identity.realm, "aud":"app", "azp":"manager-worker",
+        "client_id":"manager-worker", "iat":now-1200, "exp":now-900
+    });
+    assert!(matches!(
+        auth.authenticate(Some(&identity.sign(claims.clone())))
+            .await,
+        Err(control_plane::auth::AuthError::Expired)
+    ));
+    identity.control.lock().await.worker_claims = Some(claims);
+    let response: Value = reqwest::Client::new()
+        .post(format!("{}/protocol/openid-connect/token", identity.realm))
+        .form(&[
+            ("grant_type", "client_credentials"),
+            ("client_id", "manager-worker"),
+            ("client_secret", "fixture"),
+            ("audience", "app"),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(response["expires_in"], 300);
+    let user = auth
+        .authenticate(response["access_token"].as_str())
+        .await
+        .unwrap();
+    assert!(user.service_account);
+    assert_eq!(user.client_id.as_deref(), Some("manager-worker"));
+    assert_eq!(identity.control.lock().await.worker_token_requests, 1);
+}
 
 /// Create through HTTP with a separate governance owner, then explicitly grant content
 /// to the business administrator. Business fixtures need a bootstrapped platform;

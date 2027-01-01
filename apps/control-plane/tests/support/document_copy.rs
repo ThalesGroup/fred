@@ -119,6 +119,70 @@ async fn document_copy_retries_its_key_and_numbers_concurrent_names() {
     assert_eq!(names, ["plan (2).txt", "plan (3).txt", "plan (4).txt"]);
 }
 
+// Pause after choosing the free name, then let another copy reserve AND publish it.
+// A pending-only unique index cannot detect that already-stored winner.
+#[tokio::test]
+#[ignore = "needs disposable PostgreSQL and SeaweedFS"]
+async fn document_copy_rechecks_a_name_published_before_its_reservation() {
+    let (d, _processing) = Box::pin(setup()).await;
+    let (status, uploaded) = d
+        .upload("writer", "plan.txt", b"plan", Uuid::new_v4(), None)
+        .await;
+    assert_eq!(status, 201);
+    let source = json!({"source_document_id": uploaded["document_id"]});
+    let archives = folder(&d, "writer", d.folder.space_id, "Archives").await;
+    let delayed_key = Uuid::from_u128(1);
+    sqlx::raw_sql(
+        "create function pause_copy_reservation() returns trigger language plpgsql as $$
+         begin
+           if new.request_key = '00000000-0000-0000-0000-000000000001'::uuid and new.name = 'plan.txt' then
+             perform pg_advisory_xact_lock(71931);
+           end if;
+           return new;
+         end $$;
+         create trigger aa_pause_copy_reservation before insert on document_upload
+         for each row execute function pause_copy_reservation();"
+    )
+    .execute(&d.e.pool)
+    .await
+    .unwrap();
+    let mut gate = d.e.pool.begin().await.unwrap();
+    sqlx::query("select pg_advisory_xact_lock(71931)")
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let blocker: i32 = sqlx::query_scalar("select pg_backend_pid()")
+        .fetch_one(&mut *gate)
+        .await
+        .unwrap();
+    let (delayed, ()) = tokio::join!(
+        copy(&d, "writer", archives, delayed_key, source.clone()),
+        async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar("select exists(select 1 from pg_stat_activity where datname=current_database() and $1=any(pg_blocking_pids(pid)))")
+                        .bind(blocker).fetch_one(&d.e.pool).await.unwrap();
+                    if waiting { break; }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.expect("copy did not reach its reservation");
+            let (status, winner) = copy(&d, "writer", archives, Uuid::new_v4(), source).await;
+            assert_eq!(status, 201, "{winner}");
+            assert_eq!(winner["name"], "plan.txt");
+            gate.commit().await.unwrap();
+        }
+    );
+    assert_eq!(delayed.0, 201, "{}", delayed.1);
+    assert_eq!(delayed.1["name"], "plan (2).txt");
+    let rows: Vec<(String, String)> =
+        sqlx::query_as("select name,status from document_upload where request_key=$1")
+            .bind(delayed_key)
+            .fetch_all(&d.e.pool)
+            .await
+            .unwrap();
+    assert_eq!(rows, vec![("plan (2).txt".into(), "stored".into())]);
+}
+
 // A copy is a new document with the same bytes, processed like an upload; the source stays.
 #[tokio::test]
 #[ignore = "needs disposable PostgreSQL and SeaweedFS"]

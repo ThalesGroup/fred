@@ -76,6 +76,8 @@ test-integration: export MCP_OAUTH_ENCRYPTION_KEY := AAECAwQFBgcICQoLDA0ODxAREhM
 test-integration: export MCP_OAUTH_TEST_SECRET := synthetic-oauth-client-secret
 # Include database-backed tests embedded in the library; CLI selectors replace this list.
 test-integration: CARGO_TEST_OPTS = --lib --test integration --test schema_constraints --test resource_schema --test resource_activation_schema --test marketplace_schema --test storage_budget_schema --test conversation_files_schema --test document_replacement_schema --test trigger_contracts
+# Keep functional SQL checks in reception; run the latency sampler explicitly.
+test-integration: CARGO_TEST_ARGS = --skip wiki::index_pg::tests::wiki_search_latency_500_pages_in_five_spaces
 
 LIFECYCLE_TEMPORAL_IMAGE ?= mirror.gcr.io/temporalio/admin-tools:1.28
 .PHONY: test-lifecycle-temporal

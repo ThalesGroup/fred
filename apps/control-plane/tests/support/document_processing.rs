@@ -882,9 +882,10 @@ async fn processing_existing_worker_journey_without_kf_http() {
         .execute(&d.e.pool).await.unwrap();
     sqlx::query("update organization_model_policy set embedding_source_id='worker-fixture',vision_source_id='worker-fixture',vision_upstream_model_id='fixture-vision'")
         .execute(&d.e.pool).await.unwrap();
-    let now = chrono::Utc::now().timestamp();
-    let token=d.identity.sign(json!({"sub":"worker","preferred_username":"service-account-manager-worker","iss":d.identity.realm,"aud":"app","azp":"manager-worker","client_id":"manager-worker","iat":now,"exp":now+600}));
-    d.identity.control.lock().await.worker_token = Some(token);
+    d.identity.control.lock().await.worker_claims = Some(json!({
+        "sub":"worker", "preferred_username":"service-account-manager-worker",
+        "iss":d.identity.realm, "aud":"app", "azp":"manager-worker", "client_id":"manager-worker"
+    }));
     let database: String = sqlx::query_scalar("select current_database()")
         .fetch_one(&d.e.pool)
         .await

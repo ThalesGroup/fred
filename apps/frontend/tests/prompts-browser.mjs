@@ -353,8 +353,13 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
     const templates = await request(editor, "GET", `/organizations/${collective[0].id}/agents`);
     const native = templates.find((t) => t.name === "Ralph");
     assert(native, "Native agent is available for the composer reception");
-    await request(editor, "PUT", `/organizations/${collective[0].id}/agents/${native.id}/default-on`, 200, {
-      default_on: true,
+    await request(editor, "PUT", `/organizations/${collective[0].id}/resource-activation`, 200, {
+      target: { kind: "agent", source_id: native.runtime_id, resource_id: native.source_id },
+      expected_revision: 0,
+      enabled: true,
+      team_scope: "all",
+      personal_enabled: true,
+      team_ids: [],
     });
     for (const item of created.filter((i) => i.space.kind !== "organization")) {
       const agentPath = `/spaces/${item.space.id}/agent-instances`;
@@ -363,6 +368,7 @@ export async function promptsJourney({ login, root, origin, expect, importFile }
         logical_name: "prompt_reception",
         display_name: "Prompt reception",
         usage_statement: "Check prompt insertion",
+        usage_validated: true,
       });
       await editor.page.goto(`${origin}/team/${item.space.id}/managed-chat/${instance.agent_instance_id}`);
       await editor.page.getByRole("button", { name: "Prompt library", exact: true }).click();

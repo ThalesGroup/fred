@@ -40,10 +40,6 @@ async fn creation_draft_is_authorized_isolated_and_never_creates_an_instance() {
     )
     .await
     .unwrap();
-    sqlx::query("insert into runtime_catalog(runtime_id,reachable) values('fixture',true)")
-        .execute(&pool)
-        .await
-        .unwrap();
     sqlx::query("insert into capability_offer(source_id,capability_id,version,descriptor,advertised) values('fixture','allowed','1','{}',true),('fixture','forbidden','1','{}',true)").execute(&pool).await.unwrap();
     sqlx::query("insert into organization_resource_activation(id,enabled,team_scope,personal_enabled,organization_id,capability_source_id,capability_id,updated_by) values(gen_random_uuid(),true,'all',true,$1,'fixture','allowed','owner')").bind(org).execute(&pool).await.unwrap();
     let source: model_catalog::config::ModelSource = serde_json::from_value(json!({"source_id":"model-source","revision":1,"enabled":true,"visibility_scope":"fixture-account", "inventory":{"kind":"declared","models":[{"id":"chat","reasoning":true},{"id":"dedicated","reasoning":true}]},"inference":{"credential_binding":"fixture","api_root":"https://inference.invalid/v1","wire":"openai_chat","route":"standard","dialect":"openai","auth":{"kind":"api_key"}}})).unwrap();

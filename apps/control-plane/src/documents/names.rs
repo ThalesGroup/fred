@@ -77,7 +77,7 @@ pub(crate) fn numbered(name: &str, number: u32) -> String {
 }
 
 /// The names among `names` held at `destination` by a live document other than
-/// `except`, or by a pending upload. Each predicate matches the unique indexes that
+/// `except`, or by a pending upload other than `except`. Each predicate matches the unique indexes that
 /// arbitrate concurrent writers.
 pub(crate) async fn taken(
     db: &mut PgConnection,
@@ -92,14 +92,16 @@ pub(crate) async fn taken(
                 and space_id=$1 and folder_id=$2 and session_id is null and name=any($3)
                 and id is distinct from $4
              union select name from document_upload where purpose='source' and status='pending'
-                and space_id=$1 and folder_id=$2 and session_id is null and name=any($3)"
+                and space_id=$1 and folder_id=$2 and session_id is null and name=any($3)
+                and id is distinct from $4"
         }
         Destination::Conversation { .. } => {
             "select name from document where purpose='source' and deletion_id is null
                 and space_id=$1 and folder_id is null and session_id=$2 and name=any($3)
                 and id is distinct from $4
              union select name from document_upload where purpose='source' and status='pending'
-                and space_id=$1 and folder_id is null and session_id=$2 and name=any($3)"
+                and space_id=$1 and folder_id is null and session_id=$2 and name=any($3)
+                and id is distinct from $4"
         }
     };
     let (folder, session) = destination.columns();
@@ -112,7 +114,7 @@ pub(crate) async fn taken(
         .await?)
 }
 
-/// Refuses `name` when a live document other than `except`, or a pending upload, has it
+/// Refuses `name` when a live document or pending upload other than `except` has it
 /// at `destination`.
 pub(crate) async fn require_free(
     db: &mut PgConnection,
